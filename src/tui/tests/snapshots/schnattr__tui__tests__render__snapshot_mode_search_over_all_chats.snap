@@ -1,0 +1,35 @@
+---
+source: src/tui/tests/render.rs
+assertion_line: 1485
+expression: "render(&mut app, 100, 30)"
+---
+      󰭹                                                                                           
+────────────────────────────────────┬───────────────────────────────────────────────────────────────
+󰭹 Alice Example                   3 │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
+ 󰀎 Family                          │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
+󰭹 󰀎 Very long group name that…   12 │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice:                     
+                                    │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice: look                
+                                    │ 16 Nov 2023 22:13 󰭹 Alice Example  Alice: renamed the group   
+                                    │ 16 Nov 2023 22:13 󰭹 Alice Example  me:                        
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+────────────────────────────────────┴─── all chats · 6 results · enter opens · / edits · esc closes 
+❯ hello                                                                                             
+──────────────────────────────────────────────────────────────────────────────────────────── SEARCH

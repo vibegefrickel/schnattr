@@ -1,0 +1,233 @@
+//! Background IPC requests. The UI thread never awaits the daemon: a request is spawned, and its
+//! result comes back as a `Msg` through one channel that the event loop drains.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use anyhow::{Context as _, Result};
+use futures::future::BoxFuture;
+use image::DynamicImage;
+use tokio::sync::mpsc;
+
+use super::start::NewerDaemon;
+use crate::{
+    ipc::{Request, Response, client::Client},
+    model::{Account, ConvId, Conversation, Message},
+};
+
+/// Results of background work, applied to the `App` by `events::handle_msg`.
+pub enum Msg {
+    Status(String),
+    /// A failed request: stays on the status line until dismissed.
+    Error(String),
+    Conversations(Vec<Conversation>),
+    /// The conversation list did not come: the alert text. The next reload can ask again.
+    ConversationsFailed(String),
+    /// Every account with its state, fetched again after a resync.
+    Accounts(Vec<Account>),
+    /// The daemon queued a send or refused it; a refused one gives `unsent` back.
+    Sent {
+        result: Result<()>,
+        unsent: Unsent,
+    },
+    History {
+        conv: ConvId,
+        /// `TimelineView::open_generation` when the page was requested; stale pages are dropped.
+        generation: u64,
+        page: Page,
+        messages: Vec<Message>,
+        /// The daemon has rows beyond the page in its direction (older for `Older` and the
+        /// pages of a chat just opened, newer for `Newer`).
+        more: bool,
+    },
+    Search {
+        /// `App::search_generation` of the request; only `Search::asked` is applied.
+        generation: u64,
+        results: Vec<Message>,
+    },
+    /// The newer page of a detached view failed to load: `j` can ask again.
+    NewerFailed {
+        generation: u64,
+    },
+    /// A picture decoded off the render thread; `None` when the file cannot be read.
+    ImageReady {
+        key: String,
+        /// The decode's number (`ImageCache::ready` drops results nobody waits for any more).
+        decode: u64,
+        image: Option<DynamicImage>,
+    },
+    /// Every picture of a message is on disk: show them together (`actions::show_pictures`).
+    Pictures {
+        mime: String,
+        paths: Vec<std::path::PathBuf>,
+    },
+    /// ffmpeg finished a recording after enter or the limit: the chat and the whole file, or
+    /// why there is none (`actions::recording_stopped`).
+    RecordingStopped(std::result::Result<(ConvId, std::path::PathBuf), String>),
+}
+
+/// What a send took out of the composer, kept until the daemon answers.
+pub struct Unsent {
+    pub conv: ConvId,
+    /// The composer text right after the send; another text means that the user typed since.
+    pub left: String,
+    /// The composer text that a refused send gives back.
+    pub body: String,
+    pub reply_to: Option<String>,
+}
+
+/// Which history page a `Msg::History` carries, which decides where it goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    /// The newest page of a chat just opened.
+    Newest,
+    /// The page before the oldest loaded message.
+    Older,
+    /// The page after the newest loaded message, while the view does not reach the newest.
+    Newer,
+    /// The page ending at a search hit being jumped to.
+    Around,
+}
+
+/// Answers a request; the daemon client in production, a closure in tests.
+pub type Responder = Arc<dyn Fn(Request) -> BoxFuture<'static, Result<Response>> + Send + Sync>;
+
+/// The UI's handle for background work: where requests go and where their results come back.
+pub struct Tasks {
+    tx: mpsc::UnboundedSender<Msg>,
+    /// `None` in headless renders and before the first connection: requests are dropped
+    /// instead of spawned.
+    responder: Option<Responder>,
+    /// A newer daemon runs, so every request fails: each failure shows why again.
+    newer_daemon: Arc<AtomicBool>,
+}
+
+impl Tasks {
+    /// A handle answering through `responder`; the receiver is what the event loop drains.
+    #[cfg(test)]
+    pub fn new(responder: Responder) -> (Self, mpsc::UnboundedReceiver<Msg>) {
+        let (mut tasks, rx) = Self::unconnected();
+        tasks.set_responder(responder);
+        (tasks, rx)
+    }
+
+    /// A handle without a daemon yet: the first frame draws before the connect, and the event
+    /// loop installs the responder when the connection comes (`set_responder`).
+    pub fn unconnected() -> (Self, mpsc::UnboundedReceiver<Msg>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (
+            Self {
+                tx,
+                responder: None,
+                newer_daemon: Arc::default(),
+            },
+            rx,
+        )
+    }
+
+    /// No daemon at all (headless renders): results have nowhere to go, requests are dropped.
+    #[cfg(test)]
+    pub fn detached() -> Self {
+        let (tx, _) = mpsc::unbounded_channel();
+        Self {
+            tx,
+            responder: None,
+            newer_daemon: Arc::default(),
+        }
+    }
+
+    /// Point in-flight-free requests at a new daemon connection: the first one or a reconnect.
+    pub fn set_responder(&mut self, responder: Responder) {
+        self.responder = Some(responder);
+    }
+
+    /// A newer daemon runs: from now on, each failed request also shows the alert that says so.
+    pub fn mark_newer_daemon(&self) {
+        self.newer_daemon.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether a newer daemon runs, so that no reconnect can reach a daemon of this build.
+    pub fn newer_daemon(&self) -> bool {
+        self.newer_daemon.load(Ordering::SeqCst)
+    }
+
+    /// For workers that report back without a request (picture decoding).
+    pub fn sender(&self) -> mpsc::UnboundedSender<Msg> {
+        self.tx.clone()
+    }
+
+    /// Send `req` to the daemon in the background; `then` turns the answer into zero or more
+    /// messages for the UI (`None`, `Some(msg)` or an array all work).
+    pub fn request<I>(
+        &self,
+        req: Request,
+        then: impl FnOnce(Result<Response>) -> I + Send + 'static,
+    ) where
+        I: IntoIterator<Item = Msg>,
+    {
+        let Some(responder) = self.responder.as_ref() else {
+            tracing::debug!("No daemon client is installed. The request is dropped.");
+
+            return;
+        };
+        let fut = responder(req);
+        let tx = self.tx.clone();
+        let newer_daemon = Arc::clone(&self.newer_daemon);
+        tokio::spawn(async move {
+            let res = fut.await;
+            let failed = res.is_err();
+            for msg in then(res) {
+                let _ = tx.send(msg);
+            }
+            // Esc can remove the alert; without it, nothing says why the requests fail.
+            if failed && newer_daemon.load(Ordering::SeqCst) {
+                let _ = tx.send(Msg::Error(NewerDaemon.to_string()));
+            }
+        });
+    }
+
+    /// Send `req` and wait for the answer, for the last request before the runtime ends
+    /// (quitting), when the runtime cancels a spawned one.
+    pub async fn call(&self, req: Request) -> Result<Response> {
+        let responder = self.responder.as_ref().context("no daemon client")?;
+        responder(req).await
+    }
+
+    /// `request` for the usual case: a failed request becomes a status line, a reply of an
+    /// unexpected shape is dropped, and `then` only sees the expected one.
+    pub fn request_or_report(
+        &self,
+        req: Request,
+        what: &'static str,
+        then: impl FnOnce(Response) -> Option<Msg> + Send + 'static,
+    ) {
+        self.request(req, move |res| match res {
+            Ok(resp) => then(resp),
+            Err(e) => Some(failed(what, &e)),
+        });
+    }
+}
+
+/// The production responder: every request goes over the daemon socket.
+pub fn client_responder(client: Arc<Client>) -> Responder {
+    Arc::new(move |req| {
+        let client = Arc::clone(&client);
+        Box::pin(async move { client.request(req).await })
+    })
+}
+
+/// A status line for a failed request.
+pub fn failed(what: &str, e: &anyhow::Error) -> Msg {
+    Msg::Error(failure_text(what, e))
+}
+
+/// The alert text for a failed request: "What failed: why".
+pub fn failure_text(what: &str, e: &anyhow::Error) -> String {
+    let mut what = what.to_owned();
+    if let Some(first) = what.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    format!("{what} failed: {e:#}")
+}

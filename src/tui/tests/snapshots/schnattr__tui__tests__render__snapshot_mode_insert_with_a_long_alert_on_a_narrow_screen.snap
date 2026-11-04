@@ -1,0 +1,25 @@
+---
+source: src/tui/tests/render.rs
+assertion_line: 1530
+expression: "render(&mut app, 50, 20)"
+---
+      󰭹                                         
+──────────────────────────────────────────────────
+󰭹 Alice Example                                 3 
+ 󰀎 Family                                        
+󰭹 󰀎 Very long group name that does not fit a…  12 
+                                                  
+                                                  
+──────────────────────────────────────────────────
+ 󰭹 Alice Example                                  
+──────────────────────────────────────────────────
+ loading picture…                                 
+                                                  
+ Alice  16 Nov 2023 22:13                         
+ renamed the group                                
+                                                  
+                      ✗ failed  16 Nov 2023 22:13 
+                                  message deleted 
+──────────────────────────────────────────────────
+❯ typing                                          
+ signal: the connection failed and schnattr t…  I

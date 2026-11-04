@@ -1,0 +1,307 @@
+//! The poll: new rows, edits, unsends, deliveries, reads and the chat set.
+
+use super::*;
+
+#[tokio::test]
+async fn poll_is_silent_while_nothing_changed() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    f.update(
+        "UPDATE message SET is_read = 1, date_read = date WHERE ROWID = ?",
+        1,
+    )
+    .await;
+    let mut state = f.imported().await;
+    state.poll().await.unwrap();
+    assert!(
+        f.drain().is_empty(),
+        "first poll seeds the markers without re-reporting"
+    );
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty());
+    assert_ne!(state.chats_marker, (0, 0));
+    assert_ne!(state.reads_marker, (0, 0));
+}
+
+#[tokio::test]
+async fn poll_picks_up_new_rows_edits_and_unsends() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let mut state = f.imported().await;
+
+    f.message(1, Row::incoming(20, "N1", "new", now - 60_000))
+        .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let msgs = messages(&events);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(
+        (msgs[0].id.as_str(), msgs[0].body.as_str()),
+        ("imessage:+4917000000001:N1", "new")
+    );
+    assert!(
+        conversations(&events).is_empty(),
+        "known chat is not announced again"
+    );
+    assert_eq!(state.last_rowid, 20);
+
+    // Edited in place: the rowid does not move, date_edited does.
+    f.update(
+        &format!(
+            "UPDATE message SET text = 'edited', date_edited = {} WHERE ROWID = ?",
+            apple(now + 1000)
+        ),
+        20,
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let msgs = messages(&events);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].body, "edited");
+    assert_eq!(msgs[0].edited_at, Some(now + 1000));
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "an edit is reported once");
+
+    f.update(
+        &format!(
+            "UPDATE message SET date_retracted = {} WHERE ROWID = ?",
+            apple(now + 2000)
+        ),
+        20,
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let msgs = messages(&events);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].kind, MsgKind::Deleted);
+    assert_eq!(msgs[0].id, "imessage:+4917000000001:N1");
+}
+
+#[tokio::test]
+async fn poll_follows_delivery_of_outgoing_rows_until_read() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let mut state = f.imported().await;
+
+    f.message(1, Row::outgoing(30, "O1", "sent", now - 30_000))
+        .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert_eq!(messages(&events)[0].delivery, Delivery::Sent);
+    assert!(state.watched.contains_key(&30));
+
+    f.update(
+        &format!(
+            "UPDATE message SET date_delivered = {} WHERE ROWID = ?",
+            apple(now - 20_000)
+        ),
+        30,
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert_eq!(messages(&events)[0].delivery, Delivery::Delivered);
+
+    state.poll().await.unwrap();
+    assert!(
+        f.drain().is_empty(),
+        "unchanged delivery state is not re-emitted"
+    );
+
+    f.update(
+        &format!(
+            "UPDATE message SET date_read = {} WHERE ROWID = ?",
+            apple(now - 10_000)
+        ),
+        30,
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert_eq!(messages(&events)[0].delivery, Delivery::Read);
+    assert!(!state.watched.contains_key(&30), "read is final");
+
+    f.message(
+        1,
+        Row {
+            error: 22,
+            ..Row::outgoing(31, "O2", "failed", now - 5_000)
+        },
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert_eq!(
+        messages(&events)[0].delivery,
+        Delivery::Failed("error 22".into())
+    );
+    assert!(!state.watched.contains_key(&31), "failed is final");
+}
+
+#[tokio::test]
+async fn poll_reports_reads_on_the_phone_once() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    f.message(1, Row::incoming(20, "N1", "new", now - 60_000))
+        .await;
+    let mut state = f.imported().await;
+
+    f.update(
+        "UPDATE message SET is_read = 1, date_read = date WHERE ROWID = ?",
+        20,
+    )
+    .await;
+    state.poll().await.unwrap();
+    assert_eq!(
+        read_markers(&f.drain()),
+        vec![(ALICE.to_owned(), now - 60_000)]
+    );
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "no duplicate Read");
+
+    // An older row becoming read does not move the marker backwards.
+    f.update(
+        "UPDATE message SET is_read = 1, date_read = date WHERE ROWID = ?",
+        1,
+    )
+    .await;
+    state.poll().await.unwrap();
+    assert!(read_markers(&f.drain()).is_empty());
+}
+
+#[tokio::test]
+async fn poll_reports_reads_of_rows_older_than_a_week() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let month_ago = now - 30 * 24 * HOUR;
+    f.message(4, Row::incoming(20, "OLD", "old", month_ago))
+        .await;
+    // An unread row in a chat that Messages files as junk does not hold the floor down.
+    f.chat(5, "junk", None, 45).await;
+    f.update("UPDATE chat SET is_filtered = 1 WHERE ROWID = ?", 5)
+        .await;
+    f.message(5, Row::incoming(21, "JUNK", "win", now - 300 * 24 * HOUR))
+        .await;
+    let mut state = f.imported().await;
+    assert_eq!(
+        state.read_floor,
+        apple(month_ago) - 1,
+        "the import sets the floor"
+    );
+    state.poll().await.unwrap();
+    f.drain();
+
+    f.update(
+        "UPDATE message SET is_read = 1, date_read = date WHERE ROWID = ?",
+        20,
+    )
+    .await;
+    state.poll().await.unwrap();
+    assert_eq!(
+        read_markers(&f.drain()),
+        vec![(BOB.to_owned(), month_ago)],
+        "the poll starts at the oldest unread row, not a week back"
+    );
+    assert!(
+        state.read_floor >= apple(now - 8 * 24 * HOUR),
+        "no unread row is left, so the floor moves back to a week"
+    );
+}
+
+#[tokio::test]
+async fn chats_messages_files_under_unknown_senders_or_junk_are_hidden_until_listed() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    // Bob wrote once, but Messages filed him under unknown senders.
+    f.message(
+        4,
+        Row {
+            handle_id: Some(2),
+            ..Row::incoming(40, "B1", "hey", now - 2 * HOUR)
+        },
+    )
+    .await;
+    f.update("UPDATE chat SET is_filtered = 1 WHERE ROWID = ?", 4)
+        .await;
+    let mut state = f.imported().await;
+    assert!(
+        !state.chat_by_rowid.contains_key(&4),
+        "hidden, like in Messages"
+    );
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "nothing changed");
+
+    // Bob is added to Contacts: Messages lists the chat, so do we, with what it already has.
+    f.update("UPDATE chat SET is_filtered = 0 WHERE ROWID = ?", 4)
+        .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let convs = conversations(&events);
+    assert_eq!(convs.len(), 1, "{events:?}");
+    assert_eq!(convs[0].id.remote, BOB);
+    let msgs = messages(&events);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(
+        (msgs[0].sender_id.as_str(), msgs[0].body.as_str()),
+        (BOB, "hey")
+    );
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "announced once");
+
+    // Reported as junk: gone, like in Messages.
+    f.update("UPDATE chat SET is_filtered = 2 WHERE ROWID = ?", 4)
+        .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert!(
+        matches!(&events[..], [Event::ConversationRemoved { conv }] if conv.remote == BOB),
+        "{events:?}"
+    );
+    assert!(!state.chat_by_rowid.contains_key(&4));
+}
+
+#[tokio::test]
+async fn poll_announces_new_chats_and_removes_deleted_ones() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let mut state = f.imported().await;
+
+    // Bob's empty chat gets its first message.
+    f.message(
+        4,
+        Row {
+            handle_id: Some(2),
+            ..Row::incoming(40, "B1", "hey", now - 1000)
+        },
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let convs = conversations(&events);
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].id.remote, BOB);
+    assert_eq!(messages(&events)[0].sender_id, BOB);
+
+    // Alice's chat is deleted in Messages.app: its join rows disappear.
+    sqlx::query("DELETE FROM chat_message_join WHERE chat_id = 1")
+        .execute(&f.writer)
+        .await
+        .unwrap();
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert!(
+        matches!(&events[..], [Event::ConversationRemoved { conv }] if conv.remote == ALICE),
+        "{events:?}"
+    );
+    assert!(!state.chat_by_rowid.contains_key(&1));
+    assert!(state.chat_by_rowid.contains_key(&4));
+}

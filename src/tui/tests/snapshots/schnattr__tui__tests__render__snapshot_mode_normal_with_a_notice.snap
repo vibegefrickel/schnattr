@@ -1,0 +1,34 @@
+---
+source: src/tui/tests/render.rs
+expression: "render(&mut app, 100, 30)"
+---
+      󰭹                                                                                           
+────────────────────────────────────┬───────────────────────────────────────────────────────────────
+󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
+ 󰀎 Family                          ├───────────────────────────────────────────────────────────────
+󰭹 󰀎 Very long group name that…   12 │ hello there, this is a rather long line of text that must     
+                                    │ wrap around the timeline width several times to exercise the  
+                                    │ wrapping code path properly                                   
+                                    │ ❤️  me                                                         
+                                    │                                                               
+                                    │                               (edited)  ✓✓  15 Nov 2023 22:13 
+                                    │                  ┃ Alice: hello there, this is a rather long… 
+                                    │                                                    reply with 
+                                    │                                                      multiple 
+                                    │                                                         lines 
+                                    │                                                               
+                                    │ Alice  15 Nov 2023 22:13                                      
+                                    │ ▣ invoice.pdf 120.6 KB (not downloaded)                       
+                                    │                                                               
+                                    │ Alice  15 Nov 2023 22:13                                      
+                                    │ look                                                          
+                                    │ loading picture…                                              
+                                    │                                                               
+                                    │ Alice  16 Nov 2023 22:13                                      
+                                    │ renamed the group                                             
+                                    │                                                               
+                                    │                                   ✗ failed  16 Nov 2023 22:13 
+                                    │                                               message deleted 
+────────────────────────────────────┴───────────────────────────────────────────────────────────────
+❯                                                                                                   
+──────────────────────────────────────────────────────────────────────────────────── Queued  NORMAL

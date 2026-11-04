@@ -1,0 +1,48 @@
+# cargo-deny: dependency policy. `just deny` runs all four checks.
+
+[graph]
+targets = ["aarch64-apple-darwin"]
+all-features = false
+
+[advisories]
+# RustSec database. Unmaintained crates we pull in directly are listed with the reason.
+yanked = "warn"
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# schnattr itself is AGPL-3.0-only (released with source on Codeberg), so copyleft dependencies
+# (presage/libsignal are AGPL-3.0-only, crabstep GPL) are compatible.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+    "AGPL-3.0-only",
+    "GPL-3.0-or-later",
+]
+confidence-threshold = 0.8
+# The license check skips this crate (publish = false). Its license is AGPL-3.0-only (Cargo.toml).
+private = { ignore = true }
+
+[bans]
+# Several versions of one crate are the SQLite story this project already fights with;
+# reported, not fatal. Git dependencies without a version count as wildcards here.
+multiple-versions = "warn"
+wildcards = "warn"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# presage and what it pins: Signal's own crates and whisperfish's service layer.
+allow-org = { github = ["whisperfish", "signalapp"] }

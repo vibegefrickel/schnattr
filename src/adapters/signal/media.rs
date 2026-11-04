@@ -1,0 +1,146 @@
+//! Attachments: pointers from Signal become `Attachment`s, fetched at once or on demand. Also
+//! the uploads for sending.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, anyhow};
+use base64::prelude::*;
+use presage::libsignal_service::{proto::AttachmentPointer, sender::AttachmentSpec};
+use prost::Message as _;
+
+use super::Mgr;
+use crate::{adapter::AdapterContext, adapters::common, model::Attachment};
+
+/// Attachments larger than this are not fetched during the initial import.
+const IMPORT_ATTACHMENT_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// An attachment of a received message, fetched at once when the policy allows it.
+pub(super) async fn attachment(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    message_id: &str,
+    index: usize,
+    ap: &AttachmentPointer,
+    live: bool,
+) -> Attachment {
+    let mut att = from_pointer(common::attachment_id(message_id, index), ap);
+    if common::should_fetch(live, att.size, IMPORT_ATTACHMENT_LIMIT) {
+        let limit = Some(common::fetch_limit(live, IMPORT_ATTACHMENT_LIMIT));
+        let res = fetch_to_media(manager, ctx, ap, message_id, index, limit).await;
+        common::attach_fetched(&mut att, "signal", res);
+    }
+    att
+}
+
+/// What a pointer tells about its file. The pointer itself stays, so the attachment can be
+/// fetched later on demand.
+pub(super) fn from_pointer(id: String, ap: &AttachmentPointer) -> Attachment {
+    let mut att = Attachment::new(
+        id,
+        ap.content_type
+            .as_deref()
+            .unwrap_or("application/octet-stream"),
+    );
+    att.size = ap.size.map(u64::from);
+    att.filename.clone_from(&ap.file_name);
+    att.width = ap.width;
+    att.height = ap.height;
+    att.remote_ref = Some(BASE64_STANDARD.encode(ap.encode_to_vec()));
+    att
+}
+
+/// Download and cache one attachment. `limit` caps an automatic fetch, and an explicit download
+/// passes `None`.
+async fn fetch_to_media(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    ap: &AttachmentPointer,
+    message_id: &str,
+    index: usize,
+    limit: Option<u64>,
+) -> Result<PathBuf> {
+    let bytes = manager.get_attachment(ap).await?;
+    common::check_fetched(bytes.len(), limit)?;
+    save(ctx, ap, message_id, index, &bytes).await
+}
+
+/// Write fetched bytes to the media cache under the name `media_path` gives them.
+pub(super) async fn save(
+    ctx: &AdapterContext,
+    ap: &AttachmentPointer,
+    message_id: &str,
+    index: usize,
+    bytes: &[u8],
+) -> Result<PathBuf> {
+    let mime = ap
+        .content_type
+        .as_deref()
+        .unwrap_or("application/octet-stream");
+    let file_name = ap.file_name.as_deref();
+    common::save_attachment(&ctx.media_dir, message_id, index, file_name, mime, bytes).await
+}
+/// Fetch an attachment on demand: the pointer that `from_pointer` kept names the file.
+pub(super) async fn download(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    att: &Attachment,
+) -> Result<PathBuf> {
+    common::check_explicit(att)?;
+    let (ap, message_id, index) = pointer_of(att)?;
+    fetch_to_media(manager, ctx, &ap, message_id, index, None).await
+}
+
+/// The pointer `from_pointer` kept, and the message and position the attachment belongs to.
+pub(super) fn pointer_of(att: &Attachment) -> Result<(AttachmentPointer, &str, usize)> {
+    let encoded = att
+        .remote_ref
+        .as_deref()
+        .ok_or_else(|| anyhow!("attachment has no remote reference"))?;
+    let bytes = BASE64_STANDARD.decode(encoded)?;
+    let ap = AttachmentPointer::decode(bytes.as_slice())?;
+    let (message_id, index) =
+        common::attachment_parts(&att.id).ok_or_else(|| anyhow!("bad attachment id {}", att.id))?;
+    Ok((ap, message_id, index))
+}
+
+/// Upload a file before the message that points to it is sent.
+pub(super) async fn upload(
+    manager: &Mgr,
+    path: &Path,
+    voice: bool,
+) -> Result<Vec<AttachmentPointer>> {
+    let data = tokio::fs::read(path)
+        .await
+        .with_context(|| format!("read {}", path.display()))?;
+    let spec = spec_for(path, data.len(), voice);
+    let uploaded = manager.upload_attachments(vec![(spec, data)]).await?;
+    Ok(uploaded.into_iter().collect::<Result<Vec<_>, _>>()?)
+}
+
+/// The content type of a voice note, as the Signal apps send their AAC recordings in M4A.
+pub(super) const VOICE_MIME: &str = "audio/aac";
+
+/// What presage needs to know about a file before uploading it: type, size and name. A voice
+/// note carries the flag that makes the apps show a player instead of a file, and no name, as
+/// the Signal apps send it, so no name shows next to the player.
+pub(super) fn spec_for(path: &Path, length: usize, voice: bool) -> AttachmentSpec {
+    AttachmentSpec {
+        content_type: if voice {
+            VOICE_MIME.to_owned()
+        } else {
+            common::mime_of_path(path)
+        },
+        length,
+        file_name: path
+            .file_name()
+            .filter(|_| !voice)
+            .map(|s| s.to_string_lossy().into_owned()),
+        preview: None,
+        voice_note: voice.then_some(true),
+        borderless: None,
+        width: None,
+        height: None,
+        caption: None,
+        blur_hash: None,
+    }
+}

@@ -1,0 +1,34 @@
+---
+source: src/tui/tests/render.rs
+expression: "render(&mut app, 100, 30)"
+---
+      󰭹                                                                                           
+────────────────────────────────────┬───────────────────────────────────────────────────────────────
+󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
+ 󰀎 Family                          ├───────────────────────────────────────────────────────────────
+󰭹 󰀎 Very lon┌ schnattr keys ───────────────────────────────────────────────────────────┐at must     
+            │ Move                                 Messages                            │ercise the  
+            │ j k g G    down / up / first / last  i r        write / reply            │            
+            │ ctrl+d u   page down / up            a ctrl+a   attach a file            │            
+            │ tab ctrl+b switch / hide the list    m          record a voice message   │            
+            │ H L        previous / next tab       o l enter  open attachment or link  │ 2023 22:13 
+            │ u          next unread chat          y          copy the text            │ather long… 
+            │ esc        back                      x          react: 1–6 or an emoji   │ reply with 
+            │ mouse      click picks, wheel moves  v          vote on a poll           │   multiple 
+            │                                      e          edit own message         │      lines 
+            │ Chats                                s          re-send a failed message │            
+            │ enter l    open the chat                                                 │            
+            │ i          open and write            Write                               │            
+            │ :          command line              enter      send                     │            
+            │ :help      delete, block, mute, pin  ⇧/⌥+enter  new line                 │            
+            │ q ctrl+c   quit                      ctrl+u w   clear line / delete word │            
+            │                                      tab        complete the file path   │            
+            │ Search and find                                                          │            
+            │ /          search this tab or chat                                       │            
+            │ f          find a chat by name                                           │            
+            │ ↑ ↓ enter  pick and open                                                 │            
+            └────────────────────────────────────────────────────────── any key closes ┘ 2023 22:13 
+                                    │                                               message deleted 
+────────────────────────────────────┴───────────────────────────────────────────────────────────────
+❯                                                                                                   
+──────────────────────────────────────────────────────────────────────────────────────────── NORMAL

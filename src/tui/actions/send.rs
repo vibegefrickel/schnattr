@@ -1,0 +1,218 @@
+//! Sending text, files, reactions and edits.
+
+use crate::{
+    ipc::{Request, Response},
+    model::{ConvId, Delivery, ME},
+    paths::expand_tilde,
+};
+
+use std::path::PathBuf;
+
+use super::{modes::finish_mode, reopen};
+use crate::tui::{
+    App, Focus,
+    app::ComposerMode,
+    compose, drafts,
+    format::emoji_style,
+    tasks::{Msg, Unsent},
+};
+
+/// Enter in the composer: what the text means depends on the mode.
+pub fn submit_composer(app: &mut App) {
+    match app.composer.mode.clone() {
+        ComposerMode::Write => send_composer(app),
+        ComposerMode::Attach => send_attachment(app),
+        ComposerMode::React { message_id } => {
+            let emoji = app.composer.text.trim().to_owned();
+            if !emoji.is_empty() {
+                send_reaction(app, &message_id, emoji);
+            }
+        }
+        ComposerMode::Vote { message_id } => super::vote::send_vote(app, message_id),
+        ComposerMode::Edit { message_id } => send_edit(app, message_id),
+        ComposerMode::Record { .. } => super::record::send_recording(app),
+    }
+}
+
+pub fn send_composer(app: &mut App) {
+    let body = app.composer.text.trim().to_owned();
+    let Some(conv) = app.open.clone() else { return };
+    if body.is_empty() {
+        return;
+    }
+    if let Some(refused) = refusal(app) {
+        app.status.text = refused.into();
+        return;
+    }
+    let reply_to = app.composer.reply_to.take();
+    compose::clear(app);
+    drafts::sent(app);
+    app.status.text = "Sending…".into();
+    let unsent = Unsent {
+        conv: conv.clone(),
+        left: app.composer.text.clone(),
+        body: body.clone(),
+        reply_to: reply_to.clone(),
+    };
+    let req = Request::SendText {
+        conv,
+        body,
+        reply_to,
+    };
+    app.tasks.request(req, sent(unsent));
+    show_newest_after_send(app);
+    // Sent means done writing: the timeline of this chat takes the focus, like after an
+    // attachment or an edit (`i` returns to the composer).
+    app.focus = Focus::Timeline;
+}
+
+/// What the status line says when the open chat takes no send: read-only, or gone on the
+/// network, where a send fails on each try. `None` when a send can go.
+pub(super) fn refusal(app: &App) -> Option<&'static str> {
+    let conv = app.open_conv()?;
+    if !conv.can_send {
+        Some("This chat is read-only")
+    } else if conv.unlisted {
+        Some("This chat is gone on the network. Unpin it or clear the draft to let it go.")
+    } else {
+        None
+    }
+}
+
+/// Our message lands at the newest end: a view of older history jumps there to show it.
+pub(super) fn show_newest_after_send(app: &mut App) {
+    if !app.timeline.newest_reached {
+        reopen(app);
+    }
+}
+
+/// Enter in attach mode. The path is checked here so a typo never reaches the outbox.
+fn send_attachment(app: &mut App) {
+    let Some(conv) = app.open.clone() else { return };
+    let typed = app.composer.text.trim();
+    if typed.is_empty() {
+        return;
+    }
+    // Attach mode stays across a switch, maybe to a read-only chat.
+    if let Some(refused) = refusal(app) {
+        app.status.text = refused.into();
+        return;
+    }
+    let Ok(path) = expand_tilde(typed) else {
+        app.status.text = format!("Not a file: {typed}");
+        return;
+    };
+    if !path.is_file() {
+        app.status.text = format!("Not a file: {}", path.display());
+        return;
+    }
+    // Attach mode put the draft aside, its reply target with it; the file answers it, as one
+    // from the picker does, and the draft's text comes back without it.
+    let reply_to = app.drafts.saved.reply_to.clone();
+    finish_mode(app);
+    app.composer.reply_to = None;
+    app.status.text = "Sending…".into();
+    app.composer.last_attach_dir = path.parent().map(std::path::Path::to_path_buf);
+    send_file(app, conv, path, reply_to);
+}
+
+/// One file to the outbox, without a caption, answering `reply_to` where the network can.
+pub fn send_file(app: &mut App, conv: ConvId, path: PathBuf, reply_to: Option<String>) {
+    // A file takes no text: only the reply target can go back.
+    let unsent = Unsent {
+        conv: conv.clone(),
+        left: app.composer.text.clone(),
+        body: app.composer.text.clone(),
+        reply_to: reply_to.clone(),
+    };
+    let req = Request::SendFile {
+        conv,
+        path,
+        caption: None,
+        reply_to,
+        voice: false,
+    };
+    app.tasks.request(req, sent(unsent));
+    show_newest_after_send(app);
+}
+
+/// The answer to a send: queued, or refused with what goes back into the composer.
+fn sent(unsent: Unsent) -> impl FnOnce(anyhow::Result<Response>) -> Option<Msg> + Send {
+    move |res| {
+        Some(Msg::Sent {
+            result: res.map(|_| ()),
+            unsent,
+        })
+    }
+}
+
+/// A refused send gives its text and its reply target back to the composer. When the user
+/// typed since, set another reply target or left the chat, the composer stays as it is.
+pub fn restore_unsent(app: &mut App, unsent: Unsent) {
+    let untouched = app.open.as_ref() == Some(&unsent.conv)
+        && app.composer.mode == ComposerMode::Write
+        && app.composer.text == unsent.left
+        && app.composer.reply_to.is_none();
+    if !untouched {
+        return;
+    }
+    app.composer.text = unsent.body;
+    app.composer.reply_to = unsent.reply_to;
+    app.composer.cursor = app.composer.text.len();
+}
+
+/// React with `emoji`; the same emoji again takes our reaction back.
+pub fn send_reaction(app: &mut App, message_id: &str, emoji: String) {
+    let remove = app
+        .timeline
+        .messages
+        .iter()
+        .find(|m| m.id == message_id)
+        .is_some_and(|m| {
+            m.reactions
+                .iter()
+                .any(|r| r.sender_id == ME && emoji_style(&r.emoji) == emoji_style(&emoji))
+        });
+    finish_mode(app);
+    let status = if remove {
+        "Reaction removed"
+    } else {
+        "Reacted"
+    };
+    let req = Request::React {
+        message_id: message_id.to_owned(),
+        emoji,
+        remove,
+    };
+    app.tasks
+        .request_or_report(req, "react", move |_| Some(Msg::Status(status.into())));
+}
+
+/// Enter in edit mode: the composer text replaces the message body.
+fn send_edit(app: &mut App, message_id: String) {
+    let body = app.composer.text.trim().to_owned();
+    if body.is_empty() {
+        app.status.text = "An edit needs text. Use :delete to delete the message.".into();
+        return;
+    }
+    finish_mode(app);
+    let req = Request::Edit { message_id, body };
+    app.tasks
+        .request_or_report(req, "edit", |_| Some(Msg::Status("Edited".into())));
+}
+
+/// `s` on a failed message re-queues it.
+pub fn retry_send(app: &mut App) {
+    let Some(m) = app.timeline.messages.get(app.timeline.cursor) else {
+        return;
+    };
+    if !matches!(m.delivery, Delivery::Failed(_)) {
+        app.status.text = "Only failed messages can be re-sent".into();
+        return;
+    }
+    let message_id = m.id.clone();
+    app.tasks
+        .request_or_report(Request::Retry { message_id }, "retry", |_| {
+            Some(Msg::Status("Re-queued".into()))
+        });
+}

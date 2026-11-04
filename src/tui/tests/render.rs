@@ -1,0 +1,846 @@
+//! Snapshots (insta), the modes on the status line and the input row, the header and the
+//! rendering details.
+
+use super::*;
+
+// ---------------------------------------------------------------------------------------------
+// Snapshots (insta)
+
+#[test]
+fn snapshot_sidebar_focus() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_timeline_focus() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_help_overlay() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.show_help = true;
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_polls_with_votes_our_pick_and_a_closed_one() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    let mut ours = poll_message("p2", false, true);
+    ours.from_me = true;
+    ours.ts += 1000;
+    app.timeline.messages = vec![poll_message("p1", true, false), ours];
+    app.timeline.cursor = 0;
+    let s = render(&mut app, 100, 30);
+    assert!(s.contains("✓ 3. Tacos (2) Ben, me"), "{s}");
+    assert!(s.contains("  1. Pizza (2) Anna, Ben"), "{s}");
+    assert!(
+        s.contains("poll · multiple choice") && s.contains("poll · closed"),
+        "{s}"
+    );
+    insta::assert_snapshot!(s);
+}
+
+#[test]
+fn a_narrow_poll_cuts_the_voters_and_keeps_the_counts() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    let mut poll = poll_message("p1", true, false);
+    if let Some(p) = &mut poll.poll {
+        p.options[0] = "Pizza from the place round the corner".into();
+    }
+    app.timeline.messages = vec![poll];
+    app.timeline.cursor = 0;
+    let s = render(&mut app, 50, 30);
+    assert!(s.contains("2. Sushi (0)"), "{s}");
+    if let Some(p) = &mut app.timeline.messages[0].poll {
+        p.options[1] = "Su\nshi\tbar".into();
+    }
+    app.timeline.line_cache.clear();
+    let with_controls = render(&mut app, 50, 30);
+    assert!(
+        with_controls.contains("2. Su shi bar (0)"),
+        "control characters stay on one line:\n{with_controls}"
+    );
+    assert!(s.contains("✓ 3. Tacos (2) Ben, me"), "{s}");
+    assert!(
+        s.contains("1. Pizza from the place round the corner (2)") && !s.contains("Anna"),
+        "no room for the voters of a long option:\n{s}"
+    );
+}
+
+#[tokio::test]
+async fn colon_logout_asks_then_logs_out_the_account_of_the_chat() {
+    // Signal keeps nothing in the Keychain, so the test never runs `security`.
+    assert!(crate::config::secret_names(Network::Signal).is_empty());
+    let (_dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::Logout { account } if account == "signal" => Ok(Response::LoggedOut {
+            network: Ok("this device is unlinked".into()),
+        }),
+        _ => Ok(Response::Ok),
+    });
+    app.focus = Focus::Sidebar;
+    app.sidebar_sel = 0;
+    assert_eq!(app.selected_conv().unwrap().id.account, "signal");
+    command(&mut app, "logout");
+    assert_eq!(
+        app.status.text,
+        "log out of signal: revoke this device and remove its chats here? y/n"
+    );
+    press(&mut app, "n");
+    assert_eq!(app.status.text, "logout cancelled");
+    assert!(fake.requests().is_empty(), "nothing goes out without y");
+
+    command(&mut app, "logout");
+    press(&mut app, "y");
+    assert_eq!(fake.settle(&mut app).await, 1);
+    assert!(
+        app.status
+            .text
+            .starts_with("Logged out of signal: this device is unlinked. Delete [accounts.signal]"),
+        "{}",
+        app.status.text
+    );
+    command(&mut app, "logout!");
+    fake.settle(&mut app).await;
+    let reqs = fake.requests();
+    assert!(
+        matches!(&reqs[..], [Request::Logout { account: a }, Request::Logout { account: b }]
+            if a == "signal" && b == "signal"),
+        "`!` logs out at once: {reqs:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_logout_that_the_network_did_not_revoke_says_how_to_unlink() {
+    assert!(crate::config::secret_names(Network::Signal).is_empty());
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| {
+        Ok(Response::LoggedOut {
+            network: Err("offline".into()),
+        })
+    });
+    app.focus = Focus::Sidebar;
+    app.sidebar_sel = 0;
+    command(&mut app, "logout!");
+    fake.settle(&mut app).await;
+    assert!(
+        app.status.alerts_shown()
+            && app.status.text.contains("did not revoke it (offline)")
+            && app.status.text.contains("Linked devices"),
+        "{}",
+        app.status.text
+    );
+}
+
+#[test]
+fn colon_help_lists_the_commands_and_any_key_closes_it() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    command(&mut app, "help");
+    assert!(app.show_help);
+    insta::assert_snapshot!(render(&mut app, 80, 24));
+    let screen = render(&mut app, 80, 24);
+    for (name, _) in crate::tui::command::COMMANDS {
+        assert!(screen.contains(&format!(":{name}")), ":{name}");
+    }
+    press(&mut app, "j");
+    assert!(!app.show_help);
+    assert_eq!(app.sidebar_sel, 0, "the closing key does nothing else");
+    // `?` shows the keys again, not the commands.
+    press(&mut app, "?");
+    assert!(render(&mut app, 80, 24).contains("schnattr keys"));
+}
+
+#[test]
+fn snapshot_attach_mode_with_a_muted_conversation() {
+    let (_dir, mut app) = fixture();
+    app.convs[1].muted = true;
+    app.focus = Focus::Timeline;
+    handle_key(&mut app, key(KeyCode::Char('a')));
+    compose::insert(&mut app, "~/Pictures/cat.jpg");
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_narrow() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    insta::assert_snapshot!(render(&mut app, 40, 12));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Modes: the status line and the input row
+
+#[test]
+fn the_mode_follows_the_state() {
+    use crate::tui::app::Mode;
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    assert_eq!(app.mode(), Mode::Normal);
+    app.focus = Focus::Timeline;
+    assert_eq!(app.mode(), Mode::Normal);
+    app.focus = Focus::Composer;
+    assert_eq!(app.mode(), Mode::Insert);
+    app.composer.mode = ComposerMode::Edit {
+        message_id: "m1".into(),
+    };
+    assert_eq!(app.mode(), Mode::Edit);
+    app.composer.mode = ComposerMode::React {
+        message_id: "m1".into(),
+    };
+    assert_eq!(app.mode(), Mode::React);
+    app.composer.mode = ComposerMode::Vote {
+        message_id: "m1".into(),
+    };
+    assert_eq!(app.mode(), Mode::Vote);
+    assert_eq!(Mode::Vote.letter(), 'V');
+    app.composer.mode = ComposerMode::Attach;
+    assert_eq!(app.mode(), Mode::Attach);
+    app.composer.mode = ComposerMode::Write;
+    app.focus = Focus::Sidebar;
+    press(&mut app, "f");
+    assert_eq!(app.mode(), Mode::Filter);
+    handle_key(&mut app, key(KeyCode::Esc));
+    press(&mut app, "/");
+    assert_eq!(app.mode(), Mode::Search);
+    handle_key(&mut app, key(KeyCode::Esc));
+    press(&mut app, ":");
+    assert_eq!(app.mode(), Mode::Command);
+    handle_key(&mut app, key(KeyCode::Esc));
+    command(&mut app, "delete");
+    assert_eq!(app.mode(), Mode::Confirm);
+    handle_key(&mut app, key(KeyCode::Esc));
+    assert_eq!(app.mode(), Mode::Normal);
+    assert_eq!(Mode::Confirm.letter(), '?');
+    assert_eq!(Mode::Command.letter(), 'C');
+}
+
+#[test]
+fn the_caret_starts_the_first_row_and_the_next_rows_are_indented() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, "one\ntwo");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
+    let s = render(&mut app, 100, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(lines[27].starts_with("❯ one"), "{}", lines[27]);
+    assert!(lines[28].starts_with("  two"), "{}", lines[28]);
+    assert_eq!(
+        terminal.get_cursor_position().unwrap(),
+        ratatui::layout::Position::new(5, 28)
+    );
+    // In NORMAL the draft shows with a dimmed caret.
+    app.focus = Focus::Timeline;
+    let buf = render_buffer(&mut app, 100, 30);
+    assert_eq!(buf[(0, 27)].symbol(), "❯");
+    assert_eq!(buf[(0, 27)].fg, ratatui::style::Color::DarkGray);
+}
+
+#[test]
+fn the_top_line_of_the_box_follows_the_focus_of_the_part_above() {
+    use ratatui::style::Color::{DarkGray, Yellow};
+    let (_dir, mut app) = fixture();
+    let (width, height) = (100, 30);
+    // The divider and the top line of the box (three rows: the box starts at height - 3).
+    let row = height - 3;
+    let colors = |app: &mut App| {
+        let buf = render_buffer(app, width, height);
+        let divider = (0..width).find(|x| buf[(*x, row)].symbol() == "┴").unwrap();
+        (
+            buf[(divider - 2, row)].fg,
+            buf[(divider, row)].fg,
+            buf[(divider + 2, row)].fg,
+        )
+    };
+    app.focus = Focus::Sidebar;
+    assert_eq!(colors(&mut app), (Yellow, Yellow, DarkGray), "list");
+    app.focus = Focus::Timeline;
+    assert_eq!(colors(&mut app), (DarkGray, Yellow, Yellow), "chat");
+    app.focus = Focus::Composer;
+    assert_eq!(colors(&mut app), (Yellow, Yellow, Yellow), "input");
+    // The bottom line keeps the color of the box only.
+    app.focus = Focus::Timeline;
+    let buf = render_buffer(&mut app, width, height);
+    assert_eq!(buf[(5, height - 1)].fg, DarkGray);
+    // A hidden list: the whole line follows the chat.
+    app.show_list = false;
+    let buf = render_buffer(&mut app, width, height);
+    assert_eq!((buf[(2, row)].fg, buf[(50, row)].fg), (Yellow, Yellow));
+    app.focus = Focus::Sidebar;
+    app.show_list = false;
+    let buf = render_buffer(&mut app, width, height);
+    assert_eq!(buf[(2, row)].fg, DarkGray);
+}
+
+#[test]
+fn j_and_k_scroll_through_a_message_taller_than_the_chat() {
+    let (_dir, mut app) = fixture();
+    let body: Vec<String> = (1..=80).map(|n| format!("row {n:02}")).collect();
+    let last = app.timeline.messages.len() - 1;
+    app.timeline.messages[last].body = body.join("\n");
+    app.timeline.messages[last].kind = MsgKind::Text;
+    app.timeline.messages[last].attachments.clear();
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = last;
+    let shows = |app: &mut App, row: u16| render(app, 100, 30).contains(&format!("row {row:02}"));
+
+    // The newest message opens at its end, and nothing above it is lost: k scrolls it up.
+    assert!(shows(&mut app, 80) && !shows(&mut app, 1));
+    let mut presses = 0;
+    while !shows(&mut app, 1) {
+        press(&mut app, "k");
+        presses += 1;
+        assert_eq!(
+            app.timeline.cursor, last,
+            "k scrolls inside the message first"
+        );
+        assert!(presses < 20, "the start of the message comes into view");
+    }
+    assert!(
+        presses > 1,
+        "half a screen for each k, not the whole message at once"
+    );
+    // At its start, k moves on to the previous message, and j comes back to the start.
+    press(&mut app, "k");
+    render(&mut app, 100, 30);
+    assert_eq!(app.timeline.cursor, last - 1);
+    press(&mut app, "j");
+    assert_eq!(app.timeline.cursor, last);
+    assert!(shows(&mut app, 1), "coming from above shows the start");
+    // j scrolls down to the end, then stays on the last message.
+    while !shows(&mut app, 80) {
+        press(&mut app, "j");
+        assert_eq!(app.timeline.cursor, last);
+    }
+    assert_eq!(app.timeline.hidden_rows.1, 0);
+}
+
+#[test]
+fn below_sixty_columns_the_list_sits_above_the_chat() {
+    use ratatui::style::Color::{DarkGray, Yellow};
+    let (_dir, mut app) = fixture();
+    let (width, height) = (50, 30);
+    app.focus = Focus::Sidebar;
+    render(&mut app, width, height);
+    let (list, main) = (app.hits.list, app.hits.main);
+    assert_eq!(
+        (list.width, main.width),
+        (width, width),
+        "both take the whole width"
+    );
+    assert_eq!(
+        list.bottom() + 1,
+        main.y,
+        "one line between the list and the chat"
+    );
+    let middle = list.height + 1 + main.height;
+    assert_eq!(list.height, middle / 3, "the list takes a third");
+
+    // The line under the tabs, the line between list and chat, the top line of the box.
+    let colors = |app: &mut App| {
+        let buf = render_buffer(app, width, height);
+        let at = |y: u16| buf[(width / 2, y)].fg;
+        (at(list.y - 1), at(list.bottom()), at(height - 3))
+    };
+    assert_eq!(colors(&mut app), (Yellow, Yellow, DarkGray), "list");
+    app.focus = Focus::Timeline;
+    assert_eq!(colors(&mut app), (DarkGray, Yellow, Yellow), "chat");
+
+    // A click on a row of the list opens that chat, as beside the chat.
+    let second = app.sidebar_items()[1].id.clone();
+    mouse(&mut app, LEFT, (2, list.y + 1));
+    assert_eq!(app.open, Some(second));
+
+    // `ctrl+b` hides the list: the chat takes the whole height, and `ctrl+b` shows it again.
+    app.focus = Focus::Timeline;
+    handle_key(&mut app, ctrl('b'));
+    render(&mut app, width, height);
+    assert_eq!(app.hits.list.height, 0);
+    assert_eq!((app.hits.main.y, app.hits.main.height), (list.y, middle));
+    handle_key(&mut app, ctrl('b'));
+    render(&mut app, width, height);
+    assert_eq!(app.hits.list, list);
+}
+
+#[test]
+fn the_hint_has_one_space_and_the_command_hint_lists_matches_live() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    app.composer.mode = ComposerMode::Attach;
+    let s = render(&mut app, 100, 30);
+    assert!(
+        s.contains("─ attach: path") && !s.contains("─  attach"),
+        "{s}"
+    );
+    app.composer.mode = ComposerMode::Write;
+    app.focus = Focus::Timeline;
+    press(&mut app, ":re");
+    let s = render(&mut app, 100, 30);
+    assert!(s.contains("read-all · reload"), "{s}");
+}
+
+#[test]
+fn a_search_without_an_open_chat_has_no_empty_header_row() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    app.open = None;
+    press(&mut app, "/");
+    let results = app.timeline.messages.clone();
+    let search = app.search.as_mut().unwrap();
+    search.query = "hello".into();
+    search.editing = false;
+    search.results = results;
+    let s = render(&mut app, 100, 30);
+    let first = s.lines().nth(2).unwrap();
+    assert!(
+        first.contains("hello there"),
+        "results start at the top: {first}"
+    );
+    assert!(app.hits.results.y <= 2, "{:?}", app.hits.results);
+}
+
+#[test]
+fn snapshot_mode_normal_with_a_notice() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.status.notice("Queued");
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_insert_with_a_reply() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, "typing a reply");
+    app.composer.reply_to = Some("m1".into());
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_edit() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    app.composer.mode = ComposerMode::Edit {
+        message_id: "m1".into(),
+    };
+    compose::insert(&mut app, "the old text");
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_filter() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, "fal");
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_search_in_a_chat() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    press(&mut app, "/");
+    let id = app.open.clone().unwrap();
+    let results = app.timeline.messages.clone();
+    let search = app.search.as_mut().unwrap();
+    search.scope = SearchScope::Conversation(id);
+    search.query = "hello".into();
+    search.editing = false;
+    search.results = results;
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_search_over_all_chats() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, "/");
+    let results = app.timeline.messages.clone();
+    let search = app.search.as_mut().unwrap();
+    search.query = "hello".into();
+    search.editing = false;
+    search.results = results;
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_command_with_completions() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    press(&mut app, ":re");
+    handle_key(&mut app, key(KeyCode::Tab));
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_confirm() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    command(&mut app, "delete");
+    insta::assert_snapshot!(render(&mut app, 100, 30));
+}
+
+#[test]
+fn snapshot_mode_insert_with_a_long_alert_on_a_narrow_screen() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, "typing");
+    app.status
+        .alert("signal: the connection failed and schnattr tries again in a minute");
+    insta::assert_snapshot!(render(&mut app, 50, 20));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Header
+
+#[tokio::test]
+async fn the_header_shows_picture_members_and_read_only() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let family = conv("imessage:chat1");
+    app.convs[1].avatar = Some(png(dir.path(), "family.png", 40, 40));
+    app.convs[1].participants_count = Some(5);
+    app.open = Some(family);
+    let s = render(&mut app, 120, 30);
+    assert!(
+        s.contains("Family  ·  5 participants  ·  read-only"),
+        "one header row until the picture is decoded:\n{s}"
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fake.settle(&mut app).await == 0 {}
+    })
+    .await
+    .unwrap();
+    let s = render(&mut app, 120, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(
+        lines[2].contains("Family") && lines[3].contains("5 participants  ·  read-only"),
+        "title and details on two rows next to the picture:\n{s}"
+    );
+    // Too narrow for picture and title (the chat area under 24 columns): no picture, because
+    // Kitty cannot clip it.
+    let picture = |app: &mut App, w: u16| {
+        let mut terminal = Terminal::new(TestBackend::new(w, 30)).unwrap();
+        terminal.draw(|f| ui::draw(f, app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        buf.content
+            .iter()
+            .any(|c| matches!(c.bg, ratatui::style::Color::Rgb(..)))
+    };
+    for w in [20, 23] {
+        assert!(!picture(&mut app, w), "{w} columns");
+    }
+    // Below 60 columns the list sits above the chat, so the chat has the whole width.
+    for w in [24, 48, 50, 60] {
+        assert!(picture(&mut app, w), "{w} columns");
+    }
+    app.convs[1].participants = Vec::new();
+    app.convs[1].participants_count = None;
+    app.convs[1].can_send = true;
+    let s = render(&mut app, 120, 30);
+    assert!(!s.contains("participants") && !s.contains("read-only"));
+}
+
+#[tokio::test]
+async fn a_removed_picture_leaves_the_header_and_the_cache() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let family = conv("imessage:chat1");
+    let key = crate::tui::images::avatar_key(&family);
+    let path = png(dir.path(), "family.png", 40, 40);
+    app.convs[1].avatar = Some(path.clone());
+    app.open = Some(family.clone());
+    render(&mut app, 120, 30);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fake.settle(&mut app).await == 0 {}
+    })
+    .await
+    .unwrap();
+    // Row 0 holds the tabs, row 1 the line, then the header: with a picture, its second
+    // row carries the details.
+    let two_rows = |s: &str| s.lines().nth(3).is_some_and(|l| l.contains("participants"));
+    assert!(two_rows(&render(&mut app, 120, 30)), "the picture is shown");
+
+    let mut cleared = app.convs[1].clone();
+    cleared.avatar = None;
+    daemon_push(&mut app, "imessage", Push::Conversation(cleared.clone()));
+    let s = render(&mut app, 120, 30);
+    assert!(!two_rows(&s), "no picture once removed:\n{s}");
+
+    // A new picture at the old path is decoded afresh, not taken from the cache.
+    png(dir.path(), "family.png", 20, 40);
+    let renewed = Conversation {
+        avatar: Some(path),
+        ..cleared
+    };
+    daemon_push(&mut app, "imessage", Push::Conversation(renewed));
+    render(&mut app, 120, 30);
+    assert!(app.images.is_pending(&key));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rendering details
+
+#[test]
+fn decoded_pictures_are_drawn_or_named_when_partly_scrolled_out() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    // A photo-sized picture: pictures are never drawn larger than their pixels.
+    app.images.insert_decoded(
+        "m4:a0".into(),
+        Some(image::DynamicImage::new_rgb8(1200, 900)),
+    );
+    app.timeline.cursor = 3;
+    let s = render(&mut app, 100, 30);
+    assert!(!s.contains("missing.png"), "drawn, not named:\n{s}");
+    let mut partly = false;
+    for h in 8..30 {
+        for cursor in 0..app.timeline.messages.len() {
+            app.timeline.cursor = cursor;
+            app.timeline.top_line = None;
+            partly |= render(&mut app, 60, h).contains("▒ missing.png  (scro");
+        }
+    }
+    assert!(partly, "some size cuts the picture");
+    app.timeline.messages[3].from_me = true;
+    app.timeline.cursor = 3;
+    app.timeline.top_line = None;
+    let s = render(&mut app, 100, 30);
+    assert!(
+        !s.contains("missing.png"),
+        "our own pictures are drawn too:\n{s}"
+    );
+}
+
+#[test]
+fn timeline_shows_delivery_marks_quotes_and_wrapped_reactions() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.timeline.oldest_reached = false;
+    app.timeline.loading_older = true;
+    let mine = |id: &str, delivery| Message {
+        delivery,
+        ..fixtures::message(id, "signal:alice", 1_700_000_100_000, true, id)
+    };
+    let mut theirs = fixtures::message("t1", "signal:alice", 1_700_000_200_000, false, "edited");
+    theirs.edited_at = Some(1);
+    theirs.reply_to = Some("not-loaded".into());
+    let senders = [
+        "Alexandra",
+        "Bartholomew",
+        "Constantine",
+        "Dorothea",
+        "Eve",
+        "Fred",
+    ];
+    for (i, sender) in senders.iter().enumerate() {
+        theirs.reactions.push(Reaction {
+            emoji: "👍".into(),
+            sender: (*sender).into(),
+            sender_id: format!("s{i}"),
+            ts: 0,
+        });
+    }
+    app.timeline.messages = vec![
+        mine("pending", Delivery::Pending),
+        mine("sent", Delivery::Sent),
+        mine("delivered", Delivery::Delivered),
+        theirs,
+    ];
+    app.timeline.cursor = 0;
+    let s = render(&mut app, 90, 40);
+    assert!(s.contains("loading older messages…"), "{s}");
+    assert!(s.contains("○  "), "pending mark");
+    assert!(s.contains("✓  "), "sent mark");
+    assert!(s.contains("Alice  ") && s.contains("(edited)"), "{s}");
+    assert!(s.contains("(original message not loaded)"));
+    let rows: Vec<&str> = s.lines().filter(|l| l.contains("👍")).collect();
+    assert!(
+        rows.len() > 1 && rows[0].matches("👍").count() > 1,
+        "reactions share rows and wrap:\n{s}"
+    );
+    assert!(s.contains("Fred"));
+    app.timeline.loading_older = false;
+    assert!(render(&mut app, 120, 40).contains("k / g: load older messages"));
+}
+
+#[test]
+fn tab_colours_every_connection_state_and_networks_have_colours() {
+    let (_dir, mut app) = fixture();
+    for (net, state) in [
+        (Network::Whatsapp, ConnState::Connecting),
+        (Network::Telegram, ConnState::Disconnected),
+        (Network::Slack, ConnState::LoggedOut),
+    ] {
+        let id = net.name().to_owned();
+        app.accounts.push(Account {
+            id: id.clone(),
+            network: net,
+            label: id.clone(),
+            state,
+        });
+        app.convs.push(Conversation::new(
+            format!("{id}:x").parse().unwrap(),
+            net,
+            ConvKind::Dm,
+            format!("{id} chat"),
+        ));
+    }
+    app.cfg.icons = crate::config::Icons::Text;
+    let s = render(&mut app, 120, 40);
+    for net in ["whatsapp", "telegram", "slack"] {
+        assert!(s.contains(&format!("{net} chat")), "{net}:\n{s}");
+    }
+    let colours: std::collections::HashSet<_> = [
+        Network::Signal,
+        Network::Imessage,
+        Network::Whatsapp,
+        Network::Telegram,
+        Network::Slack,
+    ]
+    .into_iter()
+    .map(|n| format!("{:?}", ui::network_color(n)))
+    .collect();
+    assert_eq!(colours.len(), 5, "one colour per network");
+}
+
+#[test]
+fn a_tall_draft_scrolls_to_keep_the_cursor_visible() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, &"line\n".repeat(30));
+    let bottom = render(&mut app, 80, 24);
+    handle_key(&mut app, key(KeyCode::Home));
+    let top = render(&mut app, 80, 24);
+    assert_ne!(bottom, top, "the composer follows its cursor to the top");
+}
+
+#[test]
+fn the_composer_cursor_inside_a_wrapped_word_sits_on_its_row() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    // 80 columns, 77 for the text after the prompt and the padding: the long word wraps as a whole onto the second row.
+    let wide = "日".repeat(3);
+    compose::insert(
+        &mut app,
+        &format!("{} {wide}bbbbbbbbbbbbbbbbbbbb", "a".repeat(70)),
+    );
+    let cursor_at = |app: &mut App, byte: usize| {
+        app.composer.cursor = byte;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| ui::draw(f, app)).unwrap();
+        terminal.get_cursor_position().unwrap()
+    };
+    let len = app.composer.text.len();
+    let end = cursor_at(&mut app, len);
+    assert_eq!(end.x, 2 + 6 + 20);
+    let start_of_word = 71;
+    let on_wide = cursor_at(&mut app, start_of_word + "日".len());
+    assert_eq!(
+        (on_wide.x, on_wide.y),
+        (2 + 2, end.y),
+        "on the second wide one"
+    );
+    let inside = cursor_at(&mut app, start_of_word + wide.len() + 3);
+    assert_eq!((inside.x, inside.y), (2 + 6 + 3, end.y));
+    let before_space = cursor_at(&mut app, 70);
+    assert_eq!((before_space.x, before_space.y), (2 + 70, end.y - 1));
+}
+
+#[test]
+fn search_results_from_unlisted_chats_and_tiny_areas_render() {
+    let (_dir, mut app) = fixture();
+    app.search = Some(Search {
+        query: "x".into(),
+        results: vec![fixtures::message("z", "signal:zed", 0, false, "lost")],
+        sel: 0,
+        editing: false,
+        asked: None,
+        scope: SearchScope::All,
+    });
+    app.focus = Focus::Search;
+    assert!(render(&mut app, 100, 30).contains("? "));
+    for (w, h) in [(12, 5), (100, 4), (9, 30)] {
+        let _ = render(&mut app, w, h);
+    }
+}
+
+#[test]
+fn timestamps_show_time_today_weekday_this_year_and_full_dates_before() {
+    use crate::tui::format::fmt_when;
+    let utc = time::UtcOffset::UTC;
+    assert_eq!(fmt_when(i64::MAX, utc), "", "out of range");
+    assert_eq!(fmt_when(946_684_800_000, utc), "1 Jan 2000 00:00");
+    let now = now_ms();
+    assert_eq!(fmt_when(now, utc).len(), 5, "HH:MM today");
+    let today = time::OffsetDateTime::now_utc().date();
+    let yesterday = now - 86_400_000;
+    if today.ordinal() > 1 {
+        let s = fmt_when(yesterday, utc);
+        assert!(!s.contains(&today.year().to_string()), "no year: {s}");
+        assert!(s.len() > 5, "weekday and date: {s}");
+    }
+}
+
+/// The style of the first cell of `needle` in the chat list (the left 40 columns).
+fn list_style(app: &mut App, needle: &str) -> ratatui::style::Style {
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| ui::draw(f, app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    let first = needle.chars().next().unwrap().to_string();
+    (0..buf.area.height)
+        .flat_map(|y| (0..40).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            let text: String = (x..x + needle.chars().count() as u16)
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            buf[(x, y)].symbol() == first && text == needle
+        })
+        .map_or_else(|| panic!("no {needle:?} in the list"), |at| buf[at].style())
+}
+
+#[test]
+fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
+    use ratatui::style::{Color, Modifier};
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.update_convs(|convs| {
+        convs[0].pinned = true;
+        convs[0].unlisted = true;
+    });
+    let s = render(&mut app, 100, 30);
+    assert!(
+        s.contains("Alice Example \u{F0403} \u{F0164}"),
+        "the mark follows the pin:\n{s}"
+    );
+    assert!(
+        s.contains("Alice Example  ·  not on Signal any more"),
+        "{s}"
+    );
+    insta::assert_snapshot!(s);
+    // The selected row of an unfocused list is dark gray already: the title is faint there.
+    assert_eq!(
+        app.selected_conv().map(|c| c.title.as_str()),
+        Some("Alice Example")
+    );
+    let style = list_style(&mut app, "Alice Example");
+    assert!(style.add_modifier.contains(Modifier::DIM), "{style:?}");
+    app.sidebar_sel = 1;
+    assert_eq!(
+        list_style(&mut app, "Alice Example").fg,
+        Some(Color::DarkGray)
+    );
+    assert_ne!(
+        list_style(&mut app, "Family").fg,
+        Some(Color::DarkGray),
+        "a listed chat stays"
+    );
+    app.cfg.icons = crate::config::Icons::Text;
+    let s = render(&mut app, 100, 30);
+    assert!(s.contains("Alice… (pinned) (gone)"), "{s}");
+}

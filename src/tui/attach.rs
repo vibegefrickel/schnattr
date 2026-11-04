@@ -1,0 +1,282 @@
+//! Attaching files: an external picker (yazi by default) that gets the terminal for a moment,
+//! and Tab completion for typed paths when there is none.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+
+use super::{App, actions, compose};
+use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
+
+/// Completion candidates listed in the status line before "+N more".
+const LISTED: usize = 6;
+
+/// The picker command for `config`, `{out}` / `{dir}` still unfilled; `auto` is yazi when
+/// `find` locates it.
+pub fn picker_command(
+    config: &AttachPicker,
+    find: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<Vec<String>> {
+    match config {
+        AttachPicker::None => None,
+        AttachPicker::Auto => find("yazi").map(|yazi| {
+            vec![
+                yazi.display().to_string(),
+                "--chooser-file={out}".to_owned(),
+                "{dir}".to_owned(),
+            ]
+        }),
+        AttachPicker::Command(command) => {
+            Some(command.split_whitespace().map(str::to_owned).collect())
+        }
+    }
+}
+
+/// `command` with the chooser file and the start directory filled in.
+pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
+    command
+        .iter()
+        .map(|arg| {
+            arg.replace("{out}", &out.to_string_lossy())
+                .replace("{dir}", &dir.to_string_lossy())
+        })
+        .collect()
+}
+
+/// The paths a picker wrote, one per line, in the order they were picked.
+pub fn chosen(contents: &str) -> Vec<PathBuf> {
+    contents
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// After `a`: `pick` runs the filled picker command with the terminal, then what it chose is
+/// sent. The screen is redrawn in full afterwards, the picker drew over it.
+pub fn run_pending<B>(
+    app: &mut App,
+    terminal: &mut ratatui::Terminal<B>,
+    pick: &mut impl FnMut(&[String]) -> Result<()>,
+) -> Result<()>
+where
+    B: ratatui::backend::Backend,
+    B::Error: Send + Sync + 'static,
+{
+    let (Some(conv), Some(command)) = (
+        app.composer.pending_picker.take(),
+        app.composer.picker.clone(),
+    ) else {
+        return Ok(());
+    };
+    let out = app
+        .paths
+        .cache_dir
+        .join(format!("attach-{}.txt", std::process::id()));
+    let _ = std::fs::create_dir_all(&app.paths.cache_dir);
+    let _ = std::fs::remove_file(&out);
+    let dir = app
+        .composer
+        .last_attach_dir
+        .clone()
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let picked = pick(&fill(&command, &out, &dir));
+    terminal.clear()?;
+    match picked {
+        Ok(()) => {
+            let files = std::fs::read_to_string(&out)
+                .map(|s| chosen(&s))
+                .unwrap_or_default();
+            let _ = std::fs::remove_file(&out);
+            send_files(app, &conv, files);
+        }
+        Err(e) => {
+            app.status
+                .alert(format!("File picker failed: {e:#}. Type the path instead."));
+            actions::start_typed_attach(app);
+        }
+    }
+    Ok(())
+}
+
+/// Every picked file as its own attachment, in order; missing ones are named and skipped.
+pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
+    if files.is_empty() {
+        app.status.notice("Nothing attached");
+        return;
+    }
+    let (found, missing): (Vec<PathBuf>, Vec<PathBuf>) =
+        files.into_iter().partition(|f| f.is_file());
+    if let Some(last) = found.last() {
+        app.composer.last_attach_dir = last.parent().map(Path::to_path_buf);
+    }
+    // Every file of the batch answers the message the composer was replying to.
+    let reply_to = app.composer.reply_to.take();
+    for path in &found {
+        actions::send_file(app, conv.clone(), path.clone(), reply_to.clone());
+    }
+
+    match (found.len(), missing.first()) {
+        (_, Some(gone)) => app.status.alert(format!(
+            "not a file, skipped: {}{}",
+            gone.display(),
+            if missing.len() > 1 {
+                format!(" (+{} more)", missing.len() - 1)
+            } else {
+                String::new()
+            }
+        )),
+        (1, None) => app.status.notice("Sending…"),
+        (n, None) => app.status.notice(format!("Sending {n} files…")),
+    }
+}
+
+/// Where Tab completion stands: the matches of the last Tab and which one is shown.
+#[derive(Debug, Default)]
+pub struct Completion {
+    matches: Vec<String>,
+    at: Option<usize>,
+    /// The composer text this completion produced; any other edit starts a new one.
+    shown: String,
+}
+
+/// The directory part as typed (through the last `/`) and the name prefix after it.
+pub fn split(input: &str) -> (&str, &str) {
+    // `/` is ASCII, so the byte after it is always a character boundary.
+    input
+        .rfind('/')
+        .map_or(("", input), |i| input.split_at(i + 1))
+}
+
+/// The completed inputs for `input` from its directory's `(name, is_dir)` entries: hidden
+/// entries only when the prefix starts with a dot, directories with a trailing `/`.
+pub fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String> {
+    let (dir, prefix) = split(input);
+    let mut out: Vec<String> = entries
+        .iter()
+        .filter(|(name, _)| {
+            name.starts_with(prefix) && (prefix.starts_with('.') || !name.starts_with('.'))
+        })
+        .map(|(name, is_dir)| format!("{dir}{name}{}", if *is_dir { "/" } else { "" }))
+        .collect();
+    out.sort();
+    out
+}
+
+/// The longest prefix every match shares, on character boundaries.
+pub fn common_prefix(matches: &[String]) -> String {
+    let Some((first, rest)) = matches.split_first() else {
+        return String::new();
+    };
+    let mut prefix: Vec<char> = first.chars().collect();
+    for other in rest {
+        let shared = prefix
+            .iter()
+            .zip(other.chars())
+            .take_while(|(a, b)| **a == *b)
+            .count();
+        prefix.truncate(shared);
+    }
+    prefix.into_iter().collect()
+}
+
+/// `input`'s directory listing (`~` expanded, relative to the working directory); an
+/// unreadable directory lists nothing.
+fn entries(input: &str) -> Vec<(String, bool)> {
+    let (dir, _) = split(input);
+    let dir = if dir.is_empty() {
+        PathBuf::from(".")
+    } else {
+        let Ok(dir) = expand_tilde(dir) else {
+            return Vec::new();
+        };
+        dir
+    };
+    std::fs::read_dir(dir)
+        .map(|read| {
+            read.flatten()
+                .map(|e| {
+                    let is_dir = e.path().is_dir();
+                    (e.file_name().to_string_lossy().into_owned(), is_dir)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Tab (`back` = shift+Tab) in the typed-path field: complete to the longest shared prefix,
+/// then cycle through the matches; the candidates show in the status line.
+pub fn complete(app: &mut App, back: bool) {
+    if let Some(c) = &mut app.composer.completion
+        && c.shown == app.composer.text
+        && c.matches.len() > 1
+    {
+        let n = c.matches.len();
+        let next = match (c.at, back) {
+            (None, false) => 0,
+            (None, true) => n - 1,
+            (Some(i), false) => (i + 1) % n,
+            (Some(i), true) => (i + n - 1) % n,
+        };
+        c.at = Some(next);
+        c.shown = c.matches[next].clone();
+        let text = c.shown.clone();
+        set_input(app, &text);
+        return;
+    }
+    if app.composer.text == "~" {
+        set_input(app, "~/");
+        return;
+    }
+    let matches = completions(&app.composer.text, &entries(&app.composer.text));
+    match matches.len() {
+        0 => {
+            app.composer.completion = None;
+            app.status.notice("No matching file");
+        }
+        1 => {
+            app.composer.completion = None;
+            set_input(app, &matches[0]);
+        }
+        _ => {
+            let common = common_prefix(&matches);
+            if common.len() > app.composer.text.len() {
+                set_input(app, &common);
+            }
+            app.status.notice(listing(&matches));
+            app.composer.completion = Some(Completion {
+                matches,
+                at: None,
+                shown: app.composer.text.clone(),
+            });
+        }
+    }
+}
+
+/// "a.png  b.png  docs/  +3 more": the names of the first matches.
+fn listing(matches: &[String]) -> String {
+    let names: Vec<&str> = matches
+        .iter()
+        .take(LISTED)
+        .map(|m| {
+            let trimmed = m.trim_end_matches('/');
+            let start = trimmed.rfind('/').map_or(0, |i| i + 1);
+            m.split_at(start).1
+        })
+        .collect();
+    let more = matches.len().saturating_sub(LISTED);
+    let names = names.join("  ");
+    if more > 0 {
+        format!("{names}  +{more} more")
+    } else {
+        names
+    }
+}
+
+/// Replace the composer text, cursor at the end.
+fn set_input(app: &mut App, text: &str) {
+    text.clone_into(&mut app.composer.text);
+    compose::end(app);
+}

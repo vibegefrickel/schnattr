@@ -1,0 +1,528 @@
+//! Merging: a chat re-keyed by the network joins its new key, and a re-emitted message joins
+//! its stored row.
+
+use std::path::Path;
+
+use anyhow::Result;
+
+use super::Daemon;
+use crate::{
+    adapters::common,
+    ipc::Push,
+    model::{Attachment, ConvId, Delivery, ME, Message, MsgKind, Network, Reaction, redact},
+};
+
+impl Daemon {
+    /// A chat re-keyed by the network joins its new key: clients get the merged row, then
+    /// follow `from` to it. Only within the account, and nothing but its delete marker when the
+    /// old chat is not stored; merged into a deleted chat with nothing newer, the old one is
+    /// forgotten too. A retry after a busy store finds nothing to merge, so `merges_due` keeps
+    /// the stored merge until its follow-up ran.
+    pub(super) async fn on_merge(&self, account: &str, from: ConvId, into: ConvId) -> Result<()> {
+        if !same_account(account, &from, &into) {
+            return Ok(());
+        }
+        let merged = self
+            .store
+            .merge_conversation(&from, &into, merge_message)
+            .await?;
+        let pair = (from, into);
+        let mut due = self.merges_due.lock().await;
+        if merged {
+            due.insert(pair.clone());
+        } else if !due.contains(&pair) {
+            return Ok(());
+        }
+        drop(due);
+        let (from, into) = &pair;
+        self.after_merge(account, from, into).await?;
+        self.merges_due.lock().await.remove(&pair);
+        Ok(())
+    }
+
+    /// What a stored merge owes the clients. Each step can run again after a busy store.
+    async fn after_merge(&self, account: &str, from: &ConvId, into: &ConvId) -> Result<()> {
+        self.parked.lock().await.remove(from);
+        if !self.store.conversation_exists(into).await? {
+            tracing::info!("dropped {}, merged into a deleted chat", from.redacted());
+            self.hide(from).await;
+            return Ok(());
+        }
+        tracing::info!("merged {} into {}", from.redacted(), into.redacted());
+        self.revive_parked(into).await?;
+        self.touched.lock().await.remove(from);
+        self.push_conversation(into).await?;
+        self.broadcast(
+            account,
+            Push::ConversationMerged {
+                from: from.clone(),
+                into: into.clone(),
+            },
+        );
+        Ok(())
+    }
+
+    /// A merge brought a deleted chat back: named as it was announced last, not as the old
+    /// chat was. The parked row goes only once it is stored, so a retry still finds it.
+    async fn revive_parked(&self, conv: &ConvId) -> Result<()> {
+        let parked = self.parked.lock().await.get(conv).cloned();
+        if let Some(c) = parked {
+            self.on_conversation(c).await?;
+            self.parked.lock().await.remove(conv);
+        }
+        Ok(())
+    }
+
+    /// A merge that touches a block merges nothing: a blocked `from` moves its block to `into`,
+    /// a blocked `into` takes `from` with it (forgotten, clients drop it), so nothing of a
+    /// blocked contact stays reachable under either key. Whether either was blocked. A merge
+    /// without a block also hands the delete marker of `from` to `into` here: `dispatch` holds
+    /// the deleted set from its guard to the end of `on_merge`, so only this step can write it.
+    pub(super) async fn carry_block(
+        &self,
+        account: &str,
+        from: &ConvId,
+        into: &ConvId,
+    ) -> Result<bool> {
+        if !same_account(account, from, into) {
+            return Ok(false);
+        }
+        let blocked = self.move_block(from, into).await?;
+        if !blocked {
+            self.carry_delete(from, into).await?;
+        }
+        Ok(blocked)
+    }
+
+    /// `into` takes the later delete marker of the two chats, as `Store::merge_conversation`
+    /// does in the store: a re-import under the new key stays out. `from` keeps its own. The
+    /// parked row of `from` names `into` when a newer message brings it back.
+    async fn carry_delete(&self, from: &ConvId, into: &ConvId) -> Result<()> {
+        let mut deleted = self.deleted.write().await;
+        let Some(&upto) = deleted.get(from) else {
+            return Ok(());
+        };
+        let marker = deleted.entry(into.clone()).or_insert(upto);
+        *marker = (*marker).max(upto);
+        drop(deleted);
+        if self.store.conversation_exists(into).await? {
+            return Ok(());
+        }
+        let mut parked = self.parked.lock().await;
+        if let Some(mut row) = parked.remove(from) {
+            row.id = into.clone();
+            parked.entry(into.clone()).or_insert(row);
+        }
+        Ok(())
+    }
+
+    /// The block part of [`Self::carry_block`]: whether either chat was blocked.
+    async fn move_block(&self, from: &ConvId, into: &ConvId) -> Result<bool> {
+        let (from_blocked, into_blocked) = {
+            let blocked = self.blocked.read().await;
+            (blocked.contains(from), blocked.contains(into))
+        };
+        if from_blocked {
+            return self.block_new_key(from, into).await;
+        }
+        if !into_blocked || !self.store.conversation_exists(from).await? {
+            return Ok(into_blocked);
+        }
+        self.store.delete_conversation(from).await?;
+        tracing::info!("dropped {}, merged into a blocked chat", from.redacted());
+        self.hide(from).await;
+        Ok(true)
+    }
+
+    /// `into` is blocked (and forgotten, clients drop it) instead of merged, `from` unblocked.
+    /// A block of `from` still waiting for the network (in the set, not stored yet) moves too;
+    /// when it settles it also stores `from`, and if it fails, `take_back` frees only `from`
+    /// and `into` stays blocked without a network block. Rare, and `unblock` undoes it.
+    async fn block_new_key(&self, from: &ConvId, into: &ConvId) -> Result<bool> {
+        let mut blocked = self.blocked.write().await;
+        if !blocked.contains(from) {
+            return Ok(false);
+        }
+        self.store.move_block(from, into).await?;
+        blocked.remove(from);
+        blocked.insert(into.clone());
+        drop(blocked);
+        tracing::info!("block of {} moved to {}", from.redacted(), into.redacted());
+        self.hide(into).await;
+        Ok(true)
+    }
+}
+
+/// A merge names two chats of `account` that differ.
+fn same_account(account: &str, from: &ConvId, into: &ConvId) -> bool {
+    from != into && from.account == account && into.account == account
+}
+
+/// Re-emitted messages (edits, delivery updates) must not lose what the store already knows.
+/// A tombstone is the exception: nothing of the deleted content can survive it, but the row
+/// keeps its author. An edit only brings new text, and only from the author of the message:
+/// adapters without a store (`WhatsApp`) stamp it with the edit time, which must not move the
+/// message in the timeline.
+pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
+    if delivery_rank(&old.delivery) > delivery_rank(&m.delivery) {
+        m.delivery = old.delivery.clone();
+    }
+    if m.kind == MsgKind::Deleted {
+        // Deleting does not move a message (WhatsApp stamps the revoke time), and an already
+        // read message must not become unread by its deletion. A delete names no author we
+        // trust (Telegram names none, a group member can send one for any message): the
+        // stored author stays, so our message never turns into an unread incoming one.
+        m.ts = old.ts;
+        m.sender = old.sender;
+        m.sender_id = old.sender_id;
+        m.from_me = old.from_me;
+        m.body.clear();
+        m.attachments.clear();
+        m.reactions.clear();
+        m.poll = None;
+        return m;
+    }
+    if m.edited_at.is_some() {
+        if !same_author(&m, &old) {
+            log_refused_edit(&old);
+            return old;
+        }
+        // The same sender can come with a better name than the stored row (a placeholder).
+        let renamed = m.sender_id == old.sender_id && !m.sender.trim().is_empty();
+        return Message {
+            body: m.body,
+            edited_at: m.edited_at,
+            kind: m.kind,
+            delivery: m.delivery,
+            sender: if renamed { m.sender } else { old.sender },
+            ..old
+        };
+    }
+    if old.edited_at.is_some() {
+        // The original of an edited message comes again (a re-import that lists the edit
+        // first, presage hands the history out newest first): the stored text is the newer one.
+        m.body = old.body;
+        m.edited_at = old.edited_at;
+        m.kind = old.kind;
+    }
+    if m.reactions.is_empty() {
+        m.reactions = old.reactions;
+    }
+    // A re-import of a poll brings its options, never its votes: the stored votes and the
+    // close stay.
+    if let (Some(poll), Some(stored)) = (m.poll.as_mut(), old.poll) {
+        poll.votes = stored.votes;
+        poll.closed = stored.closed;
+    }
+    keep_measurements(&mut m.attachments, &old.attachments);
+    if m.attachments.iter().all(|a| a.local_path.is_none())
+        && old.attachments.iter().any(|a| a.local_path.is_some())
+    {
+        m.attachments = keep_downloads(m.attachments, old.attachments);
+    }
+    m
+}
+
+/// A re-import that does not know the duration or the size of an attachment keeps the stored
+/// one: a Signal pointer has no duration, so our own voice note keeps the length of its echo.
+fn keep_measurements(new: &mut [Attachment], stored: &[Attachment]) {
+    for (attachment, old) in new.iter_mut().zip(stored) {
+        attachment.duration_ms = attachment.duration_ms.or(old.duration_ms);
+        attachment.width = attachment.width.or(old.width);
+        attachment.height = attachment.height.or(old.height);
+    }
+}
+
+/// The stored attachments keep their downloaded files, except where the adapter demoted one:
+/// the new attachment points at the stored path as its `remote_ref` and no longer at a file.
+fn keep_downloads(new: Vec<Attachment>, stored: Vec<Attachment>) -> Vec<Attachment> {
+    let mut new = new.into_iter();
+    stored
+        .into_iter()
+        .map(|old| match new.next() {
+            Some(a) if is_demoted(&a, &old) => a,
+            _ => old,
+        })
+        .collect()
+}
+
+/// Whether `new` is the stored file of `old`, given back to the adapter as a remote handle.
+fn is_demoted(new: &Attachment, old: &Attachment) -> bool {
+    new.local_path.is_none()
+        && new
+            .remote_ref
+            .as_deref()
+            .zip(old.local_path.as_deref())
+            .is_some_and(|(remote, path)| Path::new(remote) == path)
+}
+
+/// Whether `edit` comes from the author of `old`. Our own edits carry `ME`, or an empty id
+/// where Telegram rebuilds them from memory.
+fn same_author(edit: &Message, old: &Message) -> bool {
+    edit.from_me == old.from_me && (edit.from_me || edit.sender_id == old.sender_id)
+}
+
+/// A refused edit, redacted. `WhatsApp` logs it at `info`: its group senders go through a LID
+/// map that the run learns over time, so a real edit can come under the other id of its author.
+fn log_refused_edit(old: &Message) {
+    let network_id = common::network_id(&old.id).unwrap_or_default();
+    let what = format!("{} {}", old.conv.redacted(), redact(network_id));
+    if old.conv.account == Network::Whatsapp.name() {
+        tracing::info!("refused an edit of {what} from another sender id");
+    } else {
+        tracing::debug!("refused an edit of {what} from another sender");
+    }
+}
+
+/// Replace a message's reactions with the network's complete list; with `keep_own` our stored
+/// one stays unless the list names ours, and the emoji's "+N more" stand-in (whose count
+/// includes us) is lowered by one. Whether anything changed.
+pub(super) fn replace_reactions(
+    m: &mut Message,
+    mut reactions: Vec<Reaction>,
+    keep_own: bool,
+) -> bool {
+    if keep_own && !reactions.iter().any(|r| r.sender_id == ME) {
+        for own in m.reactions.iter().filter(|r| r.sender_id == ME) {
+            common::lower_unlisted(&mut reactions, &own.emoji);
+            reactions.push(own.clone());
+        }
+    }
+    if m.reactions == reactions {
+        return false;
+    }
+    m.reactions = reactions;
+    true
+}
+
+/// Delivery only moves forward. `Failed` outranks `Pending` alone: a later real receipt (or a
+/// retry) must be able to replace it.
+pub(super) fn delivery_rank(d: &Delivery) -> u8 {
+    match d {
+        Delivery::Pending => 0,
+        Delivery::Sent | Delivery::Failed(_) => 1,
+        Delivery::Delivered => 2,
+        Delivery::Read => 3,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Author;
+
+    #[test]
+    fn delivery_never_regresses_but_failed_can_be_replaced() {
+        let failed = Delivery::Failed("x".into());
+        assert!(delivery_rank(&Delivery::Read) > delivery_rank(&Delivery::Delivered));
+        assert!(delivery_rank(&Delivery::Delivered) > delivery_rank(&failed));
+        assert!(delivery_rank(&failed) > delivery_rank(&Delivery::Pending));
+        assert!(delivery_rank(&failed) <= delivery_rank(&Delivery::Sent));
+    }
+
+    #[test]
+    fn a_tombstone_replaces_body_attachments_and_reactions() {
+        let conv: ConvId = "signal:+49".parse().unwrap();
+        let mut old = Message::own(
+            conv.clone(),
+            "signal:+49:1".into(),
+            5,
+            "photo".into(),
+            None,
+            vec![Attachment {
+                local_path: Some("/tmp/x.jpg".into()),
+                ..Attachment::new("signal:+49:1:a0".into(), "image/jpeg")
+            }],
+        );
+        old.delivery = Delivery::Read;
+        old.reactions.push(Reaction {
+            emoji: "👍".into(),
+            sender: "Alice".into(),
+            sender_id: "alice-uuid".into(),
+            ts: 6,
+        });
+        let tomb = Message::tombstone("signal:+49:1".into(), conv, 5, Author::Me);
+        let merged = merge_message(tomb, old);
+        assert_eq!(merged.kind, MsgKind::Deleted);
+        assert!(merged.body.is_empty());
+        assert!(merged.attachments.is_empty());
+        assert!(merged.reactions.is_empty());
+        assert_eq!(
+            merged.delivery,
+            Delivery::Read,
+            "delivery still never regresses"
+        );
+    }
+
+    #[test]
+    fn the_original_of_an_edited_message_keeps_the_edit() {
+        let conv: ConvId = "signal:+49".parse().unwrap();
+        let mut edited = Message::own(
+            conv.clone(),
+            "signal:+49:1".into(),
+            5,
+            "fixed".into(),
+            None,
+            Vec::new(),
+        );
+        edited.edited_at = Some(9);
+        let original = Message::own(
+            conv,
+            "signal:+49:1".into(),
+            5,
+            "fixd".into(),
+            None,
+            Vec::new(),
+        );
+        let merged = merge_message(original, edited);
+        assert_eq!((merged.body.as_str(), merged.edited_at), ("fixed", Some(9)));
+        assert_eq!(merged.kind, MsgKind::Text);
+    }
+
+    #[test]
+    fn a_plain_re_emit_keeps_reactions_and_downloaded_files_but_takes_new_ones() {
+        let conv: ConvId = "signal:+49".parse().unwrap();
+        let file = |local: Option<&str>| Attachment {
+            local_path: local.map(Into::into),
+            ..Attachment::new("signal:+49:1:a0".into(), "image/jpeg")
+        };
+        let mut old = Message::own(
+            conv.clone(),
+            "signal:+49:1".into(),
+            5,
+            "photo".into(),
+            None,
+            vec![file(Some("/tmp/x.jpg"))],
+        );
+        old.reactions.push(Reaction {
+            emoji: "👍".into(),
+            sender: "Alice".into(),
+            sender_id: "alice-uuid".into(),
+            ts: 6,
+        });
+        let again = Message::own(
+            conv,
+            "signal:+49:1".into(),
+            5,
+            "photo".into(),
+            None,
+            vec![file(None)],
+        );
+        let merged = merge_message(again.clone(), old.clone());
+        assert_eq!(merged.reactions.len(), 1);
+        assert!(merged.attachments[0].local_path.is_some());
+
+        let mut fresh = again;
+        fresh.reactions.push(Reaction {
+            emoji: "❤️".into(),
+            sender: "Bob".into(),
+            sender_id: "bob-uuid".into(),
+            ts: 7,
+        });
+        fresh.attachments = vec![file(Some("/tmp/y.jpg"))];
+        let merged = merge_message(fresh, old);
+        assert_eq!(
+            merged.reactions[0].emoji, "❤️",
+            "the network's reactions win"
+        );
+        assert_eq!(
+            merged.attachments[0].local_path.as_deref(),
+            Some(Path::new("/tmp/y.jpg"))
+        );
+    }
+
+    #[test]
+    fn a_complete_reaction_list_replaces_the_stored_one() {
+        let conv: ConvId = "telegram:4711".parse().unwrap();
+        let mut m = Message::own(
+            conv,
+            "telegram:4711:1".into(),
+            5,
+            "hi".into(),
+            None,
+            Vec::new(),
+        );
+        let bob = Reaction::new("👍", Author::of(false, "Bob", "7"), 6);
+        let mine = Reaction::new("❤️", Author::Me, 7);
+        assert!(replace_reactions(
+            &mut m,
+            vec![bob.clone(), mine.clone()],
+            false
+        ));
+        assert!(
+            !replace_reactions(&mut m, vec![bob, mine.clone()], false),
+            "the same list changes nothing"
+        );
+        assert!(replace_reactions(&mut m, Vec::new(), true));
+        assert_eq!(
+            m.reactions,
+            [mine],
+            "Bob took theirs back, ours stays where the list cannot tell"
+        );
+        let ours = Reaction::new("🔥", Author::Me, 8);
+        assert!(replace_reactions(&mut m, vec![ours.clone()], true));
+        assert_eq!(m.reactions, [ours], "a list naming ours replaces it");
+        assert!(replace_reactions(&mut m, Vec::new(), false));
+        assert!(m.reactions.is_empty(), "everyone took theirs back");
+    }
+
+    /// A message of ours that stores our `❤️` and a list that carries `+N more` stand-ins.
+    fn message_with_own_heart() -> Message {
+        let mut m = Message::own(
+            "telegram:4711".parse().unwrap(),
+            "telegram:4711:1".into(),
+            5,
+            "hi".into(),
+            None,
+            Vec::new(),
+        );
+        m.reactions = vec![Reaction::new("❤️", Author::Me, 7)];
+        m
+    }
+
+    fn stand_in(emoji: &str, unlisted: usize) -> Reaction {
+        common::unlisted_reactors(emoji, emoji, unlisted, 6).unwrap()
+    }
+
+    #[test]
+    fn a_kept_own_reaction_lowers_its_stand_in() {
+        let mut m = message_with_own_heart();
+        let list = vec![stand_in("❤️", 3), stand_in("👍", 2)];
+        assert!(replace_reactions(&mut m, list, true));
+        assert_eq!(
+            m.reactions,
+            [
+                stand_in("❤️", 2),
+                stand_in("👍", 2),
+                Reaction::new("❤️", Author::Me, 7)
+            ],
+            "ours leaves the heart's count, the thumbs stay"
+        );
+    }
+
+    #[test]
+    fn a_kept_own_reaction_drops_a_stand_in_at_zero() {
+        let mut m = message_with_own_heart();
+        let list = vec![stand_in("❤️", 1), stand_in("👍", 2)];
+        assert!(replace_reactions(&mut m, list, true));
+        assert_eq!(
+            m.reactions,
+            [stand_in("👍", 2), Reaction::new("❤️", Author::Me, 7)]
+        );
+    }
+
+    #[test]
+    fn stand_ins_stay_when_ours_is_named_or_not_kept() {
+        let mut m = message_with_own_heart();
+        let named = vec![stand_in("❤️", 3), Reaction::new("❤️", Author::Me, 9)];
+        assert!(replace_reactions(&mut m, named.clone(), true));
+        assert_eq!(
+            m.reactions, named,
+            "the list names us, so its count is exact"
+        );
+        let mut m = message_with_own_heart();
+        let list = vec![stand_in("❤️", 3)];
+        assert!(replace_reactions(&mut m, list.clone(), false));
+        assert_eq!(m.reactions, list, "nothing is re-added, nothing is lowered");
+    }
+}

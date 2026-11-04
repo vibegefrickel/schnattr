@@ -1,0 +1,132 @@
+//! Start-up: announce every chat, then import the whole chat.db history oldest first.
+
+use std::collections::{HashMap, HashSet};
+
+use anyhow::Result;
+use sqlx::{
+    Row,
+    sqlite::{SqlitePool, SqliteRow},
+};
+
+use super::{
+    State,
+    convert::convert,
+    ids::{conv_id, unix_ms_to_apple},
+    names::{SharedPhotos, conv_from_chat},
+    session::{ChatRow, MESSAGE_SELECT, Marker, load_chats, read_marks},
+};
+use crate::{adapter::AdapterContext, adapter::Event};
+
+/// Message rows read from chat.db per query during the import.
+const IMPORT_PAGE: i64 = 1000;
+
+/// chat.db chat rowid -> index into `chats`, so a message row finds its chat without a scan.
+pub(super) fn index_chats(chats: &[ChatRow]) -> HashMap<i64, usize> {
+    chats
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.rowid, i))
+        .collect()
+}
+
+impl State {
+    pub(super) async fn load(
+        ctx: AdapterContext,
+        pool: SqlitePool,
+        photos: SharedPhotos,
+    ) -> Result<Self> {
+        let chats = load_chats(&pool).await?;
+        let chat_by_rowid = index_chats(&chats);
+        let live_ids: HashSet<i64> = chats.iter().map(|c| c.rowid).collect();
+        for c in &chats {
+            ctx.emit(Event::Conversation(conv_from_chat(&ctx, c, &photos)))
+                .await;
+        }
+        let last_rowid = sqlx::query_scalar("SELECT COALESCE(MAX(ROWID), 0) FROM message")
+            .fetch_one(&pool)
+            .await?;
+        let last_change = unix_ms_to_apple(crate::model::now_ms());
+        Ok(Self {
+            ctx,
+            pool,
+            photos,
+            chats,
+            chat_by_rowid,
+            live_ids,
+            last_rowid,
+            last_change,
+            watched: HashMap::new(),
+            read_marks: HashMap::new(),
+            read_floor: 0, // set by the import
+            // Zero markers make the first poll run the full queries once.
+            chats_marker: Marker::default(),
+            reads_marker: Marker::default(),
+            failures: 0,
+        })
+    }
+
+    pub(super) async fn import(&mut self) -> Result<()> {
+        let mut imported = 0usize;
+        let mut after = 0i64;
+        // In pages by ROWID, so a large chat.db is never held in memory at once.
+        while let Some(page) = self.page_after(after, IMPORT_PAGE).await? {
+            for r in &page {
+                imported += self.emit_row(r).await?;
+            }
+            after = page.last().map_or(after, |r| r.get("rowid"));
+        }
+        // One read marker per chat instead of one per imported row; this also seeds the poll.
+        // The floor comes first, so the first poll does not ask for every read row again.
+        self.read_floor = self.next_read_floor().await?;
+        for (chat_id, date) in read_marks(&self.pool, 0).await? {
+            self.note_read(chat_id, date).await;
+        }
+        self.ctx
+            .emit(Event::Log(format!(
+                "imessage: imported {imported} items from {} chats",
+                self.chats.len()
+            )))
+            .await;
+        self.ctx
+            .emit(Event::ConversationsComplete {
+                ids: self.chats.iter().map(|c| conv_id(&self.ctx, c)).collect(),
+            })
+            .await;
+        Ok(())
+    }
+
+    /// The next `limit` message rows after `rowid`, or `None` past the last one.
+    pub(super) async fn page_after(
+        &self,
+        rowid: i64,
+        limit: i64,
+    ) -> Result<Option<Vec<SqliteRow>>> {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{MESSAGE_SELECT} WHERE m.ROWID > ? ORDER BY m.ROWID LIMIT ?"
+        )))
+        .bind(rowid)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok((!rows.is_empty()).then_some(rows))
+    }
+
+    /// Convert and emit one message row; rows of chats we do not list yield nothing.
+    pub(super) async fn emit_row(&self, r: &SqliteRow) -> Result<usize> {
+        let Some(chat) = self.chat_for(r) else {
+            return Ok(0);
+        };
+        let events = convert(&self.ctx, &self.pool, chat, r).await?;
+        let count = events.len();
+        for ev in events {
+            self.ctx.emit(ev).await;
+        }
+        Ok(count)
+    }
+
+    /// The chat a message row belongs to, if we list it.
+    fn chat_for(&self, r: &SqliteRow) -> Option<&ChatRow> {
+        let chat_id = r.get::<Option<i64>, _>("chat_id")?;
+        self.chat_by_rowid.get(&chat_id).map(|i| &self.chats[*i])
+    }
+}

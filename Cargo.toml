@@ -1,0 +1,185 @@
+[package]
+name = "schnattr"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+
+# Not on crates.io: releases are universal macOS binaries on Codeberg (`just release`).
+publish = false
+description = "Terminal chat client for Signal, iMessage, WhatsApp, Telegram and Slack on macOS"
+license = "AGPL-3.0-only"
+repository = "https://codeberg.org/webgefrickel/schnattr"
+homepage = "https://schnattr.webgefrickel.de"
+
+[lints.rust]
+unsafe_code = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+unused_crate_dependencies = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+meta_variable_misuse = "warn"
+macro_use_extern_crate = "warn"
+missing_abi = "warn"
+non_ascii_idents = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "warn"
+private_intra_doc_links = "allow"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+get_unwrap = "warn"
+unwrap_in_result = "warn"
+panic = "warn"
+exit = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+mem_forget = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+clone_on_ref_ptr = "warn"
+str_to_string = "warn"
+string_slice = "warn"
+string_add = "warn"
+format_push_string = "warn"
+infinite_loop = "warn"
+iter_over_hash_type = "warn"
+map_err_ignore = "warn"
+unused_result_ok = "warn"
+unneeded_field_pattern = "warn"
+verbose_file_reads = "warn"
+tests_outside_test_module = "warn"
+redundant_test_prefix = "warn"
+ref_patterns = "warn"
+pathbuf_init_then_push = "warn"
+needless_raw_strings = "warn"
+renamed_function_params = "warn"
+same_name_method = "warn"
+error_impl_error = "warn"
+mutex_atomic = "warn"
+mutex_integer = "warn"
+rc_mutex = "warn"
+use_self = "warn"
+redundant_clone = "warn"
+needless_pass_by_ref_mut = "warn"
+cognitive_complexity = "warn"
+collection_is_never_read = "warn"
+derive_partial_eq_without_eq = "warn"
+equatable_if_let = "warn"
+set_contains_or_insert = "warn"
+significant_drop_in_scrutinee = "warn"
+iter_on_single_items = "warn"
+iter_on_empty_collections = "warn"
+unused_peekable = "warn"
+unnecessary_struct_initialization = "warn"
+trait_duplication_in_bounds = "warn"
+type_repetition_in_bounds = "warn"
+useless_let_if_seq = "warn"
+nonstandard_macro_braces = "warn"
+path_buf_push_overwrite = "warn"
+string_lit_as_bytes = "warn"
+fallible_impl_from = "warn"
+read_zero_byte_vec = "warn"
+debug_assert_with_mut_call = "warn"
+
+# Pedantic lints that do not fit this codebase.
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+large_futures = "allow"
+assert_is_empty = "allow"
+
+[dependencies]
+base64 = "0.23"
+clap = { version = "4.5", features = ["derive"] }
+crossterm = "0.29"
+form_urlencoded = "1.2"
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+indexmap = "2"
+# Shared iMessage photos: Messages keeps the handle -> photo map as an NSKeyedArchiver plist.
+# Pinned: plist 1.10.1 and later pull quick-xml 0.42, a second quick-xml next to the 0.41 of
+# phonenumber (through libsignal-service).
+plist = "=1.10.0"
+interprocess = { version = "2.4", features = ["tokio"] }
+libc = "0.2"
+lru = "0.18"
+prost = "0.14"
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
+ratatui-image = { version = "11.1", default-features = false, features = ["crossterm"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "signal", "fs"] }
+toml = { version = "1", features = ["preserve_order"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+# Signal
+presage = { git = "https://github.com/whisperfish/presage", rev = "aeaedf99babebae2dbc6b86bca797807d4cd9fda" }
+presage-store-sqlite = { git = "https://github.com/whisperfish/presage", rev = "aeaedf99babebae2dbc6b86bca797807d4cd9fda" }
+futures = "0.3"
+anyhow = "1"
+qr2term = "0.3"
+mime_guess = "2"
+
+# iMessage
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
+crabstep = { version = "0.7", features = ["foundation", "std"] }
+
+# WhatsApp
+whatsapp-rust = { version = "0.7", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "signal"] }
+whatsapp-rust-sqlite-storage = { version = "0.7", default-features = false }
+
+# Telegram
+grammers-client = "0.11"
+grammers-crypto = "0.11"   # SRP for the two-step-verification password after the QR scan
+grammers-session = { version = "0.11", default-features = false, features = ["serde"] }
+jiff = { version = "0.2", default-features = false }   # grammers' dates
+postcard = { version = "1.1.3", features = ["use-std"] }
+
+# Slack
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "stream", "rustls-no-provider"] }
+reqwest-websocket = "0.6"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[dev-dependencies]
+insta = "1.49.0"
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+debug = 1
+
+# Published binaries (`just dist`): release without debug info, stripped, thin LTO. Day-to-day
+# release builds keep line tables for readable backtraces.
+[profile.dist]
+inherits = "release"
+debug = false
+strip = "symbols"
+lto = "thin"

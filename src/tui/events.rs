@@ -1,0 +1,350 @@
+//! Apply daemon pushes and background-task results to the UI state.
+
+use crate::{
+    ipc::{AccountPush, Push, Pushed},
+    model::{Account, ConnState, ConvId, Message, now_ms},
+};
+
+use super::{
+    App,
+    actions::{
+        after_reload, close_open, follow_merge, load_newer, mark_read, open_chat,
+        recording_stopped, reload_accounts, reload_conversations, reopen, restore_unsent,
+        show_pictures,
+    },
+    app::{first_unread, unread_before},
+    drafts,
+    notify::{NOTIFY_WINDOW_MS, notify, show_this_tui},
+    tasks::{Msg, Page},
+};
+
+/// The status line until the first conversation list arrives.
+pub const CONNECTING: &str = "Connecting to the daemon…";
+
+/// Applies the result of a background task.
+pub fn handle_msg(app: &mut App, msg: Msg) {
+    match msg {
+        Msg::Status(s) => app.status.notice(s),
+        Msg::Error(s) => app.status.alert(s),
+        Msg::Conversations(convs) => {
+            app.conversations_refresh_pending = false;
+            app.loading = false;
+            if app.status.text == CONNECTING {
+                app.status.text.clear();
+            }
+            for c in &convs {
+                app.forget_changed_avatar(c);
+            }
+            app.update_convs(|old| *old = convs);
+            let reopen_open = std::mem::take(&mut app.reopen_after_reload);
+            after_reload(app, reopen_open);
+        }
+        Msg::ConversationsFailed(text) => {
+            app.conversations_refresh_pending = false;
+            app.loading = false;
+            app.status.alert(text);
+        }
+        Msg::Accounts(accounts) => apply_accounts(app, accounts),
+        Msg::Sent { result: Ok(()), .. } => app.status.text = "Queued".into(),
+        Msg::Sent {
+            result: Err(e),
+            unsent,
+        } => {
+            app.status.alert(format!("Send failed: {e:#}"));
+            restore_unsent(app, unsent);
+        }
+        Msg::ImageReady { key, decode, image } => app.images.ready(key, decode, image),
+        Msg::Pictures { mime, paths } => show_pictures(app, &mime, &paths),
+        Msg::RecordingStopped(result) => recording_stopped(app, result),
+        Msg::Search {
+            generation,
+            results,
+        } => {
+            if let Some(s) = &mut app.search
+                && s.asked == Some(generation)
+            {
+                app.status.text = format!("{} results", results.len());
+                s.results = results;
+                s.sel = 0;
+                s.editing = false;
+                s.asked = None;
+            }
+        }
+        Msg::NewerFailed { generation } => {
+            if generation == app.timeline.open_generation {
+                app.timeline.loading_newer = false;
+            }
+        }
+        Msg::History {
+            conv,
+            generation,
+            page,
+            messages,
+            more,
+        } => {
+            if app.open.as_ref() != Some(&conv) || generation != app.timeline.open_generation {
+                return;
+            }
+            match page {
+                Page::Newest => show_newest_page(app, messages, more),
+                Page::Older => prepend_older_page(app, messages, more),
+                Page::Newer => append_newer_page(app, messages, more),
+                Page::Around => show_page_around(app, messages, more),
+            }
+        }
+    }
+}
+
+/// An older page goes in front, the newest end is trimmed. An empty page ends the paging even
+/// when the daemon says older rows remain: there is nothing to page on from.
+fn prepend_older_page(app: &mut App, messages: Vec<Message>, more: bool) {
+    app.timeline.loading_older = false;
+    // Live messages can arrive in between: keep only truly older rows.
+    let mut page: Vec<_> = messages
+        .into_iter()
+        .filter(|m| !app.timeline.messages.iter().any(|k| k.id == m.id))
+        .collect();
+    app.timeline.oldest_reached = page.is_empty() || !more;
+    if page.is_empty() {
+        return;
+    }
+    let n = page.len();
+    move_unread_marker(app, &page);
+    page.append(&mut app.timeline.messages);
+    app.timeline.messages = page;
+    app.timeline.cursor += n;
+    app.timeline.top_line = None;
+    app.timeline.trim_messages();
+}
+
+/// A newer page goes behind; the last one (the daemon has no newer rows) reaches the newest,
+/// so live messages are appended again.
+fn append_newer_page(app: &mut App, messages: Vec<Message>, more: bool) {
+    app.timeline.loading_newer = false;
+    let page: Vec<_> = messages
+        .into_iter()
+        .filter(|m| !app.timeline.messages.iter().any(|k| k.id == m.id))
+        .collect();
+    app.timeline.messages.extend(page);
+    app.timeline.newest_reached = !more;
+    app.timeline.trim_messages();
+    mark_read_if_watching(app);
+}
+
+/// A page shown while the terminal has focus and no search is open is read; otherwise
+/// `FocusGained` catches up, as for live messages.
+fn mark_read_if_watching(app: &App) {
+    if app.terminal_focused && app.search.is_none() {
+        mark_read(app);
+    }
+}
+
+/// The page ending at a search hit: the cursor on the hit, its newer neighbours requested
+/// right away. Nothing up to the hit any more (deleted since): the newest page instead.
+fn show_page_around(app: &mut App, messages: Vec<Message>, more: bool) {
+    let jump = app.timeline.jump_to.take();
+    if messages.is_empty() {
+        reopen(app);
+        return;
+    }
+    app.timeline.replace_page(messages, more);
+    app.timeline.unread_marker = None;
+    app.timeline.unread_beyond = 0;
+    app.timeline.cursor_to(jump.as_deref());
+    load_newer(app);
+}
+
+/// The newest page of a chat just opened: the cursor goes to the search hit being jumped to,
+/// else to the first message that was unread (marked "new"), else to the bottom.
+fn show_newest_page(app: &mut App, messages: Vec<Message>, more: bool) {
+    app.timeline.replace_page(messages, more);
+    let jump = app.timeline.jump_to.take();
+    app.timeline.unread_marker = jump
+        .is_none()
+        .then(|| first_unread(&app.timeline.messages, app.timeline.unread_at_open))
+        .flatten()
+        .map(|m| m.id.clone());
+    app.timeline.unread_beyond = if app.timeline.unread_marker.is_some() {
+        unread_before(&app.timeline.messages, app.timeline.unread_at_open)
+    } else {
+        0
+    };
+    let target = jump.or_else(|| app.timeline.unread_marker.clone());
+    app.timeline.cursor_to(target.as_deref());
+    mark_read_if_watching(app);
+}
+
+/// An older `page` goes in front while the marker is only the oldest loaded message: it moves
+/// to the first unread one, counted from this page alone (live messages that arrived since
+/// opening shift a count over the whole list).
+fn move_unread_marker(app: &mut App, page: &[Message]) {
+    if app.timeline.unread_beyond == 0 {
+        return;
+    }
+    if let Some(m) = first_unread(page, app.timeline.unread_beyond) {
+        app.timeline.unread_marker = Some(m.id.clone());
+    }
+    app.timeline.unread_beyond = unread_before(page, app.timeline.unread_beyond);
+}
+
+/// A chat is gone (blocked, deleted elsewhere), and its draft with it. When it was open, the
+/// chat now under the selection opens after the usual debounce; a search keeps the focus.
+fn on_conversation_removed(app: &mut App, conv: &ConvId) {
+    let was_open = app.open.as_ref() == Some(conv);
+    app.update_convs(|convs| convs.retain(|c| &c.id != conv));
+    drafts::forget(app, conv);
+    if was_open {
+        close_open(app);
+    }
+}
+
+pub fn handle_push(app: &mut App, pushed: Pushed) {
+    match pushed {
+        Pushed::Account(push) => handle_account_push(app, push),
+        // The daemon dropped pushes for us: fetch everything again. The open chat is fetched
+        // once the list confirms it still exists (after a logout it can be gone).
+        Pushed::Resync => {
+            app.reopen_after_reload = true;
+            reload_conversations(app);
+            reload_accounts(app);
+            app.status.text = "Resynced with the daemon".into();
+        }
+    }
+}
+
+/// The account list from the daemon replaces ours, and the status line follows each state: an
+/// error stays as an alert, a connected account loses its old alerts.
+pub fn apply_accounts(app: &mut App, accounts: Vec<Account>) {
+    for a in &accounts {
+        show_state(app, &a.id, &a.state);
+    }
+    app.accounts = accounts;
+}
+
+/// What a state of `account` changes on the status line.
+fn show_state(app: &mut App, account: &str, state: &ConnState) {
+    match state {
+        ConnState::Error(e) => app.status.alert(format!("{account}: {e}")),
+        ConnState::Connected => app.status.clear_account(account),
+        _ => {}
+    }
+}
+
+/// After a batch of pushes: one read up to the newest message of the open chat, for all
+/// messages of the batch that it showed.
+pub fn after_pushes(app: &mut App) {
+    if app
+        .read_after_pushes
+        .take()
+        .is_some_and(|c| app.open.as_ref() == Some(&c))
+    {
+        mark_read(app);
+    }
+}
+
+fn handle_account_push(app: &mut App, push: AccountPush) {
+    let AccountPush { account, push } = push;
+    match push {
+        Push::State(state) => {
+            if let Some(a) = app.accounts.iter_mut().find(|a| a.id == account) {
+                a.state = state.clone();
+            }
+            show_state(app, &account, &state);
+        }
+        Push::Conversation(c) => app.upsert_conv(c),
+        Push::Message(m) => on_message(app, &m),
+        Push::LoginRequired => {
+            app.status.alert(format!(
+                "{account}: not linked, run `schnattr login {account}`"
+            ));
+        }
+        Push::ConversationRemoved { conv } => on_conversation_removed(app, &conv),
+        Push::ConversationMerged { from, into } => {
+            if !follow_merge(app, &from, &into) {
+                on_conversation_removed(app, &from);
+            }
+        }
+        Push::MessageRemoved { conv, message_id } => {
+            if app.open.as_ref() == Some(&conv)
+                && let Some(i) = app.timeline.messages.iter().position(|m| m.id == message_id)
+            {
+                app.timeline.messages.remove(i);
+                app.timeline.line_cache.remove(&message_id);
+                if app.timeline.cursor >= app.timeline.messages.len() {
+                    app.timeline.cursor = app.timeline.last_index();
+                    app.timeline.top_line = None;
+                } else if i < app.timeline.cursor {
+                    app.timeline.cursor -= 1;
+                }
+            }
+        }
+        Push::OpenChat { conv } => {
+            if open_chat(app, &conv) && app.focus_on_open {
+                show_this_tui();
+            }
+        }
+        // Log lines stay in daemon.log.
+        Push::Log(_)
+        // Pairing is shown by `schnattr login`; the account's state change follows.
+        | Push::LoginCode { .. }
+        | Push::Linked
+        | Push::LoginFailed(_) => {}
+    }
+}
+
+/// A new or changed message: into the timeline when its chat is open, else a notification.
+fn on_message(app: &mut App, m: &Message) {
+    let is_open = app.open.as_ref() == Some(&m.conv);
+    // Unread count and ordering arrive with the daemon's Conversation push that follows
+    // every message; computing them here is a guess.
+    let conv = app.convs.iter().find(|c| c.id == m.conv);
+    let muted = conv.is_some_and(|c| c.muted);
+    if conv.is_none() {
+        reload_conversations(app);
+    }
+    let now = now_ms();
+    // A changed message was seen when it came first.
+    let changed = is_open && app.timeline.messages.iter().any(|x| x.id == m.id);
+    let in_view = is_open && app.timeline.upsert_message(m.clone());
+    // A view away from the newest messages does not show it.
+    let shown = in_view && app.timeline.newest_reached;
+    if shown && app.terminal_focused && app.search.is_none() {
+        app.read_after_pushes.clone_from(&app.open);
+    }
+    let unseen = !changed && (!shown || !app.terminal_focused);
+    // The first push decides: a row pushed again (a reaction, an edit) never notifies.
+    let first = app.notified.first(&m.id, m.ts, now);
+    if first && !app.loading && should_notify(m, now, muted, unseen) {
+        let (title, body) = notification_text(app, m);
+        notify(app, &m.conv, &title, &body);
+        #[cfg(test)]
+        app.notified.shown.push((title, body));
+    }
+}
+
+/// Only someone else's recent (last minute), unmuted message that the user has not seen yet.
+pub(super) fn should_notify(m: &Message, now: i64, muted: bool, unseen: bool) -> bool {
+    let fresh = m.ts > now - NOTIFY_WINDOW_MS;
+    !m.from_me && fresh && !muted && unseen
+}
+
+/// Title and body of the notification for `m`; the sender is named unless it is the chat.
+pub(super) fn notification_text(app: &App, m: &Message) -> (String, String) {
+    let title = app.conv_title(&m.conv);
+    let preview = if !app.cfg.notification_preview {
+        "new message".to_owned()
+    } else if m.body.is_empty() {
+        match m.attachments.first() {
+            Some(a) => a.display_name(),
+            None => "new message".to_owned(),
+        }
+    } else {
+        m.body.clone()
+    };
+    let who = if title == m.sender {
+        String::new()
+    } else {
+        format!("{}: ", m.sender)
+    };
+    (title, format!("{who}{preview}"))
+}

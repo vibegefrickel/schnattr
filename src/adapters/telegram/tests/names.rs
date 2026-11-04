@@ -1,0 +1,292 @@
+//! Peer ids, titles, names, member counts and pictures.
+
+use super::*;
+
+#[test]
+fn peer_ids_round_trip_through_remote_keys() {
+    let user = PeerId::user(123).unwrap();
+    assert_eq!(remote_of(user), "123");
+    assert_eq!(peer_of("123"), Some(user));
+    let channel = PeerId::channel(456).unwrap();
+    assert_eq!(
+        remote_of(channel),
+        "-1000000000456",
+        "Bot API form: -100 followed by the zero-padded id"
+    );
+    assert_eq!(peer_of("-1000000000456"), Some(channel));
+    assert_eq!(remote_of(PeerId::self_user()), "self");
+    let chat = PeerId::chat(789).unwrap();
+    assert_eq!(peer_of(&remote_of(chat)), Some(chat));
+    assert_eq!(peer_of("not a number"), None);
+}
+
+#[tokio::test]
+async fn a_peer_without_an_access_hash_is_looked_up_in_the_dialogs() {
+    let (st, client, _rx, _dir) = harness();
+    know_group_and_channel(&st).await;
+    // A cached peer needs no request.
+    assert!(st.known_peer(&client, "-1000000000456").await.is_ok());
+    // An unknown one asks for the dialogs first. Offline, they bring nothing, and the error
+    // names the chat, so a block or a send says which chat is unknown.
+    let err = st.known_peer(&client, "6700000001").await.unwrap_err();
+    assert!(
+        err.to_string().contains("unknown Telegram chat 6700000001"),
+        "{err:#}"
+    );
+    let err = st.known_peer(&client, "abc").await.unwrap_err();
+    assert!(
+        err.to_string().contains("not a Telegram chat id"),
+        "{err:#}"
+    );
+}
+
+#[tokio::test]
+async fn peer_refs_need_a_known_chat() {
+    let (st, _rx, _dir) = state();
+    let err = st.peer_ref("abc").await.unwrap_err();
+    assert!(
+        err.to_string().contains("not a Telegram chat id"),
+        "{err:#}"
+    );
+    let err = st.peer_ref("123").await.unwrap_err();
+    assert!(err.to_string().contains("unknown Telegram chat"), "{err:#}");
+}
+
+#[test]
+fn ids_map_self_to_our_user_id() {
+    let (st, _rx, _dir) = state();
+    assert_eq!(st.chat_of(PeerId::self_user()), ME);
+    assert_eq!(st.chat_of(PeerId::user(CHAT).unwrap()), CHAT);
+    assert_eq!(st.conv_id(CHAT).to_string(), "telegram:4711");
+    assert_eq!(st.message_id(CHAT, 5), "telegram:4711:5");
+}
+
+#[test]
+fn titles_fall_back_from_names_to_handles() {
+    let (_st, client, _rx, _dir) = harness();
+    assert_eq!(peer_title(&user(&client, named(1, "Bea"))), "Bea");
+    let mut u = raw_user(1);
+    u.username = Some("bea".into());
+    u.phone = Some("4917012345".into());
+    assert_eq!(peer_title(&user(&client, u.clone())), "@bea");
+    u.username = None;
+    assert_eq!(peer_title(&user(&client, u)), "+4917012345");
+    assert_eq!(peer_title(&user(&client, raw_user(1))), "Telegram user");
+    assert_eq!(
+        peer_title(&chat_peer(&client, raw_chat(7, "Crew", 3))),
+        "Crew"
+    );
+    assert_eq!(
+        peer_title(&chat_peer(&client, raw_chat(7, " ", 3))),
+        "(group)"
+    );
+    let mut news = raw_channel(8, "News");
+    news.broadcast = true;
+    assert_eq!(peer_title(&chat_peer(&client, news)), "News");
+}
+
+#[test]
+fn nameless_users_are_named_from_the_contacts() {
+    let (st, client, _rx, _dir) = harness();
+    st.ctx.contacts.insert("+4917012345", "Anna");
+    let mut u = raw_user(1);
+    u.phone = Some("4917012345".into());
+    assert_eq!(st.user_name(&user(&client, u)), "Anna");
+    let mut u = named(1, "Bea");
+    u.phone = Some("4917012345".into());
+    assert_eq!(st.user_name(&user(&client, u)), "Bea", "Telegram names win");
+}
+
+#[test]
+fn conversations_carry_kind_rights_counts_and_avatars() {
+    let (st, client, _rx, _dir) = harness();
+    let dm = st.conversation(&user(&client, named(CHAT, "Bea")), Some(true));
+    assert_eq!(
+        (dm.kind, dm.network_muted, dm.can_send),
+        (ConvKind::Dm, Some(true), true)
+    );
+    assert_eq!((dm.participants_count, dm.avatar), (None, None));
+    assert_eq!(
+        st.title_of(CHAT),
+        "Bea",
+        "the title is cached for senders grammers cannot resolve"
+    );
+    assert_eq!(st.title_of(1), "", "unknown chats have no title yet");
+
+    let group = st.conversation(&chat_peer(&client, raw_chat(7, "Crew", 3)), None);
+    assert_eq!(
+        (group.kind, group.participants_count),
+        (ConvKind::Group, Some(3))
+    );
+    assert_eq!(group.id.remote, "-7");
+    let gone = chat_peer(&client, tl::types::ChatEmpty { id: 8 });
+    assert_eq!(st.conversation(&gone, None).participants_count, None);
+
+    let mut news = raw_channel(456, "News");
+    news.broadcast = true;
+    news.participants_count = Some(-1);
+    let conv = st.conversation(&chat_peer(&client, news.clone()), None);
+    assert!(
+        !conv.can_send,
+        "broadcast channels take posts from admins only"
+    );
+    assert_eq!(conv.participants_count, Some(0));
+    news.creator = true;
+    assert!(st.conversation(&chat_peer(&client, news), None).can_send);
+
+    let mut mega = raw_channel(456, "Big");
+    mega.megagroup = true;
+    mega.photo = chat_photo(99);
+    st.counts.lock().unwrap().insert(CHANNEL, 1200);
+    let peer = chat_peer(&client, mega);
+    let path = st.avatar_path(&peer).unwrap();
+    assert_eq!(
+        path,
+        st.ctx.media_dir.join(format!("avatars/{CHANNEL}-99.jpg"))
+    );
+    let conv = st.conversation(&peer, None);
+    assert_eq!(
+        conv.participants_count,
+        Some(1200),
+        "fetched counts fill the gap"
+    );
+    assert_eq!(conv.avatar, None, "not downloaded yet");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"jpg").unwrap();
+    assert_eq!(st.conversation(&peer, None).avatar, Some(path));
+}
+
+#[tokio::test]
+async fn avatars_and_counts_degrade_quietly_without_telegram() {
+    let (st, client, _rx, _dir) = harness();
+    let peer_ref = PeerRef {
+        id: PeerId::user(CHAT).unwrap(),
+        auth: PeerAuth::from_hash(1),
+    };
+    let bea = user(&client, named(CHAT, "Bea"));
+    assert_eq!(
+        st.fetch_avatar(&client, &bea, &peer_ref).await,
+        None,
+        "no picture"
+    );
+    assert_eq!(
+        st.fetch_count(&client, &bea, &peer_ref).await,
+        None,
+        "users have no count"
+    );
+
+    let mut u = named(CHAT, "Bea");
+    u.photo = Some(
+        tl::types::UserProfilePhoto {
+            has_video: false,
+            personal: false,
+            photo_id: 3,
+            stripped_thumb: None,
+            dc_id: 2,
+        }
+        .into(),
+    );
+    let bea = user(&client, u);
+    assert_eq!(
+        st.fetch_avatar(&client, &bea, &peer_ref).await,
+        None,
+        "download failed"
+    );
+    let path = st.avatar_path(&bea).unwrap();
+    assert!(!path.exists(), "no half-written picture stays behind");
+    let left = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+    assert_eq!(left, 0, "no temporary file stays behind");
+    std::fs::write(&path, b"jpg").unwrap();
+    assert_eq!(
+        st.fetch_avatar(&client, &bea, &peer_ref).await,
+        Some(path),
+        "cached"
+    );
+
+    let mut mega = raw_channel(456, "Big");
+    mega.megagroup = true;
+    let mega = chat_peer(&client, mega);
+    assert_eq!(st.fetch_count(&client, &mega, &peer_ref).await, None);
+    let mut news = raw_channel(456, "News");
+    news.broadcast = true;
+    let news = chat_peer(&client, news);
+    assert_eq!(st.fetch_count(&client, &news, &peer_ref).await, None);
+    assert!(st.counts.lock().unwrap().is_empty());
+}
+
+fn chat_full(full_chat: tl::enums::ChatFull) -> tl::enums::messages::ChatFull {
+    tl::types::messages::ChatFull {
+        full_chat,
+        chats: Vec::new(),
+        users: Vec::new(),
+    }
+    .into()
+}
+
+#[test]
+fn member_counts_come_from_full_chats() {
+    let mut channel: tl::types::ChannelFull = decode(|b| {
+        0u32.serialize(b);
+        0u32.serialize(b);
+        456i64.serialize(b);
+        String::new().serialize(b);
+        for read_marker_or_unread in [0i32, 0, 0] {
+            read_marker_or_unread.serialize(b);
+        }
+        tl::enums::Photo::Empty(tl::types::PhotoEmpty { id: 0 }).serialize(b);
+        notify(None).serialize(b);
+        Vec::<tl::enums::BotInfo>::new().serialize(b);
+        0i32.serialize(b);
+    });
+    assert_eq!(full_count(chat_full(channel.clone().into())), None);
+    channel.participants_count = Some(42);
+    assert_eq!(full_count(chat_full(channel.into())), Some(42));
+
+    let small = |participants: tl::enums::ChatParticipants| -> tl::types::ChatFull {
+        decode(|b| {
+            0u32.serialize(b);
+            7i64.serialize(b);
+            String::new().serialize(b);
+            participants.serialize(b);
+            notify(None).serialize(b);
+        })
+    };
+    let members = (1..=3)
+        .map(|user_id| {
+            tl::types::ChatParticipantCreator {
+                user_id,
+                rank: None,
+            }
+            .into()
+        })
+        .collect();
+    let listed = small(
+        tl::types::ChatParticipants {
+            chat_id: 7,
+            participants: members,
+            version: 1,
+        }
+        .into(),
+    );
+    assert_eq!(full_count(chat_full(listed.into())), Some(3));
+    let hidden = small(
+        tl::types::ChatParticipantsForbidden {
+            chat_id: 7,
+            self_participant: None,
+        }
+        .into(),
+    );
+    assert_eq!(full_count(chat_full(hidden.into())), None);
+}
+
+#[tokio::test]
+async fn saved_messages_and_known_peers_resolve() {
+    let (st, client, _rx, _dir) = harness();
+    let mut me = raw_user(ME);
+    me.is_self = true;
+    assert!(is_saved_messages(&user(&client, me)));
+    assert!(!is_saved_messages(&user(&client, named(CHAT, "Bea"))));
+    know(&st, CHAT).await;
+    let peer = st.peer_ref("4711").await.unwrap();
+    assert_eq!(peer.id, PeerId::user(CHAT).unwrap());
+}

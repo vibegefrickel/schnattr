@@ -1,0 +1,326 @@
+//! An adapter's run and its command loop: [`Commands`] says what to do with each command,
+//! [`run_commands`] owns the loop, the shutdown and the replies.
+
+use std::{path::PathBuf, time::Duration};
+
+use anyhow::{Result, anyhow};
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::{Instant, Interval, MissedTickBehavior},
+};
+
+use crate::{
+    adapter::{
+        Adapter, AdapterContext, BlockMessages, Command, Event, MarkRead, React, SendFile,
+        SendText, Vote, permanent,
+    },
+    model::{Attachment, ConnState, ConvId, Message},
+};
+
+/// Run an adapter's main future on the shared runtime and report when it stops. Adapters that
+/// need their own thread (Signal) call [`report_stopped`] themselves.
+fn spawn_adapter(
+    ctx: AdapterContext,
+    fut: impl Future<Output = Result<()>> + Send + 'static,
+) -> oneshot::Receiver<Result<()>> {
+    let (tx, rx) = oneshot::channel();
+    tokio::spawn(async move {
+        let res = fut.await;
+        report_stopped(&ctx, &res).await;
+        let _ = tx.send(res);
+    });
+    rx
+}
+
+/// Log and announce an adapter that ended with an error; the daemon restarts it.
+pub async fn report_stopped(ctx: &AdapterContext, res: &Result<()>) {
+    if let Err(e) = res {
+        tracing::error!("{} adapter stopped: {e:#}", ctx.network.name());
+        ctx.emit(Event::State(ConnState::Error(format!("{e:#}"))))
+            .await;
+    }
+}
+
+/// An adapter's whole run: what [`spawn_adapter`] starts on the shared runtime for every
+/// adapter but Signal, which needs its own thread.
+pub trait Run: Send + 'static {
+    fn run(
+        self,
+        ctx: AdapterContext,
+        cmds: mpsc::Receiver<Command>,
+    ) -> impl Future<Output = Result<()>> + Send;
+}
+
+impl<T: Run> Adapter for T {
+    fn start(
+        self: Box<Self>,
+        ctx: AdapterContext,
+        cmds: mpsc::Receiver<Command>,
+    ) -> oneshot::Receiver<Result<()>> {
+        spawn_adapter(ctx.clone(), self.run(ctx, cmds))
+    }
+}
+
+/// What an adapter does with each command; [`run_commands`] owns the loop, the shutdown and
+/// the replies.
+pub trait Commands {
+    /// The interval of `tick`, read once when `run_commands` starts. The ticks keep it while
+    /// commands arrive; `None` means the adapter has nothing periodic.
+    fn tick_every(&self) -> Option<Duration> {
+        None
+    }
+
+    /// One periodic step; an `Err` stops the adapter so the daemon restarts it.
+    async fn tick(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn send_text(&mut self, text: SendText) -> Result<()>;
+
+    /// A [`Reply`]: an upload can finish on a task of its own.
+    async fn send_file(&mut self, file: SendFile) -> Reply<()>;
+
+    /// A [`Reply`]: a download can finish on a task of its own.
+    async fn download(&mut self, _attachment: Attachment) -> Reply<PathBuf> {
+        Reply::Now(Err(anyhow!("downloads are not supported on this network")))
+    }
+
+    /// `receipts` became read; the senders hear about it only with `notify_senders`, our own
+    /// other devices always. Networks without read state have nothing to send: `Ok` at once.
+    async fn mark_read(&mut self, _read: MarkRead) -> Result<()> {
+        Ok(())
+    }
+
+    /// Networks without reactions answer with a permanent error so the TUI says so at once.
+    async fn react(&mut self, _reaction: React) -> Result<()> {
+        Err(permanent(anyhow!(
+            "reactions are not supported on this network"
+        )))
+    }
+
+    /// Networks without polls answer with a permanent error so the TUI says so at once.
+    async fn vote(&mut self, _vote: Vote) -> Result<()> {
+        Err(permanent(anyhow!(CANNOT_VOTE)))
+    }
+
+    async fn edit(&mut self, _conv: ConvId, _message_id: String, _body: String) -> Result<()> {
+        Err(permanent(anyhow!(
+            "editing messages is not supported on this network"
+        )))
+    }
+
+    async fn delete(&mut self, _conv: ConvId, _message_id: String) -> Result<()> {
+        Err(permanent(anyhow!(
+            "deleting messages is not supported on this network"
+        )))
+    }
+
+    /// Networks that cannot block answer `false`: the daemon then hides the chat locally.
+    async fn block(&mut self, _conv: ConvId, _messages: BlockMessages) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Lifting a block, where the network had one; the default has nothing to lift.
+    async fn unblock(&mut self, _conv: ConvId) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Deleting a chat for us on the network; networks without a way answer `false`, the chat
+    /// is then gone in schnattr only.
+    async fn delete_conversation(&mut self, _conv: ConvId, _newest: Vec<Message>) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Networks without a mute of their own refuse, pointing to what silences a chat there.
+    async fn set_muted(&mut self, _conv: ConvId, _muted: bool) -> Result<()> {
+        Err(permanent(anyhow!(CANNOT_MUTE)))
+    }
+
+    /// Pairing through the daemon; other networks link in `schnattr login` itself.
+    async fn login(&mut self) -> Result<()> {
+        Err(permanent(anyhow!(
+            "this network does not pair through the daemon"
+        )))
+    }
+
+    /// Revoke our device or token on the network for `schnattr logout`; networks without a
+    /// way (or an account that is not linked) have nothing to revoke.
+    async fn logout(&mut self) -> Result<String> {
+        Ok(NOTHING_TO_REVOKE.to_owned())
+    }
+}
+
+/// A command's answer: there at once, or still coming from a task of the adapter's own, so a
+/// slow transfer does not hold up the command loop.
+pub enum Reply<T> {
+    Now(Result<T>),
+    /// A task that ends without answering leaves the command unanswered.
+    Later(oneshot::Receiver<Result<T>>),
+}
+
+impl<T: Send + 'static> Reply<T> {
+    /// The answer of `task`, run on a task of its own.
+    pub fn spawn(task: impl Future<Output = Result<T>> + Send + 'static) -> Self {
+        let (tx, rx) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = tx.send(task.await);
+        });
+        Self::Later(rx)
+    }
+
+    /// Pass the answer on to `reply`, a later one once it is there.
+    fn answer(self, reply: oneshot::Sender<Result<T>>) {
+        match self {
+            Self::Now(res) => {
+                let _ = reply.send(res);
+            }
+            Self::Later(rx) => {
+                tokio::spawn(async move {
+                    if let Ok(res) = rx.await {
+                        let _ = reply.send(res);
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl<T> Reply<T> {
+    /// The answer, waiting for a later one; panics when none comes.
+    pub async fn answered(self) -> Result<T> {
+        match self {
+            Self::Now(res) => res,
+            Self::Later(rx) => rx.await.expect("the task answers"),
+        }
+    }
+}
+
+/// The answer of a network that cannot mute, short enough for the status line: the chat
+/// list's `:delete` deletes the chat instead.
+pub const CANNOT_MUTE: &str = "This network has no mute. `:delete` deletes the chat.";
+/// What a vote answers where the network has no polls.
+pub const CANNOT_VOTE: &str = "This network has no polls.";
+
+/// The logout answer of a network (or an unlinked account) with nothing to revoke.
+const NOTHING_TO_REVOKE: &str = "nothing to revoke";
+
+/// Serve commands (and the handler's periodic tick) until `Shutdown` or a closed channel.
+pub async fn run_commands(
+    mut cmds: mpsc::Receiver<Command>,
+    handler: &mut impl Commands,
+) -> Result<()> {
+    let mut ticks = handler.tick_every().map(|every| {
+        let mut ticks = tokio::time::interval_at(Instant::now() + every, every);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        ticks
+    });
+    loop {
+        match next_command(&mut cmds, handler, ticks.as_mut()).await? {
+            Some(cmd) if gave_up(&cmd) => {
+                tracing::debug!("skipping a command the daemon gave up waiting for");
+            }
+            Some(Command::Shutdown) | None => return Ok(()),
+            Some(cmd) => dispatch(handler, cmd).await,
+        }
+    }
+}
+
+/// Run one command on `handler` and send its answer.
+async fn dispatch(handler: &mut impl Commands, cmd: Command) {
+    match cmd {
+        Command::SendText(text, reply) => {
+            let _ = reply.send(handler.send_text(text).await);
+        }
+        Command::SendFile(file, reply) => handler.send_file(file).await.answer(reply),
+        Command::Download { attachment, reply } => handler.download(attachment).await.answer(reply),
+        Command::MarkRead(read, reply) => {
+            let _ = reply.send(handler.mark_read(read).await);
+        }
+        Command::React(reaction, reply) => {
+            let _ = reply.send(handler.react(reaction).await);
+        }
+        Command::Vote(vote, reply) => {
+            let _ = reply.send(handler.vote(vote).await);
+        }
+        Command::Edit {
+            conv,
+            message_id,
+            body,
+            reply,
+        } => {
+            let _ = reply.send(handler.edit(conv, message_id, body).await);
+        }
+        Command::Delete {
+            conv,
+            message_id,
+            reply,
+        } => {
+            let _ = reply.send(handler.delete(conv, message_id).await);
+        }
+        Command::Block {
+            conv,
+            messages,
+            reply,
+        } => {
+            let _ = reply.send(handler.block(conv, *messages).await);
+        }
+        Command::Unblock { conv, reply } => {
+            let _ = reply.send(handler.unblock(conv).await);
+        }
+        Command::DeleteConversation {
+            conv,
+            newest,
+            reply,
+        } => {
+            let _ = reply.send(handler.delete_conversation(conv, newest).await);
+        }
+        Command::SetMuted { conv, muted, reply } => {
+            let _ = reply.send(handler.set_muted(conv, muted).await);
+        }
+        Command::Login { reply } => {
+            let _ = reply.send(handler.login().await);
+        }
+        Command::Logout { reply } => {
+            let _ = reply.send(handler.logout().await);
+        }
+        // `run_commands` stops before.
+        Command::Shutdown => {}
+    }
+}
+
+/// The next command, ticking the handler when `ticks` is due. See AGENTS.md, Adapters, the
+/// command loop: `select!` picks at random, so neither side holds the other back.
+async fn next_command(
+    cmds: &mut mpsc::Receiver<Command>,
+    handler: &mut impl Commands,
+    ticks: Option<&mut Interval>,
+) -> Result<Option<Command>> {
+    let Some(ticks) = ticks else {
+        return Ok(cmds.recv().await);
+    };
+    loop {
+        tokio::select! {
+            _ = ticks.tick() => handler.tick().await?,
+            cmd = cmds.recv() => return Ok(cmd),
+        }
+    }
+}
+
+/// The daemon stopped waiting for this send or action (timeout) and will queue the item again:
+/// doing it now too puts the message on the network twice.
+fn gave_up(cmd: &Command) -> bool {
+    match cmd {
+        Command::SendText(_, reply)
+        | Command::SendFile(_, reply)
+        | Command::React(_, reply)
+        | Command::Vote(_, reply)
+        | Command::Edit { reply, .. }
+        | Command::Delete { reply, .. }
+        | Command::SetMuted { reply, .. } => reply.is_closed(),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests;

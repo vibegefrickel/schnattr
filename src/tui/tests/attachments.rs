@@ -1,0 +1,606 @@
+//! Attaching (the file picker, Tab completion) and several pictures in one message.
+
+use super::*;
+
+// ---------------------------------------------------------------------------------------------
+// Attaching: the file picker and Tab completion
+
+#[test]
+fn the_picker_command_comes_from_the_config() {
+    use crate::config::AttachPicker;
+    use crate::tui::attach::{fill, picker_command};
+    let yazi = |name: &str| (name == "yazi").then(|| std::path::PathBuf::from("/opt/bin/yazi"));
+    let none = |_: &str| None;
+    assert_eq!(
+        picker_command(&AttachPicker::Auto, yazi),
+        Some(vec![
+            "/opt/bin/yazi".to_owned(),
+            "--chooser-file={out}".to_owned(),
+            "{dir}".to_owned()
+        ])
+    );
+    assert_eq!(
+        picker_command(&AttachPicker::Auto, none),
+        None,
+        "no yazi: type paths"
+    );
+    assert_eq!(picker_command(&AttachPicker::None, yazi), None);
+    let lf = picker_command(
+        &AttachPicker::Command("lf  -selection-path={out}".into()),
+        none,
+    )
+    .unwrap();
+    assert_eq!(lf, ["lf", "-selection-path={out}"]);
+    assert_eq!(
+        fill(
+            &lf,
+            std::path::Path::new("/c/out.txt"),
+            std::path::Path::new("/h")
+        ),
+        ["lf", "-selection-path=/c/out.txt"]
+    );
+    let auto = picker_command(&AttachPicker::Auto, yazi).unwrap();
+    assert_eq!(
+        fill(
+            &auto,
+            std::path::Path::new("/c/o"),
+            std::path::Path::new("/home/me")
+        ),
+        ["/opt/bin/yazi", "--chooser-file=/c/o", "/home/me"]
+    );
+}
+
+#[test]
+fn chosen_files_come_one_per_line_in_order() {
+    use crate::tui::attach::chosen;
+    assert_eq!(
+        chosen("/a/one.png\n\n  /b/two.pdf  \n"),
+        [
+            std::path::PathBuf::from("/a/one.png"),
+            std::path::PathBuf::from("/b/two.pdf")
+        ]
+    );
+    assert!(chosen("").is_empty());
+}
+
+#[test]
+fn completions_split_filter_and_share_a_prefix() {
+    use crate::tui::attach::{common_prefix, completions, split};
+    assert_eq!(split("~/Doc"), ("~/", "Doc"));
+    assert_eq!(split("notes"), ("", "notes"));
+    assert_eq!(split("/a/b/"), ("/a/b/", ""));
+    let entries = vec![
+        ("photo one.jpg".to_owned(), false),
+        ("photos".to_owned(), true),
+        (".hidden".to_owned(), false),
+        ("report.pdf".to_owned(), false),
+    ];
+    assert_eq!(
+        completions("~/ph", &entries),
+        ["~/photo one.jpg", "~/photos/"]
+    );
+    assert_eq!(
+        completions("~/", &entries).len(),
+        3,
+        "hidden files stay hidden"
+    );
+    assert_eq!(completions("~/.", &entries), ["~/.hidden"]);
+    assert!(completions("~/x", &entries).is_empty());
+    assert_eq!(
+        common_prefix(&["~/photo one.jpg".into(), "~/photos/".into()]),
+        "~/photo"
+    );
+    assert_eq!(common_prefix(&["ä1".into(), "ä2".into()]), "ä");
+    assert_eq!(common_prefix(&[]), "");
+}
+
+#[test]
+fn tab_completes_cycles_and_reports() {
+    let (dir, mut app) = fixture();
+    let root = dir.path().join("files");
+    std::fs::create_dir_all(root.join("album")).unwrap();
+    for f in ["a1.txt", "a2.txt", ".secret"] {
+        std::fs::write(root.join(f), b"x").unwrap();
+    }
+    let base = format!("{}/", root.display());
+    app.composer.mode = ComposerMode::Attach;
+    app.focus = Focus::Composer;
+    let tab = |app: &mut App| handle_key(app, key(KeyCode::Tab));
+
+    app.composer.text = format!("{base}a");
+    tab(&mut app);
+    assert_eq!(
+        app.composer.text,
+        format!("{base}a"),
+        "a1, a2, album share only 'a'"
+    );
+    assert_eq!(app.status.text, "a1.txt  a2.txt  album/");
+    tab(&mut app);
+    assert_eq!(app.composer.text, format!("{base}a1.txt"));
+    tab(&mut app);
+    assert_eq!(app.composer.text, format!("{base}a2.txt"));
+    handle_key(&mut app, key(KeyCode::BackTab));
+    assert_eq!(app.composer.text, format!("{base}a1.txt"));
+
+    // Editing starts over; a single match completes, a directory gets its slash.
+    app.composer.text = format!("{base}al");
+    tab(&mut app);
+    assert_eq!(app.composer.text, format!("{base}album/"));
+    app.composer.text = format!("{base}.s");
+    tab(&mut app);
+    assert_eq!(app.composer.text, format!("{base}.secret"));
+    app.composer.text = format!("{base}zzz");
+    tab(&mut app);
+    assert_eq!(app.composer.text, format!("{base}zzz"));
+    assert_eq!(app.status.text, "No matching file");
+    app.composer.text = "~".into();
+    tab(&mut app);
+    assert_eq!(app.composer.text, "~/");
+
+    // Outside attach mode Tab types nothing.
+    app.composer.mode = ComposerMode::Write;
+    app.composer.text = "hi".into();
+    compose::end(&mut app);
+    tab(&mut app);
+    assert_eq!(app.composer.text, "hi");
+}
+
+#[tokio::test]
+async fn the_picker_sends_every_chosen_file_in_order() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let one = dir.path().join("one.png");
+    let two = dir.path().join("two.pdf");
+    std::fs::write(&one, b"1").unwrap();
+    std::fs::write(&two, b"2").unwrap();
+    let gone = dir.path().join("gone.txt");
+    app.composer.picker = Some(vec!["fake".into(), "{out}".into(), "{dir}".into()]);
+    app.focus = Focus::Timeline;
+    press(&mut app, "a");
+    assert_eq!(app.composer.pending_picker, Some(conv("signal:alice")));
+    assert_eq!(
+        app.composer.mode,
+        ComposerMode::Write,
+        "no path field with a picker"
+    );
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let mut seen = Vec::new();
+    let chosen = format!("{}\n{}\n{}\n", one.display(), gone.display(), two.display());
+    crate::tui::attach::run_pending(&mut app, &mut terminal, &mut |args: &[String]| {
+        seen = args.to_vec();
+        std::fs::write(&args[1], &chosen)?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen[0], "fake");
+    assert!(seen[2].len() > 1, "a start directory: {seen:?}");
+    assert!(
+        !std::path::Path::new(&seen[1]).exists(),
+        "the chooser file is cleaned up"
+    );
+    fake.settle(&mut app).await;
+    let reqs = fake.requests();
+    assert!(
+        matches!(&reqs[..], [
+            Request::SendFile { path: a, caption: None, .. },
+            Request::SendFile { path: b, caption: None, .. },
+        ] if *a == one && *b == two),
+        "{reqs:?}"
+    );
+    assert!(
+        app.status.text.contains("not a file, skipped") || app.status.text == "Queued",
+        "{}",
+        app.status.text
+    );
+    assert_eq!(app.composer.last_attach_dir.as_deref(), Some(dir.path()));
+    assert_eq!(app.composer.pending_picker, None);
+}
+
+#[tokio::test]
+async fn a_picker_without_choice_or_that_fails_falls_back() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    app.composer.picker = Some(vec!["fake".into(), "{out}".into()]);
+    app.focus = Focus::Timeline;
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+
+    press(&mut app, "a");
+    crate::tui::attach::run_pending(&mut app, &mut terminal, &mut |_: &[String]| Ok(())).unwrap();
+    assert_eq!(app.status.text, "Nothing attached");
+    assert_eq!(app.composer.mode, ComposerMode::Write);
+
+    press(&mut app, "a");
+    crate::tui::attach::run_pending(&mut app, &mut terminal, &mut |_: &[String]| {
+        anyhow::bail!("yazi exited with 1")
+    })
+    .unwrap();
+    assert!(
+        app.status
+            .text
+            .contains("File picker failed: yazi exited with 1"),
+        "{}",
+        app.status.text
+    );
+    assert_eq!(
+        (app.composer.mode.clone(), app.focus),
+        (ComposerMode::Attach, Focus::Composer),
+        "the path field takes over"
+    );
+    fake.settle(&mut app).await;
+    assert!(fake.requests().is_empty());
+
+    // A read-only chat never opens the picker.
+    app.leave_mode();
+    app.focus = Focus::Timeline;
+    app.convs[0].can_send = false;
+    press(&mut app, "a");
+    assert_eq!(app.composer.pending_picker, None);
+}
+
+#[tokio::test]
+async fn sending_leaves_the_composer_and_keeps_the_chat_focused() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::History { .. } => Ok(empty_page()),
+        _ => Ok(Response::Ok),
+    });
+    app.focus = Focus::Sidebar;
+    app.sidebar_sel = 1;
+    actions::open_selected(&mut app);
+    fake.settle(&mut app).await;
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+    app.update_convs(|convs| {
+        for c in convs.iter_mut().filter(|c| c.id == conv("imessage:chat1")) {
+            c.can_send = true;
+        }
+    });
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, "hi family");
+
+    handle_key(&mut app, key(KeyCode::Enter));
+    assert_eq!(
+        app.focus,
+        Focus::Timeline,
+        "sending leaves the composer by itself"
+    );
+    fake.settle(&mut app).await;
+
+    app.tab = Some(Network::Imessage);
+    // The daemon's real sequence: the optimistic copy, the re-sorted row, the copy's removal
+    // once the adapter accepted the send, then the adapter's echo under the network id.
+    let queued = fixtures::message(
+        "imessage:chat1:local-1",
+        "imessage:chat1",
+        1_900_000_000_000,
+        true,
+        "hi family",
+    );
+    daemon_push(&mut app, "imessage", Push::Message(queued));
+    let mut row = app
+        .convs
+        .iter()
+        .find(|c| c.id == conv("imessage:chat1"))
+        .unwrap()
+        .clone();
+    row.last_activity = 1_900_000_000_000;
+    daemon_push(&mut app, "imessage", Push::Conversation(row.clone()));
+    daemon_push(
+        &mut app,
+        "imessage",
+        Push::MessageRemoved {
+            conv: conv("imessage:chat1"),
+            message_id: "imessage:chat1:local-1".into(),
+        },
+    );
+    let sent = fixtures::message(
+        "imessage:chat1:new",
+        "imessage:chat1",
+        1_900_000_000_001,
+        true,
+        "hi family",
+    );
+    daemon_push(&mut app, "imessage", Push::Message(sent));
+    daemon_push(&mut app, "imessage", Push::Conversation(row));
+
+    assert_eq!(app.focus, Focus::Timeline);
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+    assert_eq!(
+        app.selected_id(),
+        Some(conv("imessage:chat1")),
+        "sidebar_sel={} items={:?}",
+        app.sidebar_sel,
+        app.sidebar_items()
+            .iter()
+            .map(|c| c.title.as_str())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        app.timeline.cursor,
+        app.timeline.messages.len() - 1,
+        "cursor on the sent message"
+    );
+    assert_eq!(
+        app.timeline.messages.last().map(|m| m.body.as_str()),
+        Some("hi family")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Several pictures in one message: the grid and `o` showing them together
+
+/// A message with one picture per `(w, h)` in pixels, each a real PNG on disk and already
+/// decoded, so the halfblocks picker (10×20 px cells) sizes it to ceil(w/10) × ceil(h/20).
+fn pictures_message(
+    app: &mut App,
+    dir: &std::path::Path,
+    id: &str,
+    sizes: &[(u32, u32)],
+    from_me: bool,
+) -> Message {
+    let mut m = fixtures::message(id, "signal:alice", 1_700_000_000_000, from_me, "photos");
+    for (i, &(w, h)) in sizes.iter().enumerate() {
+        let key = format!("{id}:a{i}");
+        let name = format!("{id}-{i}.png");
+        m.attachments.push(Attachment {
+            filename: Some(name.clone()),
+            width: Some(w),
+            height: Some(h),
+            local_path: Some(png(dir, &name, w, h)),
+            ..Attachment::new(key.clone(), "image/png")
+        });
+        app.images
+            .insert_decoded(key, Some(image::DynamicImage::new_rgb8(w, h)));
+    }
+    m
+}
+
+#[test]
+fn pictures_measure_as_a_grid_of_three_per_row() {
+    use crate::tui::ui::timeline::{Picture, measure_grid};
+    let (dir, mut app) = fixture();
+    let sizes = [(300, 200), (200, 400), (100, 100), (100, 60)];
+    let at = |att, x, y, cols, rows| Picture {
+        att,
+        x,
+        y,
+        cols,
+        rows,
+    };
+
+    // Four: a row of three (cells of (100 - 2) / 3 = 32 columns), then one more row.
+    let four = pictures_message(&mut app, dir.path(), "p", &sizes, false);
+    let (pictures, height) = measure_grid(&mut app.images, &four, 100, 20);
+    assert_eq!(
+        pictures,
+        vec![
+            at(0, 0, 0, 30, 10),
+            at(1, 31, 0, 20, 20),
+            at(2, 52, 0, 10, 5),
+            at(3, 0, 20, 10, 3),
+        ]
+    );
+    assert_eq!(height, 23, "the tallest of the first row plus the second");
+
+    // Three: one row as tall as its tallest picture.
+    let three = pictures_message(&mut app, dir.path(), "q", &sizes[..3], false);
+    let (pictures, height) = measure_grid(&mut app.images, &three, 100, 20);
+    assert_eq!(pictures.len(), 3);
+    assert_eq!(height, 20);
+
+    // A lower row cap shrinks the tall one, ratio kept: 200×400 px into 320×200 px.
+    let (pictures, height) = measure_grid(&mut app.images, &three, 100, 10);
+    assert_eq!((pictures[1].cols, pictures[1].rows), (10, 10));
+    assert_eq!(height, 10);
+
+    // Own messages pack each row against the right edge.
+    let own = pictures_message(&mut app, dir.path(), "o", &sizes, true);
+    let (pictures, _) = measure_grid(&mut app.images, &own, 100, 20);
+    let xs: Vec<u16> = pictures.iter().map(|p| p.x).collect();
+    assert_eq!(xs, [38, 69, 90, 90]);
+}
+
+#[test]
+fn a_picture_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
+    let (dir, mut app) = fixture();
+    let m = pictures_message(&mut app, dir.path(), "p", &[(100, 100); 4], false);
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    let (s, painted) = render_painted(&mut app, 120, 40);
+    assert!(!s.contains("(scroll here"), "all four drawn:\n{s}");
+    let rect = app.hits.messages[0].0;
+    assert_eq!(rect.height, 12, "header, body and two rows of 5: {rect:?}");
+    assert!(painted, "halfblocks painted:\n{s}");
+    let mut named = false;
+    for h in 5..12 {
+        app.timeline.top_line = None;
+        named |= render(&mut app, 120, h).contains("(scroll here to show the picture");
+    }
+    assert!(named, "a short viewport names a cut picture");
+
+    // Own pictures are drawn too, flush right.
+    app.timeline.messages[0].from_me = true;
+    app.timeline.top_line = None;
+    let (s, painted) = render_painted(&mut app, 120, 40);
+    assert!(!s.contains("(scroll here"), "{s}");
+    assert!(painted, "{s}");
+}
+
+/// `render`, plus whether any cell of the open message got a halfblocks background colour.
+fn render_painted(app: &mut App, w: u16, h: u16) -> (String, bool) {
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+    terminal.draw(|f| ui::draw(f, app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    let rect = app.hits.messages[0].0;
+    let painted = rect
+        .positions()
+        .any(|pos| buf[pos].bg != ratatui::style::Color::Reset);
+    let mut out = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    (out, painted)
+}
+
+#[tokio::test]
+async fn every_picture_of_a_message_opens_in_one_launch() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let m = pictures_message(&mut app, dir.path(), "p", &[(100, 100); 3], false);
+    let paths: Vec<String> = m
+        .attachments
+        .iter()
+        .map(|a| a.local_path.clone().unwrap().display().to_string())
+        .collect();
+    // A command that cannot exist: the attempt shows up in the status, nothing launches.
+    let missing = dir.path().join("no-such-opener").display().to_string();
+    app.cfg.open.insert("image/*".into(), missing.clone());
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    handle_key(&mut app, key(KeyCode::Enter));
+    assert!(
+        app.status
+            .text
+            .starts_with(&format!("{missing} {}: ", paths.join(" "))),
+        "one launch with all paths: {}",
+        app.status.text
+    );
+    fake.settle(&mut app).await;
+    assert!(fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_download_is_reported_and_the_other_pictures_still_show() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::Download { attachment_id, .. } if attachment_id == "p:a2" => {
+            anyhow::bail!("gone from the server")
+        }
+        Request::Download { attachment_id, .. } => Ok(Response::Path(std::path::PathBuf::from(
+            format!("/tmp/schnattr-test/{attachment_id}.jpg"),
+        ))),
+        _ => Ok(Response::Ok),
+    });
+    let mut m = pictures_message(&mut app, dir.path(), "p", &[(100, 100); 1], false);
+    for i in 2..4 {
+        m.attachments.push(Attachment {
+            remote_ref: Some("r".into()),
+            ..Attachment::new(format!("p:a{i}"), "image/jpeg")
+        });
+    }
+    let missing = dir.path().join("no-such-opener").display().to_string();
+    app.cfg.open.insert("image/*".into(), missing.clone());
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    press(&mut app, "o");
+    fake.settle(&mut app).await;
+    let opened = launched_paths(&app.status.text, &missing);
+    assert_eq!(
+        opened.len(),
+        2,
+        "the one on disk and the one that arrived: {opened:?}"
+    );
+
+    // The launch line took the status; the failure stays in the alert queue.
+    assert!(
+        app.status
+            .alert_line()
+            .contains("Download failed: gone from the server"),
+        "{}",
+        app.status.alert_line()
+    );
+}
+
+#[tokio::test]
+async fn o_downloads_the_missing_pictures_then_shows_them_all() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::Download { attachment_id, .. } => Ok(Response::Path(std::path::PathBuf::from(
+            format!("/tmp/schnattr-test/{attachment_id}.jpg"),
+        ))),
+        _ => Ok(Response::Ok),
+    });
+    let mut m = pictures_message(&mut app, dir.path(), "p", &[(100, 100); 2], false);
+    let ready: Vec<std::path::PathBuf> = m
+        .attachments
+        .iter()
+        .filter_map(|a| a.local_path.clone())
+        .collect();
+    for i in 2..4 {
+        m.attachments.push(Attachment {
+            remote_ref: Some("r".into()),
+            ..Attachment::new(format!("p:a{i}"), "image/jpeg")
+        });
+    }
+    // Not a picture: left alone.
+    m.attachments.push(Attachment {
+        local_path: Some(dir.path().join("notes.zip")),
+        ..Attachment::new("p:a4".into(), "application/zip")
+    });
+    let missing = dir.path().join("no-such-opener").display().to_string();
+    app.cfg.open.insert("image/*".into(), missing.clone());
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    press(&mut app, "l");
+    assert_eq!(app.status.text, "Downloading 2 of 4 pictures…");
+
+    let first = tokio::time::timeout(Duration::from_secs(2), fake.rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    handle_msg(&mut app, first);
+    assert_eq!(
+        app.status.text, "downloaded 1 of 2 pictures…",
+        "the first reply alone opens nothing"
+    );
+    let second = tokio::time::timeout(Duration::from_secs(2), fake.rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    handle_msg(&mut app, second);
+    let view = launched_paths(&app.status.text, &missing);
+    let ready: Vec<String> = ready.iter().map(|p| p.display().to_string()).collect();
+    assert_eq!(
+        view[..2],
+        ready[..],
+        "the ones on disk first: {}",
+        app.status.text
+    );
+    let downloaded: Vec<String> = view[2..].to_vec();
+
+    assert_eq!(downloaded.len(), 2);
+    for id in ["p:a2", "p:a3"] {
+        assert!(
+            downloaded.contains(&format!("/tmp/schnattr-test/{id}.jpg")),
+            "{downloaded:?}"
+        );
+    }
+    let reqs = fake.requests();
+    assert_eq!(reqs.len(), 2, "{reqs:?}");
+    assert!(
+        reqs.iter().all(
+            |r| matches!(r, Request::Download { message_id, attachment_id }
+            if message_id == "p" && attachment_id.starts_with("p:a"))
+        ),
+        "{reqs:?}"
+    );
+
+    // Nothing on disk and nothing to fetch: the old answer.
+    app.timeline.messages[0].attachments.truncate(4);
+    for a in &mut app.timeline.messages[0].attachments {
+        a.local_path = None;
+        a.remote_ref = None;
+    }
+    press(&mut app, "o");
+    assert_eq!(app.status.text, "Attachment is not available");
+}
+
+/// The paths a failed `launch` of `opener` reported in `status` (`<opener> <paths>: <error>`).
+fn launched_paths(status: &str, opener: &str) -> Vec<String> {
+    let rest = status
+        .strip_prefix(&format!("{opener} "))
+        .unwrap_or_else(|| panic!("not a launch of {opener}: {status}"));
+    let (paths, _) = rest.rsplit_once(": ").unwrap();
+    paths.split(' ').map(str::to_owned).collect()
+}

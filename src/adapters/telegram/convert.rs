@@ -1,0 +1,229 @@
+//! grammers messages -> schnattr messages. `TelegramMsg` holds what schnattr needs from
+//! grammers' message type, so the mapping is testable without a client.
+
+use crate::{
+    adapters::common::{attachment_id, message_id, unlisted_reactors},
+    model::{Attachment, Author, ConvId, Delivery, ME, Message, MsgKind, Reaction},
+};
+use grammers_client::tl;
+use grammers_session::types::PeerId;
+
+/// The mime type Telegram photos download as.
+pub(super) const PHOTO: &str = "image/jpeg";
+
+/// The mime type of a static sticker, the one kind the timeline can draw.
+pub(super) const STATIC_STICKER: &str = "image/webp";
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct TelegramMsg {
+    pub(super) chat: i64,
+    pub(super) id: i32,
+    pub(super) date_ms: i64,
+    pub(super) outgoing: bool,
+    pub(super) sender_name: String,
+    pub(super) sender_id: String,
+    pub(super) text: String,
+    pub(super) reply_to: Option<i32>,
+    pub(super) edited_ms: Option<i64>,
+    pub(super) media: Option<TelegramMedia>,
+    /// Rendered service-message text; Some("") marks a service message we do not show.
+    pub(super) action: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum TelegramMedia {
+    Photo {
+        size: Option<u64>,
+    },
+    Document {
+        name: Option<String>,
+        mime: Option<String>,
+        size: Option<u64>,
+        width: Option<u32>,
+        height: Option<u32>,
+        duration_ms: Option<u32>,
+    },
+    /// Only static stickers (`STATIC_STICKER`) become pictures; animated (Lottie
+    /// `application/x-tgsticker`) and video (`video/webm`) ones stay text.
+    Sticker {
+        emoji: String,
+        mime: Option<String>,
+        size: Option<u64>,
+        width: Option<u32>,
+        height: Option<u32>,
+    },
+    Other(&'static str),
+}
+
+/// Map to schnattr's message; `read_outbox_max` marks own messages the other side has read.
+pub(super) fn to_message(
+    account: &str,
+    m: &TelegramMsg,
+    read_outbox_max: Option<i32>,
+) -> Option<Message> {
+    let id = message_id(account, &m.chat.to_string(), m.id);
+    let mut body = m.text.clone();
+    let mut kind = MsgKind::Text;
+    let mut attachments = Vec::new();
+    match &m.action {
+        Some(text) if text.is_empty() => return None,
+        Some(text) => {
+            kind = MsgKind::System;
+            body.clone_from(text);
+        }
+        None => {}
+    }
+    // The message id is the download handle: Telegram media is re-fetched through its message.
+    let attachment = |mime: &str, size: Option<u64>| {
+        let mut att = Attachment::new(attachment_id(&id, 0), mime);
+        att.size = size;
+        att.remote_ref = Some(m.id.to_string());
+        att
+    };
+    match &m.media {
+        Some(TelegramMedia::Photo { size }) => attachments.push(attachment(PHOTO, *size)),
+        Some(TelegramMedia::Document {
+            name,
+            mime,
+            size,
+            width,
+            height,
+            duration_ms,
+        }) => {
+            let mut att = attachment(mime.as_deref().unwrap_or("application/octet-stream"), *size);
+            att.filename.clone_from(name);
+            att.width = *width;
+            att.height = *height;
+            att.duration_ms = *duration_ms;
+            attachments.push(att);
+        }
+        Some(TelegramMedia::Sticker {
+            emoji,
+            mime,
+            size,
+            width,
+            height,
+        }) => {
+            kind = MsgKind::Sticker;
+            let picture = mime.as_deref() == Some(STATIC_STICKER);
+            if picture {
+                let mut att = attachment(STATIC_STICKER, *size);
+                att.width = *width;
+                att.height = *height;
+                attachments.push(att);
+            }
+            if body.is_empty() {
+                body = sticker_body(emoji, picture);
+            }
+        }
+        Some(TelegramMedia::Other(label)) if body.is_empty() => body = format!("[{label}]"),
+        Some(TelegramMedia::Other(_)) | None => {}
+    }
+    if kind == MsgKind::Text && body.is_empty() {
+        if attachments.is_empty() {
+            return None;
+        }
+        kind = MsgKind::Media;
+    }
+    let delivery = match (m.outgoing, read_outbox_max) {
+        (false, _) => Delivery::Delivered,
+        (true, Some(max)) if m.id <= max => Delivery::Read,
+        (true, _) => Delivery::Sent,
+    };
+    let author = Author::of(m.outgoing, m.sender_name.as_str(), m.sender_id.as_str());
+    let conv = ConvId::new(account, m.chat.to_string());
+    Some(Message {
+        reply_to: m
+            .reply_to
+            .map(|r| message_id(account, &m.chat.to_string(), r)),
+        attachments,
+        edited_at: m.edited_ms,
+        delivery,
+        ..Message::new(id, conv, m.date_ms, author, kind, body)
+    })
+}
+
+/// A sticker's text: its emoji, plus a "(sticker)" note where no picture stands next to it.
+fn sticker_body(emoji: &str, picture: bool) -> String {
+    if picture {
+        emoji.to_owned()
+    } else {
+        format!("{emoji} (sticker)")
+    }
+}
+
+/// Service messages worth a line in the timeline; the empty string hides the rest.
+pub(super) fn describe_action(action: &tl::enums::MessageAction) -> String {
+    use tl::enums::MessageAction as A;
+    match action {
+        A::ChatCreate(a) => format!("created the group {}", a.title),
+        A::ChatEditTitle(a) => format!("renamed the group to {}", a.title),
+        A::ChatAddUser(_) => "added members".into(),
+        A::ChatDeleteUser(_) => "removed a member".into(),
+        A::ChatJoinedByLink(_) => "joined via invite link".into(),
+        A::PinMessage => "pinned a message".into(),
+        _ => String::new(),
+    }
+}
+
+/// A message's reactions as Telegram reports them, complete: named reactors (ours as
+/// `Author::Me`, also when only `chosen_order` says so), then per emoji the ones Telegram only
+/// counts or we cannot name as one `+N more` stand-in, as on Slack. `ts` stamps the undated.
+pub(super) fn reactions_of(
+    raw: &tl::types::MessageReactions,
+    me: i64,
+    ts: i64,
+    name_of: impl Fn(i64) -> Option<String>,
+) -> Vec<Reaction> {
+    let named: Vec<Reaction> = raw
+        .recent_reactions
+        .iter()
+        .flatten()
+        .filter_map(|r| named_reaction(r, me, &name_of))
+        .collect();
+    let mut reactions = Vec::new();
+    for tl::enums::ReactionCount::Count(count) in &raw.results {
+        let Some(emoji) = emoji_of(&count.reaction) else {
+            continue;
+        };
+        let mut listed: Vec<Reaction> =
+            named.iter().filter(|r| r.emoji == emoji).cloned().collect();
+        if count.chosen_order.is_some() && !listed.iter().any(|r| r.sender_id == ME) {
+            listed.push(Reaction::new(emoji.clone(), Author::Me, ts));
+        }
+        let unlisted = usize::try_from(count.count)
+            .unwrap_or(0)
+            .saturating_sub(listed.len());
+        reactions.extend(listed);
+        reactions.extend(unlisted_reactors(&emoji, &emoji, unlisted, ts));
+    }
+    reactions
+}
+
+/// One reactor Telegram names; `None` for one we have no name for (counted instead).
+fn named_reaction(
+    r: &tl::enums::MessagePeerReaction,
+    me: i64,
+    name_of: impl Fn(i64) -> Option<String>,
+) -> Option<Reaction> {
+    let tl::enums::MessagePeerReaction::Reaction(r) = r;
+    let emoji = emoji_of(&r.reaction)?;
+    let id = PeerId::from(r.peer_id.clone()).bot_api_dialog_id()?;
+    let author = if r.my || id == me {
+        Author::Me
+    } else {
+        Author::of(false, name_of(id)?, id.to_string())
+    };
+    Some(Reaction::new(emoji, author, i64::from(r.date) * 1000))
+}
+
+/// What a reaction shows as; custom emoji need their sticker set.
+fn emoji_of(r: &tl::enums::Reaction) -> Option<String> {
+    use tl::enums::Reaction as R;
+    match r {
+        R::Emoji(e) => Some(e.emoticon.clone()),
+        R::CustomEmoji(_) => Some("(custom)".into()),
+        R::Paid => Some("⭐".into()),
+        R::Empty => None,
+    }
+}

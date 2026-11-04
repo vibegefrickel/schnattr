@@ -1,0 +1,375 @@
+//! `messages` table: JSON `data` plus indexed columns, history paging and search.
+
+use anyhow::Result;
+use sqlx::Row;
+
+use super::{
+    Store,
+    conversations::{relist, touch_activity, write_conversation},
+    read_markers::settle_read,
+};
+use crate::model::{ConvId, Conversation, Message, Receipt, SearchScope, redact};
+
+/// The most rows `complete_edge` adds to a page: far beyond any album, well below a frame.
+pub(super) const EDGE_RUN_MAX: usize = 1000;
+
+impl Store {
+    #[cfg(test)]
+    pub async fn upsert_message(&self, m: &Message) -> Result<()> {
+        write_message(&self.pool, m).await
+    }
+
+    /// A message from the event loop, in one write transaction (one commit per message, where
+    /// an import stores thousands): a placeholder chat when `m`'s is unknown, the row merged
+    /// with the stored one (`merge(new, old)`), so a download or the media pruner changing it
+    /// meanwhile is not overwritten, the chat's activity moved to it and its `unlisted` mark
+    /// cleared, and for our own message the read marker up to it (nobody answers without
+    /// reading). Returns what was stored.
+    pub async fn store_message(
+        &self,
+        m: Message,
+        placeholder: impl FnOnce(&Message) -> Result<Conversation>,
+        merge: impl FnOnce(Message, Message) -> Message,
+    ) -> Result<Message> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let known = sqlx::query("SELECT 1 FROM conversations WHERE id = ?")
+            .bind(m.conv.to_string())
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+        if !known {
+            write_conversation(&mut *tx, &placeholder(&m)?).await?;
+        }
+        let old = sqlx::query("SELECT data FROM messages WHERE id = ?")
+            .bind(&m.id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let merged = match old.as_ref().and_then(|row| readable(row, &m)) {
+            Some(old) => merge(m, old),
+            None => m,
+        };
+        write_message(&mut *tx, &merged).await?;
+        touch_activity(&mut *tx, &merged.conv, merged.ts).await?;
+        relist(&mut *tx, &merged.conv).await?;
+        if merged.from_me {
+            settle_read(&mut *tx, &merged.conv, merged.ts).await?;
+        }
+        tx.commit().await?;
+        Ok(merged)
+    }
+
+    /// Read, change and write one message inside one write transaction, so concurrent
+    /// updaters (the dispatcher, a download, the pruner) never lose each other's change.
+    /// `change` returns whether the row is to be written. `None` for an unknown id.
+    pub async fn update_message(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Message) -> bool,
+    ) -> Result<Option<Message>> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query("SELECT data FROM messages WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(mut m) = row.as_ref().map(parse_message).transpose()? else {
+            return Ok(None);
+        };
+        if change(&mut m) {
+            write_message(&mut *tx, &m).await?;
+            tx.commit().await?;
+        }
+        Ok(Some(m))
+    }
+
+    pub async fn message(&self, id: &str) -> Result<Option<Message>> {
+        let row = sqlx::query("SELECT data FROM messages WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(parse_message).transpose()
+    }
+
+    /// Messages of `account` whose stored form contains `needle`: a coarse filter (callers check
+    /// the fields), plain text rather than a LIKE pattern so ids with `_` or `%` match literally.
+    pub async fn messages_mentioning(&self, account: &str, needle: &str) -> Result<Vec<Message>> {
+        let rows =
+            sqlx::query("SELECT data FROM messages WHERE account = ? AND instr(data, ?) > 0")
+                .bind(account)
+                .bind(needle)
+                .fetch_all(&self.pool)
+                .await?;
+        parse_messages(&rows)
+    }
+
+    /// Chronological page ending before `before_ts` (exclusive), newest page when None.
+    pub async fn history(
+        &self,
+        conv: &ConvId,
+        before_ts: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<Message>> {
+        let rows = sqlx::query(
+            "SELECT data FROM messages WHERE conv = ? AND ts < ? ORDER BY ts DESC, seq DESC LIMIT ?",
+        )
+        .bind(conv.to_string())
+        .bind(before_ts.unwrap_or(i64::MAX))
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = parse_messages(&rows)?;
+        self.complete_edge(conv, &mut out, limit, true).await?;
+        out.reverse();
+        Ok(out)
+    }
+
+    /// A full page ends inside a run of equal timestamps (albums, imports with second
+    /// resolution): add the rest of that run, so the next page's `ts` cursor skips nothing.
+    /// The run is read in the page's direction (`older`: by descending `seq`, as `history`
+    /// pages) and capped at `EDGE_RUN_MAX` rows beyond the page: Signal senders choose their
+    /// timestamps, and a flood on one otherwise makes every page as large as the flood.
+    /// Paging skips the rest of such a run.
+    async fn complete_edge(
+        &self,
+        conv: &ConvId,
+        page: &mut Vec<Message>,
+        limit: usize,
+        older: bool,
+    ) -> Result<()> {
+        let Some(edge) = page.last().filter(|_| page.len() >= limit).map(|m| m.ts) else {
+            return Ok(());
+        };
+        let sql = if older {
+            "SELECT data FROM messages WHERE conv = ? AND ts = ? ORDER BY seq DESC LIMIT ?"
+        } else {
+            "SELECT data FROM messages WHERE conv = ? AND ts = ? ORDER BY seq LIMIT ?"
+        };
+        let rows = sqlx::query(sql)
+            .bind(conv.to_string())
+            .bind(edge)
+            .bind(i64::try_from(page.len() + EDGE_RUN_MAX).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        let held: std::collections::HashSet<String> = page.iter().map(|m| m.id.clone()).collect();
+        let rest: Vec<Message> = parse_messages(&rows)?
+            .into_iter()
+            .filter(|m| !held.contains(&m.id))
+            .collect();
+        page.extend(rest);
+        Ok(())
+    }
+
+    /// Chronological page starting after `after_ts` (exclusive): paging forward from a view
+    /// that does not reach the newest message.
+    pub async fn history_after(
+        &self,
+        conv: &ConvId,
+        after_ts: i64,
+        limit: usize,
+    ) -> Result<Vec<Message>> {
+        let rows = sqlx::query(
+            "SELECT data FROM messages WHERE conv = ? AND ts > ? ORDER BY ts, seq LIMIT ?",
+        )
+        .bind(conv.to_string())
+        .bind(after_ts)
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = parse_messages(&rows)?;
+        self.complete_edge(conv, &mut out, limit, false).await?;
+        Ok(out)
+    }
+
+    /// Search over message bodies in `scope`, newest first; every whitespace-separated token
+    /// must occur, also inside words. Tokens of three or more characters go through the trigram
+    /// index (case and accents folded); shorter ones cannot form a trigram and filter with LIKE,
+    /// which folds case for ASCII only.
+    pub async fn search(
+        &self,
+        query: &str,
+        limit: usize,
+        scope: &SearchScope,
+    ) -> Result<Vec<Message>> {
+        let tokens: Vec<&str> = query.split_whitespace().collect();
+        if tokens.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (indexed, scanned): (Vec<&str>, Vec<&str>) =
+            tokens.into_iter().partition(|t| t.chars().count() >= 3);
+        let (scope_condition, scope_value) = scope_filter(scope)?;
+        let conditions = (!indexed.is_empty())
+            .then_some("messages_fts MATCH ?")
+            .into_iter()
+            .chain(vec!["m.body LIKE ? ESCAPE '\\'"; scanned.len()])
+            .chain(scope_condition)
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let from = if indexed.is_empty() {
+            "messages m"
+        } else {
+            "messages_fts f JOIN messages m ON m.seq = f.rowid"
+        };
+        // The hits are sorted and cut by key alone; only the `limit` rows kept are read whole
+        // (sorting every matching JSON row of a common word costs more than the search).
+        let sql = format!(
+            "SELECT data FROM messages WHERE seq IN
+               (SELECT m.seq FROM {from} WHERE {conditions} ORDER BY m.ts DESC, m.seq DESC LIMIT ?)
+             ORDER BY ts DESC, seq DESC"
+        );
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
+        if !indexed.is_empty() {
+            q = q.bind(match_phrases(&indexed));
+        }
+        for t in scanned {
+            q = q.bind(like_substring(t));
+        }
+        if let Some(value) = scope_value {
+            q = q.bind(value);
+        }
+        let rows = q.bind(limit as i64).fetch_all(&self.pool).await?;
+        parse_messages(&rows)
+    }
+
+    /// Incoming messages in (`after_ts`, `upto_ts`], as the receipts their senders get.
+    pub async fn unreceipted(
+        &self,
+        conv: &ConvId,
+        after_ts: i64,
+        upto_ts: i64,
+        limit: usize,
+    ) -> Result<Vec<Receipt>> {
+        // The newest `limit` only: a receipt pass sends that many, the older ones are given
+        // up anyway, and a long-owed range must not load a whole chat.
+        let rows = sqlx::query(
+            "SELECT data FROM messages WHERE conv = ? AND from_me = 0 AND ts > ? AND ts <= ?
+             ORDER BY ts DESC LIMIT ?",
+        )
+        .bind(conv.to_string())
+        .bind(after_ts)
+        .bind(upto_ts)
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut receipts: Vec<Receipt> = parse_messages(&rows)?
+            .into_iter()
+            .map(|m| Receipt {
+                message_id: m.id,
+                sender_id: m.sender_id,
+                ts: m.ts,
+            })
+            .collect();
+        receipts.reverse();
+        Ok(receipts)
+    }
+
+    /// Messages with an attachment cached at one of `paths`: the index on `has_local` names the
+    /// rows that hold a cached path at all, and the parsed message decides.
+    pub async fn messages_with_local_paths(
+        &self,
+        paths: &std::collections::HashSet<std::path::PathBuf>,
+    ) -> Result<Vec<Message>> {
+        let rows = sqlx::query("SELECT data FROM messages WHERE has_local = 1")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(parse_messages(&rows)?
+            .into_iter()
+            .filter(|m| {
+                m.attachments
+                    .iter()
+                    .any(|a| a.local_path.as_ref().is_some_and(|p| paths.contains(p)))
+            })
+            .collect())
+    }
+
+    #[cfg(test)]
+    pub async fn delete_message(&self, id: &str) -> Result<bool> {
+        let r = sqlx::query("DELETE FROM messages WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+}
+
+/// Insert or replace the row of `m`.
+pub(super) async fn write_message<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    m: &Message,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO messages (id, conv, account, ts, from_me, data, body, has_local)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET ts = excluded.ts, from_me = excluded.from_me,
+                                       data = excluded.data, body = excluded.body,
+                                       has_local = excluded.has_local",
+    )
+    .bind(&m.id)
+    .bind(m.conv.to_string())
+    .bind(&m.conv.account)
+    .bind(m.ts)
+    .bind(i64::from(m.from_me))
+    .bind(serde_json::to_string(m)?)
+    .bind(&m.body)
+    .bind(i64::from(
+        m.attachments.iter().any(|a| a.local_path.is_some()),
+    ))
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+fn parse_messages(rows: &[sqlx::sqlite::SqliteRow]) -> Result<Vec<Message>> {
+    rows.iter().map(parse_message).collect()
+}
+
+/// The message stored as JSON in a row's `data` column.
+pub(super) fn parse_message(row: &sqlx::sqlite::SqliteRow) -> Result<Message> {
+    serde_json::from_str(&row.get::<String, _>("data")).map_err(anyhow::Error::from)
+}
+
+/// The stored row of `m`, parsed. A row that no longer parses (a shape this build cannot read)
+/// gives way to `m`, logged, so the new message is not lost with it.
+fn readable(row: &sqlx::sqlite::SqliteRow, m: &Message) -> Option<Message> {
+    parse_message(row)
+        .inspect_err(|e| {
+            let prefix = format!("{}:", m.conv);
+            let network_id = m.id.strip_prefix(&prefix).unwrap_or_default();
+            tracing::warn!(
+                "stored message {} {} does not parse, the new one replaces it: {e:#}",
+                m.conv.redacted(),
+                redact(network_id)
+            );
+        })
+        .ok()
+}
+
+/// The WHERE condition and its value for `scope`. A network goes through its conversations
+/// (`network` is stored as JSON, like the rows write it), so the `(conv, ts)` index still applies.
+fn scope_filter(scope: &SearchScope) -> Result<(Option<&'static str>, Option<String>)> {
+    Ok(match scope {
+        SearchScope::All => (None, None),
+        SearchScope::Network(network) => (
+            Some("m.conv IN (SELECT id FROM conversations WHERE network = ?)"),
+            Some(serde_json::to_string(network)?),
+        ),
+        SearchScope::Conversation(conv) => (Some("m.conv = ?"), Some(conv.to_string())),
+    })
+}
+
+/// FTS5 query with every token as a quoted phrase: a substring match under the trigram
+/// tokenizer, and FTS operators (`*`, `OR`, `-`) in user input stay literal text.
+fn match_phrases(tokens: &[&str]) -> String {
+    tokens
+        .iter()
+        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// LIKE pattern for `token` anywhere in the text, with LIKE's own wildcards taken literally.
+fn like_substring(token: &str) -> String {
+    let escaped = token
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}

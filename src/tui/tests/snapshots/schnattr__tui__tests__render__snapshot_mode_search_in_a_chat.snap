@@ -1,0 +1,34 @@
+---
+source: src/tui/tests/render.rs
+expression: "render(&mut app, 100, 30)"
+---
+      󰭹                                                                                           
+────────────────────────────────────┬───────────────────────────────────────────────────────────────
+󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
+ 󰀎 Family                          ├───────────────────────────────────────────────────────────────
+󰭹 󰀎 Very long group name that…   12 │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
+                                    │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
+                                    │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice:                     
+                                    │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice: look                
+                                    │ 16 Nov 2023 22:13 󰭹 Alice Example  Alice: renamed the group   
+                                    │ 16 Nov 2023 22:13 󰭹 Alice Example  me:                        
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+────────────────────────────────────┴───────── in Alice Example · 6 results · enter opens · / edits 
+❯ hello                                                                                             
+──────────────────────────────────────────────────────────────────────────────────────────── SEARCH

@@ -1,0 +1,397 @@
+//! Daily housekeeping: the media cache is held to its size cap, oldest files first, and
+//! attachments that pointed at an evicted file become pointer-only again so the TUI downloads
+//! instead of opening a missing path. Messages are never deleted; files are re-downloadable.
+//! Then the store is copied (`BACKUPS_KEPT` daily copies) and optimized.
+
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+
+use anyhow::{Context as _, Result};
+
+use super::Daemon;
+use crate::{
+    adapters::common,
+    ipc::Push,
+    model::{Network, human_size},
+    paths::Paths,
+    store::{Backups, Store},
+};
+
+/// Adapters connect and finish their start-up imports by then.
+const FIRST_RUN_DELAY: Duration = Duration::from_secs(60);
+const EVERY: Duration = Duration::from_hours(24);
+/// How often the loop reads the wall clock. Tokio timers stop while the Mac sleeps, so a
+/// 24 h sleep can last for days.
+const TICK: Duration = Duration::from_mins(10);
+/// The subdirectory of the cache directory where the TUI keeps converted pictures.
+const THUMBS: &str = "thumbs";
+/// The recordings of the TUI under the cache directory: a sent voice message stays as the file
+/// of our own echo until the cap takes it, and `o` then downloads it again.
+const VOICE: &str = "voice";
+/// Daily copies of the store kept in `store::backup_dir`.
+pub(super) const BACKUPS_KEPT: usize = 3;
+
+/// Held while a store copy is made, by the daily run and by every logout.
+static BACKUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// What one run removed, for the log line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct CacheSummary {
+    pub evicted_files: usize,
+    pub detached_attachments: usize,
+    pub cached_bytes: u64,
+}
+
+impl std::fmt::Display for CacheSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "media cache: {} files evicted for the cap, {} attachments detached, {} cached",
+            self.evicted_files,
+            self.detached_attachments,
+            human_size(self.cached_bytes)
+        )
+    }
+}
+
+struct MediaFile {
+    path: PathBuf,
+    mtime: SystemTime,
+    size: u64,
+}
+
+/// Files deleted by [`evict_media`] and what is left.
+#[derive(Debug, Default)]
+pub(super) struct Eviction {
+    pub evicted: Vec<PathBuf>,
+    pub remaining_bytes: u64,
+}
+
+/// A temporary file of a download older than this is the leftover of a crash: the writer that
+/// made it is gone, so the daily scan removes it instead of counting it under the cap.
+const STALE_PART: Duration = Duration::from_secs(3600);
+
+/// Regular files directly inside `dir`; `avatars/` is a subdirectory and stays. A temporary
+/// file of a download is never counted, and a stale one goes.
+fn media_files(dir: &Path) -> Vec<MediaFile> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = e.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            if common::is_temporary_name(&e.file_name().to_string_lossy()) {
+                let stale = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > STALE_PART);
+                if stale {
+                    let _ = std::fs::remove_file(e.path());
+                }
+                return None;
+            }
+            Some(MediaFile {
+                path: e.path(),
+                mtime: meta.modified().ok()?,
+                size: meta.len(),
+            })
+        })
+        .collect()
+}
+
+/// Delete the oldest files until what remains fits `cap_bytes`; age alone removes nothing.
+pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64) -> Eviction {
+    let mut files: Vec<MediaFile> = dirs.iter().flat_map(|d| media_files(d)).collect();
+    files.sort_by_key(|f| f.mtime);
+    let mut out = Eviction {
+        remaining_bytes: files.iter().map(|f| f.size).sum(),
+        ..Eviction::default()
+    };
+    for f in files {
+        if out.remaining_bytes <= cap_bytes {
+            break;
+        }
+        if let Err(e) = std::fs::remove_file(&f.path) {
+            tracing::warn!("media cache: remove {}: {e}", f.path.display());
+            continue;
+        }
+        out.remaining_bytes -= f.size;
+        out.evicted.push(f.path);
+    }
+    out
+}
+
+/// The directories under the cap: the media of each account, the pictures the TUI converts
+/// for display (`thumbs/`), which it makes again when one is gone, and the voice recordings
+/// (`voice/`). Avatars are not counted.
+/// The iMessage media are APFS clones of files that Messages keeps, so they cost no space and
+/// stay outside the cap: an eviction would only make the next start clone them again.
+fn cache_dirs<'a>(paths: &Paths, accounts: impl Iterator<Item = &'a String>) -> Vec<PathBuf> {
+    accounts
+        .filter(|account| account.as_str() != Network::Imessage.name())
+        .map(|account| paths.media_dir(account))
+        .chain([paths.cache_dir.join(THUMBS), paths.cache_dir.join(VOICE)])
+        .collect()
+}
+
+/// Whether a day passed since the last run; a clock set back also counts, so it never stalls.
+fn is_due(last: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(last)
+        .map_or(true, |elapsed| elapsed >= EVERY)
+}
+
+impl Daemon {
+    /// Once after start-up, then daily by the wall clock, which also runs while the Mac sleeps.
+    #[expect(clippy::infinite_loop, reason = "runs for the daemon's lifetime")]
+    pub(super) async fn housekeeping_loop(self: Arc<Self>) {
+        tokio::time::sleep(FIRST_RUN_DELAY).await;
+        loop {
+            let started = SystemTime::now();
+            self.trim_and_report().await;
+            self.back_up().await;
+            self.upkeep().await;
+            while !is_due(started, SystemTime::now()) {
+                tokio::time::sleep(TICK).await;
+            }
+        }
+    }
+
+    /// The media cache held to its cap, the outcome logged.
+    pub(super) async fn trim_and_report(&self) {
+        match self.trim_media_cache(self.media_cache_mb).await {
+            Ok(summary) => tracing::info!("{summary}"),
+            Err(e) => tracing::warn!("media cache trim failed: {e:#}"),
+        }
+    }
+
+    /// `Store::optimize`, a failure logged.
+    pub(super) async fn upkeep(&self) {
+        if let Err(e) = self.store.optimize().await {
+            tracing::warn!("store upkeep failed: {e:#}");
+        }
+    }
+
+    /// Today's copy of the store, unless there is one.
+    pub(super) async fn back_up(&self) {
+        back_up_store(&self.store, &self.paths).await;
+    }
+
+    /// One housekeeping pass with the cap passed in, so tests control it.
+    pub(super) async fn trim_media_cache(&self, media_cache_mb: u64) -> Result<CacheSummary> {
+        let dirs = cache_dirs(&self.paths, self.adapters.keys());
+        let cap_bytes = media_cache_mb.saturating_mul(1024 * 1024);
+        let eviction = tokio::task::spawn_blocking(move || evict_media(&dirs, cap_bytes))
+            .await
+            .context("media cache task")?;
+        let evicted: HashSet<PathBuf> = eviction.evicted.iter().cloned().collect();
+        let detached_attachments = self.detach_attachments(&evicted).await?;
+        Ok(CacheSummary {
+            evicted_files: eviction.evicted.len(),
+            detached_attachments,
+            cached_bytes: eviction.remaining_bytes,
+        })
+    }
+
+    /// Attachments cached at `path` lose their `local_path`; clients get the message again.
+    async fn detach_attachments(&self, paths: &HashSet<PathBuf>) -> Result<usize> {
+        if paths.is_empty() {
+            return Ok(0);
+        }
+        let found = self.store.messages_with_local_paths(paths).await?;
+        let n = found.len();
+        for found in found {
+            let detach = |m: &mut crate::model::Message| {
+                for a in &mut m.attachments {
+                    if a.local_path.as_ref().is_some_and(|p| paths.contains(p)) {
+                        a.local_path = None;
+                    }
+                }
+                true
+            };
+
+            if let Some(m) = self.store.update_message(&found.id, detach).await? {
+                self.broadcast(m.conv.account.clone(), Push::Message(m));
+            }
+        }
+        Ok(n)
+    }
+}
+
+/// `Store::backup` into the backup directory, the outcome logged.
+pub(super) async fn back_up_store(store: &Store, paths: &Paths) {
+    // One copy at a time: two writers would share the same partial file.
+    let _one_at_a_time = BACKUP.lock().await;
+    match store
+        .backup(&crate::store::backup_dir(&paths.store_db()), BACKUPS_KEPT)
+        .await
+    {
+        Ok(Some(path)) => tracing::info!("store copied to {}", path.display()),
+        Ok(None) => {}
+        Err(e) => tracing::warn!("store backup failed: {e:#}"),
+    }
+}
+
+/// `Store::replace_backups` into the backup directory after a logout, the outcome logged and
+/// returned for the CLI, which has no log.
+pub async fn replace_backups(store: &Store, paths: &Paths) -> Backups {
+    // The daily copy writes the same partial file, and it must not land in a cleared directory.
+    let _one_at_a_time = BACKUP.lock().await;
+    let backups = store
+        .replace_backups(&crate::store::backup_dir(&paths.store_db()))
+        .await;
+    if backups.complete() {
+        tracing::info!("{backups}");
+    } else {
+        tracing::warn!("{backups}");
+    }
+    backups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: Duration = Duration::from_hours(24);
+
+    /// A file of `size` bytes with its mtime `age` before `now`.
+    fn file(dir: &Path, name: &str, size: usize, now: SystemTime, age: Duration) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![b'x'; size]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(now - age)
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn old_files_stay_while_the_cache_fits() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let old = file(dir.path(), "1-0-old.jpg", 10, now, 1000 * DAY);
+        let fresh = file(dir.path(), "2-0-fresh.jpg", 10, now, DAY);
+        let avatar = file(dir.path(), "avatars/a.img", 10, now, 1000 * DAY);
+        let out = evict_media(&[dir.path().to_path_buf()], 20);
+        assert!(out.evicted.is_empty());
+        assert_eq!(out.remaining_bytes, 20, "subdirectories are not counted");
+        assert!(old.exists() && fresh.exists() && avatar.exists());
+    }
+
+    #[test]
+    fn the_cap_evicts_oldest_first_across_accounts_but_not_subdirectories() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let signal = dir.path().join("signal");
+        let telegram = dir.path().join("telegram");
+        let oldest = file(&telegram, "t1.bin", 40, now, 30 * DAY);
+        let middle = file(&signal, "s1.bin", 40, now, 20 * DAY);
+        let newest = file(&signal, "s2.bin", 40, now, 10 * DAY);
+        let avatar = file(&signal, "avatars/a.img", 40, now, 100 * DAY);
+        let out = evict_media(&[signal, telegram], 50);
+        assert_eq!(out.evicted, vec![oldest.clone(), middle.clone()]);
+        assert_eq!(out.remaining_bytes, 40);
+        assert!(!oldest.exists() && !middle.exists() && newest.exists() && avatar.exists());
+    }
+
+    #[test]
+    fn temporary_files_of_downloads_are_never_counted_and_stale_ones_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let kept = file(dir.path(), "7-0000-0-a.png", 40, now, 10 * DAY);
+        let stale = file(
+            dir.path(),
+            ".7-0000-1-b.png.123.4.schnattr-part",
+            40,
+            now,
+            2 * DAY,
+        );
+        let fresh = file(
+            dir.path(),
+            ".7-0000-2-c.png.123.5.schnattr-part",
+            40,
+            now,
+            Duration::from_secs(60),
+        );
+        let out = evict_media(&[dir.path().to_path_buf()], 1000);
+        assert!(out.evicted.is_empty());
+        assert_eq!(
+            out.remaining_bytes, 40,
+            "a part file never counts under the cap"
+        );
+        assert!(kept.exists() && fresh.exists());
+        assert!(
+            !stale.exists(),
+            "a part file older than an hour is a leftover"
+        );
+    }
+
+    #[test]
+    fn thumbnails_count_under_the_cap_and_go_oldest_first_with_the_media() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        let accounts = ["signal".to_owned(), "imessage".to_owned()];
+        let dirs = cache_dirs(&paths, accounts.iter());
+        assert_eq!(
+            dirs,
+            [
+                paths.media_dir("signal"),
+                paths.cache_dir.join("thumbs"),
+                paths.cache_dir.join("voice")
+            ],
+            "the iMessage clones stay outside the cap, the recordings are inside"
+        );
+        let now = SystemTime::now();
+        let media = paths.media_dir("signal");
+        let old_thumb = file(&paths.cache_dir, "thumbs/old.png", 40, now, 30 * DAY);
+        let media_file = file(&media, "s1.bin", 40, now, 20 * DAY);
+        let new_thumb = file(&paths.cache_dir, "thumbs/new.png", 40, now, 10 * DAY);
+        let avatar = file(&media, "avatars/a.img", 40, now, 100 * DAY);
+        let out = evict_media(&dirs, 50);
+        assert_eq!(out.evicted, vec![old_thumb, media_file]);
+        assert_eq!(out.remaining_bytes, 40);
+        assert!(new_thumb.exists() && avatar.exists());
+    }
+
+    #[test]
+    fn a_missing_directory_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = evict_media(&[dir.path().join("none")], 0);
+        assert!(out.evicted.is_empty());
+        assert_eq!(out.remaining_bytes, 0);
+    }
+
+    #[test]
+    fn housekeeping_is_due_a_day_later_by_the_wall_clock() {
+        let last = SystemTime::now();
+        assert!(!is_due(last, last + DAY - TICK));
+        assert!(is_due(last, last + DAY));
+        assert!(
+            is_due(last, last - TICK),
+            "a clock set back must not stall it"
+        );
+    }
+
+    #[test]
+    fn summary_reads_as_one_line() {
+        let s = CacheSummary {
+            evicted_files: 2,
+            detached_attachments: 1,
+            cached_bytes: 2048,
+        }
+        .to_string();
+        assert!(
+            s.starts_with("media cache: 2 files evicted for the cap"),
+            "{s}"
+        );
+        assert!(s.contains("1 attachments detached"), "{s}");
+    }
+}

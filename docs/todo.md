@@ -1,0 +1,282 @@
+# schnattr todo
+
+This file lists the open work. `docs/plan.md` has the details in its section "Status".
+
+## Open work
+
+### Next session (from 2026-11-03)
+
+1. After 14:00 on 2026-11-04, run the Signal keep-alive watch below. The build with presage
+   `aeaedf9` started on 2026-11-03 at 14:04. Tick "Run the three checks again" if it passes.
+2. Continue the live checks. On 2026-11-03 the maintainer did the TUI checks, the Signal
+   checks with a partner, the voice message in mpv, the Signal send with Wi-Fi off, and the
+   `:delete` refusals of iMessage and Slack. iMessage and Telegram "Every network" were
+   skipped for now. The next groups in order: Slack (alone), Signal extras (`:block`,
+   `:delete`, a member's edit, an old iMessage read), WhatsApp (needs a partner), then the rest.
+3. The record of the reviews and the fixes is the status table of `docs/fix-plan.md`. On
+   2026-11-04 the tree has 1 292 tests, 94.9 % line coverage (1 479 of 29 064 lines not
+   covered, see "Known limits"), and a reproducible tarball. Install the build, then run the
+   live checks below. The first start copies the store to `before-v9.db` and `before-v10.db`.
+
+### Live checks
+
+schnattr is not published. The maintainer is the only user, on one Mac. A store from an older
+build is refused. In that case, start again or restore a backup.
+
+Do the checks with a build of the current `main` (`just run`). When an item works, tick it. If an
+item fails, write the problem under it.
+
+#### Start, daemon and CLI
+
+- [x] Leave one daemon running for two nights with the lid closed. `backups/` gets one new file
+      each day.
+- [ ] When `daemon.log` grows past 10 MB, it moves to `daemon.log.1`. The log grows about 2 MB
+      in 15 days, so this takes about 2 months.
+- [ ] `:logout`: use it only on an account that you can link again. Select a chat of the
+      account, type `:logout` and answer `y`. The status line says what the network did. The
+      chats of the account go away, and the tab shows "not linked". Then run
+      `schnattr login <account>`.
+- [x] `ctrl+b` hides the list and shows it again.
+- [x] A message that is taller than the chat: select it. `j` and `k` scroll through it by half a
+      screen, and then move to the next or the previous message. The wheel does the same.
+- [ ] The hidden prompt (`schnattr login slack.<name>` or the Telegram 2FA password): a pasted
+      token arrives as one piece, and after Ctrl-C the terminal echoes again.
+- [ ] `schnattr logout` with a locked Keychain reports the item that is still there.
+- [x] The first start of a build with store version 8 migrates the version 7 store and writes
+      `backups/before-v8.db`. The log has one line for it. Delete that file by hand after this
+      check.
+- [ ] Pin a Telegram or Slack chat, then leave or archive it on the phone. The list dims the
+      chat with the marker, the header says "not on Telegram any more", and enter shows the
+      refusal. After an unpin, the chat goes away at once.
+
+#### Signal keep-alive (one day with the current build)
+
+Signal uses the keep-alive of upstream libsignal-service. After one day, run these commands.
+
+```sh
+L="$HOME/Library/Application Support/schnattr/daemon.log"
+perl -ne 's/\e\[[0-9;]*m//g; print "$1 $2\n" if /^(\d{4}-\d\d-\d\d).*websocket closed code=(\d+)/' "$L.1" "$L" 2>/dev/null | sort | uniq -c
+perl -ne 's/\e\[[0-9;]*m//g; print "$1\n" if /^(\d{4}-\d\d-\d\d).*signal receive loop failed/' "$L.1" "$L" 2>/dev/null | sort | uniq -c
+grep -c "response code for keep-alive not successful" "$L"
+grep -c "failed keepalives" "$L"
+```
+
+- [x] `code=1000` is 0 or at most 2 for each day. A burst of `code=1000` closes is the failure.
+      presage `6f63079`, 2026-10-27 to 2026-10-30: 0 per day.
+- [x] `code=1001` is at most about 10, and `signal receive loop failed` is at most about 60 for
+      each day, with no burst. presage `6f63079`: at most 8 closes and 25 failures per day.
+- [x] `response code for keep-alive not successful` is 0, and `failed keepalives` is at most 1.
+      presage `6f63079`: 0 and 0 since 2026-10-27 (two older `failed keepalives` lines are
+      from 2026-10-10 and 2026-10-20).
+- [ ] Run the three checks again one day after the move to presage `aeaedf9`.
+
+If `code=1000` comes back in a burst, restore `vendor/libsignal-service` and its `[patch]` from
+commit `7ed2cb6`.
+
+#### WhatsApp send id
+
+- [ ] Send a message, and cut the network before the message gets its tick. Let the outbox send
+      it again. The other side gets the message once.
+
+#### Every network
+
+Do these checks on Signal, iMessage, Telegram, WhatsApp and Slack. iMessage cannot react, edit,
+delete or reply.
+
+- [x] Signal: send a file (`a`), react, edit, delete. The other side sees our read receipt.
+- [x] Signal: edit a message in schnattr, then restart the daemon. The edit stays (the import
+      used to list the edit before its original and lost it).
+- [x] Signal: open a voice message with `o`. mpv plays it (`[open]` in the config), and Music
+      does not get it.
+- [ ] iMessage: receive a text and a picture. Send a text and a file. Do this in a direct chat
+      and in a group.
+- [ ] Voice messages: record one with `m` in a Signal, a WhatsApp and a Telegram chat. The
+      other side sees a voice message with its length (and the waveform on WhatsApp and
+      Telegram). In an iMessage and a Slack chat, the other side gets an audio file that
+      plays. The first `m` makes macOS ask for the Microphone.
+- [ ] Telegram: receive a text and a picture. Send a text, a reply and a file. React, edit,
+      delete. The chat on the phone is read after we read it in schnattr.
+- [ ] WhatsApp: receive a text and a picture. Send a text, a reply and a file. React, edit,
+      delete. The other side sees blue ticks.
+- [ ] Slack: receive a text and a picture. Send a text, a reply in a thread and a file. React,
+      edit, delete.
+
+#### Signal
+
+- [x] Stop the network for a long time while a send waits, for example with Wi-Fi off. When the
+      network is back, the message arrives once.
+- [ ] Use `:block` on a contact. The phone shows the contact under Settings > Privacy >
+      Blocked. `schnattr blocked` lists it. `schnattr unblock signal:<aci>` removes the block.
+- [ ] Use `:delete` on a chat. The chat goes away here. Write down whether the phone also
+      removes it.
+- [ ] In a group, a member deletes or edits their own message: schnattr follows. The log has no
+      "dropped a delete or edit" line for it.
+- [ ] Read an iMessage chat on the phone whose newest message is older than a week. The unread
+      count in schnattr goes away within a few seconds.
+
+#### Telegram
+
+- [x] A new chat from a stranger, without a restart of the daemon: `:block` in the list works,
+      and the chat goes away here and on the phone.
+- [ ] Read a chat in schnattr that the phone shows with a dot ("marked as unread"). The dot
+      goes away on the phone.
+- [ ] Log out and log in again. Test the QR login, the 2FA password, the dialogs and a send. The
+      session survives a daemon restart.
+- [ ] The reactions of other people show in a direct chat, a small group and a big group
+      ("+N more"). A reaction that someone takes back goes away.
+- [ ] Use `:delete`. The history also goes away on Telegram.
+- [ ] Send a message, and cut the network before the answer arrives. Let the outbox retry. The
+      other side gets the message once. The echo arrives, or the catch-up brings the message
+      after a `RANDOM_ID_DUPLICATE` answer.
+- [ ] Send two files from one picker batch with a reply target. Both arrive, as replies.
+
+#### WhatsApp
+
+- [ ] Read a chat in schnattr. The contact sees blue ticks. The log has no
+      "whatsapp: read receipts:" warnings.
+- [ ] Chat pictures arrive a few minutes after the daemon starts, also for groups. A changed
+      picture updates.
+- [ ] Use `:delete`. The chat also goes away on the phone.
+- [ ] Use `:block` on a contact. The phone shows the block. Use `:block` on a group. We leave
+      the group.
+- [ ] In a one-to-one chat on a LID, a reaction reaches the phone. The read state of the phone
+      shows in schnattr. See "Known limits".
+- [ ] After the next pairing, our synced messages show their real ticks (`synced_delivery`).
+      Until then, our older synced messages show one tick.
+- [ ] In a group, another member edits their message. schnattr shows the edit. If the log has
+      "refused an edit" at `info`, the LID and the phone number of that member differ: map them
+      in `merge::same_author`.
+
+#### iMessage
+
+- [x] Use `:delete`. schnattr answers "this network cannot delete chats" and changes nothing.
+
+#### Slack
+
+- [x] Use `:delete` on a Slack chat. schnattr answers "this network cannot delete chats" and
+      changes nothing.
+- [x] Close the lid for a night on battery. The next morning, the log has no `info` or `warn`
+      Socket Mode lines for the short wakes. The catch-up brought the missed messages.
+      Night of 2026-11-02: passed. A catch-up request in a dark wake without network still logs
+      at `warn` ("catch-up of …: connection error"). Lower that to `debug` like the Socket Mode
+      drop after a sleep, if it stays noisy.
+
+## Release
+
+The release is postponed to Q1 2027 at the earliest. The maintainer tests schnattr until the end
+of 2026. Until then, the maintainer only pushes the source to Codeberg for the dotfiles install
+(`just install`). Do not start the steps below before that date unless the maintainer asks for
+it.
+
+The release is prepared locally. Nothing is published. `just render` builds the universal binary
+and writes the formula and the installer into `dist/`.
+
+1. On Codeberg, create the empty repositories `schnattr`, `homebrew-tap` and `pages` under
+   `webgefrickel`.
+2. Create a Codeberg API token with repository read and write access. Run
+   `export CODEBERG_TOKEN=...`.
+3. Add a DNS CNAME record: `schnattr.webgefrickel.de` → `webgefrickel.codeberg.page`. Read the
+   Codeberg Pages documentation for the current records.
+4. Run `git remote add origin git@codeberg.org:webgefrickel/schnattr.git` and push `main`.
+5. Clone `homebrew-tap` and `pages` next to this repository.
+6. Add `Formula/.gitkeep` to the tap. Add `.domains` with `schnattr.webgefrickel.de` to pages.
+   Commit and push both repositories once.
+7. Rewrite the status text for 0.1.0 in README.md ("Install", the "not published" lines),
+   AGENTS.md ("What this is") and this file: schnattr is published from then on. The README
+   goes into the release asset. Commit and push the release preparation, then run
+   `just release`. If a step fails, run it again: each step looks first and continues.
+8. Make sure that the release and its asset are on Codeberg.
+9. On a clean macOS account, run
+   `curl -fsSL https://schnattr.webgefrickel.de/install.sh | sh`.
+10. Run `brew tap webgefrickel/tap https://codeberg.org/webgefrickel/homebrew-tap.git`,
+    `brew install webgefrickel/tap/schnattr`, `brew test schnattr` and
+    `brew audit --strict webgefrickel/tap/schnattr`.
+11. Without Full Disk Access, the iMessage account and `schnattr doctor` tell you what to grant.
+
+Autostart at login (`brew services`) is not part of 0.1.0. macOS holds the Full Disk Access
+grant of a daemon that launchd starts against the `schnattr` binary, not against the terminal
+app that the README and `schnattr doctor` name. A later release can add a `service` block with
+its own permission text, and the doctor must then test the daemon process, not its own.
+
+After 0.1.0, a change to the store needs a migration step (AGENTS.md, "Store schema").
+
+### Before each release
+
+There is no CI. Do these steps on the maintainer machine.
+
+1. Look for a newer presage revision. If there is one, examine the safety-number hook again.
+   See "Known limits". Take a new revision only after the one-day Signal keep-alive watch of
+   the current one passed, so that one watch tests one change. Before a new revision, read its
+   `presage-store-sqlite/migrations`: a new migration makes the step one-way, because an older
+   build refuses a store that a newer build opened. Keep a copy of `accounts/signal/signal.db`
+   from before the first start.
+2. Look for newer versions of whatsapp-rust and grammers. Read their changelogs for protocol
+   changes. Run `just outdated` and `just deny`.
+3. Run `just check`, then `schnattr doctor`. Send and receive one message on each network.
+
+## Network limits
+
+- iMessage cannot react, edit, delete, reply, mark read or block (AppleScript).
+- Slack has no read receipts and no block for users. Its logout cannot revoke the app token.
+- Telegram shares the read state. When you read a chat in schnattr, Telegram marks it read, also
+  with `read_receipts = "never"`. The README says so.
+
+## Known limits
+
+- Contacts photos that only iCloud holds do not show. The address book database marks them as
+  `ZIMAGETYPE = 'PHOTO'` without data. Only the Contacts framework loads them. schnattr reads
+  the database only.
+- A Telegram delete of a message that the adapter does not remember gets lost. After a
+  start, the adapter remembers the newest messages of each chat only. A fix needs the daemon:
+  it must drop a tombstone for an id that it does not hold, and `merge_message` must keep
+  `from_me` and the sender of the stored row for a tombstone. Then the adapter can emit a
+  channel tombstone without memory. A private-chat delete carries no chat, so the daemon must
+  find the row by account and network id.
+- Signal message rows that a sender clock more than one day ahead named by the clamped time can
+  have a duplicate under the sent time. Such a row has an id time that differs from its `ts`.
+  Delete the row with the clamped id.
+- Slack:
+  - On an Enterprise Grid org, the `team_id` of a user is the home workspace of the user. It is
+    not always the workspace of `auth.test`.
+  - A `user_change` of a member whose home is another workspace of the org gives no DM change
+    (`slack::names::of_team`). The start-up import lists that member. Then the chat and the live
+    state disagree.
+  - `enterprise_user.teams` or `enterprise_id` can tell such members from Slack Connect users.
+    The current workspace is not Grid.
+  - A deactivated person without a DM loses the chat at once (`ConversationRemoved`). The import
+    does the same at the next start.
+  - In a workspace with 10 000 members, the chat list waits about 6 minutes for `users.list`. If
+    you see this, list the chats first.
+- When the first fetch of media from before the link of an account (the history sync) failed,
+  schnattr does not fetch it again. schnattr does not retry and does not ask for a re-upload. `o` tries one
+  download. An expired file shows the error, for example HTTP 403.
+- WhatsApp sends DM read receipts to the chat in the 1:1 namespace of the account. That is the
+  LID after the migration, like the sends of the library. Reaction keys and the read sync to our
+  own devices still use the stored phone JID. If reactions or the read state of the phone are
+  missing in LID DMs, this is the cause.
+- whatsapp-rust 0.7 gives DM receipts of our own devices (`read-self`) without a chat, so
+  schnattr ignores them. The reads of the phone in DMs come through the app-state read sync.
+- Signal does not show safety-number changes until presage exposes them. In presage `aeaedf9`
+  (checked 2026-10-30), `is_trusted_identity` returns true without a signal under
+  `OnNewIdentity::Trust`, and the new store hooks are for groups only. Look again at each presage
+  update. A `Received` variant or a store hook is enough.
+- Signal profile pictures of contacts do not refresh. The pinned presage revision returns its
+  stored profile and picture bytes (keyed by uuid only) forever. Only `clear_profiles` erases
+  them, for all contacts. A fix patches presage and also removes the `profile_avatars` row.
+  Otherwise the old bytes go into the file of the new version.
+- presage panics on a group master key with the wrong length. `reconnect_forever` catches the
+  panic, and the message is lost. There is no upstream report.
+- Line coverage is about 95 %. The rest needs a live account or a terminal:
+  - the login flows (`signal/login.rs`, `telegram/login.rs`, `slack/login.rs`)
+  - the run loops and `Connection::open` (`signal/mod.rs`, `whatsapp/mod.rs`)
+  - the success paths after a live network answer (`whatsapp/names.rs`, `whatsapp/send.rs`)
+  - the terminal setup (`tui/mod.rs`)
+  - the calls to `osascript` and `security` (`imessage/send.rs`, `secrets.rs`)
+
+  A fake `Transport` for Signal or a fake WhatsApp client can reach more of these paths. That is
+  test infrastructure, not a coverage pass.
+- Lints to examine again when the toolchain changes:
+  - `unreachable_pub`: a binary crate has hundreds of `pub` items, and a change helps no reader.
+  - `missing_const_for_fn`.
+  - `future_not_send`: Signal runs on a `LocalSet` by design.
+  - rustfmt options that only nightly has.

@@ -1,0 +1,44 @@
+//! What the keys do: open chats, page history, send, vote, search, open attachments.
+//! Anything that talks to the daemon goes through `app.tasks.request` and comes back as a `Msg`.
+
+mod attachments;
+mod commands;
+mod modes;
+mod open;
+mod record;
+mod search;
+mod send;
+mod tabs;
+mod vote;
+
+pub use attachments::{open_attachment, show_pictures, yank};
+pub use commands::{complete_command, open_command, run_command};
+pub use modes::{
+    QUICK_REACTIONS, cancel_mode, confirm, drop_hidden_question, expire_status, mark_all_read,
+    start_attach, start_edit, start_react, start_typed_attach, toggle_mute, toggle_pin,
+};
+pub use open::{
+    after_reload, close_open, flush_pending_open, follow_merge, load_newer, load_older, mark_read,
+    open_anywhere, open_chat, open_selected, reload, reload_accounts, reload_conversations, reopen,
+    scroll_tall_message, step_down, step_up, to_newest,
+};
+pub use record::{
+    cancel_recording, recording_stopped, send_recording, start_recording, tick_recording,
+};
+pub use search::{close_search, edit_search_query, jump_to_result, run_search, start_search};
+pub use send::{restore_unsent, retry_send, send_file, send_reaction, submit_composer};
+pub use tabs::{
+    click_conversation, cycle_tab, open_next_unread, select_conv_anywhere, select_tab, toggle_list,
+};
+pub use vote::start_vote;
+
+#[cfg(test)]
+pub(super) use attachments::{first_link, launch, opener};
+#[cfg(test)]
+pub use modes::STATUS_SHOWN_FOR;
+#[cfg(test)]
+pub use open::OPEN_DEBOUNCE;
+#[cfg(test)]
+pub use record::NO_FFMPEG;
+#[cfg(test)]
+pub use send::send_composer;

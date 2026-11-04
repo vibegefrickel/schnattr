@@ -1,0 +1,624 @@
+//! Inline image thumbnails for the timeline via the Kitty graphics protocol (ratatui-image).
+//! Decoding happens off the render thread: a miss starts a worker and the picture shows up a
+//! frame later, when its `Msg::ImageReady` has been applied.
+
+mod decode;
+
+use std::{
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
+};
+
+use image::DynamicImage;
+use lru::LruCache;
+use ratatui::layout::Rect;
+use ratatui_image::{Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
+use tokio::sync::mpsc;
+
+use self::decode::decode;
+use super::tasks::Msg;
+use crate::model::{Attachment, ConvId};
+
+/// Decoded bitmaps held in memory; the least recently drawn is dropped first.
+const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(48).unwrap();
+
+/// How often the file of a drawn avatar is compared with the decoded one.
+const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
+
+/// A file that failed to decode (half-written download, bad data) is tried again after this.
+const RETRY_FAILED_AFTER: Duration = Duration::from_secs(15);
+
+/// The cache key of a chat's picture.
+pub fn avatar_key(conv: &ConvId) -> String {
+    format!("{AVATAR_PREFIX}{conv}")
+}
+
+/// Avatars keep one fixed path per peer and are rewritten in place, so their entries also
+/// remember the file's stamp (see `File`).
+const AVATAR_PREFIX: &str = "avatar:";
+
+/// What a picture file looked like when it was decoded: modification time and size.
+type File = Option<(SystemTime, u64)>;
+
+/// Turns a picture file into a bitmap, with the thumbnail directory as its cache.
+type Decoder = fn(&Path, &Path) -> Option<DynamicImage>;
+
+fn file_stamp(path: &Path) -> File {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+pub struct ImageCache {
+    picker: Picker,
+    entries: LruCache<String, Slot>,
+    thumb_dir: PathBuf,
+    tx: mpsc::UnboundedSender<Msg>,
+    /// Numbers the decodes, so a result lands only in the slot that still waits for it.
+    decodes: u64,
+    /// `decode`, and in tests a decoder that fails on purpose.
+    decoder: Decoder,
+}
+
+struct Slot {
+    state: State,
+    last_used: Instant,
+    /// The file as it was when this slot's decode started; only avatars are compared with it.
+    /// A slot made without a decode has none, so an avatar's file is checked against it anew.
+    file: File,
+    /// When an avatar's file was last compared with `file`: the header draws it every frame, and
+    /// a `stat` on each of them blocks the UI thread.
+    stamp_checked: Instant,
+    /// A second decode, started because the file changed while the old picture stays drawn.
+    refresh: Option<u64>,
+}
+
+enum State {
+    /// Waiting for the decode with this number.
+    Pending(u64),
+    Failed,
+    /// Boxed: the protocol state is large next to the two marker variants.
+    Ready(Box<Entry>),
+}
+
+struct Entry {
+    proto: StatefulProtocol,
+    width_px: u32,
+    height_px: u32,
+}
+
+impl ImageCache {
+    pub fn new(picker: Picker, thumb_dir: PathBuf, tx: mpsc::UnboundedSender<Msg>) -> Self {
+        if let Err(e) = std::fs::create_dir_all(&thumb_dir) {
+            tracing::warn!("thumbnail dir {}: {e}", thumb_dir.display());
+        }
+        Self {
+            picker,
+            entries: LruCache::new(MAX_ENTRIES),
+            thumb_dir,
+            tx,
+            decodes: 0,
+            decoder: decode,
+        }
+    }
+
+    /// Cells (cols, rows) for this attachment, fitted into `max_cols`×`max_rows` and never
+    /// enlarged; `None` for non-images, files not on disk, and until it is decoded.
+    pub fn size_for(
+        &mut self,
+        att: &Attachment,
+        max_cols: u16,
+        max_rows: u16,
+    ) -> Option<(u16, u16)> {
+        if !att.is_image() {
+            return None;
+        }
+        let path = att.local_path.clone()?;
+        self.size_for_path(&att.id, &path, max_cols, max_rows)
+    }
+
+    pub fn render(&mut self, frame: &mut ratatui::Frame<'_>, att: &Attachment, area: Rect) {
+        if let Some(path) = att.local_path.clone() {
+            self.render_path(frame, &att.id, &path, area);
+        }
+    }
+
+    /// A decode for `key` is running; the timeline shows a placeholder meanwhile.
+    pub fn is_pending(&self, key: &str) -> bool {
+        self.entries
+            .peek(key)
+            .is_some_and(|s| matches!(s.state, State::Pending(_)))
+    }
+
+    /// Like `size_for`, for any picture on disk (avatars). `key` identifies the cache entry.
+    pub fn size_for_path(
+        &mut self,
+        key: &str,
+        path: &Path,
+        max_cols: u16,
+        max_rows: u16,
+    ) -> Option<(u16, u16)> {
+        if max_cols < 2 || max_rows < 1 {
+            return None;
+        }
+        let font = self.picker.font_size();
+        let (fw, fh) = (u32::from(font.width).max(1), u32::from(font.height).max(1));
+        let entry = self.load(key, path)?;
+        let (w, h) = fit_cells(
+            (entry.width_px, entry.height_px),
+            (u32::from(max_cols) * fw, u32::from(max_rows) * fh),
+            (fw, fh),
+        );
+        Some((
+            w.clamp(1, u32::from(max_cols)) as u16,
+            h.clamp(1, u32::from(max_rows)) as u16,
+        ))
+    }
+
+    pub fn render_path(
+        &mut self,
+        frame: &mut ratatui::Frame<'_>,
+        key: &str,
+        path: &Path,
+        area: Rect,
+    ) {
+        if self.load(key, path).is_none() {
+            return;
+        }
+        if let Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) = self.entries.peek_mut(key)
+        {
+            frame.render_stateful_widget(
+                StatefulImage::new().resize(Resize::Fit(None)),
+                area,
+                &mut entry.proto,
+            );
+        }
+    }
+
+    /// The worker's result, kept only while its slot still waits for this decode: a slot
+    /// forgotten or evicted meanwhile decodes again on its next draw, and an older decode
+    /// finishing late never replaces a newer one.
+    pub fn ready(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
+        let Some(slot) = self.entries.peek_mut(&key) else {
+            return;
+        };
+        if slot.refresh == Some(decode) {
+            slot.refresh = None;
+            // A failed refresh keeps the picture we have rather than blanking the header.
+            if image.is_some() {
+                self.insert_decoded(key, image);
+            }
+        } else if matches!(slot.state, State::Pending(d) if d == decode) {
+            self.insert_decoded(key, image);
+        }
+    }
+
+    /// Store a decoded picture under `key`: build the terminal protocol here, on the UI thread.
+    pub fn insert_decoded(&mut self, key: String, image: Option<DynamicImage>) {
+        let state = image.map_or(State::Failed, |img| {
+            State::Ready(Box::new(Entry {
+                width_px: img.width(),
+                height_px: img.height(),
+                proto: self.picker.new_resize_protocol(img),
+            }))
+        });
+        let file = self.entries.peek(&key).and_then(|s| s.file);
+        let _ = self.entries.push(
+            key,
+            Slot {
+                state,
+                last_used: Instant::now(),
+                file,
+                stamp_checked: Instant::now(),
+                refresh: None,
+            },
+        );
+    }
+
+    /// The decoded entry when there is one; otherwise starts (or retries) the decode.
+    fn load(&mut self, key: &str, path: &Path) -> Option<&Entry> {
+        let now = Instant::now();
+        let changed = key.starts_with(AVATAR_PREFIX)
+            && self.entries.peek_mut(key).is_some_and(|s| {
+                if matches!(s.state, State::Pending(_))
+                    || now.duration_since(s.stamp_checked) < AVATAR_STAMP_EVERY
+                {
+                    return false;
+                }
+                s.stamp_checked = now;
+                s.file != file_stamp(path)
+            });
+        if changed {
+            self.refresh(key, path);
+        }
+        let needs_decode = match self.entries.peek(key) {
+            None => true,
+            Some(s) => {
+                matches!(s.state, State::Failed)
+                    && now.duration_since(s.last_used) > RETRY_FAILED_AFTER
+            }
+        };
+        if needs_decode {
+            self.start_decode(key, path, now);
+            return None;
+        }
+        if !matches!(self.entries.peek(key)?.state, State::Ready(_)) {
+            return None;
+        }
+        let slot = self.entries.get_mut(key)?;
+        let State::Ready(entry) = &slot.state else {
+            return None;
+        };
+        slot.last_used = now;
+        Some(entry)
+    }
+
+    /// Register `key` as pending and decode on a blocking worker; the picture arrives as a `Msg`.
+    fn start_decode(&mut self, key: &str, path: &Path, now: Instant) {
+        let number = self.spawn_decode(key, path);
+        let _ = self.entries.push(
+            key.to_owned(),
+            Slot {
+                state: State::Pending(number),
+                last_used: now,
+                file: file_stamp(path),
+                stamp_checked: now,
+                refresh: None,
+            },
+        );
+    }
+
+    /// The file behind a drawn picture changed: decode it again, the old picture stays drawn
+    /// until the new one lands (a failed slot has nothing to keep and decodes anew).
+    fn refresh(&mut self, key: &str, path: &Path) {
+        let number = self.spawn_decode(key, path);
+        let Some(slot) = self.entries.peek_mut(key) else {
+            return;
+        };
+        slot.file = file_stamp(path);
+        if matches!(slot.state, State::Failed) {
+            slot.state = State::Pending(number);
+        } else {
+            slot.refresh = Some(number);
+        }
+    }
+
+    /// Start a numbered decode of `path` on a blocking worker and return its number.
+    fn spawn_decode(&mut self, key: &str, path: &Path) -> u64 {
+        self.decodes += 1;
+        let number = self.decodes;
+        let (key, path, thumb_dir, tx, decoder) = (
+            key.to_owned(),
+            path.to_owned(),
+            self.thumb_dir.clone(),
+            self.tx.clone(),
+            self.decoder,
+        );
+        let work = move || {
+            let image = decode_caught(decoder, &thumb_dir, &path);
+            let _ = tx.send(Msg::ImageReady {
+                key,
+                decode: number,
+                image,
+            });
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn_blocking(work);
+            }
+            // Headless renders run without a runtime; a plain thread does the same job.
+            Err(_) => {
+                std::thread::spawn(work);
+            }
+        }
+        number
+    }
+
+    /// Drop `key`'s bitmap: its file was removed or replaced, the next draw decodes afresh.
+    pub fn forget(&mut self, key: &str) {
+        let _ = self.entries.pop(key);
+    }
+}
+
+/// A decode that panics counts as failed: `Failed` retries later, a `Pending` without its
+/// result would wait for good.
+fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<DynamicImage> {
+    std::panic::catch_unwind(|| decoder(thumb_dir, path)).unwrap_or_else(|_| {
+        tracing::warn!("A picture decode panicked. The picture counts as failed.");
+        None
+    })
+}
+
+/// The cells a `width`×`height` picture takes when drawn with `Resize::Fit` into `max` pixels,
+/// computed as ratatui-image does (never enlarged, rounded up), so own pictures sit flush right.
+fn fit_cells((width, height): (u32, u32), max: (u32, u32), font: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (width.max(1), height.max(1));
+    let ratio = (f64::from(max.0.min(width)) / f64::from(width))
+        .min(f64::from(max.1.min(height)) / f64::from(height));
+    let w = (f64::from(width) * ratio).round().max(1.0);
+    let h = (f64::from(height) * ratio).round().max(1.0);
+    (
+        (w / f64::from(font.0.max(1))).ceil() as u32,
+        (h / f64::from(font.1.max(1))).ceil() as u32,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A solid picture of `w`×`h` pixels written to `dir/name`.
+    pub(super) fn png(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
+        let path = dir.join(name);
+        image::RgbImage::from_pixel(w, h, image::Rgb([1, 2, 3]))
+            .save(&path)
+            .unwrap();
+        path
+    }
+
+    fn cache(dir: &Path) -> (ImageCache, mpsc::UnboundedReceiver<Msg>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (
+            ImageCache::new(Picker::halfblocks(), dir.join("thumbs"), tx),
+            rx,
+        )
+    }
+
+    /// Wait for the decode worker and hand its result to the cache.
+    fn finish_decode(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>) {
+        let Some(Msg::ImageReady { key, decode, image }) = rx.blocking_recv() else {
+            panic!("expected a decoded picture");
+        };
+        cache.ready(key, decode, image);
+    }
+
+    /// The next decode result, as the worker sent it.
+    fn next_result(rx: &mut mpsc::UnboundedReceiver<Msg>) -> (String, u64, Option<DynamicImage>) {
+        let Some(Msg::ImageReady { key, decode, image }) = rx.blocking_recv() else {
+            panic!("expected a decoded picture");
+        };
+        (key, decode, image)
+    }
+
+    #[test]
+    fn a_forgotten_decode_finishing_late_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let old = png(dir.path(), "old.png", 40, 40);
+        assert_eq!(cache.size_for_path("k", &old, 40, 20), None);
+        cache.forget("k");
+        let (key, decode, image) = next_result(&mut rx);
+        cache.ready(key, decode, image);
+        assert!(
+            !cache.entries.contains("k"),
+            "not kept for a picture nobody shows"
+        );
+    }
+
+    #[test]
+    fn an_older_decode_never_replaces_a_newer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let old = png(dir.path(), "old.png", 40, 40);
+        let new = png(dir.path(), "new.png", 400, 100);
+        assert_eq!(cache.size_for_path("k", &old, 40, 20), None);
+        cache.forget("k");
+        assert_eq!(cache.size_for_path("k", &new, 40, 20), None);
+        let mut results = [next_result(&mut rx), next_result(&mut rx)];
+        results.sort_by_key(|(_, decode, _)| *decode);
+        let [(key, decode, image), newer] = results;
+        cache.ready(key, decode, image);
+        assert!(cache.is_pending("k"), "still waiting for the new picture");
+        let (key, decode, image) = newer;
+        cache.ready(key, decode, image);
+        let Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) = cache.entries.peek("k")
+        else {
+            panic!("the new picture is ready");
+        };
+        assert_eq!(entry.width_px, 400);
+    }
+
+    #[test]
+    fn an_avatar_rewritten_in_place_is_decoded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let path = png(dir.path(), "peer.png", 40, 40);
+        let key = avatar_key(&ConvId::new("signal", "peer"));
+        assert_eq!(cache.size_for_path(&key, &path, 40, 20), None);
+        finish_decode(&mut cache, &mut rx);
+        assert!(cache.size_for_path(&key, &path, 40, 20).is_some());
+        assert!(!cache.is_pending(&key), "unchanged: not decoded again");
+
+        png(dir.path(), "peer.png", 400, 100);
+        assert!(cache.size_for_path(&key, &path, 40, 20).is_some());
+        assert!(
+            cache.entries.peek(&key).unwrap().refresh.is_none(),
+            "the file is not compared more than once a second"
+        );
+        let slot = cache.entries.peek_mut(&key).unwrap();
+        slot.stamp_checked = slot.stamp_checked.checked_sub(AVATAR_STAMP_EVERY).unwrap();
+        let old = cache.size_for_path(&key, &path, 40, 20);
+        assert!(old.is_some(), "the old picture stays drawn meanwhile");
+        assert!(
+            cache.entries.peek(&key).unwrap().refresh.is_some(),
+            "rewritten: decoding again"
+        );
+        finish_decode(&mut cache, &mut rx);
+        let Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) = cache.entries.peek(&key)
+        else {
+            panic!("the new picture is ready");
+        };
+        assert_eq!(entry.width_px, 400);
+        assert_ne!(cache.size_for_path(&key, &path, 40, 20), old);
+        assert!(cache.entries.peek(&key).unwrap().refresh.is_none());
+    }
+
+    #[test]
+    fn pictures_are_sized_after_decoding_with_their_aspect_ratio() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let wide = png(dir.path(), "wide.png", 400, 100);
+        assert_eq!(cache.size_for_path("w", &wide, 1, 10), None, "too narrow");
+        assert_eq!(cache.size_for_path("w", &wide, 10, 0), None, "no rows");
+        assert!(!cache.is_pending("w"), "nothing started for a tiny area");
+        assert_eq!(cache.size_for_path("w", &wide, 40, 20), None);
+        assert!(cache.is_pending("w"));
+        assert_eq!(
+            cache.size_for_path("w", &wide, 40, 20),
+            None,
+            "still pending"
+        );
+        finish_decode(&mut cache, &mut rx);
+        assert!(!cache.is_pending("w"));
+        let (cols, rows) = cache.size_for_path("w", &wide, 40, 20).unwrap();
+        assert_eq!(cols, 40, "a wide picture fills the width");
+        assert!(rows < 20);
+        let (cols, rows) = cache.size_for_path("w", &wide, 40, 1).unwrap();
+        assert_eq!(rows, 1, "the height cap wins");
+        assert!(cols < 40);
+
+        // A big area (large display) reserves no more than the picture's own pixels.
+        let font = cache.picker.font_size();
+        let (fw, fh) = (u32::from(font.width), u32::from(font.height));
+        let (cols, rows) = cache.size_for_path("w", &wide, 500, 300).unwrap();
+        assert_eq!(
+            (u32::from(cols), u32::from(rows)),
+            (400_u32.div_ceil(fw), 100_u32.div_ceil(fh)),
+            "not enlarged"
+        );
+    }
+
+    #[test]
+    fn the_reserved_box_is_exactly_what_ratatui_image_draws() {
+        let fit = Resize::Fit(None);
+        for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
+            let font = ratatui_image::FontSize {
+                width: fw,
+                height: fh,
+            };
+            for (w, h) in [(1200, 900), (900, 1200), (1200, 300), (333, 777), (40, 30)] {
+                let img = DynamicImage::new_rgb8(w, h);
+                for (cols, rows) in [(120_u16, 40_u16), (60, 13), (37, 50), (200, 7), (500, 300)] {
+                    let max = (
+                        u32::from(cols) * u32::from(fw),
+                        u32::from(rows) * u32::from(fh),
+                    );
+                    let (c, r) = fit_cells((w, h), max, (fw.into(), fh.into()));
+                    assert!(
+                        c <= cols.into() && r <= rows.into(),
+                        "{w}x{h} in {cols}x{rows}"
+                    );
+                    let box_ = ratatui::layout::Size::new(c as u16, r as u16);
+                    assert_eq!(
+                        fit.size_for(&img, font, box_),
+                        box_,
+                        "{w}x{h} in {cols}x{rows}, font {fw}x{fh}: drawn fills the box"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn attachments_size_only_local_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let pdf = Attachment::new("a".into(), "application/pdf");
+        assert_eq!(cache.size_for(&pdf, 40, 20), None);
+        let mut pic = Attachment::new("p".into(), "image/png");
+        assert_eq!(cache.size_for(&pic, 40, 20), None, "not downloaded");
+        pic.local_path = Some(png(dir.path(), "p.png", 10, 10));
+        assert_eq!(cache.size_for(&pic, 40, 20), None);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 10)).unwrap();
+        terminal
+            .draw(|f| cache.render(f, &pic, Rect::new(0, 0, 4, 2)))
+            .unwrap();
+        let blank = (0..4).all(|x| terminal.backend().buffer()[(x, 0)].symbol() == " ");
+        assert!(blank, "nothing drawn while decoding");
+        finish_decode(&mut cache, &mut rx);
+        assert!(cache.size_for(&pic, 40, 20).is_some());
+        terminal
+            .draw(|f| {
+                cache.render(f, &pic, Rect::new(0, 0, 4, 2));
+                cache.render(f, &pdf, Rect::new(0, 0, 4, 2));
+            })
+            .unwrap();
+        let drawn = (0..4).any(|x| terminal.backend().buffer()[(x, 0)].symbol() != " ");
+        assert!(drawn, "the picture is drawn into its area");
+    }
+
+    #[test]
+    fn an_unusable_thumbnail_dir_is_not_fatal() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, b"").unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let cache = ImageCache::new(Picker::halfblocks(), file.join("thumbs"), tx);
+        assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn a_failed_decode_is_retried_only_after_a_while() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let broken = dir.path().join("broken.png");
+        assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
+        finish_decode(&mut cache, &mut rx);
+        assert!(matches!(
+            cache.entries.peek("b").unwrap().state,
+            State::Failed
+        ));
+        assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
+        assert!(!cache.is_pending("b"), "not retried right away");
+        let slot = cache.entries.peek_mut("b").unwrap();
+        slot.last_used = Instant::now().checked_sub(RETRY_FAILED_AFTER * 2).unwrap();
+        assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
+        assert!(cache.is_pending("b"), "retried");
+    }
+
+    #[test]
+    fn a_decode_that_panics_fails_and_is_retried_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        cache.decoder = |_, _| panic!("a malformed picture");
+        let path = png(dir.path(), "p.png", 4, 4);
+        assert_eq!(cache.size_for_path("p", &path, 40, 20), None);
+        finish_decode(&mut cache, &mut rx);
+        assert!(matches!(
+            cache.entries.peek("p").unwrap().state,
+            State::Failed
+        ));
+    }
+
+    #[test]
+    fn the_least_recently_used_picture_is_evicted_when_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, _rx) = cache(dir.path());
+        let img = || Some(DynamicImage::new_rgb8(2, 2));
+        cache.insert_decoded("first".into(), img());
+        for i in 1..MAX_ENTRIES.get() {
+            cache.insert_decoded(format!("k{i}"), img());
+        }
+        assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
+        cache.insert_decoded("first".into(), None);
+        assert_eq!(
+            cache.entries.len(),
+            MAX_ENTRIES.get(),
+            "a known key evicts nothing"
+        );
+        cache.insert_decoded("new".into(), img());
+        assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
+        assert!(!cache.entries.contains("k1"), "the oldest went");
+        assert!(cache.entries.contains("first") && cache.entries.contains("new"));
+    }
+}

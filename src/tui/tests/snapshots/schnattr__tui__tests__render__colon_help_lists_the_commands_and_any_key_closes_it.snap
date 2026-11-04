@@ -1,0 +1,28 @@
+---
+source: src/tui/tests/render.rs
+expression: "render(&mut app, 80, 24)"
+---
+      󰭹                                                                       
+────────────────────────────────────┬───────────────────────────────────────────
+󰭹 Alice Example                   3 │ 󰭹 Alice Example                           
+ 󰀎 Family                          ├───────────────────────────────────────────
+󰭹 󰀎 Very long group name that…   12 │            ┃ Alice: hello there, this is… 
+    ┌ schnattr commands ────────────────────────────────────────────────────┐th 
+    │ :block     report the chat in the list as spam, block it, delete it   │le 
+    │ :delete    delete the chat in the list, or your message in a chat     │es 
+    │ :help      show this list                                             │   
+    │ :logout    log out of the chat's account and remove its data here     │   
+    │ :mute      mute or unmute the chat on its network                     │   
+    │ :pin       pin the chat to the top of the list, or unpin it           │   
+    │ :read-all  mark every chat of the tab as read                         │   
+    │ :reload    load the chat list again                                   │   
+    │                                                                       │   
+    │ :delete, :block and :logout ask first. Press y to confirm.            │   
+    │ Any other key cancels.                                                │   
+    │ With ! (:delete!, :block!, :logout!), they run at once.               │   
+    │ tab completes a name, esc closes the command line.                    │   
+    └─────────────────────────────────────────────────────── any key closes ┘13 
+                                    │                           message deleted 
+────────────────────────────────────┴───────────────────────────────────────────
+❯                                                                               
+──────────────────────────────────────────────────────────────────────── NORMAL

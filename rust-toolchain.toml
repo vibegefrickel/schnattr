@@ -1,0 +1,8 @@
+# Pins the toolchain for everyone opening this repo: rustup picks it up
+# automatically, so `cargo`, `rustfmt`, `clippy` and `rust-analyzer` always agree.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy", "rust-analyzer", "rust-src", "llvm-tools-preview"]
+# Both Mac architectures, so `just dist` can build the universal release binary.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+profile = "minimal"

@@ -1,0 +1,308 @@
+//! Commands answered with one reason while an account cannot serve them (not linked, no
+//! access), so the daemon gets a clear error instead of a hanging request.
+
+use std::{
+    future::{Ready, ready},
+    path::PathBuf,
+    time::Duration,
+};
+
+use anyhow::{Result, anyhow};
+use tokio::sync::{mpsc, oneshot};
+
+use super::{Commands, Reply, run_commands};
+use crate::{
+    adapter::{
+        AdapterContext, BlockMessages, Command, Event, MarkRead, SendFile, SendText, permanent,
+    },
+    model::{Attachment, ConnState, ConvId, Message},
+};
+
+/// Answers every command with one reason while an account is not linked, so the daemon's
+/// outbox gets a clear, permanent error instead of a hanging request.
+pub(super) struct Unavailable<'a>(pub(super) &'a str);
+
+impl Unavailable<'_> {
+    /// The reason as a permanent error: retrying cannot help until the account is linked.
+    fn reason<T>(&self) -> Result<T> {
+        Err(permanent(self.transient()))
+    }
+
+    /// [`Self::reason`] as the answer of a method.
+    fn refused<T>(&self) -> Ready<Result<T>> {
+        ready(self.reason())
+    }
+
+    /// The reason as a retryable error.
+    fn transient(&self) -> anyhow::Error {
+        anyhow!("{}", self.0)
+    }
+}
+
+impl Commands for Unavailable<'_> {
+    fn send_text(&mut self, _: SendText) -> impl Future<Output = Result<()>> {
+        self.refused()
+    }
+
+    fn send_file(&mut self, _: SendFile) -> impl Future<Output = Reply<()>> {
+        ready(Reply::Now(self.reason()))
+    }
+
+    /// Transient: the user retries a download, not the outbox.
+    fn download(&mut self, _: Attachment) -> impl Future<Output = Reply<PathBuf>> {
+        ready(Reply::Now(Err(self.transient())))
+    }
+
+    /// Transient, not "nothing to send": the receipts wait until the account is linked.
+    fn mark_read(&mut self, _: MarkRead) -> impl Future<Output = Result<()>> {
+        ready(Err(self.transient()))
+    }
+
+    /// Not "unsupported": hiding the chat locally leaves it unblocked on the network.
+    fn block(&mut self, _: ConvId, _: BlockMessages) -> impl Future<Output = Result<bool>> {
+        self.refused()
+    }
+
+    /// Not "no such delete": the chat stays on the network, and the user is told why.
+    fn delete_conversation(
+        &mut self,
+        _: ConvId,
+        _: Vec<Message>,
+    ) -> impl Future<Output = Result<bool>> {
+        self.refused()
+    }
+
+    /// Not "cannot mute": the network can have a mute once the account is linked.
+    fn set_muted(&mut self, _: ConvId, _: bool) -> impl Future<Output = Result<()>> {
+        self.refused()
+    }
+}
+
+/// Answer every command with `reason` until shutdown.
+pub async fn drain(cmds: mpsc::Receiver<Command>, reason: &str) -> Result<()> {
+    run_commands(cmds, &mut Unavailable(reason)).await
+}
+
+/// Announce that the account needs `schnattr login`, answer commands with `reason` and return
+/// the reply of the first `Command::Login`; `None` once the adapter is shut down instead.
+pub async fn wait_for_login(
+    ctx: &AdapterContext,
+    cmds: &mut mpsc::Receiver<Command>,
+    reason: &str,
+) -> Option<oneshot::Sender<Result<()>>> {
+    ctx.emit(Event::LoginRequired).await;
+    ctx.emit(Event::State(ConnState::LoggedOut)).await;
+    let (tx, inner) = mpsc::channel(1);
+    let unavailable = tokio::spawn({
+        let reason = reason.to_owned();
+        async move { drain(inner, &reason).await }
+    });
+    let login = loop {
+        match cmds.recv().await {
+            Some(Command::Login { reply }) => break Some(reply),
+            Some(Command::Shutdown) | None => break None,
+            Some(cmd) => {
+                let _ = tx.send(cmd).await;
+            }
+        }
+    };
+    drop(tx);
+    let _ = unavailable.await;
+    login
+}
+
+/// Answer commands with `reason` until `ready()` holds, checked every `every`: for a blocker the
+/// user removes outside schnattr (a permission). `false` once the adapter is shut down instead.
+pub async fn unavailable_until(
+    cmds: &mut mpsc::Receiver<Command>,
+    reason: &str,
+    every: Duration,
+    mut ready: impl FnMut() -> bool,
+) -> bool {
+    let (tx, inner) = mpsc::channel(1);
+    let unavailable = tokio::spawn({
+        let reason = reason.to_owned();
+        async move { drain(inner, &reason).await }
+    });
+    let ready = loop {
+        tokio::select! {
+            cmd = cmds.recv() => match cmd {
+                Some(Command::Shutdown) | None => break false,
+                Some(cmd) => { let _ = tx.send(cmd).await; }
+            },
+            () = tokio::time::sleep(every) => if ready() { break true },
+        }
+    };
+    drop(tx);
+    let _ = unavailable.await;
+    ready
+}
+
+/// Announce that the account needs `schnattr login` and answer commands until shutdown.
+pub async fn not_linked(
+    ctx: &AdapterContext,
+    cmds: mpsc::Receiver<Command>,
+    reason: &str,
+) -> Result<()> {
+    ctx.emit(Event::LoginRequired).await;
+    ctx.emit(Event::State(ConnState::LoggedOut)).await;
+    drain(cmds, reason).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        adapter::{drain_events, is_permanent, test_context},
+        model::Network,
+    };
+
+    /// The probe interval of the tests; the clock is paused, so it costs no time.
+    const PROBE_EVERY: Duration = Duration::from_secs(30);
+
+    #[tokio::test]
+    async fn read_receipts_stay_owed_while_an_account_is_unavailable() {
+        let (tx, rx) = mpsc::channel(1);
+        let (reply, answer) = oneshot::channel();
+        let read = MarkRead {
+            conv: ConvId::new("whatsapp", "alice"),
+            receipts: vec![crate::model::fixtures::receipt("alice", 1)],
+            notify_senders: true,
+        };
+        tx.send(Command::MarkRead(read, reply)).await.unwrap();
+        drop(tx);
+        run_commands(rx, &mut Unavailable("not linked"))
+            .await
+            .unwrap();
+        let err = answer.await.unwrap().unwrap_err();
+        assert!(!is_permanent(&err), "retried after the next reconnect");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unavailable_until_refuses_commands_until_ready_or_shutdown() {
+        let (tx, mut cmds) = mpsc::channel(8);
+        let (text_tx, text_rx) = oneshot::channel();
+        tx.send(Command::SendText(
+            SendText::new(ConvId::new("imessage", "alice"), "hi"),
+            text_tx,
+        ))
+        .await
+        .unwrap();
+        let mut probes = 0;
+        let ready = unavailable_until(&mut cmds, "no access", PROBE_EVERY, || {
+            probes += 1;
+            probes == 2
+        })
+        .await;
+        assert!(ready && probes == 2);
+        let err = text_rx.await.unwrap().unwrap_err();
+        assert!(
+            is_permanent(&err) && err.to_string() == "no access",
+            "{err:#}"
+        );
+        tx.send(Command::Shutdown).await.unwrap();
+        assert!(!unavailable_until(&mut cmds, "no access", PROBE_EVERY, || false).await);
+    }
+
+    #[tokio::test]
+    async fn not_linked_announces_login_and_refuses_sends_permanently() {
+        let (ctx, mut rx, _dir) = test_context("signal", Network::Signal);
+        let (tx, cmds) = mpsc::channel(8);
+        let (text_tx, text_rx) = oneshot::channel();
+        tx.send(Command::SendText(
+            SendText::new(ConvId::new("signal", "alice"), "hi"),
+            text_tx,
+        ))
+        .await
+        .unwrap();
+        let (file_tx, file_rx) = oneshot::channel();
+        tx.send(Command::SendFile(
+            SendFile::new(ConvId::new("signal", "alice"), "/tmp/a.png"),
+            file_tx,
+        ))
+        .await
+        .unwrap();
+        let (download_tx, download_rx) = oneshot::channel();
+        tx.send(Command::Download {
+            attachment: Attachment::new("a".into(), "image/png"),
+            reply: download_tx,
+        })
+        .await
+        .unwrap();
+        tx.send(Command::Shutdown).await.unwrap();
+
+        not_linked(&ctx, cmds, "Signal account is not linked")
+            .await
+            .unwrap();
+        let events = drain_events(&mut rx);
+        assert!(
+            matches!(
+                &events[..],
+                [Event::LoginRequired, Event::State(ConnState::LoggedOut)]
+            ),
+            "{events:?}"
+        );
+        let text = text_rx.await.unwrap().unwrap_err();
+        assert!(is_permanent(&text));
+        assert_eq!(text.to_string(), "Signal account is not linked");
+        assert!(is_permanent(&file_rx.await.unwrap().unwrap_err()));
+        let download = download_rx.await.unwrap().unwrap_err();
+        assert!(
+            !is_permanent(&download),
+            "downloads are retried by the user, not the outbox"
+        );
+        assert_eq!(download.to_string(), "Signal account is not linked");
+    }
+
+    #[tokio::test]
+    async fn waiting_for_a_login_refuses_commands_until_one_arrives() {
+        let (ctx, mut rx, _dir) = test_context("signal", Network::Signal);
+        let (tx, mut cmds) = mpsc::channel(8);
+        let (text_tx, text_rx) = oneshot::channel();
+        tx.send(Command::SendText(
+            SendText::new(ConvId::new("whatsapp", "bea"), "hi"),
+            text_tx,
+        ))
+        .await
+        .unwrap();
+        let (login_tx, login_rx) = oneshot::channel();
+        tx.send(Command::Login { reply: login_tx }).await.unwrap();
+        let reply = wait_for_login(&ctx, &mut cmds, "not linked").await.unwrap();
+        reply.send(Ok(())).unwrap();
+        login_rx.await.unwrap().unwrap();
+        let text = text_rx.await.unwrap().unwrap_err();
+        assert!(is_permanent(&text) && text.to_string() == "not linked");
+        assert!(matches!(
+            &drain_events(&mut rx)[..],
+            [Event::LoginRequired, Event::State(ConnState::LoggedOut)]
+        ));
+
+        tx.send(Command::Shutdown).await.unwrap();
+        assert!(
+            wait_for_login(&ctx, &mut cmds, "not linked")
+                .await
+                .is_none()
+        );
+        drop(tx);
+        assert!(
+            wait_for_login(&ctx, &mut cmds, "not linked")
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn networks_without_daemon_pairing_refuse_a_login() {
+        let (tx, cmds) = mpsc::channel(4);
+        let (reply, answer) = oneshot::channel();
+        tx.send(Command::Login { reply }).await.unwrap();
+        drop(tx);
+        drain(cmds, "unused").await.unwrap();
+        let err = answer.await.unwrap().unwrap_err();
+        assert!(is_permanent(&err));
+        assert_eq!(
+            err.to_string(),
+            "this network does not pair through the daemon"
+        );
+    }
+}

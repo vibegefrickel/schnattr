@@ -1,0 +1,171 @@
+//! The data source: chat.db opened read-only (never immutable, that hides the WAL), chat rows
+//! and the shared message query.
+
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
+use sqlx::{
+    Row,
+    sqlite::{SqliteConnectOptions, SqlitePool, SqliteRow},
+};
+
+pub(super) struct ChatRow {
+    pub(super) rowid: i64,
+    pub(super) guid: String,
+    pub(super) identifier: String,
+    pub(super) display_name: Option<String>,
+    pub(super) style: i64,
+    pub(super) service: Option<String>,
+    pub(super) participants: Vec<String>,
+    pub(super) last_date: i64,
+}
+
+/// What we watch on an outgoing row: (date, `date_delivered`, `date_read`, error).
+pub(super) type DeliveryState = (i64, i64, i64, i64);
+
+pub(super) fn delivery_tuple(r: &SqliteRow) -> DeliveryState {
+    (
+        r.get::<i64, _>("date"),
+        r.get::<Option<i64>, _>("date_delivered").unwrap_or(0),
+        r.get::<Option<i64>, _>("date_read").unwrap_or(0),
+        r.get::<Option<i64>, _>("error").unwrap_or(0),
+    )
+}
+
+/// Nothing more can happen to a row once it is read or has failed.
+pub(super) fn delivery_final(s: &DeliveryState) -> bool {
+    s.2 > 0 || s.3 != 0
+}
+
+pub async fn open(path: &Path) -> Result<SqlitePool> {
+    // read_only but NOT immutable: immutable ignores chat.db-wal where the newest rows live.
+    let opts = SqliteConnectOptions::new().filename(path).read_only(true);
+    SqlitePool::connect_with(opts).await.with_context(|| {
+        format!(
+            "open {} (Full Disk Access granted to the terminal app?)",
+            path.display()
+        )
+    })
+}
+
+/// Chats with messages that Messages.app lists: not filed under unknown senders or junk
+/// (`is_filtered`, Messages' sender filter), and not the one with ourselves (note to self is
+/// out of scope).
+pub(super) async fn load_chats(pool: &SqlitePool) -> Result<Vec<ChatRow>> {
+    let rows = sqlx::query(
+        "SELECT c.ROWID AS rowid, c.guid, c.chat_identifier, c.display_name, c.style, c.service_name,
+                c.account_login,
+                (SELECT MAX(m.date) FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
+                  WHERE j.chat_id = c.ROWID) AS last_date,
+                (SELECT GROUP_CONCAT(h.id, '\u{1f}') FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id
+                  WHERE j.chat_id = c.ROWID) AS participants
+         FROM chat c
+         WHERE COALESCE(c.is_filtered, 0) = 0
+           AND EXISTS (SELECT 1 FROM chat_message_join j WHERE j.chat_id = c.ROWID)",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .filter(|r| {
+            !is_self_chat(
+                r.get::<String, _>("chat_identifier").as_str(),
+                r.get::<Option<String>, _>("account_login").as_deref(),
+            )
+        })
+        .map(|r| ChatRow {
+            rowid: r.get("rowid"),
+            guid: r.get("guid"),
+            identifier: r.get("chat_identifier"),
+            display_name: r
+                .get::<Option<String>, _>("display_name")
+                .filter(|s| !s.is_empty()),
+            style: r.get("style"),
+            service: r.get("service_name"),
+            participants: r
+                .get::<Option<String>, _>("participants")
+                .map(|s| s.split('\u{1f}').map(str::to_owned).collect())
+                .unwrap_or_default(),
+            last_date: r.get::<Option<i64>, _>("last_date").unwrap_or(0),
+        })
+        .collect())
+}
+
+/// `account_login` is the own handle with a service prefix (`E:mail`, `P:+49…`); a chat whose
+/// identifier is that handle is Messages' note-to-self thread.
+pub(super) fn is_self_chat(identifier: &str, account_login: Option<&str>) -> bool {
+    account_login
+        .and_then(|l| l.split_once(':'))
+        .is_some_and(|(_, own)| own.eq_ignore_ascii_case(identifier))
+}
+
+/// Two aggregates cheap enough for every poll; while they stay equal, the full query they guard
+/// returns what it did last time.
+pub(super) type Marker = (i64, i64);
+
+/// Rows in `chat_message_join` and the sum of their chat ids (one covering index scan,
+/// `chat_message_join_idx_chat_id`), the latter plus a checksum of the chats' `is_filtered`
+/// flags (`chat_idx_is_filtered`). The sum tells a deleted chat from a new message elsewhere
+/// when both happen between two polls; the checksum notices Messages filing a chat under
+/// unknown senders or junk, or back, without a new message.
+pub(super) async fn chats_marker(pool: &SqlitePool) -> Result<Marker> {
+    let r = sqlx::query(
+        "SELECT (SELECT COUNT(*) FROM chat_message_join) AS n,
+                (SELECT COALESCE(SUM(chat_id), 0) FROM chat_message_join)
+                + (SELECT COALESCE(SUM(ROWID * COALESCE(is_filtered, 0)), 0) * 1000003 FROM chat) AS s",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok((r.get("n"), r.get("s")))
+}
+
+/// Read incoming rows and their newest `date_read`. `is_read = 1` is what lets SQLite use
+/// `message_idx_is_read (is_read, is_from_me, is_finished)`; `is_from_me` alone scans the table.
+pub(super) async fn reads_marker(pool: &SqlitePool) -> Result<Marker> {
+    let r = sqlx::query(
+        "SELECT COUNT(*) AS n, COALESCE(MAX(date_read), 0) AS d FROM message
+         WHERE is_from_me = 0 AND is_read = 1",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok((r.get("n"), r.get("d")))
+}
+
+/// A date just before the oldest unread incoming row of a listed chat, or `fallback` if that is
+/// earlier. A row that becomes read later is newer, so the next read poll can start there. Chats
+/// that Messages files under unknown senders or junk are not listed, so their rows do not count.
+pub(super) async fn oldest_unread(pool: &SqlitePool, fallback: i64) -> Result<i64> {
+    let oldest: Option<i64> = sqlx::query_scalar(
+        "SELECT MIN(m.date) FROM message m
+         JOIN chat_message_join j ON j.message_id = m.ROWID
+         JOIN chat c ON c.ROWID = j.chat_id
+         WHERE m.is_read = 0 AND m.is_from_me = 0 AND COALESCE(c.is_filtered, 0) = 0",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(oldest.map_or(fallback, |date| fallback.min(date - 1)))
+}
+
+/// Newest read incoming message per chat, as (chat rowid, Apple date), for rows after `since`.
+pub(super) async fn read_marks(pool: &SqlitePool, since_apple: i64) -> Result<Vec<(i64, i64)>> {
+    let rows = sqlx::query(
+        "SELECT j.chat_id AS chat_id, MAX(m.date) AS d FROM message m
+         JOIN chat_message_join j ON j.message_id = m.ROWID
+         WHERE m.is_from_me = 0 AND m.is_read = 1 AND m.date > ? GROUP BY j.chat_id",
+    )
+    .bind(since_apple)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| (r.get("chat_id"), r.get("d")))
+        .collect())
+}
+
+pub(super) const MESSAGE_SELECT: &str = "SELECT m.ROWID AS rowid, m.guid, m.text, m.attributedBody AS body, m.date, m.is_from_me,
+        m.is_sent, h.id AS handle, m.cache_has_attachments AS has_att, m.associated_message_type AS assoc_type,
+        m.associated_message_guid AS assoc_guid, m.associated_message_emoji AS assoc_emoji,
+        m.thread_originator_guid AS reply_to, m.item_type, m.group_action_type, m.group_title, m.service,
+        m.date_delivered, m.date_read, m.date_edited, m.date_retracted, m.error, m.is_read,
+        (SELECT chat_id FROM chat_message_join j WHERE j.message_id = m.ROWID LIMIT 1) AS chat_id
+     FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id";

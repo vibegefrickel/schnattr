@@ -1,0 +1,196 @@
+//! Network-agnostic domain model shared by daemon, store, IPC and TUI.
+//! All timestamps are unix milliseconds.
+
+mod conversation;
+#[cfg(test)]
+pub mod fixtures;
+mod message;
+
+use std::{fmt, str::FromStr};
+
+use serde::{Deserialize, Serialize};
+
+pub use self::{
+    conversation::{ConvKind, Conversation, Draft},
+    message::{
+        Attachment, Author, Delivery, ME, Message, MsgKind, Poll, PollVote, Reaction, Receipt,
+    },
+};
+
+pub type AccountId = String;
+
+/// What a chat delete answers where the network cannot delete chats.
+pub const CANNOT_DELETE_CHATS: &str = "this network cannot delete chats";
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    Signal,
+    Imessage,
+    Whatsapp,
+    Telegram,
+    Slack,
+}
+
+impl Network {
+    pub const ALL: [Self; 5] = [
+        Self::Signal,
+        Self::Imessage,
+        Self::Whatsapp,
+        Self::Telegram,
+        Self::Slack,
+    ];
+
+    /// The network as its makers write it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Signal => "Signal",
+            Self::Imessage => "iMessage",
+            Self::Whatsapp => "WhatsApp",
+            Self::Telegram => "Telegram",
+            Self::Slack => "Slack",
+        }
+    }
+
+    /// Lowercase name; also the account id and the `[accounts.<name>]` section in the config.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Signal => "signal",
+            Self::Imessage => "imessage",
+            Self::Whatsapp => "whatsapp",
+            Self::Telegram => "telegram",
+            Self::Slack => "slack",
+        }
+    }
+
+    /// Nerd Fonts glyph (Ghostty ships the symbol set as a built-in fallback).
+    /// Signal and iMessage have no brand glyph: chat bubble and Apple logo stand in.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Signal => "\u{F0B79}",  // md-chat
+            Self::Imessage => "\u{F179}", // fa-apple
+            Self::Whatsapp => "\u{F232}", // fa-whatsapp
+            Self::Telegram => "\u{F2C6}", // fa-telegram
+            Self::Slack => "\u{F198}",    // fa-slack
+        }
+    }
+
+    /// Whether a sender's reaction replaces their earlier one on a message. Slack keeps several
+    /// per sender, so its reactions are keyed by sender and emoji. Telegram premium allows
+    /// several too, but its adapter sets ours as the only one, and the others arrive as a
+    /// message's complete list (`Event::Reactions`), which replaces the stored one.
+    pub fn one_reaction_per_sender(self) -> bool {
+        !matches!(self, Self::Slack)
+    }
+
+    /// Whether the network can delete a chat for us. `iMessage` (a read-only `chat.db`, no delete
+    /// in `AppleScript`) and Slack (no delete of a channel or a DM for one user) cannot, and a
+    /// delete in schnattr alone differs from the network.
+    pub fn can_delete_chats(self) -> bool {
+        !matches!(self, Self::Imessage | Self::Slack)
+    }
+
+    /// Where the user removes this device or app by hand when `schnattr logout` cannot
+    /// revoke it on the network; `None` where there is nothing to remove.
+    pub fn unlink_hint(self) -> Option<&'static str> {
+        match self {
+            Self::Signal => Some("remove the device under Signal > Settings > Linked devices"),
+            Self::Whatsapp => Some("remove the device under WhatsApp > Linked devices"),
+            Self::Telegram => Some("end the session under Telegram > Settings > Devices"),
+            Self::Slack => Some("remove the schnattr app from the workspace"),
+            Self::Imessage => None,
+        }
+    }
+}
+
+/// `account:remote`, where `remote` is the network's own conversation key.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ConvId {
+    pub account: AccountId,
+    pub remote: String,
+}
+
+impl ConvId {
+    pub fn new(account: impl Into<String>, remote: impl Into<String>) -> Self {
+        Self {
+            account: account.into(),
+            remote: remote.into(),
+        }
+    }
+
+    /// The id for log lines: remotes are phone numbers or e-mail addresses on some networks,
+    /// so only the first characters are kept, enough to tell chats apart.
+    pub fn redacted(&self) -> String {
+        format!("{}:{}", self.account, redact(&self.remote))
+    }
+}
+
+/// A network id for log lines: the first four characters, enough to tell two apart.
+pub fn redact(id: &str) -> String {
+    format!("{}…", id.chars().take(4).collect::<String>())
+}
+
+impl fmt::Display for ConvId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.account, self.remote)
+    }
+}
+
+impl FromStr for ConvId {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.split_once(':') {
+            Some((a, r)) if !a.is_empty() && !r.is_empty() => Ok(Self::new(a, r)),
+            _ => Err(format!("chat id must look like account:remote, got {s:?}")),
+        }
+    }
+}
+
+/// What a message search covers: where the user was when it started.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum SearchScope {
+    All,
+    Network(Network),
+    Conversation(ConvId),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ConnState {
+    Disconnected,
+    Connecting,
+    Connected,
+    LoggedOut,
+    Error(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Account {
+    pub id: AccountId,
+    pub network: Network,
+    pub label: String,
+    pub state: ConnState,
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = bytes as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+#[cfg(test)]
+mod tests;

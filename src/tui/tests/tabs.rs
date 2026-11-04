@@ -1,0 +1,613 @@
+//! Network tabs and the status line.
+
+use super::*;
+
+/// The first rendered line containing `text`, cut to the sidebar's 36 columns.
+fn sidebar_row(screen: &str, text: &str) -> String {
+    screen
+        .lines()
+        .map(|l| l.chars().take(36).collect::<String>())
+        .find(|l| l.contains(text))
+        .unwrap_or_default()
+}
+
+#[test]
+fn tabs_are_all_then_each_network_once_in_its_worst_state() {
+    let (_dir, mut app) = fixture();
+    app.accounts
+        .push(account("slack.acme", Network::Slack, ConnState::Connected));
+    app.accounts.push(account(
+        "slack.globex",
+        Network::Slack,
+        ConnState::LoggedOut,
+    ));
+    assert_eq!(
+        app.tabs(),
+        [
+            None,
+            Some(Network::Signal),
+            Some(Network::Imessage),
+            Some(Network::Slack)
+        ]
+    );
+    assert!(
+        matches!(
+            app.network_state(Network::Slack),
+            Some(ConnState::LoggedOut)
+        ),
+        "one broken account colours the tab"
+    );
+    assert!(matches!(
+        app.network_state(Network::Signal),
+        Some(ConnState::Connected)
+    ));
+    assert!(app.network_state(Network::Telegram).is_none());
+}
+
+#[test]
+fn a_network_tab_lists_only_its_chats_without_network_markers() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    let all = render(&mut app, 100, 30);
+    let marker = format!("{} Alice Example", Network::Signal.icon());
+    assert!(
+        sidebar_row(&all, "Alice Example").starts_with(&marker),
+        "{all}"
+    );
+    assert!(all.contains("Family"));
+
+    actions::select_tab(&mut app, Some(Network::Signal));
+    let ids: Vec<String> = app
+        .sidebar_items()
+        .iter()
+        .map(|c| c.id.to_string())
+        .collect();
+    assert_eq!(ids, ["signal:alice", "signal:g:abcd"]);
+    let signal = render(&mut app, 100, 30);
+    assert!(!signal.contains("Family"), "{signal}");
+    assert!(
+        sidebar_row(&signal, "Alice Example").starts_with("Alice Example"),
+        "{signal}"
+    );
+}
+
+#[test]
+fn shift_h_and_l_cycle_the_tabs_and_wrap_around() {
+    let (_dir, mut app) = fixture();
+    for focus in [Focus::Sidebar, Focus::Timeline] {
+        app.focus = focus;
+        app.tab = None;
+        press(&mut app, "L");
+        assert_eq!(app.tab, Some(Network::Signal), "{focus:?}");
+        press(&mut app, "L");
+        assert_eq!(app.tab, Some(Network::Imessage), "{focus:?}");
+        press(&mut app, "L");
+        assert_eq!(app.tab, None, "{focus:?}: wraps to All");
+        press(&mut app, "H");
+        assert_eq!(app.tab, Some(Network::Imessage), "{focus:?}: wraps back");
+    }
+    app.focus = Focus::Composer;
+    app.tab = None;
+    press(&mut app, "HL");
+    assert_eq!(app.tab, None);
+    assert_eq!(app.composer.text, "HL", "in the composer they are text");
+}
+
+#[test]
+fn switching_tabs_keeps_the_open_chat_or_opens_the_tabs_first() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    actions::select_tab(&mut app, Some(Network::Signal));
+    assert_eq!(
+        app.selected_conv().map(|c| c.id.clone()),
+        Some(conv("signal:alice"))
+    );
+    assert!(app.pending_open.is_none(), "the open chat stays open");
+
+    actions::select_tab(&mut app, Some(Network::Imessage));
+    assert_eq!(app.sidebar_sel, 0);
+    assert_eq!(
+        app.selected_conv().map(|c| c.id.clone()),
+        Some(conv("imessage:chat1"))
+    );
+    assert!(actions::flush_pending_open(
+        &mut app,
+        Instant::now() + Duration::from_secs(1)
+    ));
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+
+    // A network without chats yet: an empty list, the open chat stays.
+    app.accounts.push(account(
+        "telegram",
+        Network::Telegram,
+        ConnState::Connecting,
+    ));
+    actions::select_tab(&mut app, Some(Network::Telegram));
+    assert!(app.sidebar_items().is_empty() && app.pending_open.is_none());
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+    render(&mut app, 100, 30);
+}
+
+#[test]
+fn a_left_click_on_a_tab_selects_it_and_other_clicks_do_nothing() {
+    let (_dir, mut app) = fixture();
+    render(&mut app, 100, 30);
+    assert_eq!(app.hits.tabs.len(), 3);
+    let r = tab_rect(&app, Some(Network::Imessage));
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Right),
+        (r.x, r.y),
+    );
+    assert_eq!(app.tab, None, "only left clicks");
+    mouse(&mut app, LEFT, (r.x + 1, r.y));
+    assert_eq!(app.tab, Some(Network::Imessage));
+    render(&mut app, 100, 30);
+    mouse(&mut app, LEFT, (50, 10));
+    assert_eq!(app.tab, Some(Network::Imessage), "outside the tabs");
+    let r = tab_rect(&app, None);
+    mouse(&mut app, LEFT, (r.x, r.y));
+    assert_eq!(app.tab, None);
+}
+
+#[test]
+fn a_click_on_a_chat_opens_it_at_once() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    render(&mut app, 100, 30);
+    let list = app.hits.list;
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 1));
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+    assert_eq!((app.focus, app.sidebar_sel), (Focus::Sidebar, 1));
+    assert!(app.pending_open.is_none(), "no debounce for a click");
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 5));
+    assert_eq!(
+        app.open,
+        Some(conv("imessage:chat1")),
+        "below the last chat"
+    );
+    assert_eq!(app.sidebar_sel, 1);
+}
+
+#[test]
+fn signal_contacts_without_messages_leave_the_list_but_not_the_finder() {
+    let (_dir, mut app) = fixture();
+    let id = conv("signal:contact");
+    app.convs.push(Conversation::new(
+        id.clone(),
+        Network::Signal,
+        ConvKind::Dm,
+        "Contact Only",
+    ));
+    let listed = |app: &App| app.sidebar_items().iter().any(|c| c.id == id);
+    assert!(!listed(&app), "a contact without a message is hidden");
+    press(&mut app, "f");
+    press(&mut app, "contact");
+    assert!(listed(&app), "the finder still finds it");
+    handle_key(&mut app, key(KeyCode::Esc));
+    app.open = Some(id.clone());
+    assert!(listed(&app), "an open one stays in view");
+    app.open = None;
+    let row = app.convs.iter_mut().find(|c| c.id == id).unwrap();
+    row.last_activity = 5;
+    assert!(listed(&app), "a first message brings it");
+}
+
+#[test]
+fn clicks_map_through_a_scrolled_list() {
+    let (_dir, mut app) = fixture();
+    for n in 0..40 {
+        app.convs.push(with_activity(Conversation::new(
+            format!("signal:extra{n}").parse().unwrap(),
+            Network::Signal,
+            ConvKind::Dm,
+            format!("Extra {n}"),
+        )));
+    }
+    app.sidebar_sel = app.convs.len() - 1;
+    render(&mut app, 100, 30);
+    let first = app.hits.list_offset;
+    assert!(first > 0, "the list scrolled to keep the selection visible");
+    let list = app.hits.list;
+    mouse(&mut app, LEFT, (list.x + 3, list.y));
+    assert_eq!(app.sidebar_sel, first);
+    assert_eq!(
+        app.open.as_ref(),
+        Some(&app.sidebar_items()[first].id),
+        "the chat in the clicked row"
+    );
+}
+
+#[test]
+fn clicks_move_the_focus_and_close_the_help() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    render(&mut app, 100, 30);
+    let (main, composer) = (app.hits.main, app.hits.composer);
+    mouse(&mut app, LEFT, (main.x + 5, main.y + 5));
+    assert_eq!(app.focus, Focus::Timeline);
+    mouse(&mut app, LEFT, (composer.x + 5, composer.y + 1));
+    assert_eq!(app.focus, Focus::Composer);
+
+    app.show_help = true;
+    mouse(&mut app, LEFT, (main.x + 5, main.y + 5));
+    assert!(!app.show_help);
+    assert_eq!(
+        app.focus,
+        Focus::Composer,
+        "the closing click does nothing else"
+    );
+
+    app.open = None;
+    app.focus = Focus::Sidebar;
+    mouse(&mut app, LEFT, (main.x + 5, main.y + 5));
+    mouse(&mut app, LEFT, (composer.x + 5, composer.y + 1));
+    assert_eq!(app.focus, Focus::Sidebar, "nothing open, nothing to focus");
+}
+
+#[test]
+fn the_wheel_moves_the_list_or_chat_under_the_pointer() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    render(&mut app, 100, 30);
+    let (list, main, composer) = (app.hits.list, app.hits.main, app.hits.composer);
+    mouse(
+        &mut app,
+        MouseEventKind::ScrollDown,
+        (list.x + 3, list.y + 1),
+    );
+    assert_eq!(app.sidebar_sel, 1);
+    assert!(
+        app.pending_open.is_some(),
+        "opens like j after the debounce"
+    );
+    assert_eq!(app.focus, Focus::Composer, "the focus stays");
+
+    app.timeline.cursor = 5;
+    let chat = (main.x + 5, main.y + 5);
+    mouse(&mut app, MouseEventKind::ScrollUp, chat);
+    assert_eq!(app.timeline.cursor, 4);
+    mouse(&mut app, MouseEventKind::ScrollDown, chat);
+    mouse(&mut app, MouseEventKind::ScrollDown, chat);
+    assert_eq!(app.timeline.cursor, 5, "stops at the newest message");
+
+    mouse(
+        &mut app,
+        MouseEventKind::ScrollDown,
+        (composer.x + 5, composer.y + 1),
+    );
+    app.show_help = true;
+    mouse(
+        &mut app,
+        MouseEventKind::ScrollDown,
+        (list.x + 3, list.y + 1),
+    );
+    assert_eq!(
+        (app.sidebar_sel, app.timeline.cursor),
+        (1, 5),
+        "nothing else moves"
+    );
+    assert_eq!(app.composer.text, "", "and the composer gets no text");
+}
+
+#[test]
+fn tabs_show_the_connection_state_and_the_current_one_reversed() {
+    use ratatui::style::{Color, Modifier};
+    let (_dir, mut app) = fixture();
+    let buf = render_buffer(&mut app, 100, 30);
+    let cell = |tab| {
+        let r = tab_rect(&app, tab);
+        buf[(r.x + 2, r.y)].clone()
+    };
+    assert_eq!(cell(Some(Network::Signal)).fg, Color::Green);
+    assert_eq!(
+        cell(None).fg,
+        Color::Green,
+        "All looks like a connected network"
+    );
+    assert_eq!(cell(Some(Network::Imessage)).fg, Color::Red);
+    assert!(cell(None).modifier.contains(Modifier::REVERSED));
+    assert!(
+        !cell(Some(Network::Signal))
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
+    assert_eq!(cell(None).symbol(), "\u{F0AC}", "a globe for All");
+}
+
+#[test]
+fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    handle_key(&mut app, ctrl('b'));
+    assert!(!app.show_list);
+    assert_eq!(
+        app.focus,
+        Focus::Timeline,
+        "the focus leaves the hidden list"
+    );
+    let s = render(&mut app, 100, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(
+        !s.contains('┬') && !s.contains('│') && !s.contains('┴'),
+        "{s}"
+    );
+    assert!(
+        lines[2].starts_with(" 󰭹 Alice Example"),
+        "the header at the left edge:\n{s}"
+    );
+    assert!(!s.contains("Family"), "the list is gone:\n{s}");
+    assert!(app.hits.list.width == 0, "no list for the mouse");
+    insta::assert_snapshot!(s);
+
+    // Esc goes back to the list, so the list comes back.
+    handle_key(&mut app, key(KeyCode::Esc));
+    assert!(app.show_list && app.focus == Focus::Sidebar);
+    assert!(render(&mut app, 100, 30).contains("Family"));
+
+    // In the composer too, and the finder shows the list again.
+    app.focus = Focus::Composer;
+    handle_key(&mut app, ctrl('b'));
+    assert!(!app.show_list && app.focus == Focus::Composer);
+    handle_key(&mut app, key(KeyCode::Esc));
+    press(&mut app, "f");
+    assert!(app.show_list && app.find.is_some());
+    handle_key(&mut app, key(KeyCode::Esc));
+
+    // Without an open chat there is nothing to look at: the list stays.
+    app.open = None;
+    app.focus = Focus::Sidebar;
+    handle_key(&mut app, ctrl('b'));
+    assert!(app.show_list);
+}
+
+#[test]
+fn text_tabs_wrap_and_push_the_line_down() {
+    let (_dir, mut app) = fixture();
+    app.cfg.icons = crate::config::Icons::Text;
+    app.accounts
+        .push(account("whatsapp", Network::Whatsapp, ConnState::Connected));
+    app.accounts
+        .push(account("telegram", Network::Telegram, ConnState::Connected));
+    // The tabs have the whole width: at 100 columns all five fit on one row.
+    let s = render(&mut app, 100, 30);
+    let rows: std::collections::BTreeSet<u16> = app.hits.tabs.iter().map(|(r, _)| r.y).collect();
+    assert_eq!(rows.len(), 1, "{s}");
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(
+        lines[0].contains("  all  ") && lines[0].contains("  telegram  "),
+        "{s}"
+    );
+    assert!(lines[1].starts_with("───"), "the line under the tabs:\n{s}");
+    assert!(lines[2].contains("Alice Example"), "then the list:\n{s}");
+    // At 40 columns they wrap, and the line moves down with them.
+    let s = render(&mut app, 40, 30);
+    let rows: std::collections::BTreeSet<u16> = app.hits.tabs.iter().map(|(r, _)| r.y).collect();
+    assert_eq!(rows.len(), 2, "{s}");
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(
+        lines[0].contains("  all  ") && lines[0].contains("  imessage  "),
+        "{s}"
+    );
+    assert!(
+        lines[1].contains("  whatsapp  ") && lines[1].contains("  telegram  "),
+        "{s}"
+    );
+    assert!(lines[2].starts_with("───"), "the line under the tabs:\n{s}");
+    assert!(lines[3].contains("Alice"), "then the list:\n{s}");
+}
+
+#[tokio::test]
+async fn mark_all_read_on_a_network_tab_marks_only_that_network() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::MarkAllRead {
+            account: Some(account),
+        } if account == "signal" => Ok(Response::Count(2)),
+        _ => anyhow::bail!("unexpected {req:?}"),
+    });
+    app.focus = Focus::Sidebar;
+    actions::select_tab(&mut app, Some(Network::Signal));
+    command(&mut app, "read-all");
+    assert_eq!(fake.settle(&mut app).await, 1);
+    assert_eq!(app.status.text, "2 chats marked read");
+}
+
+#[test]
+fn a_hit_from_another_network_leaves_the_network_tab() {
+    let (_dir, mut app) = fixture();
+    let search = |id: &str, conv: &str| Search {
+        query: "x".into(),
+        results: vec![fixtures::message(id, conv, 0, false, "x")],
+        sel: 0,
+        editing: false,
+        asked: None,
+        scope: SearchScope::All,
+    };
+    actions::select_tab(&mut app, Some(Network::Signal));
+    app.search = Some(search("signal:g:abcd:1", "signal:g:abcd"));
+    actions::jump_to_result(&mut app);
+    assert_eq!(app.tab, Some(Network::Signal), "a hit on this tab keeps it");
+    assert_eq!(app.open, Some(conv("signal:g:abcd")));
+
+    app.search = Some(search("imessage:chat1:9", "imessage:chat1"));
+    actions::jump_to_result(&mut app);
+    assert_eq!(app.tab, None);
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+    assert_eq!(
+        app.selected_conv().map(|c| c.id.clone()),
+        Some(conv("imessage:chat1"))
+    );
+}
+
+#[test]
+fn the_status_line_sits_in_the_composer_border() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    app.status.text = "Reported, blocked and deleted".into();
+    let s = render(&mut app, 100, 30);
+    let last = s.lines().last().unwrap();
+    assert!(
+        last.starts_with('─') && last.ends_with("─ Reported, blocked and deleted  NORMAL "),
+        "{last}"
+    );
+    assert!(!s.contains("i to write") && !s.contains("? help"), "{s}");
+
+    app.status.text = "x".repeat(200);
+    let s = render(&mut app, 40, 20);
+    let last = s.lines().last().unwrap();
+    assert!(last.ends_with("x…  N "), "cut to fit:\n{last}");
+}
+
+#[test]
+fn every_tab_remembers_its_selected_chat() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    let later = Instant::now() + Duration::from_secs(1);
+    let selected = |app: &App| app.selected_conv().map(|c| c.id.to_string());
+    // All: pick the group further down and open it.
+    press(&mut app, "jj");
+    actions::flush_pending_open(&mut app, later);
+    assert_eq!(app.open, Some(conv("signal:g:abcd")));
+
+    // iMessage opens its own chat; back on All the group is selected and opened again.
+    press(&mut app, "LL");
+    assert_eq!(app.tab, Some(Network::Imessage));
+    actions::flush_pending_open(&mut app, later);
+    assert_eq!(app.open, Some(conv("imessage:chat1")));
+    press(&mut app, "L");
+    assert_eq!(app.tab, None);
+    assert_eq!(selected(&app).as_deref(), Some("signal:g:abcd"));
+    assert!(actions::flush_pending_open(&mut app, later));
+    assert_eq!(app.open, Some(conv("signal:g:abcd")));
+
+    // Signal has no memory yet: the open chat is listed there, so it stays.
+    press(&mut app, "L");
+    assert_eq!(selected(&app).as_deref(), Some("signal:g:abcd"));
+    assert!(app.pending_open.is_none());
+    press(&mut app, "k");
+    actions::flush_pending_open(&mut app, later);
+    assert_eq!(app.open, Some(conv("signal:alice")));
+    press(&mut app, "H");
+    assert_eq!(
+        selected(&app).as_deref(),
+        Some("signal:g:abcd"),
+        "All kept its own"
+    );
+    press(&mut app, "L");
+    assert_eq!(
+        selected(&app).as_deref(),
+        Some("signal:alice"),
+        "and Signal its own"
+    );
+
+    // A remembered chat that is gone falls back to the open chat, then the first.
+    app.convs.retain(|c| c.id != conv("signal:g:abcd"));
+    actions::flush_pending_open(&mut app, later);
+    press(&mut app, "H");
+    assert_eq!(selected(&app).as_deref(), Some("signal:alice"));
+}
+
+#[test]
+fn a_full_chat_list_fills_down_to_the_composer_line() {
+    let (_dir, mut app) = fixture();
+    for n in 0..40 {
+        app.convs.push(with_activity(Conversation::new(
+            format!("signal:extra{n}").parse().unwrap(),
+            Network::Signal,
+            ConvKind::Dm,
+            format!("Extra {n}"),
+        )));
+    }
+    let s = render(&mut app, 100, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    let composer_top = lines
+        .iter()
+        .position(|l| l.contains('┴'))
+        .expect("the composer's top line");
+    assert!(
+        lines[composer_top - 1].contains("Extra"),
+        "the list fills up to it:\n{s}"
+    );
+}
+
+#[test]
+fn status_lines_expire_after_a_few_seconds_unless_they_ask() {
+    use crate::tui::actions::{STATUS_SHOWN_FOR, expire_status};
+    let (_dir, mut app) = fixture();
+    let t0 = Instant::now();
+    app.status.text = "sent".into();
+    assert!(!expire_status(&mut app, t0), "first seen");
+    assert!(!expire_status(&mut app, t0 + STATUS_SHOWN_FOR / 2));
+    app.status.text = "Queued".into();
+    assert!(
+        !expire_status(&mut app, t0 + STATUS_SHOWN_FOR),
+        "a new text starts its own time"
+    );
+    assert!(!expire_status(
+        &mut app,
+        t0 + STATUS_SHOWN_FOR + STATUS_SHOWN_FOR / 2
+    ));
+    assert!(expire_status(&mut app, t0 + STATUS_SHOWN_FOR * 2));
+    assert_eq!(app.status.text, "");
+    assert!(
+        !expire_status(&mut app, t0 + STATUS_SHOWN_FOR * 3),
+        "nothing left"
+    );
+
+    // A pending confirmation keeps its question until it is answered.
+    app.focus = Focus::Sidebar;
+    command(&mut app, "block");
+    assert!(matches!(app.status.asks(), Some(&Ask::Block(_))));
+    let question = app.status.text.clone();
+    assert!(!expire_status(&mut app, t0));
+    assert!(!expire_status(&mut app, t0 + STATUS_SHOWN_FOR * 10));
+    assert_eq!(app.status.text, question);
+}
+
+#[test]
+fn only_the_last_esc_dismisses_the_status_line() {
+    let (_dir, mut app) = fixture();
+    let esc = |app: &mut App| handle_key(app, key(KeyCode::Esc));
+    app.status.text = "something went wrong".into();
+    app.focus = Focus::Composer;
+    esc(&mut app);
+    assert_eq!(
+        app.status.text, "something went wrong",
+        "esc leaves the composer"
+    );
+    app.focus = Focus::Timeline;
+    esc(&mut app);
+    assert_eq!(app.focus, Focus::Sidebar);
+    assert_eq!(
+        app.status.text, "something went wrong",
+        "esc leaves the chat"
+    );
+    esc(&mut app);
+    assert_eq!(app.status.text, "", "nothing left to leave: dismissed");
+
+    app.status.text = "kept".into();
+    app.show_help = true;
+    esc(&mut app);
+    assert!(!app.show_help);
+    assert_eq!(
+        app.status.text, "kept",
+        "closing the help does nothing else"
+    );
+
+    command(&mut app, "block");
+    esc(&mut app);
+    assert!(app.status.question.is_none());
+    assert_eq!(
+        app.status.text, "block cancelled",
+        "esc only cancels the question"
+    );
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 1;
+    command(&mut app, "delete");
+    esc(&mut app);
+    assert!(app.status.question.is_none());
+    assert_eq!(
+        (app.focus, app.status.text.as_str()),
+        (Focus::Timeline, "delete cancelled")
+    );
+}
