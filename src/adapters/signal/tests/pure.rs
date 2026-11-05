@@ -498,3 +498,19 @@ fn panic_messages_read_literals_and_formatted_texts() {
     let other: Box<dyn std::any::Any + Send> = Box::new(7u8);
     assert_eq!(panic_message(other.as_ref()), "unknown panic");
 }
+
+#[test]
+fn a_new_link_removes_the_old_store_with_its_sidecars_and_tolerates_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("signal.db");
+    for name in ["signal.db", "signal.db-wal", "signal.db-shm", "keep.txt"] {
+        std::fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    crate::adapters::signal::login::remove_store(&store).unwrap();
+    let left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["keep.txt"]);
+    crate::adapters::signal::login::remove_store(&store).unwrap();
+}

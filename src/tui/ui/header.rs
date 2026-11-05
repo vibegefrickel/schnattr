@@ -33,15 +33,19 @@ type Avatar = (String, PathBuf, u16, u16);
 
 /// The chat header, its rule and the timeline, without a frame: the shared lines in `ui::draw`
 /// frame them. Returns the row of the rule, where the divider gets its `├`.
-pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<u16> {
-    let (below, rule) = draw_top(f, app, area)?;
-    timeline::draw(f, app, below);
-    Some(rule)
+pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) {
+    let Some(below) = draw_top(f, app, area) else {
+        return;
+    };
+    // One empty row between the last message and the status bar.
+    let [timeline, _gap] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(below);
+    timeline::draw(f, app, timeline);
 }
 
 /// The header and its rule, for the timeline and the search results alike. Returns the area
-/// below the rule and the row of the rule.
-pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<(Rect, u16)> {
+/// below the rule.
+pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
     if area.height < 3 || area.width < 8 {
         return None;
     }
@@ -85,7 +89,7 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<(Rect, u
         rule,
     );
 
-    Some((timeline, rule.y))
+    Some(timeline)
 }
 
 /// The chat's picture sized for the header, once it is decoded.

@@ -1,4 +1,4 @@
-//! Network tabs and the status line.
+//! Network tabs and the status text.
 
 use super::*;
 
@@ -226,7 +226,7 @@ fn clicks_move_the_focus_and_close_the_help() {
     let (main, composer) = (app.hits.main, app.hits.composer);
     mouse(&mut app, LEFT, (main.x + 5, main.y + 5));
     assert_eq!(app.focus, Focus::Timeline);
-    mouse(&mut app, LEFT, (composer.x + 5, composer.y + 1));
+    mouse(&mut app, LEFT, (composer.x + 5, composer.y));
     assert_eq!(app.focus, Focus::Composer);
 
     app.show_help = true;
@@ -241,7 +241,7 @@ fn clicks_move_the_focus_and_close_the_help() {
     app.open = None;
     app.focus = Focus::Sidebar;
     mouse(&mut app, LEFT, (main.x + 5, main.y + 5));
-    mouse(&mut app, LEFT, (composer.x + 5, composer.y + 1));
+    mouse(&mut app, LEFT, (composer.x + 5, composer.y));
     assert_eq!(app.focus, Focus::Sidebar, "nothing open, nothing to focus");
 }
 
@@ -274,7 +274,7 @@ fn the_wheel_moves_the_list_or_chat_under_the_pointer() {
     mouse(
         &mut app,
         MouseEventKind::ScrollDown,
-        (composer.x + 5, composer.y + 1),
+        (composer.x + 5, composer.y),
     );
     app.show_help = true;
     mouse(
@@ -297,7 +297,7 @@ fn tabs_show_the_connection_state_and_the_current_one_reversed() {
     let buf = render_buffer(&mut app, 100, 30);
     let cell = |tab| {
         let r = tab_rect(&app, tab);
-        buf[(r.x + 2, r.y)].clone()
+        buf[(r.x + 1, r.y)].clone()
     };
     assert_eq!(cell(Some(Network::Signal)).fg, Color::Green);
     assert_eq!(
@@ -333,8 +333,8 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
         "{s}"
     );
     assert!(
-        lines[2].starts_with(" 󰭹 Alice Example"),
-        "the header at the left edge:\n{s}"
+        lines[0].starts_with(" 󰭹 Alice Example"),
+        "the header at the left edge, on the first row:\n{s}"
     );
     assert!(!s.contains("Family"), "the list is gone:\n{s}");
     assert!(app.hits.list.width == 0, "no list for the mouse");
@@ -362,39 +362,28 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
 }
 
 #[test]
-fn text_tabs_wrap_and_push_the_line_down() {
+fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
     let (_dir, mut app) = fixture();
     app.cfg.icons = crate::config::Icons::Text;
     app.accounts
         .push(account("whatsapp", Network::Whatsapp, ConnState::Connected));
     app.accounts
         .push(account("telegram", Network::Telegram, ConnState::Connected));
-    // The tabs have the whole width: at 100 columns all five fit on one row.
+    // At 100 columns all five tabs sit at the left edge of the bar, and the list starts on
+    // the first row.
     let s = render(&mut app, 100, 30);
-    let rows: std::collections::BTreeSet<u16> = app.hits.tabs.iter().map(|(r, _)| r.y).collect();
-    assert_eq!(rows.len(), 1, "{s}");
     let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(app.hits.tabs.len(), 5, "{s}");
+    assert!(app.hits.tabs.iter().all(|(r, _)| r.y == 28), "{s}");
     assert!(
-        lines[0].contains("  all  ") && lines[0].contains("  telegram  "),
+        lines[28].starts_with(" all  signal  imessage  whatsapp  telegram  NORMAL "),
         "{s}"
     );
-    assert!(lines[1].starts_with("───"), "the line under the tabs:\n{s}");
-    assert!(lines[2].contains("Alice Example"), "then the list:\n{s}");
-    // At 40 columns they wrap, and the line moves down with them.
+    assert!(lines[0].contains("Alice Example"), "the list on top:\n{s}");
+    // At 40 columns the last tab has no room and is left out; `H` and `L` still reach it.
     let s = render(&mut app, 40, 30);
-    let rows: std::collections::BTreeSet<u16> = app.hits.tabs.iter().map(|(r, _)| r.y).collect();
-    assert_eq!(rows.len(), 2, "{s}");
-    let lines: Vec<&str> = s.lines().collect();
-    assert!(
-        lines[0].contains("  all  ") && lines[0].contains("  imessage  "),
-        "{s}"
-    );
-    assert!(
-        lines[1].contains("  whatsapp  ") && lines[1].contains("  telegram  "),
-        "{s}"
-    );
-    assert!(lines[2].starts_with("───"), "the line under the tabs:\n{s}");
-    assert!(lines[3].contains("Alice"), "then the list:\n{s}");
+    assert_eq!(app.hits.tabs.len(), 4, "{s}");
+    assert!(!s.contains("telegram"), "{s}");
 }
 
 #[tokio::test]
@@ -440,22 +429,26 @@ fn a_hit_from_another_network_leaves_the_network_tab() {
 }
 
 #[test]
-fn the_status_line_sits_in_the_composer_border() {
+fn the_status_text_fills_the_command_line_under_the_bar() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Sidebar;
     app.status.text = "Reported, blocked and deleted".into();
     let s = render(&mut app, 100, 30);
-    let last = s.lines().last().unwrap();
-    assert!(
-        last.starts_with('─') && last.ends_with("─ Reported, blocked and deleted  NORMAL "),
-        "{last}"
-    );
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(lines[29].trim_end(), "Reported, blocked and deleted");
+    assert!(lines[28].contains(" NORMAL "), "{}", lines[28]);
     assert!(!s.contains("i to write") && !s.contains("? help"), "{s}");
 
+    // Narrow: one letter in the block, the text cut to the width.
     app.status.text = "x".repeat(200);
     let s = render(&mut app, 40, 20);
-    let last = s.lines().last().unwrap();
-    assert!(last.ends_with("x…  N "), "cut to fit:\n{last}");
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(lines[18].contains(" N "), "{}", lines[18]);
+    assert!(
+        lines[19].starts_with("xxx") && lines[19].trim_end().ends_with('…'),
+        "cut to fit:\n{}",
+        lines[19]
+    );
 }
 
 #[test]
@@ -508,7 +501,7 @@ fn every_tab_remembers_its_selected_chat() {
 }
 
 #[test]
-fn a_full_chat_list_fills_down_to_the_composer_line() {
+fn a_full_chat_list_fills_down_to_the_status_bar() {
     let (_dir, mut app) = fixture();
     for n in 0..40 {
         app.convs.push(with_activity(Conversation::new(
@@ -520,13 +513,13 @@ fn a_full_chat_list_fills_down_to_the_composer_line() {
     }
     let s = render(&mut app, 100, 30);
     let lines: Vec<&str> = s.lines().collect();
-    let composer_top = lines
+    let bar = lines
         .iter()
-        .position(|l| l.contains('┴'))
-        .expect("the composer's top line");
+        .position(|l| l.contains(" NORMAL "))
+        .expect("the status bar");
     assert!(
-        lines[composer_top - 1].contains("Extra"),
-        "the list fills up to it:\n{s}"
+        lines[bar - 2].contains("Extra") && !lines[bar - 1].contains("Extra"),
+        "the list fills up to one empty row over the bar:\n{s}"
     );
 }
 

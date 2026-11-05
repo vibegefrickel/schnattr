@@ -435,6 +435,8 @@ async fn vote_prefills_our_pick_and_sends_the_typed_numbers() {
         ),
         "{s}"
     );
+    // The hint has the width between the mode block and the time; at 120 columns the last
+    // option drops.
     let short = render(&mut app, 120, 30);
     assert!(
         short.contains("empty takes back · 1 Pizza · 2 Sushi") && !short.contains("3 Tacos"),
@@ -539,7 +541,10 @@ async fn edit_prefills_our_own_text_and_refuses_the_rest() {
         app.composer.text.len(),
         "cursor at the end"
     );
-    assert!(render(&mut app, 100, 30).contains("edit message, enter saves"));
+    // The refusal above still leads the bar; without it, the hint has the room.
+    app.status.dismiss();
+    let s = render(&mut app, 100, 30);
+    assert!(s.contains("edit message, enter saves"), "{s}");
     press(&mut app, " now");
     handle_key(&mut app, key(KeyCode::Enter));
     assert_eq!(

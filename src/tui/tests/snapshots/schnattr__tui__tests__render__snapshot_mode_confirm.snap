@@ -1,13 +1,12 @@
 ---
 source: src/tui/tests/render.rs
-assertion_line: 1501
 expression: "render(&mut app, 100, 30)"
 ---
-      󰭹                                                                                           
-────────────────────────────────────┬───────────────────────────────────────────────────────────────
 󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
- 󰀎 Family                          ├───────────────────────────────────────────────────────────────
-󰭹 󰀎 Very long group name that…   12 │ hello there, this is a rather long line of text that must     
+ 󰀎 Family                          │───────────────────────────────────────────────────────────────
+󰭹 󰀎 Very long group name that…   12 │                  k / g: load older messages                   
+                                    │ Alice  14 Nov 2023 22:13                                      
+                                    │ hello there, this is a rather long line of text that must     
                                     │ wrap around the timeline width several times to exercise the  
                                     │ wrapping code path properly                                   
                                     │ ❤️  me                                                         
@@ -30,6 +29,6 @@ expression: "render(&mut app, 100, 30)"
                                     │                                                               
                                     │                                   ✗ failed  16 Nov 2023 22:13 
                                     │                                               message deleted 
-────────────────────────────────────┴───────────────────────────────────────────────────────────────
-❯                                                                                                   
-──────────────────────────────────────────────────────── delete Alice Example for you? y/n  CONFIRM
+                                    │                                                               
+    󰭹      CONFIRM                           Signal: Alice Example · 15 unread · Thu 16 Nov 22:13 
+delete Alice Example for you? y/n

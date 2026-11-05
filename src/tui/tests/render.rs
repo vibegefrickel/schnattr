@@ -1,4 +1,4 @@
-//! Snapshots (insta), the modes on the status line and the input row, the header and the
+//! Snapshots (insta), the modes on the status bar and the command line, the header and the
 //! rendering details.
 
 use super::*;
@@ -175,7 +175,7 @@ fn snapshot_narrow() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Modes: the status line and the input row
+// Modes: the status bar and the command line
 
 #[test]
 fn the_mode_follows_the_state() {
@@ -230,53 +230,66 @@ fn the_caret_starts_the_first_row_and_the_next_rows_are_indented() {
     terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
     let s = render(&mut app, 100, 30);
     let lines: Vec<&str> = s.lines().collect();
-    assert!(lines[27].starts_with("❯ one"), "{}", lines[27]);
-    assert!(lines[28].starts_with("  two"), "{}", lines[28]);
+    // The status bar sits right over the omnibox, which has the two rows of the draft.
+    assert!(lines[27].contains(" INSERT "), "{}", lines[27]);
+    assert!(lines[28].starts_with("❯ one"), "{}", lines[28]);
+    assert!(lines[29].starts_with("  two"), "{}", lines[29]);
     assert_eq!(
         terminal.get_cursor_position().unwrap(),
-        ratatui::layout::Position::new(5, 28)
+        ratatui::layout::Position::new(5, 29)
     );
     // In NORMAL the draft shows with a dimmed caret.
     app.focus = Focus::Timeline;
     let buf = render_buffer(&mut app, 100, 30);
-    assert_eq!(buf[(0, 27)].symbol(), "❯");
-    assert_eq!(buf[(0, 27)].fg, ratatui::style::Color::DarkGray);
+    assert_eq!(buf[(0, 28)].symbol(), "❯");
+    assert_eq!(buf[(0, 28)].fg, ratatui::style::Color::DarkGray);
 }
 
 #[test]
-fn the_top_line_of_the_box_follows_the_focus_of_the_part_above() {
-    use ratatui::style::Color::{DarkGray, Yellow};
+fn the_pane_without_the_focus_is_dimmed_and_the_divider_is_one_plain_line() {
+    use ratatui::style::{Color::DarkGray, Modifier};
+    const DIM: Modifier = Modifier::DIM;
     let (_dir, mut app) = fixture();
     let (width, height) = (100, 30);
-    // The divider and the top line of the box (three rows: the box starts at height - 3).
-    let row = height - 3;
-    let colors = |app: &mut App| {
+    // A cell of the list, one of the chat, and the divider between them.
+    let faint = |app: &mut App| {
         let buf = render_buffer(app, width, height);
-        let divider = (0..width).find(|x| buf[(*x, row)].symbol() == "┴").unwrap();
+        let (list, main) = (app.hits.list, app.hits.main);
         (
-            buf[(divider - 2, row)].fg,
-            buf[(divider, row)].fg,
-            buf[(divider + 2, row)].fg,
+            buf[(list.x + 2, list.y)].modifier.contains(DIM),
+            buf[(main.x + 2, main.y)].modifier.contains(DIM),
         )
     };
     app.focus = Focus::Sidebar;
-    assert_eq!(colors(&mut app), (Yellow, Yellow, DarkGray), "list");
+    assert_eq!(faint(&mut app), (false, true), "list");
     app.focus = Focus::Timeline;
-    assert_eq!(colors(&mut app), (DarkGray, Yellow, Yellow), "chat");
+    assert_eq!(faint(&mut app), (true, false), "chat");
     app.focus = Focus::Composer;
-    assert_eq!(colors(&mut app), (Yellow, Yellow, Yellow), "input");
-    // The bottom line keeps the color of the box only.
-    app.focus = Focus::Timeline;
+    assert_eq!(
+        faint(&mut app),
+        (true, false),
+        "the composer writes to the chat"
+    );
+    // The divider: one vertical line from the first row down to the bar, no joints.
     let buf = render_buffer(&mut app, width, height);
-    assert_eq!(buf[(5, height - 1)].fg, DarkGray);
-    // A hidden list: the whole line follows the chat.
+    let x = app.hits.main.x - 1;
+    for y in 0..height - 2 {
+        assert_eq!(buf[(x, y)].symbol(), "│", "row {y}");
+        assert_eq!(buf[(x, y)].fg, DarkGray, "row {y}");
+    }
+    let s = render(&mut app, width, height);
+    assert!(
+        !s.contains('┬') && !s.contains('├') && !s.contains('┴'),
+        "{s}"
+    );
+    assert!(
+        s.lines().next().unwrap().contains("Alice Example"),
+        "the list starts on row 0"
+    );
+    // With the list hidden there is one pane, and nothing is dimmed.
     app.show_list = false;
     let buf = render_buffer(&mut app, width, height);
-    assert_eq!((buf[(2, row)].fg, buf[(50, row)].fg), (Yellow, Yellow));
-    app.focus = Focus::Sidebar;
-    app.show_list = false;
-    let buf = render_buffer(&mut app, width, height);
-    assert_eq!(buf[(2, row)].fg, DarkGray);
+    assert!(!buf[(2, 0)].modifier.contains(DIM));
 }
 
 #[test]
@@ -324,7 +337,7 @@ fn j_and_k_scroll_through_a_message_taller_than_the_chat() {
 
 #[test]
 fn below_sixty_columns_the_list_sits_above_the_chat() {
-    use ratatui::style::Color::{DarkGray, Yellow};
+    use ratatui::style::{Color::DarkGray, Modifier};
     let (_dir, mut app) = fixture();
     let (width, height) = (50, 30);
     app.focus = Focus::Sidebar;
@@ -335,23 +348,31 @@ fn below_sixty_columns_the_list_sits_above_the_chat() {
         (width, width),
         "both take the whole width"
     );
+    // The list leaves its last row empty, then comes the line.
+    let line = list.bottom() + 1;
     assert_eq!(
-        list.bottom() + 1,
+        line + 1,
         main.y,
-        "one line between the list and the chat"
+        "one empty row and one line between the list and the chat"
     );
-    let middle = list.height + 1 + main.height;
-    assert_eq!(list.height, middle / 3, "the list takes a third");
+    let middle = list.height + 2 + main.height;
+    assert_eq!(list.height + 1, middle / 3, "the list takes a third");
 
-    // The line under the tabs, the line between list and chat, the top line of the box.
-    let colors = |app: &mut App| {
-        let buf = render_buffer(app, width, height);
-        let at = |y: u16| buf[(width / 2, y)].fg;
-        (at(list.y - 1), at(list.bottom()), at(height - 3))
-    };
-    assert_eq!(colors(&mut app), (Yellow, Yellow, DarkGray), "list");
+    // The line between list and chat is plain, and the pane without the focus is dimmed.
+    let buf = render_buffer(&mut app, width, height);
+    assert_eq!(buf[(width / 2, line)].symbol(), "─");
+    assert_eq!(buf[(width / 2, line)].fg, DarkGray);
+    assert_eq!(buf[(2, list.bottom())].symbol(), " ", "the empty row");
+    assert!(
+        buf[(2, main.y)].modifier.contains(Modifier::DIM),
+        "list focus"
+    );
     app.focus = Focus::Timeline;
-    assert_eq!(colors(&mut app), (DarkGray, Yellow, Yellow), "chat");
+    let buf = render_buffer(&mut app, width, height);
+    assert!(
+        buf[(2, list.y)].modifier.contains(Modifier::DIM),
+        "chat focus"
+    );
 
     // A click on a row of the list opens that chat, as beside the chat.
     let second = app.sidebar_items()[1].id.clone();
@@ -370,13 +391,13 @@ fn below_sixty_columns_the_list_sits_above_the_chat() {
 }
 
 #[test]
-fn the_hint_has_one_space_and_the_command_hint_lists_matches_live() {
+fn the_hint_follows_the_mode_block_and_the_command_hint_lists_matches_live() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Composer;
     app.composer.mode = ComposerMode::Attach;
     let s = render(&mut app, 100, 30);
     assert!(
-        s.contains("─ attach: path") && !s.contains("─  attach"),
+        s.contains(" ATTACH  attach: path") && !s.contains("   attach"),
         "{s}"
     );
     app.composer.mode = ComposerMode::Write;
@@ -398,12 +419,108 @@ fn a_search_without_an_open_chat_has_no_empty_header_row() {
     search.editing = false;
     search.results = results;
     let s = render(&mut app, 100, 30);
-    let first = s.lines().nth(2).unwrap();
+    let first = s.lines().next().unwrap();
     assert!(
         first.contains("hello there"),
         "results start at the top: {first}"
     );
-    assert!(app.hits.results.y <= 2, "{:?}", app.hits.results);
+    assert_eq!(app.hits.results.y, 0, "{:?}", app.hits.results);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Status bar and command line
+
+#[test]
+fn the_omnibox_grows_from_the_bottom_under_the_status_bar_at_every_size() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, &"row\n".repeat(20));
+    for (width, height) in [(100u16, 30u16), (100, 12), (40, 10), (50, 40)] {
+        let s = render(&mut app, width, height);
+        let lines: Vec<&str> = s.lines().collect();
+        let omnibox = app.hits.composer;
+        assert_eq!(omnibox.bottom(), height, "{width}x{height}: the last rows");
+        assert!(omnibox.height <= 8, "{width}x{height}: eight rows at most");
+        let bar = lines[usize::from(omnibox.y) - 1];
+        assert!(
+            bar.contains(" INSERT ") || bar.contains(" I "),
+            "{width}x{height}: the bar right over it:\n{s}"
+        );
+        assert!(
+            bar.trim_end().ends_with("22:13"),
+            "{width}x{height}: the time at the right edge: {bar}"
+        );
+        assert!(
+            app.hits.main.height >= 1,
+            "{width}x{height}: the chat keeps rows"
+        );
+    }
+    render(&mut app, 100, 30);
+    assert_eq!(
+        app.hits.composer.height, 8,
+        "a long draft takes the eight rows"
+    );
+}
+
+#[test]
+fn the_omnibox_shows_the_notice_gray_and_the_alert_red_on_no_ground() {
+    use ratatui::style::Color::{Gray, Red, Reset};
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.status.notice("Queued");
+    let buf = render_buffer(&mut app, 100, 30);
+    assert_eq!(buf[(0, 29)].symbol(), "Q");
+    assert_eq!((buf[(0, 29)].fg, buf[(0, 29)].bg), (Gray, Reset));
+    app.status.alert("signal: not linked");
+    let buf = render_buffer(&mut app, 100, 30);
+    assert_eq!(buf[(0, 29)].symbol(), "s");
+    assert_eq!((buf[(0, 29)].fg, buf[(0, 29)].bg), (Red, Reset));
+    // The bar above keeps its ground under the alert.
+    assert_eq!(buf[(50, 28)].bg, ratatui::style::Color::Black);
+}
+
+#[test]
+fn a_typed_command_takes_one_row_of_the_omnibox_and_the_draft_comes_back() {
+    use ratatui::style::{
+        Color::{Black, Reset},
+        Modifier,
+    };
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, "one\ntwo");
+    app.focus = Focus::Timeline;
+    press(&mut app, ":");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
+    let buf = terminal.backend().buffer().clone();
+    // One row: the bar moves down over it, and the draft waits in its state.
+    assert_eq!(app.hits.composer.height, 1);
+    assert_eq!((buf[(0, 29)].symbol(), buf[(2, 29)].symbol()), ("❯", ":"));
+    assert_eq!(
+        terminal.get_cursor_position().unwrap(),
+        ratatui::layout::Position::new(3, 29)
+    );
+    // The block follows the tabs. It is bold reverse video, and the ground of the bar does
+    // not show through it.
+    let after_tabs = app.hits.tabs.last().map(|(r, _)| r.right()).unwrap();
+    let block = &buf[(after_tabs + 1, 28)];
+    assert_eq!(block.symbol(), "C");
+    assert_eq!(block.bg, Reset);
+    assert!(block.modifier.contains(Modifier::REVERSED | Modifier::BOLD));
+    assert_eq!(
+        buf[(after_tabs + 12, 28)].bg,
+        Black,
+        "the ground after the block"
+    );
+    // Esc: the two rows of the draft come back.
+    handle_key(&mut app, key(KeyCode::Esc));
+    let s = render(&mut app, 100, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(app.hits.composer.height, 2);
+    assert!(
+        lines[28].starts_with("❯ one") && lines[29].starts_with("  two"),
+        "{s}"
+    );
 }
 
 #[test]
@@ -520,7 +637,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
     assert!(
-        lines[2].contains("Family") && lines[3].contains("5 participants  ·  read-only"),
+        lines[0].contains("Family") && lines[1].contains("5 participants  ·  read-only"),
         "title and details on two rows next to the picture:\n{s}"
     );
     // Too narrow for picture and title (the chat area under 24 columns): no picture, because
@@ -561,9 +678,8 @@ async fn a_removed_picture_leaves_the_header_and_the_cache() {
     })
     .await
     .unwrap();
-    // Row 0 holds the tabs, row 1 the line, then the header: with a picture, its second
-    // row carries the details.
-    let two_rows = |s: &str| s.lines().nth(3).is_some_and(|l| l.contains("participants"));
+    // The header starts on row 0: with a picture, its second row carries the details.
+    let two_rows = |s: &str| s.lines().nth(1).is_some_and(|l| l.contains("participants"));
     assert!(two_rows(&render(&mut app, 120, 30)), "the picture is shown");
 
     let mut cleared = app.convs[1].clone();

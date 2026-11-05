@@ -302,10 +302,14 @@ If you skip step 1, unlink the devices on each phone by hand. To delete the Keyc
 
 `?` shows all keys. This section explains the keys that do more than the help says.
 
-You type everything in the input field at the bottom: messages, the chat finder (`f`), the
-message search (`/`) and commands (`:`). The right edge of the bottom line shows the mode:
-`NORMAL`, `INSERT`, `EDIT`, `REACT`, `ATTACH`, `FILTER`, `SEARCH`, `COMMAND` or `CONFIRM`. The line
-above the input shows what the mode works on, for example the message that you reply to.
+You type everything in the last line, as in vim: messages, the chat finder (`f`), the message
+search (`/`) and commands (`:`). That line also shows the messages of schnattr and its
+questions. A long message grows the line upwards. The status bar above it starts with the
+network tabs, then the mode: `NORMAL`, `INSERT`, `EDIT`, `REACT`, `ATTACH`, `FILTER`, `SEARCH`,
+`COMMAND` or `CONFIRM`. Then it shows what the mode works on, for example the message that you
+reply to. At its right edge, it shows the chat, the number of unread messages and the date and
+time. The chat list and the chat fill the rest of the screen. The one without the focus is
+dimmed.
 
 - `j` / `k` and `g` / `G` move in the chat list. The selected chat opens.
 - `u` opens the next chat with unread messages in the current tab. It skips muted chats.

@@ -92,26 +92,26 @@ pub fn missing_scopes(granted: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
+/// What the flow needs from outside, so that the tests give fakes: the tokens in the Keychain,
+/// how to ask for a token, and where the Web API is.
+pub(super) struct Flow<'a> {
+    pub stored: Option<(String, String)>,
+    pub ask: &'a mut dyn FnMut(&str) -> Result<String>,
+    pub api_base: &'a str,
+}
+
 /// Sign `account` in: the tokens from the Keychain if both are there (`--reset` forgets them),
 /// else pasted ones; either way checked against Slack before anything is stored.
 pub async fn login(account_file: &Path, account: &str, app_name: &str) -> Result<()> {
     let stored = config::slack_credentials(account, secrets::get)?.both();
-    let fresh = stored.is_none();
-    let (user, app) = if let Some(tokens) = stored {
-        println!(
-            "checking the tokens in the Keychain (`schnattr login {account} --reset` asks for new ones)"
-        );
-        tokens
-    } else {
-        print_setup(app_name);
-        (
-            ask_token("User OAuth Token (xoxp-…, hidden): ", USER_PREFIX)?,
-            ask_token("App-Level Token (xapp-…, hidden): ", APP_PREFIX)?,
-        )
+    let mut ask = |label: &str| prompt_hidden(label);
+    let flow = Flow {
+        stored,
+        ask: &mut ask,
+        api_base: API_BASE,
     };
-    let api = Api::new(API_BASE, account, user.clone(), app.clone())?;
-    let auth = validate(&api).await?;
-    if fresh {
+    let (pasted, auth) = sign_in(account_file, account, app_name, flow).await?;
+    if let Some((user, app)) = pasted {
         secrets::set(&secrets::key(account, SLACK_USER_TOKEN), &user)?;
         secrets::set(&secrets::key(account, SLACK_APP_TOKEN), &app)?;
         println!(
@@ -119,12 +119,6 @@ pub async fn login(account_file: &Path, account: &str, app_name: &str) -> Result
              schnattr/{account}.{SLACK_APP_TOKEN}"
         );
     }
-    let mut file = AccountFile::load(account_file)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    file.adopt(&auth);
-    file.save(account_file)?;
     println!(
         "signed in as {} in {} ({}.slack.com)",
         auth.user,
@@ -132,6 +126,46 @@ pub async fn login(account_file: &Path, account: &str, app_name: &str) -> Result
         auth.domain()
     );
     Ok(())
+}
+
+/// The stored tokens, else pasted ones, checked against Slack, and the account file written.
+/// Returns the pasted tokens, so that `login` stores them, and who we are.
+pub(super) async fn sign_in(
+    account_file: &Path,
+    account: &str,
+    app_name: &str,
+    flow: Flow<'_>,
+) -> Result<(Option<(String, String)>, AuthTest)> {
+    let (user, app) = if let Some(tokens) = flow.stored.clone() {
+        println!(
+            "checking the tokens in the Keychain (`schnattr login {account} --reset` asks for new ones)"
+        );
+        tokens
+    } else {
+        print_setup(app_name);
+        (
+            ask_token(
+                &mut *flow.ask,
+                "User OAuth Token (xoxp-…, hidden): ",
+                USER_PREFIX,
+            )?,
+            ask_token(
+                &mut *flow.ask,
+                "App-Level Token (xapp-…, hidden): ",
+                APP_PREFIX,
+            )?,
+        )
+    };
+    let api = Api::new(flow.api_base, account, user.clone(), app.clone())?;
+    let auth = validate(&api).await?;
+    let mut file = AccountFile::load(account_file)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    file.adopt(&auth);
+    file.save(account_file)?;
+    let pasted = flow.stored.is_none().then_some((user, app));
+    Ok((pasted, auth))
 }
 
 /// Both tokens work and the user token has every scope the manifest asks for.
@@ -175,9 +209,13 @@ fn print_setup(app_name: &str) {
 }
 
 /// Ask for a token until one with `prefix` is pasted.
-fn ask_token(label: &str, prefix: &str) -> Result<String> {
+fn ask_token(
+    ask: &mut dyn FnMut(&str) -> Result<String>,
+    label: &str,
+    prefix: &str,
+) -> Result<String> {
     for _ in 0..ATTEMPTS {
-        if let Some(token) = token_with_prefix(&prompt_hidden(label)?, prefix) {
+        if let Some(token) = token_with_prefix(&ask(label)?, prefix) {
             return Ok(token);
         }
         println!("that is not a {prefix}… token");

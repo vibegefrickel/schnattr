@@ -55,6 +55,6 @@ pub async fn link(store_path: PathBuf, device_name: String, reset: bool) -> Resu
 }
 
 /// The presage store and its sqlite side files. A missing file is not an error.
-fn remove_store(path: &Path) -> Result<()> {
+pub(super) fn remove_store(path: &Path) -> Result<()> {
     sqlite_files::remove_with_sidecars(path)
 }

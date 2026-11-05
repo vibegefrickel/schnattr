@@ -143,7 +143,7 @@ const MSG: &str = "whatsapp:4917000000@s.whatsapp.net:MSG1";
 
 /// A client over a fresh store: never linked nor connected, so every network call fails at
 /// once instead of reaching `WhatsApp`.
-async fn offline_client(dir: &std::path::Path) -> Arc<Client> {
+async fn offline_client(dir: &Path) -> Arc<Client> {
     let store = open_store(&dir.join("whatsapp.db")).await.unwrap();
     Bot::builder()
         .with_backend(store)
@@ -204,7 +204,7 @@ fn batch(infos: Vec<MessageInfo>) -> WaEvent {
 
 /// An offline client that knows the contact `111222@lid` is `CHAT`, as its store does once a
 /// message, history sync or usync named the pair, while this run's own map is still empty.
-async fn client_knowing_the_lid(dir: &std::path::Path) -> Arc<Client> {
+async fn client_knowing_the_lid(dir: &Path) -> Arc<Client> {
     let client = offline_client(dir).await;
     client
         .add_lid_pn_mapping(

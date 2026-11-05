@@ -6,6 +6,7 @@ mod header;
 mod help;
 mod search;
 mod sidebar;
+mod status;
 pub(crate) mod timeline;
 
 #[cfg(test)]
@@ -15,7 +16,7 @@ use ratatui::{
     Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
 };
 
 use super::{App, Focus};
@@ -39,48 +40,41 @@ enum Split {
     Above(Rect),
 }
 
-/// The tabs on top (one row, more when text tabs wrap), then one line over the full width.
-/// Below it, the chat list and the chat share one divider: side by side, or the list above the
-/// chat when the screen is narrower than `NARROW_BELOW`. The composer spans the whole width at
-/// the bottom, between its top line and its status line, and grows with its text, up to ten rows,
-/// without starving the chat above.
+/// The chat list and the chat from the top of the screen, with one line between them: side by
+/// side, or the list above the chat when the screen is narrower than `NARROW_BELOW`. The status
+/// bar sits right under them, as in vim, with the network tabs at its left edge, and the omnibox
+/// is the last row. The omnibox grows with its text, up to eight rows, without starving the
+/// chat above. The pane without the focus is dimmed.
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     let body = f.area();
-    let max_composer = body.height.saturating_sub(6).clamp(3, 10);
-    let composer_h = composer::lines(app, body.width)
-        .saturating_add(2)
-        .clamp(3, max_composer);
-    let labels = sidebar::tab_labels(app);
-    let [tabs, top, middle, composer] = Layout::vertical([
-        Constraint::Length(sidebar::tab_rows(&labels, body.width)),
-        Constraint::Length(1),
+    let max_input = body.height.saturating_sub(5).clamp(1, 8);
+    let input_h = composer::lines(app, body.width).clamp(1, max_input);
+    let [middle, bar, input] = Layout::vertical([
         Constraint::Min(1),
-        Constraint::Length(composer_h),
+        Constraint::Length(1),
+        Constraint::Length(input_h),
     ])
     .areas(body);
     let (list, split, main) = split(app, middle);
-    app.hits = sidebar::draw(f, app, &labels, tabs, list);
+    app.hits = sidebar::draw(f, app, list);
     app.hits.main = main;
-    app.hits.composer = composer;
-    let header_rule = if let Some(search) = &app.search {
+    app.hits.composer = input;
+    if let Some(search) = &app.search {
         // The chat header stays over a search in that chat; the results take the place of the
         // timeline. A search over a network or all chats has nothing to do with the open chat.
-        let top = if matches!(search.scope, SearchScope::Conversation(_)) && app.open.is_some() {
-            header::draw_top(f, app, main)
+        let below = if matches!(search.scope, SearchScope::Conversation(_)) && app.open.is_some() {
+            header::draw_top(f, app, main).unwrap_or(main)
         } else {
-            None
-        };
-        let (below, rule) = match top {
-            Some((below, rule)) => (below, Some(rule)),
-            None => (main, None),
+            main
         };
         (app.hits.results, app.hits.results_offset) = search::draw(f, app, below);
-        rule
     } else {
-        header::draw_main(f, app, main)
-    };
-    composer::draw(f, app, composer);
-    draw_lines(f, app, [top, composer], split, header_rule);
+        header::draw_main(f, app, main);
+    }
+    app.hits.tabs = status::draw_bar(f, app, bar);
+    composer::draw(f, app, input);
+    draw_divider(f, split);
+    dim_pane(f.buffer_mut(), app, list, main);
     if app.show_help {
         help::draw(f, app.help);
     }
@@ -109,113 +103,43 @@ fn split(app: &App, middle: Rect) -> (Rect, Split, Rect) {
     (list, Split::Beside(divider), main)
 }
 
-/// The shared lines: the one under the tabs (`┬` above a divider), the divider (`├` where the
-/// rule of the chat header or the search meets it) and the joint `┴` in the composer's top line.
-/// A line next to the focused part takes the focus color. With the list hidden, there is no
-/// divider and no joint. With the list above the chat, the divider is a line over the full width
-/// and there are no joints.
-fn draw_lines(
-    f: &mut Frame<'_>,
-    app: &App,
-    [top, composer]: [Rect; 2],
-    split: Split,
-    rule: Option<u16>,
-) {
-    let (list_focus, chat_focus) = focused_parts(app);
+/// The one line between the list and the chat: vertical beside it, horizontal above it, down
+/// to the status bar, with no joints. With the list hidden, there is none.
+fn draw_divider(f: &mut Frame<'_>, split: Split) {
     let buf = f.buffer_mut();
-    focus_input_top(buf, app, composer, split);
-    let divider = match split {
-        Split::Hidden => {
-            horizontal(buf, top, chat_focus);
-            return;
-        }
-        Split::Above(line) => {
-            horizontal(buf, top, list_focus);
-            horizontal(buf, line, list_focus || chat_focus);
-            return;
-        }
-        Split::Beside(divider) => divider,
+    let (area, symbol) = match split {
+        Split::Hidden => return,
+        Split::Beside(divider) => (divider, "│"),
+        Split::Above(line) => (line, "─"),
     };
-    let x = divider.x;
-    for cx in top.left()..top.right() {
-        let symbol = if cx == x { "┬" } else { "─" };
-        let focused = side_focused(cx, x, list_focus, chat_focus);
-        if let Some(cell) = buf.cell_mut((cx, top.y)) {
-            cell.set_symbol(symbol).set_style(border(focused));
-        }
-    }
-    for y in divider.top()..divider.bottom() {
-        let symbol = if Some(y) == rule { "├" } else { "│" };
-        if let Some(cell) = buf.cell_mut((x, y)) {
-            cell.set_symbol(symbol)
-                .set_style(border(list_focus || chat_focus));
-        }
-    }
-    // The composer's title is cut to the chat's width, so the joint stays free. The guard is for
-    // a terminal too narrow for that.
-    if composer.height > 0
-        && let Some(cell) = buf.cell_mut((x, composer.y))
-        && cell.symbol() == "─"
-    {
-        cell.set_symbol("┴");
-    }
-}
-
-/// Whether the list and the chat have the focus.
-fn focused_parts(app: &App) -> (bool, bool) {
-    (
-        app.focus == Focus::Sidebar,
-        matches!(app.focus, Focus::Timeline | Focus::Search),
-    )
-}
-
-/// Whether the line cell in column `cx` takes the focus color: the list side of a divider at
-/// column `x` follows the list, the chat side the chat, and the joint either.
-fn side_focused(cx: u16, x: u16, list_focus: bool, chat_focus: bool) -> bool {
-    match cx.cmp(&x) {
-        std::cmp::Ordering::Less => list_focus,
-        std::cmp::Ordering::Equal => list_focus || chat_focus,
-        std::cmp::Ordering::Greater => chat_focus,
-    }
-}
-
-/// One line over the width of `row`, in the focus color when `focused`.
-fn horizontal(buf: &mut Buffer, row: Rect, focused: bool) {
-    for cx in row.left()..row.right() {
-        if let Some(cell) = buf.cell_mut((cx, row.y)) {
-            cell.set_symbol("─").set_style(border(focused));
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_symbol(symbol).set_style(dim());
+            }
         }
     }
 }
 
-/// The top line of the input box is the bottom edge of the list and of the chat: it takes the
-/// focus color of the part above it, and the joint of either. The box keeps its own color while
-/// it has the focus. The hint keeps its style: only the line cells change.
-fn focus_input_top(buf: &mut Buffer, app: &App, composer: Rect, split: Split) {
-    if app.mode().holds_the_box() {
+/// The pane without the focus is faint: the list while the chat or the composer has the focus,
+/// the chat while the list has it. With the list hidden there is one pane, and nothing to tell
+/// apart. Pictures are not dimmed: the terminal draws them over the cells.
+fn dim_pane(buf: &mut Buffer, app: &App, list: Rect, main: Rect) {
+    if !app.show_list {
         return;
     }
-    let (list_focus, chat_focus) = focused_parts(app);
-    for cx in composer.left()..composer.right() {
-        let focused = match split {
-            // Only the chat is above the box.
-            Split::Hidden | Split::Above(_) => chat_focus,
-            Split::Beside(divider) => side_focused(cx, divider.x, list_focus, chat_focus),
-        };
-        if let Some(cell) = buf.cell_mut((cx, composer.y))
-            && cell.symbol() == "─"
-        {
-            cell.set_style(border(focused));
-        }
-    }
-}
-
-/// The columns of the chat list beside the chat: none while it is hidden or above the chat.
-pub(super) fn list_width(app: &App, total: u16) -> u16 {
-    if app.show_list && total >= NARROW_BELOW {
-        sidebar_width(total)
+    let inactive = if app.focus == Focus::Sidebar {
+        main
     } else {
-        0
+        list
+    };
+    let faint = Style::default().add_modifier(Modifier::DIM);
+    for y in inactive.top()..inactive.bottom() {
+        for x in inactive.left()..inactive.right() {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_style(faint);
+            }
+        }
     }
 }
 
@@ -250,14 +174,6 @@ fn state_color(state: &ConnState) -> Color {
         ConnState::Connecting => Color::Yellow,
         ConnState::Disconnected => Color::DarkGray,
         ConnState::LoggedOut | ConnState::Error(_) => Color::Red,
-    }
-}
-
-fn border(focused: bool) -> Style {
-    if focused {
-        Style::default().fg(Color::Yellow)
-    } else {
-        dim()
     }
 }
 

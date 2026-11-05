@@ -294,4 +294,134 @@ mod tests {
         assert_eq!(first_error("\n  plain reason\n"), "plain reason");
         assert_eq!(first_error(""), "ffmpeg stopped");
     }
+
+    /// A stand-in for ffmpeg: a shell script that takes the arguments of ffmpeg, has the
+    /// output file as `$out` (the last argument) and does what `body` says.
+    fn fake_ffmpeg(dir: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = dir.join("ffmpeg");
+        std::fs::write(&path, format!("#!/bin/sh\nfor out; do :; done\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// A script that writes `start` into the file and then records until SIGINT, after which
+    /// it writes `end` and exits as ffmpeg does.
+    const RECORDS: &str = "trap 'printf end >> \"$out\"; exit 255' INT\n\
+                           printf start > \"$out\"\n\
+                           while :; do sleep 0.02; done";
+
+    /// Waits until `what` holds, at most five seconds.
+    fn soon(what: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !what() {
+            assert!(Instant::now() < deadline, "in time");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The end of `child`, polled until it comes.
+    fn wait_end(child: &mut dyn Child) -> Result<(), String> {
+        let mut outcome = None;
+        soon(|| true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while outcome.is_none() {
+            outcome = child.exited();
+            assert!(Instant::now() < deadline, "the child ends in time");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        outcome.unwrap()
+    }
+
+    #[test]
+    fn the_real_child_records_until_sigint_and_counts_255_as_a_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = fake_ffmpeg(dir.path(), RECORDS);
+        let out = dir.path().join("rec.m4a");
+        let mut child = spawn_ffmpeg(&ffmpeg, &out, Format::Aac).unwrap();
+        soon(|| out.is_file());
+        assert!(child.exited().is_none(), "it records");
+        assert_eq!(child.stop(STOP_GRACE), Ok(()));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "startend");
+        assert_eq!(child.exited(), Some(Ok(())), "the outcome is kept");
+        child.kill();
+        assert_eq!(
+            child.exited(),
+            Some(Ok(())),
+            "a kill after the end changes nothing"
+        );
+    }
+
+    #[test]
+    fn the_real_child_reports_the_stderr_of_a_failed_start_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = fake_ffmpeg(
+            dir.path(),
+            "echo '[AVFoundation indev @ 0x1] Audio device not found' >&2\nexit 1",
+        );
+        let out = dir.path().join("rec.ogg");
+        let mut child = spawn_ffmpeg(&ffmpeg, &out, Format::Opus).unwrap();
+        let reason = "[AVFoundation indev @ 0x1] Audio device not found".to_owned();
+        assert_eq!(wait_end(child.as_mut()), Err(reason.clone()));
+        assert_eq!(first_error(&reason), "Audio device not found");
+        // stderr is read once: a stop after the end gives the same answer, without a signal.
+        assert_eq!(child.stop(STOP_GRACE), Err(reason));
+    }
+
+    #[test]
+    fn the_real_child_names_the_exit_status_when_ffmpeg_says_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = fake_ffmpeg(dir.path(), "exit 3");
+        let out = dir.path().join("rec.m4a");
+        let mut child = spawn_ffmpeg(&ffmpeg, &out, Format::Aac).unwrap();
+        assert_eq!(
+            wait_end(child.as_mut()),
+            Err("ffmpeg exited with exit status: 3".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_child_that_ignores_sigint_is_killed_after_the_grace() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = fake_ffmpeg(
+            dir.path(),
+            "trap '' INT\nprintf x > \"$out\"\nwhile :; do sleep 0.02; done",
+        );
+        let out = dir.path().join("rec.m4a");
+        let mut child = spawn_ffmpeg(&ffmpeg, &out, Format::Aac).unwrap();
+        soon(|| out.is_file());
+        assert_eq!(
+            child.stop(Duration::from_millis(200)),
+            Err("ffmpeg did not stop in 0 s".to_owned())
+        );
+        let after = child.exited().expect("killed");
+        assert!(
+            after.as_ref().is_err_and(|e| e.contains("signal: 9")),
+            "{after:?}"
+        );
+    }
+
+    #[test]
+    fn a_recording_dropped_unsent_kills_the_child_and_deletes_the_file_and_finish_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = fake_ffmpeg(dir.path(), RECORDS);
+        let conv: ConvId = "signal:+1".parse().unwrap();
+        let out = dir.path().join("1.m4a");
+        let child = spawn_ffmpeg(&ffmpeg, &out, Format::Aac).unwrap();
+        soon(|| out.is_file());
+        drop(Recording::new(
+            conv.clone(),
+            out.clone(),
+            Instant::now(),
+            child,
+        ));
+        assert!(!out.exists(), "esc leaves nothing behind");
+
+        let out = dir.path().join("2.m4a");
+        let child = spawn_ffmpeg(&ffmpeg, &out, Format::Aac).unwrap();
+        soon(|| out.is_file());
+        let recording = Recording::new(conv.clone(), out.clone(), Instant::now(), child);
+        assert_eq!(recording.finish(), Ok((conv, out.clone())));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "startend");
+    }
 }

@@ -13,7 +13,7 @@ use super::{
     reload, toggle_mute, toggle_pin,
 };
 
-/// `:` in the list or the chat: the command line takes the input row of the composer.
+/// `:` in the list or the chat: the command line takes the omnibox.
 pub fn open_command(app: &mut App) {
     app.command = Some(CommandLine::default());
 }

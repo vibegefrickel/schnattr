@@ -119,6 +119,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         ..Config::default()
     };
     let mut app = App::new(paths, cfg, time::UtcOffset::UTC, images, tasks);
+    app.now = || time::macros::datetime!(2023-11-16 22:13 UTC);
     app.accounts = vec![
         Account {
             id: "signal".into(),

@@ -1,4 +1,4 @@
-//! The chat finder (`f`): a query typed into the input box ranks every chat of every
+//! The chat finder (`f`): a query typed in the omnibox ranks every chat of every
 //! network by how its title matches; enter opens the best one ready to write.
 
 use std::cmp::Reverse;

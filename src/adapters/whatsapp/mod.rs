@@ -19,7 +19,7 @@ mod updates;
 
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -135,15 +135,21 @@ impl Run for WhatsappAdapter {
         };
         handle.shutdown().await;
         ctx.emit(Event::State(ConnState::Disconnected)).await;
-        match stop {
-            None => Ok(()),
-            Some(Stop::PairingFailed) => Err(anyhow!("pairing ended without a link")),
-            Some(Stop::LoggedOut) => {
-                remove_store(&self.store_path)?;
-                Err(anyhow!(
-                    "logged out by the phone. Link again with `schnattr login`."
-                ))
-            }
+        stopped(stop.as_ref(), &self.store_path)
+    }
+}
+
+/// How a run ends: by itself, or because the pairing or the phone stopped it. After a logout
+/// the store goes, so the next start pairs again.
+fn stopped(stop: Option<&Stop>, store_path: &Path) -> Result<()> {
+    match stop {
+        None => Ok(()),
+        Some(Stop::PairingFailed) => Err(anyhow!("pairing ended without a link")),
+        Some(Stop::LoggedOut) => {
+            remove_store(store_path)?;
+            Err(anyhow!(
+                "logged out by the phone. Link again with `schnattr login`."
+            ))
         }
     }
 }

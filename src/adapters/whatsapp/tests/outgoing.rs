@@ -246,10 +246,7 @@ async fn sent_messages_echo_with_their_attachments() {
         (att.id.as_str(), att.size, att.filename.as_deref()),
         ("", Some(4), Some("photo.jpg"))
     );
-    assert_eq!(
-        att.local_path.as_deref(),
-        Some(std::path::Path::new("/tmp/photo.jpg"))
-    );
+    assert_eq!(att.local_path.as_deref(), Some(Path::new("/tmp/photo.jpg")));
     st.echo_sent(&conv, "S1", "look".into(), Some(MSG.into()), vec![att])
         .await;
     let evs = drain_events(&mut rx);

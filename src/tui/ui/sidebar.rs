@@ -1,5 +1,5 @@
-//! Conversation list on the left, under one tab per network: network marker (All tab only),
-//! group marker, title, draft, pinned and muted markers, unread.
+//! Conversation list on the left: network marker (All tab only), group marker, title, draft,
+//! pinned and muted markers, unread.
 
 use ratatui::{
     Frame,
@@ -11,11 +11,11 @@ use ratatui::{
 
 use super::{
     dim, draft_marker, group_marker, muted_marker, network_color, network_label, pinned_marker,
-    state_color, unlisted_marker,
+    unlisted_marker,
 };
 use crate::{
     config::Icons,
-    model::{ConvKind, Conversation, Network},
+    model::{ConvKind, Conversation},
     tui::{
         App, Focus,
         app::Hits,
@@ -23,97 +23,23 @@ use crate::{
     },
 };
 
-/// Draws the tabs in `tabs_row` and the list in `list_area`, without padding: the divider and
-/// the lines in `ui::draw` frame them. Returns where they landed, for the mouse.
-pub fn draw(f: &mut Frame<'_>, app: &App, labels: &[Tab], tabs_row: Rect, list_area: Rect) -> Hits {
-    let tabs = draw_tabs(f, app, labels, tabs_row);
+/// Draws the list in `list_area` but its last row, which stays empty over the status bar (or
+/// over the line to the chat in the narrow layout), without padding: the divider in
+/// `ui::draw` frames it. Returns where it landed, for the mouse.
+pub fn draw(f: &mut Frame<'_>, app: &App, list_area: Rect) -> Hits {
+    let list_area = Rect {
+        height: list_area.height.saturating_sub(1),
+        ..list_area
+    };
     if list_area.height == 0 || list_area.width < 4 {
-        return Hits {
-            tabs,
-            ..Hits::default()
-        };
+        return Hits::default();
     }
     let list_offset = draw_list(f, app, list_area);
     Hits {
-        tabs,
         list: list_area,
         list_offset,
         ..Hits::default()
     }
-}
-
-/// The globe for All, the network glyph (or name) for the rest.
-fn tab_label(icons: Icons, tab: Option<Network>) -> String {
-    match (icons, tab) {
-        (Icons::Nerd, None) => "  \u{F0AC}  ".to_owned(), // fa-globe
-        (Icons::Text, None) => "  all  ".to_owned(),
-        (Icons::Nerd, Some(n)) => format!("  {}  ", n.icon()),
-        (Icons::Text, Some(n)) => format!("  {}  ", n.name()),
-    }
-}
-
-/// A tab: its label and its network (`None` for all).
-pub(super) type Tab = (String, Option<Network>);
-
-/// The label of each tab, with its network.
-pub(super) fn tab_labels(app: &App) -> Vec<Tab> {
-    app.tabs()
-        .into_iter()
-        .map(|t| (tab_label(app.cfg.icons, t), t))
-        .collect()
-}
-
-/// How many rows the tabs take at this width: text tabs of many networks wrap.
-pub(super) fn tab_rows(labels: &[Tab], width: u16) -> u16 {
-    tab_layout(labels, Rect::new(0, 0, width, u16::MAX))
-        .last()
-        .map_or(1, |(r, _)| r.y + 1)
-}
-
-/// Left to right, wrapping onto another row when a label does not fit.
-fn tab_layout(labels: &[Tab], area: Rect) -> Vec<(Rect, Option<Network>)> {
-    let (mut x, mut y) = (area.x, area.y);
-    let mut out = Vec::with_capacity(labels.len());
-    for (label, tab) in labels {
-        let w = u16::try_from(display_width(label))
-            .unwrap_or(u16::MAX)
-            .min(area.width);
-        if x > area.x && x + w > area.right() {
-            (x, y) = (area.x, y + 1);
-        }
-        out.push((Rect::new(x, y, w, 1), *tab));
-        x += w;
-    }
-    out
-}
-
-/// One padded cell per tab, coloured by the network's connection state; the current one
-/// reversed.
-fn draw_tabs(
-    f: &mut Frame<'_>,
-    app: &App,
-    labels: &[Tab],
-    area: Rect,
-) -> Vec<(Rect, Option<Network>)> {
-    let hits = tab_layout(labels, area);
-    for ((label, tab), (rect, _)) in labels.iter().zip(&hits) {
-        if rect.bottom() > area.bottom() {
-            break;
-        }
-        // All is always "connected": it only differs from the others when it is selected.
-        let color = match tab {
-            None => Color::Green,
-            Some(n) => app.network_state(*n).map_or(Color::Reset, state_color),
-        };
-        let mut style = Style::default().fg(color);
-        if *tab == app.tab {
-            style = style.add_modifier(Modifier::REVERSED | Modifier::BOLD);
-        }
-        f.render_widget(Paragraph::new(Span::styled(label.as_str(), style)), *rect);
-    }
-    hits.into_iter()
-        .filter(|(r, _)| r.bottom() <= area.bottom())
-        .collect()
 }
 
 /// What follows a title: draft, pinned, muted and unlisted markers, in that order.

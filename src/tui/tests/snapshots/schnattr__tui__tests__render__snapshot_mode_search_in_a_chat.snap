@@ -2,10 +2,8 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
-      󰭹                                                                                           
-────────────────────────────────────┬───────────────────────────────────────────────────────────────
 󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
- 󰀎 Family                          ├───────────────────────────────────────────────────────────────
+ 󰀎 Family                          │───────────────────────────────────────────────────────────────
 󰭹 󰀎 Very long group name that…   12 │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
                                     │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
                                     │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice:                     
@@ -29,6 +27,8 @@ expression: "render(&mut app, 100, 30)"
                                     │                                                               
                                     │                                                               
                                     │                                                               
-────────────────────────────────────┴───────── in Alice Example · 6 results · enter opens · / edits 
-❯ hello                                                                                             
-──────────────────────────────────────────────────────────────────────────────────────────── SEARCH
+                                    │                                                               
+                                    │                                                               
+                                    │                                                               
+    󰭹      SEARCH  in Alice Example · 6 results · enter opens · / edits          Thu 16 Nov 22:13 
+❯ hello

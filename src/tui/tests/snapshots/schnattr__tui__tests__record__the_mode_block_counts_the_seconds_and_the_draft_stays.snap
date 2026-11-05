@@ -2,11 +2,11 @@
 source: src/tui/tests/record.rs
 expression: screen
 ---
-      󰭹                                                                                           
-────────────────────────────────────┬───────────────────────────────────────────────────────────────
 󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
- 󰀎 Family                          ├───────────────────────────────────────────────────────────────
-󰭹 󰀎 Very long group name that…   12 │ hello there, this is a rather long line of text that must     
+ 󰀎 Family                          │───────────────────────────────────────────────────────────────
+󰭹 󰀎 Very long group name that…   12 │                  k / g: load older messages                   
+                                    │ Alice  14 Nov 2023 22:13                                      
+                                    │ hello there, this is a rather long line of text that must     
                                     │ wrap around the timeline width several times to exercise the  
                                     │ wrapping code path properly                                   
                                     │ ❤️  me                                                         
@@ -29,6 +29,6 @@ expression: screen
                                     │                                                               
                                     │                                   ✗ failed  16 Nov 2023 22:13 
                                     │                                               message deleted 
-────────────────────────────────────┴──────────────────────────────────── enter sends · esc cancels 
-❯ half a thought                                                                                    
-──────────────────────────────────────────────────────────────────────────────────────────── ● 0:07
+                                    │                                                               
+    󰭹      ● 0:07  enter sends · esc cancels                         15 unread · Thu 16 Nov 22:13 
+❯ half a thought

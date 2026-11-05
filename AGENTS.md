@@ -393,47 +393,76 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
 ### TUI
 
 - **`tasks::request_or_report` turns a daemon call into a `Msg` or a status line.**
-- **The layout is shared lines, not boxes.** `ui::draw` lays out three parts:
-  - The tab rows: one line over the full width.
-  - The list and the chat: one divider between them.
-  - The input box: between its top line and the status line.
+- **The layout is one line, not boxes.** `ui::draw` lays out three parts:
+  - The list and the chat, from the first row down to the status bar, with one plain
+    vertical line between them (`ui::draw_divider`, dimmed, no joints). The rule under the
+    chat header stops at that line. The timeline and the list keep one empty row
+    over the bar (`header::draw_main`, `sidebar::draw`).
+  - The status bar: one row, directly under the list and the chat (`ui/status.rs`). The
+    network tabs are its first group.
+  - The omnibox: the last rows, as the command line of vim (`ui/composer.rs`).
 
-  The widgets draw no frames: `ui::draw_lines` draws the lines and the
-  joints (`┬`, `├`, `┴`) after them, in the focus color next to the focused part. The top line
-  of the input box is also the bottom edge of the list and the chat. So it takes their focus
-  color part by part. The header returns the row of its rule for the `├`. The help overlay
-  stays a box.
+  The widgets draw no frames, and there is no top row. The help overlay stays a box.
+- **The pane without the focus is dimmed** (`ui::dim_pane`, `Modifier::DIM` on each cell).
+  The list is dimmed while the chat or the composer has the focus, the chat while the list
+  has it. With the list hidden, nothing is dimmed. Pictures are not dimmed, because the
+  terminal draws them over the cells. There is no focus color on the lines.
 - **Below 60 columns, the list sits above the chat** (`ui::NARROW_BELOW`, `ui::Split::Above`).
-  The list takes a third of the height over the full width, one line separates it from the
-  chat, and there are no joints. The line under the tabs takes the focus color of the list.
-  The line between list and chat takes the color of either. The top line of the box takes the
-  color of the chat. The keys stay the same.
+  The list takes a third of the height over the full width, and one dimmed horizontal line
+  separates it from the chat. The keys stay the same.
 - **`ctrl+b` hides the chat list** (`App::show_list`, `actions::toggle_list`).
   Hidden: no list, no divider, the chat and the composer take the width, or the full height in
   the narrow layout. A key that focuses the list shows
   it again (`keys::reveal_focused_list`), and so does `f`. The state is not saved.
-- **Every input is typed in the input box** (`ui/composer.rs`). The tab row and the chat or
-  results pane never show input.
+- **Every input is typed in the omnibox** (`ui/composer.rs`), the last rows of the screen.
+  The status bar and the chat or results pane never show input.
   - `App::mode()` derives the one `app::Mode` from the focus, the finder, the search, the
     command line, the composer mode and a question. The modes are NORMAL, INSERT, EDIT, REACT,
     VOTE, RECORD, ATTACH, FILTER (`f`), SEARCH (`/`), COMMAND (`:`) and CONFIRM. The drawing code picks
     the input, the hint and the mode block only from it.
-  - Each input row starts with `❯ ` in column 0. The box has no left padding. Wrapped rows of
-    a message start at column 2. In NORMAL, the draft of the open chat shows dimmed.
-  - While FILTER, SEARCH or COMMAND shows its text in the box, the composer draft stays in its
-    state and comes back after esc or enter.
-  - The top line carries the hint of the mode, right-aligned. The hint is one of these:
+  - The omnibox shows one thing at a time (`composer::shown`), in this order:
+    1. A question (CONFIRM).
+    2. The input of FILTER, SEARCH or COMMAND: `❯ al`, `❯ hello` or `❯ :re`, one row, the end
+       of a wide text in view. The composer draft stays in its state and comes back after esc
+       or enter.
+    3. The status text, while the composer is not typed in: a notice, the alerts.
+    4. The draft of the open chat.
+  - Each input row starts with `❯ ` in column 0. The omnibox has no left padding and one
+    column of right padding. Wrapped rows of a message start at column 2. In NORMAL, the
+    draft shows dimmed.
+  - The draft grows the omnibox with its text, up to eight rows, and the chat keeps at least
+    four rows (`ui::draw`). The other inputs and the status text take one row.
+  - The omnibox has no line of its own. The focus color of the lines follows the list and
+    the chat only.
+- **The status bar is the row over the omnibox** (`status::draw_bar`), over the full width.
+  Its ground is the black of the palette (`Color::Black`, one step above the background in a
+  theme, never the bright black that themes use for dimmed text), with the secondary text
+  color (`Color::Gray`) on it. From left to right:
+  - The network tabs (`status::tabs`): All (a globe) and one tab per network, in the order
+    of the config file, each one space wide on both sides. A tab has the color of the
+    connection state of its network (All is always green), and the current one is reversed
+    and bold. A tab that does not fit the width is left out of the bar and of the mouse
+    hits; `H` and `L` still reach it. `App::hits.tabs` holds the rects.
+  - The mode block after the tabs: the background color of the terminal on the mode color,
+    bold. The colors follow the semantic families of a vim status line (`status::mode_color`):
+    red (the accent of a warm theme) for NORMAL, light green for INSERT, blue for FILTER and
+    SEARCH, yellow for COMMAND, light cyan for EDIT, REACT, VOTE and ATTACH, light red for
+    CONFIRM and RECORD. Below 60 columns (`ui::NARROW_BELOW`), the block is one letter (`?`
+    for CONFIRM).
+  - The middle: the status text first, while the omnibox cannot show it (an input is typed
+    there), then the hint of the mode. The hint is one of these:
     - the reply, edit, react or attach title
     - the vote title, its keys and the numbered options
     - the search scope and the result count
     - the filter matches
     - the commands that match the typed prefix
 
-    When the room is short, the parts drop from the end.
-- **The bottom line of the input box is the status line.** There is no status bar.
-  - The mode block sits at the right edge: reverse video in the color of the mode. Below 60
-    columns (`ui::NARROW_BELOW`), it is one letter (`?` for CONFIRM). The status text sits
-    right-aligned left of the block, and it is cut first.
+    When the room is short, the parts drop from the end, so the status text stays.
+  - The right edge, in the main text color (`Color::White`): the open or selected chat with
+    its network (`Signal: Alice`), the
+    unread total of the unmuted chats (only when it is not zero) and the date and time
+    (`Thu 16 Nov 22:13`, from `App::now`, which the tests pin). When the middle does not fit
+    whole, the groups drop from the left. The time stays whole as long as the bar has room.
   - `StatusLine::notice` lines (`app.status`, gray) go away after 10 s
     (`actions::expire_status`), but not while a `:delete` / `:block` question waits.
   - `StatusLine::alert` lines (red: failed requests, `Msg::Error`, login hints) stay. When an
@@ -458,8 +487,7 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     (`config::secret_names`). Tests that log out use an account without Keychain items.
   - `:delete`, `:block` and `:logout` ask through a `Question`, and `y` confirms it in the
     focus that it is about (`Question::focus`). `!` skips the question.
-  - The input row shows `❯ :text` and keeps the end of a wide text. A mouse action closes the
-    line (`keys::cancel_questions`).
+  - A mouse action closes the line (`keys::cancel_questions`).
 - **Network tabs are a view only.** The daemon knows nothing about tabs.
   - `App::tab` filters `App::sidebar_items()`. `sidebar_sel` is an index into that filtered
     list. Use `App::selected_conv()`, never `app.convs[sidebar_sel]`.
@@ -479,9 +507,9 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     Only `App::focus_on_open` allows the call. `tui::run` sets it, the tests do not, so a
     `cargo test` inside herdr does not move the focus.
 - **Search is scoped** (`SearchScope`: all / network / conversation, from the focus and the tab).
-  - The query is in the input row. The scope and the result count are in the top line of the
-    box. The results fill the right pane under the chat header. When no chat is open, they fill
-    the whole pane.
+  - The query is in the omnibox. The scope and the result count are in the status bar. The
+    results fill the right pane under the chat header. When no chat is open, they fill the
+    whole pane.
   - A jump to a result that is not loaded opens the page around it. The timeline is then
     "detached" (`app.timeline.newest_reached == false`).
   - In a detached timeline, `j` at the bottom loads newer pages (`Request::History.after_ts`).
@@ -602,9 +630,10 @@ src/tui/images.rs           Kitty inline pictures (ratatui-image)
 src/tui/images/decode.rs    EXIF, downsizing, HEIC via qlmanage (sips fallback)
 src/tui/format.rs           timestamps, emoji style, one_line (control characters to spaces)
 src/tui/compose.rs          composer editing: cursor, grapheme backspace, word delete
-src/tui/ui/mod.rs           layout, colours, one file per widget: sidebar (network tabs on
-                            top, then the list), header, timeline, composer (status line in
-                            its bottom border), search, help
+src/tui/ui/mod.rs           layout, colours, the divider, the dimmed pane, one file per widget:
+                            sidebar (the list), header, timeline, status (the status bar with
+                            the network tabs), composer (the omnibox: draft, inputs, status
+                            text), search, help
 src/tui/tests/mod.rs        headless render tests: the fixtures, the fake daemon, shared helpers
 src/tui/tests/<topic>.rs    the tests by topic (basics, chat_actions, render, events, keys,
                             event_loop, answers, tabs, commands, navigation, drafts, search,
@@ -926,8 +955,8 @@ Ids:
     sent recording stays as the file of our own echo until the cap takes it.
   - A chat that cannot send refuses `m` (`actions::send::refusal`). Without ffmpeg on the
     PATH, `m` shows the install hint.
-  - RECORD shows `● 0:07` in red in the mode block (`●7` below 60 columns), and the hint says
-    `enter sends · esc cancels`.
+  - RECORD shows `● 0:07` in red in the mode block (`●7` below 60 columns), and the hint in
+    the status bar says `enter sends · esc cancels`.
   - Enter and the 5-minute limit (`voice::LIMIT`, also `-t 300`) send SIGINT. A thread then
     waits up to 5 s for the end of the file. The mode shows `■ 0:07 stopping` while it waits,
     and the thread sends the result back as `Msg::RecordingStopped`. ffmpeg exits with 255

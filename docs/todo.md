@@ -33,7 +33,7 @@ item fails, write the problem under it.
 - [ ] When `daemon.log` grows past 10 MB, it moves to `daemon.log.1`. The log grows about 2 MB
       in 15 days, so this takes about 2 months.
 - [ ] `:logout`: use it only on an account that you can link again. Select a chat of the
-      account, type `:logout` and answer `y`. The status line says what the network did. The
+      account, type `:logout` and answer `y`. The omnibox says what the network did. The
       chats of the account go away, and the tab shows "not linked". Then run
       `schnattr login <account>`.
 - [x] `ctrl+b` hides the list and shows it again.

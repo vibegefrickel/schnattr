@@ -15,8 +15,8 @@ use crate::tui::{
 };
 
 /// Draws the results in the right pane, below the chat header when a chat is open; the query
-/// and its hints are in the input box. Returns the result list's area and its first visible
-/// row, for the mouse.
+/// is in the omnibox and its hints are in the status bar. Returns the result list's area
+/// and its first visible row, for the mouse.
 pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
     let Some(search) = &app.search else {
         return (Rect::default(), 0);

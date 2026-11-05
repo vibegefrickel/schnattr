@@ -2,10 +2,10 @@
 source: src/tui/tests/tabs.rs
 expression: s
 ---
-      󰭹                                                                                           
-────────────────────────────────────────────────────────────────────────────────────────────────────
  󰭹 Alice Example                                                                                    
 ────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                    
+                                     k / g: load older messages                                     
  Alice  14 Nov 2023 22:13                                                                           
  hello there, this is a rather long line of text that must wrap around the timeline width several   
  times to exercise the wrapping code path properly                                                  
@@ -29,6 +29,6 @@ expression: s
                                                                                                     
                                                                         ✗ failed  16 Nov 2023 22:13 
                                                                                     message deleted 
-────────────────────────────────────────────────────────────────────────────────────────────────────
-❯                                                                                                   
-──────────────────────────────────────────────────────────────────────────────────────────── NORMAL
+                                                                                                    
+    󰭹      NORMAL                            Signal: Alice Example · 15 unread · Thu 16 Nov 22:13 
+❯

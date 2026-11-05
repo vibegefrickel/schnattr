@@ -228,7 +228,7 @@ async fn unusable_store_paths_are_errors() {
 }
 
 /// A store stand-in with whatsapp-rust's `device` row, paired (`pn` set) or not.
-async fn device_store(path: &std::path::Path, pn: &str) {
+async fn device_store(path: &Path, pn: &str) {
     let opts = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(path)
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete)
@@ -278,4 +278,38 @@ async fn the_linked_probe_tells_a_paired_store_from_a_fresh_or_locked_one() {
     assert!(format!("{locked:#}").contains("locked"), "{locked:#}");
     let missing = is_linked(&dir.path().join("none/whatsapp.db")).await;
     assert!(missing.is_err(), "a missing store is no answer either");
+}
+
+#[test]
+fn a_stopped_run_names_its_cause_and_a_logout_removes_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("whatsapp.db");
+    for name in ["whatsapp.db", "whatsapp.db-wal", "whatsapp.db-shm"] {
+        std::fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    assert!(
+        stopped(None, &store).is_ok(),
+        "the command loop ended by itself"
+    );
+    assert_eq!(
+        stopped(Some(&Stop::PairingFailed), &store)
+            .unwrap_err()
+            .to_string(),
+        "pairing ended without a link"
+    );
+    assert!(store.is_file(), "a failed pairing keeps the store");
+    assert_eq!(
+        stopped(Some(&Stop::LoggedOut), &store)
+            .unwrap_err()
+            .to_string(),
+        "logged out by the phone. Link again with `schnattr login`."
+    );
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+        "the store and its sidecars are gone"
+    );
+    assert!(
+        stopped(Some(&Stop::LoggedOut), &store).is_err(),
+        "a logout without a store is still a logout"
+    );
 }

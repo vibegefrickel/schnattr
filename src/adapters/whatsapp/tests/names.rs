@@ -99,7 +99,7 @@ fn pictures_are_due_until_checked_and_again_after_a_week() {
     ] {
         assert_eq!(has_picture(&jid), has, "{jid}");
     }
-    let media = std::path::Path::new("/media");
+    let media = Path::new("/media");
     assert_eq!(
         picture_path(media, GROUP, "42"),
         media.join("avatars/123-456_g.us-42.jpg"),

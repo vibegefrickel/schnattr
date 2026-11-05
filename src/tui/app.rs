@@ -38,7 +38,7 @@ pub enum Focus {
     Search,
 }
 
-/// What the keys do now, as the block in the status line names it. Derived, never stored.
+/// What the keys do now, as the block in the status bar names it. Derived, never stored.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Normal,
@@ -86,16 +86,6 @@ impl Mode {
             self,
             Self::Insert | Self::Edit | Self::React | Self::Vote | Self::Attach
         )
-    }
-
-    /// The box shows an input of its own, not the draft.
-    pub fn types_elsewhere(self) -> bool {
-        matches!(self, Self::Filter | Self::Search | Self::Command)
-    }
-
-    /// The box has the focus color: something is typed there, or a recording runs.
-    pub fn holds_the_box(self) -> bool {
-        self.types_in_composer() || self.types_elsewhere() || self == Self::Record
     }
 }
 
@@ -336,7 +326,7 @@ pub struct ComposerState {
     pub last_attach_dir: Option<std::path::PathBuf>,
 }
 
-/// The command line (`:`) while it is open: it replaces the composer's input row, and the
+/// The command line (`:`) while it is open: it takes the omnibox, and the
 /// terminal cursor stands at the end of its text.
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
 pub struct CommandLine {
@@ -366,6 +356,8 @@ pub struct App {
     pub paths: Paths,
     pub cfg: Config,
     pub offset: time::UtcOffset,
+    /// The current time for the status bar; tests pin it, so a render is reproducible.
+    pub now: fn() -> time::OffsetDateTime,
     pub accounts: Vec<Account>,
     pub convs: Vec<Conversation>,
     /// The tab above the sidebar: one network, or `None` for All.
@@ -433,6 +425,7 @@ impl App {
             paths,
             cfg,
             offset,
+            now: time::OffsetDateTime::now_utc,
             accounts: Vec::new(),
             convs: Vec::new(),
             tab: None,

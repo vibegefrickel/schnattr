@@ -260,8 +260,8 @@ Naming: user-facing text says "chat". Code says "conversation".
 
 ### 5.1 Network tabs
 
-- The tabs are on top, over the full width. The chat list is below them, in the left column.
-  `ctrl+b` hides the list. The chat and the composer then take the width.
+- The tabs are the first group of the status bar. The chat list starts on the first row, in
+  the left column. `ctrl+b` hides the list. The chat and the composer then take the width.
 - The first tab is All (a globe). Then one tab follows for each network, in the order of the
   config file.
 - A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. The tab
@@ -274,13 +274,17 @@ Naming: user-facing text says "chat". Code says "conversation".
 The right column has three parts:
 
 1. The chat header: the picture, the title, the member count and the state.
-2. The timeline: our own messages are on the right.
-3. The composer: it is full width and grows with its text. Its bottom line shows the status
-   line (`StatusLine`). There is no status bar.
+2. The timeline: our own messages are on the right. One empty row stays between the last
+   message and the status bar, and one under the chat list.
+3. The status bar, directly under the chat and the list, over the full width.
 
-The parts share lines instead of boxes: one line under the tabs, one divider between the list
-and the chat, and one line over the composer. There is no outer frame. The lines next to the
-focused part are yellow.
+The bottom of the screen follows vim. The status bar has the mode block at its left edge, the
+hint of the mode after it, and the chat, the unread total and the date and time at its right
+edge. Under it, the omnibox holds every input: the draft, which grows with its text, the input
+of `:`, `/` and `f`, and the status text (`StatusLine`) while nothing is typed.
+
+The parts share one line instead of boxes: the divider between the list and the chat. There
+is no outer frame and no top row. The pane without the focus is dimmed.
 
 ### 5.2 Keymap (modal, no prefix key)
 
@@ -288,13 +292,13 @@ schnattr runs inside herdr, so it uses no prefix key. herdr owns `meh+h` and `me
 `L` switch the tabs. The keys are modal, in the style of vim. The focus is the chat list, the
 timeline or the composer.
 
-Search (`/`), find (`f`) and the command line (`:`) type in the input box. `?` shows the help
+Search (`/`), find (`f`) and the command line (`:`) type in the omnibox. `?` shows the help
 overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", explains them.
 
 | Focus             | Keys                                                                      |
 |-------------------|---------------------------------------------------------------------------|
 | List and timeline | `q` quit, `?` help, `/` search, `f` find, `u` next unread, `H` / `L` tabs, `ctrl+b` hide the list, `:` command line |
-| Chat list         | `j` / `k`, `g` / `G` move, enter / `l` / Tab open, `i` write, esc dismiss the status line |
+| Chat list         | `j` / `k`, `g` / `G` move, enter / `l` / Tab open, `i` write, esc dismiss the status text |
 | Timeline          | `j` / `k`, `ctrl+d` / `ctrl+u`, `g` / `G` move, `i` write, `r` reply, `x` react, `e` edit, `a` attach, `o` / enter open, `y` copy the text, `s` send again, `h` / esc back |
 | Composer          | enter send, `shift+enter` or `alt+enter` new line, `ctrl+w` delete a word, `ctrl+u` clear, esc leave |
 
@@ -571,9 +575,9 @@ Daemon:
 
 TUI:
 
-- Network tabs above the chat list, and the chat header.
+- The chat list, the chat header and the network tabs in the status bar.
 - The timeline with Kitty pictures and attachment cards.
-- The composer with the status line in its bottom border.
+- The status bar and the omnibox (the composer).
 - Scoped search (`/`), the chat finder (`f`), the command line (`:`), drafts, the attach picker,
   macOS notifications, the help overlay and mouse support.
 - Headless render tests at many terminal sizes, with insta snapshots.

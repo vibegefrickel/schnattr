@@ -293,7 +293,7 @@ fn colon_opens_the_command_line_in_the_list_and_the_chat_and_esc_closes_it() {
 }
 
 #[test]
-fn the_command_line_takes_the_input_row_and_the_cursor() {
+fn the_command_line_takes_the_bottom_row_and_the_cursor() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
     app.status.notice("Queued");
@@ -303,30 +303,31 @@ fn the_command_line_takes_the_input_row_and_the_cursor() {
     terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
     let s = render(&mut app, 100, 30);
     let lines: Vec<&str> = s.lines().collect();
-    let input = lines[28];
+    let input = lines[29];
     assert!(input.starts_with("❯ :re"), "{input}");
+    assert!(lines[28].contains(" COMMAND "), "{}", lines[28]);
     assert!(
-        lines[27].contains("read-all · reload"),
-        "candidates in the top line"
-    );
-    assert!(lines[29].ends_with("Queued  COMMAND "), "{}", lines[29]);
-    assert!(
-        lines[29].contains("Queued"),
-        "the status text stays left of the block"
+        lines[28].contains(" Queued  read-all · reload "),
+        "the notice that the omnibox cannot show, as a group of its own, then the candidates: {}",
+        lines[28]
     );
     assert_eq!(
         terminal.get_cursor_position().unwrap(),
-        ratatui::layout::Position::new(5, 28),
+        ratatui::layout::Position::new(5, 29),
         "after the text"
     );
     insta::assert_snapshot!(s);
-    // A text wider than the line keeps its end, where the cursor is.
+    // Esc gives the omnibox back to the notice.
     handle_key(&mut app, key(KeyCode::Esc));
+    let s = render(&mut app, 100, 30);
+    assert!(s.lines().nth(29).unwrap().starts_with("Queued"), "{s}");
+    assert!(!s.lines().nth(28).unwrap().contains("Queued"), "{s}");
+    // A text wider than the line keeps its end, where the cursor is.
     press(&mut app, ":");
     press(&mut app, &"abcdefghij".repeat(12));
     terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
     let s = render(&mut app, 100, 30);
-    let input = s.lines().nth(28).unwrap();
+    let input = s.lines().nth(29).unwrap();
     assert!(
         input.starts_with("❯ ") && input.trim_end().ends_with("abcdefghij"),
         "{input}"
@@ -334,7 +335,7 @@ fn the_command_line_takes_the_input_row_and_the_cursor() {
     assert!(!input.contains(':'), "the start is scrolled away");
     assert_eq!(
         terminal.get_cursor_position().unwrap(),
-        ratatui::layout::Position::new(98, 28)
+        ratatui::layout::Position::new(98, 29)
     );
 }
 

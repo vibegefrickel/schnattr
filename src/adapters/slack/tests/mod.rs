@@ -9,6 +9,7 @@ mod commands;
 mod convert;
 mod events;
 mod import;
+mod login;
 mod media;
 mod sleep;
 mod socket_mode;

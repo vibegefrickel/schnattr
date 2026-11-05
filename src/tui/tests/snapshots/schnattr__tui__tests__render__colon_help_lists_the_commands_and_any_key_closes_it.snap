@@ -2,11 +2,11 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 80, 24)"
 ---
-      󰭹                                                                       
-────────────────────────────────────┬───────────────────────────────────────────
 󰭹 Alice Example                   3 │ 󰭹 Alice Example                           
- 󰀎 Family                          ├───────────────────────────────────────────
-󰭹 󰀎 Very long group name that…   12 │            ┃ Alice: hello there, this is… 
+ 󰀎 Family                          │───────────────────────────────────────────
+󰭹 󰀎 Very long group name that…   12 │                 (edited)  ✓✓  15 Nov 2023 
+                                    │                                     22:13 
+                                    │            ┃ Alice: hello there, this is… 
     ┌ schnattr commands ────────────────────────────────────────────────────┐th 
     │ :block     report the chat in the list as spam, block it, delete it   │le 
     │ :delete    delete the chat in the list, or your message in a chat     │es 
@@ -23,6 +23,6 @@ expression: "render(&mut app, 80, 24)"
     │ tab completes a name, esc closes the command line.                    │   
     └─────────────────────────────────────────────────────── any key closes ┘13 
                                     │                           message deleted 
-────────────────────────────────────┴───────────────────────────────────────────
-❯                                                                               
-──────────────────────────────────────────────────────────────────────── NORMAL
+                                    │                                           
+    󰭹      NORMAL        Signal: Alice Example · 15 unread · Thu 16 Nov 22:13 
+❯
