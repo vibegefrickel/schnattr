@@ -435,9 +435,9 @@ async fn vote_prefills_our_pick_and_sends_the_typed_numbers() {
         ),
         "{s}"
     );
-    // The hint has the width between the mode block and the time; at 120 columns the last
-    // option drops.
-    let short = render(&mut app, 120, 30);
+    // The hint has the width between the icons and the time; at 128 columns the last option
+    // drops.
+    let short = render(&mut app, 128, 30);
     assert!(
         short.contains("empty takes back · 1 Pizza · 2 Sushi") && !short.contains("3 Tacos"),
         "the last options drop first, the keys stay:\n{short}"

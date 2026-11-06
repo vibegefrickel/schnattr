@@ -14,7 +14,7 @@ use super::{
     },
     app::{first_unread, unread_before},
     drafts,
-    notify::{NOTIFY_WINDOW_MS, notify, show_this_tui},
+    notify::{self, NOTIFY_WINDOW_MS, show_this_tui},
     tasks::{Msg, Page},
 };
 
@@ -314,11 +314,22 @@ fn on_message(app: &mut App, m: &Message) {
     let unseen = !changed && (!shown || !app.terminal_focused);
     // The first push decides: a row pushed again (a reaction, an edit) never notifies.
     let first = app.notified.first(&m.id, m.ts, now);
-    if first && !app.loading && should_notify(m, now, muted, unseen) {
-        let (title, body) = notification_text(app, m);
-        notify(app, &m.conv, &title, &body);
+    if first
+        && !app.loading
+        && should_notify(m, now, muted, unseen)
+        && let Some(notification) = {
+            let (title, body) = notification_text(app, m);
+            notify::notification(app, &m.conv, &title, &body).map(|n| (n, title, body))
+        }
+    {
+        // In tests, the notification is recorded, never shown.
         #[cfg(test)]
-        app.notified.shown.push((title, body));
+        {
+            let (_, title, body) = notification;
+            app.notified.shown.push((title, body));
+        }
+        #[cfg(not(test))]
+        notify::show(notification.0);
     }
 }
 

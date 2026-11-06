@@ -130,8 +130,9 @@ fn open_command(exe: &Path, conv: &ConvId) -> String {
     )
 }
 
-/// Shows the notification through the configured way; a click opens `conv`.
-pub fn notify(app: &App, conv: &ConvId, title: &str, body: &str) {
+/// The notification the way of this run (`App::notifications`), ready for `show`; a click
+/// opens `conv`. `None` while the run shows none.
+pub fn notification(app: &App, conv: &ConvId, title: &str, body: &str) -> Option<Command> {
     // The terminal app that started the TUI, as macOS tells GUI-launched processes.
     let terminal = std::env::var("__CFBundleIdentifier").ok();
     let run = std::env::current_exe()
@@ -141,16 +142,19 @@ pub fn notify(app: &App, conv: &ConvId, title: &str, body: &str) {
         terminal: terminal.as_deref(),
         run: run.as_deref(),
     };
-    let Some((program, args)) = command(
-        app.cfg.notifications,
+    command(
+        app.notifications,
         title,
         body,
         app.notifier.as_deref(),
         &click,
-    ) else {
-        return;
-    };
-    spawn_all(vec![(program, args)]);
+    )
+}
+
+/// Shows a notification. Tests never call it: `events::on_message` records the notification.
+#[cfg(not(test))]
+pub fn show(notification: Command) {
+    spawn_all(vec![notification]);
 }
 
 /// The herdr commands that show the workspace and the tab of this TUI, from its environment;

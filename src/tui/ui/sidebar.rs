@@ -1,5 +1,8 @@
 //! Conversation list on the left: network marker (All tab only), group marker, title, draft,
-//! pinned and muted markers, unread.
+//! pinned and muted markers, unread. On a network tab, each chat has two rows: its picture
+//! next to the title, and the time of its newest activity below.
+
+use std::path::PathBuf;
 
 use ratatui::{
     Frame,
@@ -19,14 +22,19 @@ use crate::{
     tui::{
         App, Focus,
         app::Hits,
-        format::{display_width, truncate_width},
+        format::{display_width, fmt_when, truncate_width},
+        images::avatar_key,
     },
 };
+
+/// The picture of a chat on a network tab: two rows high, four columns for a square one.
+const PICTURE_COLS: u16 = 4;
+const PICTURE_ROWS: u16 = 2;
 
 /// Draws the list in `list_area` but its last row, which stays empty over the status bar (or
 /// over the line to the chat in the narrow layout), without padding: the divider in
 /// `ui::draw` frames it. Returns where it landed, for the mouse.
-pub fn draw(f: &mut Frame<'_>, app: &App, list_area: Rect) -> Hits {
+pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
     let list_area = Rect {
         height: list_area.height.saturating_sub(1),
         ..list_area
@@ -34,12 +42,156 @@ pub fn draw(f: &mut Frame<'_>, app: &App, list_area: Rect) -> Hits {
     if list_area.height == 0 || list_area.width < 4 {
         return Hits::default();
     }
-    let list_offset = draw_list(f, app, list_area);
+    let two_rows = app.tab.is_some() && app.find.is_none();
+    let (list_offset, list_row_height) = if two_rows && list_area.height >= PICTURE_ROWS {
+        (draw_pictured_list(f, app, list_area), PICTURE_ROWS)
+    } else {
+        (draw_list(f, app, list_area), 1)
+    };
     Hits {
         list: list_area,
         list_offset,
+        list_row_height,
         ..Hits::default()
     }
+}
+
+/// One chat of a network tab, taken out of the list so the pictures can be drawn: the image
+/// cache is borrowed mutably while the chat is read.
+struct Entry {
+    key: String,
+    avatar: Option<PathBuf>,
+    title: Line<'static>,
+    unread: String,
+    when: String,
+}
+
+/// The list of a network tab: two rows per chat, the picture at the left, the title and the
+/// unread count on the first row, the time of the newest activity on the second. Returns the
+/// index of its first visible chat: the selected one stays in view, at the bottom when the
+/// list scrolled.
+fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usize {
+    let focused = app.focus == Focus::Sidebar;
+    let per_page = usize::from(list_area.height / PICTURE_ROWS).max(1);
+    let offset = app.sidebar_sel.saturating_sub(per_page - 1);
+    let text_width = usize::from(list_area.width.saturating_sub(PICTURE_COLS + 1));
+    let entries: Vec<(usize, Entry)> = app
+        .sidebar_items()
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(per_page)
+        .map(|(at, c)| (at, entry(app, c, at, text_width, focused)))
+        .collect();
+    for (slot, (at, entry)) in entries.into_iter().enumerate() {
+        let y = list_area.y + u16::try_from(slot).unwrap_or(u16::MAX) * PICTURE_ROWS;
+        let rows = Rect::new(list_area.x, y, list_area.width, PICTURE_ROWS).intersection(list_area);
+        let picture = Rect::new(rows.x, rows.y, PICTURE_COLS.min(rows.width), rows.height);
+        let text = Rect::new(
+            rows.x + PICTURE_COLS + 1,
+            rows.y,
+            rows.width.saturating_sub(PICTURE_COLS + 1),
+            rows.height,
+        );
+        let style = if at != app.sidebar_sel {
+            Style::default()
+        } else if focused {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default().bg(Color::DarkGray)
+        };
+        f.render_widget(Paragraph::new("").style(style), text);
+        draw_picture(f, app, &entry, picture);
+        let first = Rect { height: 1, ..text };
+        let unread = u16::try_from(entry.unread.len()).unwrap_or(u16::MAX);
+        f.render_widget(Paragraph::new(entry.title).style(style), first);
+        if unread > 0 && first.width > unread {
+            let pill = Rect::new(first.right() - unread, first.y, unread, 1);
+            f.render_widget(Paragraph::new(entry.unread).style(pill_style()), pill);
+        }
+        if text.height > 1 {
+            let second = Rect {
+                y: text.y + 1,
+                height: 1,
+                ..text
+            };
+            f.render_widget(
+                Paragraph::new(Span::styled(entry.when, dim())).style(style),
+                second,
+            );
+        }
+    }
+    offset
+}
+
+/// The texts of one chat on a network tab: the title with its markers, cut to `width`, the
+/// unread pill and the time of the newest activity.
+fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) -> Entry {
+    let icons = app.cfg.icons;
+    let unread = if c.unread > 0 {
+        format!(" {} ", c.unread)
+    } else {
+        String::new()
+    };
+    let kind = if c.kind == ConvKind::Group {
+        group_marker(icons)
+    } else {
+        ""
+    };
+    let fixed = display_width(kind) + unread.len();
+    let markers = truncate_width(&markers(icons, c), width.saturating_sub(fixed));
+    let avail = width.saturating_sub(fixed + display_width(&markers) + 1);
+    let title = truncate_width(&c.title, avail);
+    let mut title_style = if c.unlisted {
+        unlisted_title(!focused && at == app.sidebar_sel)
+    } else {
+        Style::default()
+    };
+    if !unread.is_empty() {
+        title_style = title_style.add_modifier(Modifier::BOLD);
+    }
+    Entry {
+        key: avatar_key(&c.id),
+        avatar: c.avatar.clone(),
+        title: Line::from(vec![
+            Span::raw(kind),
+            Span::styled(title, title_style),
+            Span::styled(markers, dim()),
+        ]),
+        unread,
+        when: fmt_when(c.last_activity, app.offset),
+    }
+}
+
+/// The picture of the chat in its box, centered; a dimmed block while there is none or the
+/// decode runs, so the titles line up.
+fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect) {
+    let placed = entry.avatar.as_ref().and_then(|path| {
+        let (cols, rows) = app
+            .images
+            .size_for_path(&entry.key, path, area.width, area.height)?;
+        let at = Rect::new(
+            area.x + (area.width - cols) / 2,
+            area.y + (area.height - rows) / 2,
+            cols,
+            rows,
+        );
+        app.images.render_path(f, &entry.key, path, at);
+        Some(())
+    });
+    if placed.is_none() {
+        let fill = "░".repeat(usize::from(area.width));
+        let lines: Vec<Line<'_>> = (0..area.height).map(|_| Line::from(fill.clone())).collect();
+        f.render_widget(Paragraph::new(lines).style(dim()), area);
+    }
+}
+
+/// The unread count as a pill on the right edge.
+fn pill_style() -> Style {
+    Style::default()
+        .fg(Color::Black)
+        .bg(Color::Yellow)
+        .add_modifier(Modifier::BOLD)
 }
 
 /// What follows a title: draft, pinned, muted and unlisted markers, in that order.
@@ -138,13 +290,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             ];
             if !unread.is_empty() {
                 spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
-                spans.push(Span::styled(
-                    unread,
-                    Style::default()
-                        .fg(Color::Black)
-                        .bg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ));
+                spans.push(Span::styled(unread, pill_style()));
             }
             ListItem::new(Line::from(spans))
         })

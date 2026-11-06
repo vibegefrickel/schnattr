@@ -113,13 +113,12 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         dir.path().join("thumbs"),
         tasks.sender(),
     );
-    // Never a real notification from a test.
-    let cfg = Config {
-        notifications: Notifications::Off,
-        ..Config::default()
-    };
+    // Never a real notification from a test: `notify::show` is not compiled in tests, and
+    // `events::on_message` records the notification in `Notified::shown` instead.
+    let cfg = Config::default();
     let mut app = App::new(paths, cfg, time::UtcOffset::UTC, images, tasks);
     app.now = || time::macros::datetime!(2023-11-16 22:13 UTC);
+    app.daemon_linked = true;
     app.accounts = vec![
         Account {
             id: "signal".into(),

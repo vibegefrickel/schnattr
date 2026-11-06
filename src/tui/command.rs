@@ -12,6 +12,8 @@ pub enum Command {
     /// The account of the chat: revoked on the network, removed here.
     Logout,
     Mute,
+    /// Silence the notifications for this run, or bring them back.
+    Notify,
     Pin,
     ReadAll,
     Reload,
@@ -26,6 +28,7 @@ impl Command {
             Self::Help => "show this list",
             Self::Logout => "log out of the chat's account and remove its data here",
             Self::Mute => "mute or unmute the chat on its network",
+            Self::Notify => "silence notifications until you quit, or bring them back",
             Self::Pin => "pin the chat to the top of the list, or unpin it",
             Self::ReadAll => "mark every chat of the tab as read",
             Self::Reload => "load the chat list again",
@@ -34,12 +37,13 @@ impl Command {
 }
 
 /// Every command by its name, in the order Tab lists them.
-pub const COMMANDS: [(&str, Command); 8] = [
+pub const COMMANDS: [(&str, Command); 9] = [
     ("block", Command::Block),
     ("delete", Command::Delete),
     ("help", Command::Help),
     ("logout", Command::Logout),
     ("mute", Command::Mute),
+    ("notify", Command::Notify),
     ("pin", Command::Pin),
     ("read-all", Command::ReadAll),
     ("reload", Command::Reload),

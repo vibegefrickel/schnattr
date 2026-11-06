@@ -6,13 +6,13 @@ expression: "render(&mut app, 80, 24)"
  󰀎 Family                          │───────────────────────────────────────────
 󰭹 󰀎 Very long group name that…   12 │                 (edited)  ✓✓  15 Nov 2023 
                                     │                                     22:13 
-                                    │            ┃ Alice: hello there, this is… 
-    ┌ schnattr commands ────────────────────────────────────────────────────┐th 
-    │ :block     report the chat in the list as spam, block it, delete it   │le 
-    │ :delete    delete the chat in the list, or your message in a chat     │es 
-    │ :help      show this list                                             │   
+    ┌ schnattr commands ────────────────────────────────────────────────────┐s… 
+    │ :block     report the chat in the list as spam, block it, delete it   │th 
+    │ :delete    delete the chat in the list, or your message in a chat     │le 
+    │ :help      show this list                                             │es 
     │ :logout    log out of the chat's account and remove its data here     │   
     │ :mute      mute or unmute the chat on its network                     │   
+    │ :notify    silence notifications until you quit, or bring them back   │   
     │ :pin       pin the chat to the top of the list, or unpin it           │   
     │ :read-all  mark every chat of the tab as read                         │   
     │ :reload    load the chat list again                                   │   
@@ -24,5 +24,5 @@ expression: "render(&mut app, 80, 24)"
     └─────────────────────────────────────────────────────── any key closes ┘13 
                                     │                           message deleted 
                                     │                                           
-    󰭹      NORMAL        Signal: Alice Example · 15 unread · Thu 16 Nov 22:13 
+ NORMAL     󰭹         󰂚  󰌘                       15 unread · Thu 16 Nov 22:13 
 ❯

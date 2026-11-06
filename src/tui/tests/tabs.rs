@@ -65,10 +65,67 @@ fn a_network_tab_lists_only_its_chats_without_network_markers() {
     assert_eq!(ids, ["signal:alice", "signal:g:abcd"]);
     let signal = render(&mut app, 100, 30);
     assert!(!signal.contains("Family"), "{signal}");
-    assert!(
-        sidebar_row(&signal, "Alice Example").starts_with("Alice Example"),
-        "{signal}"
-    );
+    // Two rows per chat: a block for the picture that is not there, the title, and below it
+    // the time of the newest activity.
+    let lines: Vec<&str> = signal.lines().collect();
+    assert!(lines[0].starts_with("░░░░ Alice Example"), "{signal}");
+    assert!(lines[1].starts_with("░░░░ 14 Nov 2023 22:13"), "{signal}");
+    assert!(lines[2].contains("Very long group name"), "{signal}");
+    assert_eq!(app.hits.list_row_height, 2);
+    insta::assert_snapshot!(signal);
+}
+
+#[test]
+fn clicks_on_a_network_tab_map_through_the_two_rows_of_each_chat() {
+    let (_dir, mut app) = fixture();
+    for n in 0..40 {
+        app.convs.push(with_activity(Conversation::new(
+            format!("signal:extra{n}").parse().unwrap(),
+            Network::Signal,
+            ConvKind::Dm,
+            format!("Extra {n}"),
+        )));
+    }
+    actions::select_tab(&mut app, Some(Network::Signal));
+    app.sidebar_sel = 0;
+    render(&mut app, 100, 30);
+    let list = app.hits.list;
+    assert_eq!(app.hits.list_offset, 0);
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 1));
+    assert_eq!(app.sidebar_sel, 0, "the second row of the first chat");
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 2));
+    assert_eq!(app.sidebar_sel, 1, "the first row of the second chat");
+    // Far down, the list scrolls so that the selection is the last chat shown.
+    app.sidebar_sel = app.sidebar_items().len() - 1;
+    render(&mut app, 100, 30);
+    let per_page = usize::from(list.height / 2);
+    assert_eq!(app.hits.list_offset, app.sidebar_sel + 1 - per_page);
+    mouse(&mut app, LEFT, (list.x + 3, list.y));
+    assert_eq!(app.sidebar_sel, app.hits.list_offset);
+}
+
+#[tokio::test]
+async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    app.convs[0].avatar = Some(png(dir.path(), "alice.png", 40, 40));
+    actions::select_tab(&mut app, Some(Network::Signal));
+    let pictured = |app: &mut App| {
+        let buf = render_buffer(app, 100, 30);
+        (0..4).any(|x| matches!(buf[(x, 0)].bg, ratatui::style::Color::Rgb(..)))
+    };
+    assert!(!pictured(&mut app), "the block until the decode is done");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fake.settle(&mut app).await == 0 {}
+    })
+    .await
+    .unwrap();
+    assert!(pictured(&mut app), "the picture in the first two rows");
+    let s = render(&mut app, 100, 30);
+    assert!(!s.lines().next().unwrap().starts_with('░'), "{s}");
+    // The All tab keeps one row per chat, without pictures.
+    actions::select_tab(&mut app, None);
+    assert!(!pictured(&mut app));
+    assert_eq!(app.hits.list_row_height, 1);
 }
 
 #[test]
@@ -328,9 +385,12 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
     );
     let s = render(&mut app, 100, 30);
     let lines: Vec<&str> = s.lines().collect();
+    let above_the_bar = lines[..28].join("\n");
     assert!(
-        !s.contains('┬') && !s.contains('│') && !s.contains('┴'),
-        "{s}"
+        !above_the_bar.contains('┬')
+            && !above_the_bar.contains('│')
+            && !above_the_bar.contains('┴'),
+        "no divider without a list:\n{s}"
     );
     assert!(
         lines[0].starts_with(" 󰭹 Alice Example"),
@@ -376,7 +436,8 @@ fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
     assert_eq!(app.hits.tabs.len(), 5, "{s}");
     assert!(app.hits.tabs.iter().all(|(r, _)| r.y == 28), "{s}");
     assert!(
-        lines[28].starts_with(" all  signal  imessage  whatsapp  telegram  NORMAL "),
+        lines[28]
+            .starts_with(" NORMAL  all  signal  imessage  whatsapp  telegram     notify  daemon "),
         "{s}"
     );
     assert!(lines[0].contains("Alice Example"), "the list on top:\n{s}");

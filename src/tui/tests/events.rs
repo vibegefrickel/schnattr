@@ -931,3 +931,16 @@ async fn a_search_showing_hits_of_a_merged_chat_follows_it() {
     assert_eq!((s.results.len(), s.sel), (1, 0));
     assert_eq!(s.results[0].conv, conv("imessage:chat1"));
 }
+
+#[test]
+fn a_run_with_notifications_off_shows_none_and_one_with_them_on_shows_them() {
+    let (_dir, mut app) = fixture();
+    app.notifications = Notifications::Off;
+    let hushed = fixtures::message("q1", "imessage:chat1", now_ms(), false, "psst");
+    daemon_push(&mut app, "imessage", Push::Message(hushed));
+    assert!(app.notified.shown.is_empty(), "{:?}", app.notified.shown);
+    app.notifications = Notifications::Osascript;
+    let loud = fixtures::message("q2", "imessage:chat1", now_ms(), false, "hey");
+    daemon_push(&mut app, "imessage", Push::Message(loud));
+    assert_eq!(app.notified.shown.len(), 1, "{:?}", app.notified.shown);
+}

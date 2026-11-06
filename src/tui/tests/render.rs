@@ -396,10 +396,7 @@ fn the_hint_follows_the_mode_block_and_the_command_hint_lists_matches_live() {
     app.focus = Focus::Composer;
     app.composer.mode = ComposerMode::Attach;
     let s = render(&mut app, 100, 30);
-    assert!(
-        s.contains(" ATTACH  attach: path") && !s.contains("   attach"),
-        "{s}"
-    );
+    assert!(s.contains(" ATTACH ") && s.contains(" attach: path"), "{s}");
     app.composer.mode = ComposerMode::Write;
     app.focus = Focus::Timeline;
     press(&mut app, ":re");
@@ -500,18 +497,15 @@ fn a_typed_command_takes_one_row_of_the_omnibox_and_the_draft_comes_back() {
         terminal.get_cursor_position().unwrap(),
         ratatui::layout::Position::new(3, 29)
     );
-    // The block follows the tabs. It is bold reverse video, and the ground of the bar does
-    // not show through it.
-    let after_tabs = app.hits.tabs.last().map(|(r, _)| r.right()).unwrap();
-    let block = &buf[(after_tabs + 1, 28)];
+    // The block comes first. It is bold reverse video, and the ground of the bar does not
+    // show through it. The tabs follow it, then the divider.
+    let block = &buf[(1, 28)];
     assert_eq!(block.symbol(), "C");
     assert_eq!(block.bg, Reset);
     assert!(block.modifier.contains(Modifier::REVERSED | Modifier::BOLD));
-    assert_eq!(
-        buf[(after_tabs + 12, 28)].bg,
-        Black,
-        "the ground after the block"
-    );
+    let after_tabs = app.hits.tabs.last().map(|(r, _)| r.right()).unwrap();
+    assert_eq!(buf[(after_tabs, 28)].symbol(), " ", "a gap after the tabs");
+    assert_eq!(buf[(after_tabs + 2, 28)].bg, Black, "the ground after it");
     // Esc: the two rows of the draft come back.
     handle_key(&mut app, key(KeyCode::Esc));
     let s = render(&mut app, 100, 30);
@@ -521,6 +515,65 @@ fn a_typed_command_takes_one_row_of_the_omnibox_and_the_draft_comes_back() {
         lines[28].starts_with("❯ one") && lines[29].starts_with("  two"),
         "{s}"
     );
+}
+
+#[test]
+fn the_middle_of_the_bar_is_centered_and_the_icons_are_green_or_red() {
+    use ratatui::style::Color::{Green, Red};
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    app.composer.mode = ComposerMode::Edit {
+        message_id: "m1".into(),
+    };
+    let bar = render(&mut app, 120, 30)
+        .lines()
+        .nth(28)
+        .unwrap()
+        .to_owned();
+    let hint = " edit message, enter saves ";
+    let cells: Vec<char> = bar.chars().collect();
+    let find = |needle: &str| {
+        let needle: Vec<char> = needle.chars().collect();
+        cells
+            .windows(needle.len())
+            .position(|w| w == needle.as_slice())
+            .unwrap()
+    };
+    let (at, right) = (find(hint), find(" Signal:"));
+    // After the tabs: the gap of three cells, then the two icons of three cells each.
+    let icons_end = usize::from(app.hits.tabs.last().map(|(r, _)| r.right()).unwrap()) + 9;
+    let before = at - icons_end;
+    let after = right - at - hint.chars().count();
+    assert!(
+        before.abs_diff(after) <= 1,
+        "centered: {before} before, {after} after\n{bar}"
+    );
+
+    // The icons are always there: green while fine, red when not.
+    let icon_colors = |app: &mut App| {
+        let buf = render_buffer(app, 120, 30);
+        let bar: String = (0..120).map(|x| buf[(x, 28)].symbol().to_owned()).collect();
+        let cells: Vec<&str> = bar.split("").filter(|c| !c.is_empty()).collect();
+        let after_tabs = usize::from(app.hits.tabs.last().map(|(r, _)| r.right()).unwrap());
+        let (bell, daemon) = (after_tabs + 4, after_tabs + 7);
+        let x = |i: usize| u16::try_from(i).unwrap();
+        (
+            (cells[bell].to_owned(), buf[(x(bell), 28)].fg),
+            (cells[daemon].to_owned(), buf[(x(daemon), 28)].fg),
+        )
+    };
+    assert_eq!(
+        icon_colors(&mut app),
+        (("\u{F009A}".into(), Green), ("\u{F0318}".into(), Green))
+    );
+    app.daemon_linked = false;
+    app.notifications = Notifications::Off;
+    assert_eq!(
+        icon_colors(&mut app),
+        (("\u{F009B}".into(), Red), ("\u{F0319}".into(), Red))
+    );
+    app.cfg.icons = crate::config::Icons::Text;
+    assert!(render(&mut app, 120, 30).contains("    quiet  no daemon "));
 }
 
 #[test]

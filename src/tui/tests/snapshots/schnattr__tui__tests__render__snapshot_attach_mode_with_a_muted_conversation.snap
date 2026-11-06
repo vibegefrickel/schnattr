@@ -30,5 +30,5 @@ expression: "render(&mut app, 100, 30)"
                                     │                                   ✗ failed  16 Nov 2023 22:13 
                                     │                                               message deleted 
                                     │                                                               
-    󰭹      ATTACH  attach: path to a file, tab completes, enter sends, esc can…  Thu 16 Nov 22:13 
+ ATTACH     󰭹         󰂚  󰌘  attach: path to a file, tab completes, enter sends…  Thu 16 Nov 22:13 
 ❯ ~/Pictures/cat.jpg

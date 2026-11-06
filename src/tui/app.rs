@@ -8,7 +8,7 @@ use std::{
 use ratatui::layout::{Position, Rect};
 
 use crate::{
-    config::Config,
+    config::{Config, Notifications},
     model::{Account, ConnState, ConvId, ConvKind, Conversation, Message, Network, SearchScope},
     paths::Paths,
 };
@@ -180,6 +180,8 @@ pub struct Hits {
     /// The chat list and the index of its first visible row.
     pub list: Rect,
     pub list_offset: usize,
+    /// The rows of one chat in the list: two on a network tab (picture and date), else one.
+    pub list_row_height: u16,
     /// Chat header and timeline (or the search results).
     pub main: Rect,
     pub composer: Rect,
@@ -198,9 +200,9 @@ impl Hits {
 
     /// Index into `App::sidebar_items` of the list row at `at` (it can be past the end).
     pub fn list_row(&self, at: Position) -> Option<usize> {
-        self.list
-            .contains(at)
-            .then(|| self.list_offset + usize::from(at.y - self.list.y))
+        self.list.contains(at).then(|| {
+            self.list_offset + usize::from((at.y - self.list.y) / self.list_row_height.max(1))
+        })
     }
 
     /// Index into the search results of the row at `at` (it can be past the end).
@@ -358,6 +360,12 @@ pub struct App {
     pub offset: time::UtcOffset,
     /// The current time for the status bar; tests pin it, so a render is reproducible.
     pub now: fn() -> time::OffsetDateTime,
+    /// How notifications go out in this run: the config value at start, flipped by `:notify`.
+    /// The bell on the bar shows it.
+    pub notifications: Notifications,
+    /// The daemon answers: false until the first connect, and while a reconnect runs. The bar
+    /// shows an icon while it is false.
+    pub daemon_linked: bool,
     pub accounts: Vec<Account>,
     pub convs: Vec<Conversation>,
     /// The tab above the sidebar: one network, or `None` for All.
@@ -422,6 +430,8 @@ impl App {
         tasks: Tasks,
     ) -> Self {
         Self {
+            notifications: cfg.notifications,
+            daemon_linked: false,
             paths,
             cfg,
             offset,

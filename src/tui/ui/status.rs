@@ -1,7 +1,8 @@
 //! The status bar, right under the chat list and the chat, as the status line of vim. From
-//! left to right: the network tabs, the mode block, the status text while the omnibox cannot
-//! show it, the hint of the mode, and at the right edge the chat, the unread total and the
-//! date and time.
+//! left to right: the mode block, the network tabs, a gap, the icons of the run (the bell
+//! of the notifications, the daemon link; green or red), then centered the status text while
+//! the omnibox cannot show it and the hint of the mode, and at the right edge the chat, the
+//! unread total and the date and time.
 
 use ratatui::{
     Frame,
@@ -15,7 +16,7 @@ use unicode_width::UnicodeWidthStr as _;
 
 use super::{composer, state_color};
 use crate::{
-    config::Icons,
+    config::{Icons, Notifications},
     model::{Network, SearchScope},
     tui::{
         App, ComposerMode,
@@ -35,15 +36,22 @@ const REPLY_PREVIEW_CHARS: usize = 30;
 /// How many cells of the title of the chat the right edge shows.
 const TITLE_CELLS: usize = 40;
 
-/// The bar: the tabs, the mode block, the middle (the status text, then the hint) and the
-/// right edge, over the ground across the width. The right edge gives up its groups from the
-/// left when the middle does not fit whole, and keeps the time whole as long as the bar has
-/// room. Returns where the tabs landed, for the mouse.
+/// The bar, left to right: the mode block, the tabs, a gap, the icons of the run, the
+/// middle (the status text, then the hint) centered in the free room, and the right edge. The
+/// right edge gives up its groups from the left when the middle does not fit whole, and keeps
+/// the time whole as long as the bar has room. Returns where the tabs landed, for the mouse.
 pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
     let mode = app.mode();
-    let (mut spans, hits) = tabs(app, area);
     let block = mode_block(app, mode, area.width);
-    let used: usize = spans.iter().map(Span::width).sum::<usize>() + block.width();
+    let tabs_from = area
+        .x
+        .saturating_add(u16::try_from(block.width()).unwrap_or(u16::MAX));
+    let (tabs, hits) = tabs(app, Rect::new(tabs_from, area.y, area.width, 1));
+    let mut spans = vec![block];
+    spans.extend(tabs);
+    spans.push(Span::raw(gap(area.width)));
+    spans.extend(icons(app));
+    let used: usize = spans.iter().map(Span::width).sum();
     let width = usize::from(area.width).saturating_sub(used);
     let status = status_part(app);
     let hint = hint(app, mode);
@@ -55,20 +63,61 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
         groups,
         width.saturating_sub(middle_full).max(time).min(width),
     );
-    spans.push(block);
     let mut room = width.saturating_sub(right.width());
+    let mut middle = Vec::with_capacity(2);
     if let Some(status) = status {
         let text = fit_parts(&[status], room);
         room = room.saturating_sub(text.width());
-        spans.push(Span::styled(text, status_style(app)));
+        middle.push(Span::styled(text, status_style(app)));
     }
-    let hint = fit_parts(&hint, room);
-    let gap = " ".repeat(room.saturating_sub(hint.width()));
-    spans.push(Span::raw(hint));
-    spans.push(Span::raw(gap));
+    middle.push(Span::raw(fit_parts(&hint, room)));
+    // The middle sits in the center of what the sides leave.
+    let free = width
+        .saturating_sub(right.width())
+        .saturating_sub(middle.iter().map(Span::width).sum::<usize>());
+    spans.push(Span::raw(" ".repeat(free / 2)));
+    spans.extend(middle);
+    spans.push(Span::raw(" ".repeat(free - free / 2)));
     spans.push(Span::styled(right, Style::default().fg(Color::White)));
     f.render_widget(Paragraph::new(Line::from(spans)).style(bar()), area);
     hits
+}
+
+/// The room between the tabs and the icons of the run: three cells, one on a narrow screen.
+fn gap(width: u16) -> &'static str {
+    if width < super::NARROW_BELOW {
+        " "
+    } else {
+        "   "
+    }
+}
+
+/// The icons of the run after the gap, always there, green while all is as usual and red
+/// when not: the bell of the notifications, then the daemon link. Each nerd glyph gets its
+/// trailing space, as the tabs do.
+fn icons(app: &App) -> Vec<Span<'static>> {
+    let on = app.notifications != Notifications::Off;
+    let bell = match (app.cfg.icons, on) {
+        (Icons::Nerd, true) => " \u{F009A} ",  // md-bell
+        (Icons::Nerd, false) => " \u{F009B} ", // md-bell_off
+        (Icons::Text, true) => " notify ",
+        (Icons::Text, false) => " quiet ",
+    };
+    let daemon = match (app.cfg.icons, app.daemon_linked) {
+        (Icons::Nerd, true) => " \u{F0318} ",  // md-lan_connect
+        (Icons::Nerd, false) => " \u{F0319} ", // md-lan_disconnect
+        (Icons::Text, true) => " daemon ",
+        (Icons::Text, false) => " no daemon ",
+    };
+    vec![
+        Span::styled(bell, state(on)),
+        Span::styled(daemon, state(app.daemon_linked)),
+    ]
+}
+
+/// Green while fine, red when not.
+fn state(fine: bool) -> Style {
+    Style::default().fg(if fine { Color::Green } else { Color::Red })
 }
 
 /// One tab for All, then one per network, in the color of the connection state of the network;

@@ -438,19 +438,26 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   Its ground is the black of the palette (`Color::Black`, one step above the background in a
   theme, never the bright black that themes use for dimmed text), with the secondary text
   color (`Color::Gray`) on it. From left to right:
-  - The network tabs (`status::tabs`): All (a globe) and one tab per network, in the order
-    of the config file, each one space wide on both sides. A tab has the color of the
-    connection state of its network (All is always green), and the current one is reversed
-    and bold. A tab that does not fit the width is left out of the bar and of the mouse
-    hits; `H` and `L` still reach it. `App::hits.tabs` holds the rects.
-  - The mode block after the tabs: the background color of the terminal on the mode color,
+  - The mode block at the left edge: the background color of the terminal on the mode color,
     bold. The colors follow the semantic families of a vim status line (`status::mode_color`):
     red (the accent of a warm theme) for NORMAL, light green for INSERT, blue for FILTER and
     SEARCH, yellow for COMMAND, light cyan for EDIT, REACT, VOTE and ATTACH, light red for
     CONFIRM and RECORD. Below 60 columns (`ui::NARROW_BELOW`), the block is one letter (`?`
     for CONFIRM).
-  - The middle: the status text first, while the omnibox cannot show it (an input is typed
-    there), then the hint of the mode. The hint is one of these:
+  - The network tabs (`status::tabs`): All (a globe) and one tab per network, in the order
+    of the config file, each one space wide on both sides. A tab has the color of the
+    connection state of its network (All is always green), and the current one is reversed
+    and bold. A tab that does not fit the width is left out of the bar and of the mouse
+    hits; `H` and `L` still reach it. `App::hits.tabs` holds the rects.
+  - A gap of three cells (one below 60 columns), then the icons of the run (`status::icons`),
+    always there, green while fine and red when not:
+    - the bell of the notifications of this run (`App::notifications`): `󰂚` (`notify`) while
+      they go out, `󰂛` (`quiet`) while `:notify` or the config silenced them
+    - the daemon link (`App::daemon_linked`): `󰌘` (`daemon`), or `󰌙` (`no daemon`) before
+      the first connect and while a reconnect runs (`tui::Link`)
+  - The middle, centered in the room that the sides leave: the status text first, while the
+    omnibox cannot show it (an input is typed there), then the hint of the mode. The hint is
+    one of these:
     - the reply, edit, react or attach title
     - the vote title, its keys and the numbered options
     - the search scope and the result count
@@ -479,7 +486,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - A command exists only where no usable key does the same. Do not add a command that
     mirrors a key, and do not add a key for a command.
   - The rare and the dangerous actions are commands only: `:delete`, `:block`, `:mute`,
-    `:pin`, `:read-all`, `:reload` and `:logout`.
+    `:notify`, `:pin`, `:read-all`, `:reload` and `:logout`.
+  - `:notify` flips `App::notifications` for this run, the mode that `notify::notify` uses:
+    to off, or from off to `auto`, and back to the config value. The state is not saved. In
+    tests, `notify::notify` records the notification in `Notified::shown` and shows none; the
+    fixture sets the run to `auto` over a config that says off.
   - `:help` shows every command with `Command::about` (`ui/help.rs`, `HelpPage::Commands`).
     `?` shows the keys.
   - `actions::run_command` runs a command. `:logout` sends the same `Request::Logout` as
@@ -492,6 +503,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `App::tab` filters `App::sidebar_items()`. `sidebar_sel` is an index into that filtered
     list. Use `App::selected_conv()`, never `app.convs[sidebar_sel]`.
   - `App::tab_selection` remembers the chat of each tab.
+  - On a network tab, the list shows two rows per chat (`sidebar::draw_pictured_list`): the
+    picture of the chat in four columns at the left (a dimmed block while there is none or
+    the decode runs), the title with the unread pill, and the time of the newest activity
+    below. The All tab and the finder keep one row per chat. `Hits::list_row_height` maps
+    the mouse. The list scrolls so that the selected chat is the last one shown.
   - `sidebar_items` also hides Signal contacts without a message (`app::is_empty_contact`):
     the phone's contact sync makes a chat of each contact. The finder and an open chat still
     show them. This is a view filter, and the daemon keeps every row.

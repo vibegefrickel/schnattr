@@ -585,3 +585,52 @@ fn a_click_closes_the_command_line_and_a_pending_question_gives_way_to_it() {
     assert_eq!(app.status.text, "block cancelled");
     assert_eq!(app.command, Some(CommandLine::default()));
 }
+
+#[test]
+fn notify_flips_the_run_against_the_config_and_the_bell_shows_the_difference() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    // Notifications on in the config (the fixture's run already is): `:notify` silences them.
+    app.cfg.notifications = Notifications::Auto;
+    command(&mut app, "notify");
+    assert_eq!(app.notifications, Notifications::Off);
+    assert_eq!(app.status.text, "notifications off until you quit");
+    let bar = render(&mut app, 100, 30)
+        .lines()
+        .nth(28)
+        .unwrap()
+        .to_owned();
+    assert!(
+        bar.starts_with(" NORMAL ") && bar.contains("    \u{F009B} "),
+        "the crossed bell after the tabs: {bar}"
+    );
+    app.cfg.icons = crate::config::Icons::Text;
+    assert!(render(&mut app, 100, 30).contains("    quiet  daemon "));
+    command(&mut app, "notify");
+    assert_eq!(app.notifications, Notifications::Auto, "back to the config");
+    assert_eq!(app.status.text, "notifications on");
+    assert!(render(&mut app, 100, 30).contains("    notify  daemon "));
+
+    // Off in the config: `:notify` allows them for this run, with a ringing bell.
+    app.cfg.icons = crate::config::Icons::Nerd;
+    app.cfg.notifications = Notifications::Off;
+    app.notifications = Notifications::Off;
+    assert!(
+        render(&mut app, 100, 30).contains("    \u{F009B} "),
+        "crossed"
+    );
+    command(&mut app, "notify");
+    assert_eq!(app.notifications, Notifications::Auto);
+    assert_eq!(app.status.text, "notifications on until you quit");
+    assert!(
+        render(&mut app, 100, 30).contains("    \u{F009A} "),
+        "ringing"
+    );
+    command(&mut app, "notify");
+    assert_eq!(app.notifications, Notifications::Off);
+    assert_eq!(app.status.text, "notifications off");
+    assert!(
+        render(&mut app, 100, 30).contains("    \u{F009B} "),
+        "crossed again"
+    );
+}

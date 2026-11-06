@@ -234,6 +234,7 @@ impl Link {
         self.pushes = connection.pushes;
         self.client = Some(client);
         self.disconnected = false;
+        app.daemon_linked = true;
     }
 }
 
@@ -476,6 +477,7 @@ where
                 // The daemon went away (restart after a rebuild, crash): keep showing what we
                 // have and reconnect from the tick.
                 link.disconnected = true;
+                app.daemon_linked = false;
                 app.status.text = "The daemon connection is lost. Reconnecting…".into();
             },
             Some(msg) = msg_rx.recv() => events::handle_msg(&mut app, msg),

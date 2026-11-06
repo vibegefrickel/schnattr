@@ -1,10 +1,13 @@
 //! What the `:` commands do. `:delete` and `:block` ask on the status line, `y` confirms, and
 //! `!` skips the question. `:help` shows the commands.
 
-use crate::tui::{
-    App, Focus,
-    app::{Ask, CommandLine, HelpPage, Question},
-    command::{self, Command, Parsed},
+use crate::{
+    config::Notifications,
+    tui::{
+        App, Focus,
+        app::{Ask, CommandLine, HelpPage, Question},
+        command::{self, Command, Parsed},
+    },
 };
 
 use super::{
@@ -50,6 +53,7 @@ fn run(app: &mut App, Parsed { command, bang }: Parsed) {
         Command::Block if app.focus == Focus::Sidebar => dangerous(app, bang, block_ask),
         Command::Block => app.status.notice(":block needs the chat list"),
         Command::Mute => toggle_mute(app),
+        Command::Notify => toggle_notify(app),
         Command::Pin => toggle_pin(app),
         Command::ReadAll => mark_all_read(app),
         Command::Reload => reload(app),
@@ -59,6 +63,25 @@ fn run(app: &mut App, Parsed { command, bang }: Parsed) {
             app.show_help = true;
         }
     }
+}
+
+/// `:notify`: the opposite of the config for this run, and back. With notifications off in
+/// the config, it allows them (`auto`); else it silences them.
+fn toggle_notify(app: &mut App) {
+    let configured = app.cfg.notifications;
+    let (mode, notice) = if app.notifications == Notifications::Off {
+        if configured == Notifications::Off {
+            (Notifications::Auto, "notifications on until you quit")
+        } else {
+            (configured, "notifications on")
+        }
+    } else if configured == Notifications::Off {
+        (Notifications::Off, "notifications off")
+    } else {
+        (Notifications::Off, "notifications off until you quit")
+    };
+    app.notifications = mode;
+    app.status.notice(notice);
 }
 
 /// The list or the chat has no row under the cursor (an empty tab, a chat without messages):

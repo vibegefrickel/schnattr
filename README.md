@@ -337,6 +337,7 @@ dimmed.
 | `:delete` | Delete the chat in the list, or your own message in the chat. |
 | `:block` | Report the chat as spam, block it and delete it. |
 | `:mute` | Mute or unmute the chat. |
+| `:notify` | The opposite of `notifications` in the config, until you quit: silence them, or allow them with the config off. The bell on the status bar shows the state: green while they go out, red and crossed while they are silent. |
 | `:pin` | Pin or unpin the chat. |
 | `:read-all` | Mark all chats of the current tab as read. |
 | `:reload` | Load the chat list again. |
