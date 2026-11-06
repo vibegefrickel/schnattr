@@ -1,6 +1,6 @@
 //! Conversation list on the left: network marker (All tab only), group marker, title, draft,
 //! pinned and muted markers, unread. On a network tab, each chat has two rows: its picture
-//! next to the title, and the time of its newest activity below.
+//! (or a stand-in glyph) next to the title, and the age of its newest activity below.
 
 use std::path::PathBuf;
 
@@ -70,7 +70,7 @@ struct Entry {
 }
 
 /// The list of a network tab: two rows per chat, the picture at the left, the title and the
-/// unread count on the first row, the time of the newest activity on the second. Returns the
+/// unread count on the first row, the age of the newest activity on the second. Returns the
 /// index of its first visible chat: the selected one stays in view, at the bottom when the
 /// list scrolled.
 fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usize {
@@ -128,7 +128,7 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
 }
 
 /// The texts of one chat on a network tab: the title with its markers, cut to `width`, the
-/// unread pill and the time of the newest activity.
+/// unread pill and the age of the newest activity in words.
 fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) -> Entry {
     let icons = app.cfg.icons;
     let unread = if c.unread > 0 {

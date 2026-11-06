@@ -4,19 +4,23 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ## Open work
 
-### Next session (from 2026-11-03)
+### Next session (from 2026-11-07)
 
-1. After 14:00 on 2026-11-04, run the Signal keep-alive watch below. The build with presage
-   `aeaedf9` started on 2026-11-03 at 14:04. Tick "Run the three checks again" if it passes.
+1. Install the build of `main` (`just install`) and run the "TUI of 2026-11-07" checks below.
+   The commits `1dc6fff` and `777bd88` changed the whole bottom of the screen, the chat list
+   and the timeline. No one has seen them in a real terminal yet.
 2. Continue the live checks. On 2026-11-03 the maintainer did the TUI checks, the Signal
    checks with a partner, the voice message in mpv, the Signal send with Wi-Fi off, and the
    `:delete` refusals of iMessage and Slack. iMessage and Telegram "Every network" were
    skipped for now. The next groups in order: Slack (alone), Signal extras (`:block`,
    `:delete`, a member's edit, an old iMessage read), WhatsApp (needs a partner), then the rest.
 3. The record of the reviews and the fixes is the status table of `docs/fix-plan.md`. On
-   2026-11-04 the tree has 1 292 tests, 94.9 % line coverage (1 479 of 29 064 lines not
-   covered, see "Known limits"), and a reproducible tarball. Install the build, then run the
-   live checks below. The first start copies the store to `before-v9.db` and `before-v10.db`.
+   2026-11-07 the tree has 1 319 tests and `just check` passes. The last coverage run, on
+   2026-11-04, gave 94.9 % of the lines (see "Known limits"). The tarball is reproducible.
+   The first start of a store from before version 10 copies it to `before-v9.db` and
+   `before-v10.db`.
+4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The
+   next presage update gets the same one-day watch.
 
 ### Live checks
 
@@ -49,6 +53,32 @@ item fails, write the problem under it.
       chat with the marker, the header says "not on Telegram any more", and enter shows the
       refusal. After an unpin, the chat goes away at once.
 
+#### TUI of 2026-11-07
+
+The status bar, the omnibox, the two-row list and the day rules exist only in the render tests
+so far. Look at them in a real terminal, in herdr and at 60 columns.
+
+- [ ] The status bar sits directly under the list and the chat. The mode block changes color
+      with the mode (NORMAL red, INSERT green, FILTER and SEARCH blue, COMMAND yellow). The
+      tabs, the bell and the daemon icon are at the left, the chat, the unread total and the
+      clock at the right.
+- [ ] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
+      status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
+      four rows.
+- [ ] The pane without the focus is dimmed. Pictures stay bright.
+- [ ] On a network tab, each chat has two rows: the picture or the stand-in glyph (a person, the
+      group glyph) at the left, the age in words below the title (`3 hours ago`, `yesterday`).
+      The age and the markers of the selected chat stay readable, with and without the focus.
+- [ ] The chat header has four rows with the picture or the stand-in glyph. The title and the
+      details sit next to it. Below 24 columns of chat area, the header is one row.
+- [ ] The timeline shows a dim rule with the day above the first message of each day
+      (`Today`, `Yesterday`, `Tuesday`, `12 March`). A chat with more than 30 loaded
+      messages on one day gets a rule for each hour (`Today, 14:00`). The rules do not break
+      `j`, `k`, the mouse or the unread "new" rule.
+- [ ] `:notify` silences the notifications of this run: the bell shows `quiet`, and a message
+      shows no notification. `:notify` again brings them back.
+- [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
+
 #### Signal keep-alive (one day with the current build)
 
 Signal uses the keep-alive of upstream libsignal-service. After one day, run these commands.
@@ -68,7 +98,10 @@ grep -c "failed keepalives" "$L"
 - [x] `response code for keep-alive not successful` is 0, and `failed keepalives` is at most 1.
       presage `6f63079`: 0 and 0 since 2026-10-27 (two older `failed keepalives` lines are
       from 2026-10-10 and 2026-10-20).
-- [ ] Run the three checks again one day after the move to presage `aeaedf9`.
+- [x] Run the three checks again one day after the move to presage `aeaedf9`.
+      2026-11-04 to 2026-11-06: `code=1000` 0 per day, `code=1001` at most 8 per day, the
+      receive loop failed at most 24 times per day, `not successful` 0, one `failed
+      keepalives` line (2026-11-05).
 
 If `code=1000` comes back in a burst, restore `vendor/libsignal-service` and its `[patch]` from
 commit `7ed2cb6`.
