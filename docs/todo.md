@@ -71,6 +71,9 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       The age and the markers of the selected chat stay readable, with and without the focus.
 - [ ] The chat header has four rows with the picture or the stand-in glyph. The title and the
       details sit next to it. Below 24 columns of chat area, the header is one row.
+- [ ] A chat with a picture shows it in the list and in the header at the same time, and both
+      stay while you move through the list. A small picture (a WhatsApp preview) fills its
+      box.
 - [ ] The timeline shows a dim rule with the day above the first message of each day
       (`Today`, `Yesterday`, `Tuesday`, `12 March`). A chat with more than 30 loaded
       messages on one day gets a rule for each hour (`Today, 14:00`). The rules do not break
@@ -168,7 +171,10 @@ delete or reply.
 - [ ] Read a chat in schnattr. The contact sees blue ticks. The log has no
       "whatsapp: read receipts:" warnings.
 - [ ] Chat pictures arrive a few minutes after the daemon starts, also for groups. A changed
-      picture updates.
+      picture updates. A group picture fills the header box. Until the build of 2026-11-07,
+      the adapter fetched the 96 px preview. To get the full pictures at once, stop the
+      daemon and delete `~/Library/Caches/schnattr/media/whatsapp/avatars/` and
+      `~/Library/Application Support/schnattr/accounts/whatsapp/pictures.json`.
 - [ ] Use `:delete`. The chat also goes away on the phone.
 - [ ] Use `:block` on a contact. The phone shows the block. Use `:block` on a group. We leave
       the group.

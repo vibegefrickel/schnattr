@@ -130,7 +130,7 @@ const PICTURE_REFRESH_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const PICTURE_PACE: Duration = Duration::from_secs(2);
 /// The wait after "too many requests" when `WhatsApp` names no `backoff` of its own.
 const PICTURE_BACKOFF: Duration = Duration::from_secs(300);
-/// A preview is a few kB; anything larger is not a picture worth caching.
+/// A full picture is a few hundred kB; anything larger is not a picture worth caching.
 const PICTURE_LIMIT: u64 = 1024 * 1024;
 /// How long the picture worker waits for a connection before it looks again.
 const CONNECTED_WAIT: Duration = Duration::from_secs(3600);
@@ -307,14 +307,15 @@ impl State {
     }
 
     /// Ask `WhatsApp` for the chat's picture, cache a new one and announce a new or removed
-    /// picture. `Some` when rate limited: wait that long, then ask again.
+    /// picture. `Some` when rate limited: wait that long, then ask again. The full picture,
+    /// not the preview: a preview is 96 px, and the header box is bigger than that.
     pub(super) async fn refresh_picture(
         &self,
         client: &Arc<Client>,
         chat: &str,
     ) -> Option<Duration> {
         let jid = chat.parse::<Jid>().ok()?;
-        let picture = match client.contacts().get_profile_picture(&jid, true).await {
+        let picture = match client.contacts().get_profile_picture(&jid, false).await {
             Ok(picture) => picture,
             Err(e) => {
                 let conv = self.conv(chat).redacted();

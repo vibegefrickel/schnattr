@@ -23,7 +23,7 @@ use crate::{
         App, Focus,
         app::Hits,
         format::{age, display_width, truncate_width},
-        images::avatar_key,
+        images::list_avatar_key,
     },
 };
 
@@ -155,7 +155,7 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
         title_style = title_style.add_modifier(Modifier::BOLD);
     }
     Entry {
-        key: avatar_key(&c.id),
+        key: list_avatar_key(&c.id),
         avatar: c.avatar.clone(),
         group: c.kind == ConvKind::Group,
         title: Line::from(vec![

@@ -16,7 +16,7 @@ use crate::{
 use super::{
     drafts::Drafts,
     find::{self, Find},
-    images::{ImageCache, avatar_key},
+    images::ImageCache,
     tasks::Tasks,
 };
 
@@ -643,7 +643,7 @@ impl App {
             .find(|x| x.id == c.id)
             .is_some_and(|x| x.avatar != c.avatar)
         {
-            self.images.forget(&avatar_key(&c.id));
+            self.images.forget_avatar(&c.id);
         }
     }
 }

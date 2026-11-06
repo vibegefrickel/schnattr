@@ -898,6 +898,9 @@ Ids:
   (`media::VOICE_MIME`), the duration in seconds and a waveform of 64 bytes from 0 to 100
   (`send::voice_options`). Incoming audio gets `duration_ms` from `seconds`. A push-to-talk
   note without a mime gets the Ogg Opus mime.
+- A chat picture is the full picture (`get_profile_picture(.., false)`), not the 96 px
+  preview. The cached file is named by the picture id, so a preview that is cached already
+  stays until the picture changes or a week passes (`PICTURE_REFRESH_MS`).
 - WhatsApp groups address most members by LID. A reaction key must name the author of the
   target as the message arrived (`Origin::participant`), not the phone JID that we show. After a
   restart, the adapter uses the stored `sender_id` that `Command::React` carries, and maps it to
@@ -954,7 +957,13 @@ Ids:
 
 - **Pictures** need the full picture on screen, because Kitty cannot clip. Their height
   is limited, so a message always fits the viewport. The layout reserves at most the decoded
-  size (`Resize::Fit` never enlarges).
+  size (`Resize::Fit` never enlarges). A chat picture is the exception: it fills its box
+  (`Resize::Scale`, `images::resize_of`), because a WhatsApp preview is 96 px.
+- **One Kitty image per place.** The list and the header draw the picture of a chat at two
+  sizes in one frame. One `StatefulProtocol` holds one Kitty id, and each draw at another
+  size transmits the image again under that id, so only the last placement shows. The header
+  uses `images::avatar_key`, the list `images::list_avatar_key`, and `forget_avatar` drops
+  both.
 - **A message taller than the chat** keeps the view inside it (`ui::timeline::keep_in_view`).
   From above, the view shows its start. From below, it shows its end. `j` and `k` scroll it by
   half a screen while rows of it are hidden (`TimelineView::hidden_rows`,

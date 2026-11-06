@@ -11,6 +11,7 @@ use std::{
 };
 
 use image::DynamicImage;
+use image::imageops::FilterType;
 use lru::LruCache;
 use ratatui::layout::Rect;
 use ratatui_image::{Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
@@ -29,14 +30,32 @@ const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
 /// A file that failed to decode (half-written download, bad data) is tried again after this.
 const RETRY_FAILED_AFTER: Duration = Duration::from_secs(15);
 
-/// The cache key of a chat's picture.
+/// The cache key of a chat's picture in the header.
 pub fn avatar_key(conv: &ConvId) -> String {
     format!("{AVATAR_PREFIX}{conv}")
+}
+
+/// The cache key of a chat's picture in the list. The list and the header draw the picture
+/// at different sizes in one frame. One Kitty image cannot be placed at two sizes: each
+/// draw at another size transmits it again under the same id, and only the last placement
+/// shows. So each place keeps its own entry, with its own id.
+pub fn list_avatar_key(conv: &ConvId) -> String {
+    format!("{AVATAR_PREFIX}list:{conv}")
 }
 
 /// Avatars keep one fixed path per peer and are rewritten in place, so their entries also
 /// remember the file's stamp (see `File`).
 const AVATAR_PREFIX: &str = "avatar:";
+
+/// A chat picture fills its box, also when the file is smaller than the box (a `WhatsApp`
+/// preview is 96 px). A message picture is never enlarged.
+fn resize_of(key: &str) -> Resize {
+    if key.starts_with(AVATAR_PREFIX) {
+        Resize::Scale(Some(FilterType::Triangle))
+    } else {
+        Resize::Fit(None)
+    }
+}
 
 /// What a picture file looked like when it was decoded: modification time and size.
 type File = Option<(SystemTime, u64)>;
@@ -143,11 +162,13 @@ impl ImageCache {
         }
         let font = self.picker.font_size();
         let (fw, fh) = (u32::from(font.width).max(1), u32::from(font.height).max(1));
+        let enlarge = matches!(resize_of(key), Resize::Scale(_));
         let entry = self.load(key, path)?;
         let (w, h) = fit_cells(
             (entry.width_px, entry.height_px),
             (u32::from(max_cols) * fw, u32::from(max_rows) * fh),
             (fw, fh),
+            enlarge,
         );
         Some((
             w.clamp(1, u32::from(max_cols)) as u16,
@@ -171,7 +192,7 @@ impl ImageCache {
         }) = self.entries.peek_mut(key)
         {
             frame.render_stateful_widget(
-                StatefulImage::new().resize(Resize::Fit(None)),
+                StatefulImage::new().resize(resize_of(key)),
                 area,
                 &mut entry.proto,
             );
@@ -321,6 +342,12 @@ impl ImageCache {
     pub fn forget(&mut self, key: &str) {
         let _ = self.entries.pop(key);
     }
+
+    /// Drop the picture of a chat in both places.
+    pub fn forget_avatar(&mut self, conv: &ConvId) {
+        self.forget(&avatar_key(conv));
+        self.forget(&list_avatar_key(conv));
+    }
 }
 
 /// A decode that panics counts as failed: `Failed` retries later, a `Pending` without its
@@ -332,12 +359,22 @@ fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<Dyna
     })
 }
 
-/// The cells a `width`×`height` picture takes when drawn with `Resize::Fit` into `max` pixels,
-/// computed as ratatui-image does (never enlarged, rounded up), so own pictures sit flush right.
-fn fit_cells((width, height): (u32, u32), max: (u32, u32), font: (u32, u32)) -> (u32, u32) {
+/// The cells a `width`×`height` picture takes when drawn into `max` pixels, computed as
+/// ratatui-image does (rounded up), so own pictures sit flush right. `Resize::Fit` never
+/// enlarges (`enlarge` false); `Resize::Scale` fills the box (`enlarge` true).
+fn fit_cells(
+    (width, height): (u32, u32),
+    max: (u32, u32),
+    font: (u32, u32),
+    enlarge: bool,
+) -> (u32, u32) {
     let (width, height) = (width.max(1), height.max(1));
-    let ratio = (f64::from(max.0.min(width)) / f64::from(width))
-        .min(f64::from(max.1.min(height)) / f64::from(height));
+    let (max_w, max_h) = if enlarge {
+        max
+    } else {
+        (max.0.min(width), max.1.min(height))
+    };
+    let ratio = (f64::from(max_w) / f64::from(width)).min(f64::from(max_h) / f64::from(height));
     let w = (f64::from(width) * ratio).round().max(1.0);
     let h = (f64::from(height) * ratio).round().max(1.0);
     (
@@ -498,6 +535,73 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_picture_fills_its_box_and_the_list_and_the_header_keep_their_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let small = png(dir.path(), "small.png", 8, 8);
+        let conv = ConvId::new("signal", "alice");
+        let (header, list) = (avatar_key(&conv), list_avatar_key(&conv));
+        assert_eq!(cache.size_for_path(&header, &small, 12, 4), None);
+        finish_decode(&mut cache, &mut rx);
+        let font = cache.picker.font_size();
+        let (fw, fh) = (u32::from(font.width), u32::from(font.height));
+        let (cols, rows) = cache.size_for_path(&header, &small, 12, 4).unwrap();
+        assert_eq!(rows, 4, "enlarged to the height of the box");
+        assert_eq!(
+            u32::from(cols),
+            (4 * fh).div_ceil(fw),
+            "square: as wide as it is tall"
+        );
+        // The same picture in the list is a second entry, so each place keeps its own
+        // Kitty id and size.
+        assert_eq!(cache.size_for_path(&list, &small, 4, 2), None);
+        assert!(cache.is_pending(&list));
+        finish_decode(&mut cache, &mut rx);
+        assert_eq!(cache.size_for_path(&list, &small, 4, 2), Some((4, 2)));
+        cache.forget_avatar(&conv);
+        assert_eq!(
+            cache.size_for_path(&header, &small, 12, 4),
+            None,
+            "forgotten"
+        );
+        assert!(cache.is_pending(&header), "decoded again on its next draw");
+        assert!(!cache.is_pending(&list), "gone until the list asks again");
+        assert_eq!(cache.size_for_path(&list, &small, 4, 2), None);
+        assert!(cache.is_pending(&list));
+    }
+
+    #[test]
+    fn the_scaled_box_is_exactly_what_ratatui_image_draws() {
+        let scale = Resize::Scale(None);
+        for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
+            let font = ratatui_image::FontSize {
+                width: fw,
+                height: fh,
+            };
+            for (w, h) in [(96, 96), (40, 30), (640, 640), (333, 777)] {
+                let img = DynamicImage::new_rgb8(w, h);
+                for (cols, rows) in [(12_u16, 4_u16), (4, 2), (8, 4)] {
+                    let max = (
+                        u32::from(cols) * u32::from(fw),
+                        u32::from(rows) * u32::from(fh),
+                    );
+                    let (c, r) = fit_cells((w, h), max, (fw.into(), fh.into()), true);
+                    assert!(
+                        c <= cols.into() && r <= rows.into(),
+                        "{w}x{h} in {cols}x{rows}"
+                    );
+                    let box_ = ratatui::layout::Size::new(c as u16, r as u16);
+                    assert_eq!(
+                        scale.size_for(&img, font, box_),
+                        box_,
+                        "{w}x{h} in {cols}x{rows}, font {fw}x{fh}: drawn fills the box"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_reserved_box_is_exactly_what_ratatui_image_draws() {
         let fit = Resize::Fit(None);
         for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
@@ -512,7 +616,7 @@ mod tests {
                         u32::from(cols) * u32::from(fw),
                         u32::from(rows) * u32::from(fh),
                     );
-                    let (c, r) = fit_cells((w, h), max, (fw.into(), fh.into()));
+                    let (c, r) = fit_cells((w, h), max, (fw.into(), fh.into()), false);
                     assert!(
                         c <= cols.into() && r <= rows.into(),
                         "{w}x{h} in {cols}x{rows}"
