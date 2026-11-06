@@ -504,10 +504,26 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     list. Use `App::selected_conv()`, never `app.convs[sidebar_sel]`.
   - `App::tab_selection` remembers the chat of each tab.
   - On a network tab, the list shows two rows per chat (`sidebar::draw_pictured_list`): the
-    picture of the chat in four columns at the left (a dimmed block while there is none or
-    the decode runs), the title with the unread pill, and the time of the newest activity
-    below. The All tab and the finder keep one row per chat. `Hits::list_row_height` maps
-    the mouse. The list scrolls so that the selected chat is the last one shown.
+    picture of the chat in four columns at the left, the title with the unread pill, and the
+    age of the newest activity in words below (`format::age`: `just now`, `3 hours ago`,
+    `yesterday`, `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`). While a chat has
+    no picture, or its decode runs, the stand-in glyph sits in the box
+    (`sidebar::draw_stand_in`): a person for a direct chat, the group glyph for a group,
+    dim. The All tab and the finder keep one row per chat. `Hits::list_row_height` maps the
+    mouse. The list scrolls so that the selected chat is the last one shown.
+  - Secondary text of the list (the age, the markers, the title of a gone chat) follows
+    `sidebar::secondary`: dim, faint on the reverse video of the selected chat in the
+    focused list, the lighter gray on the dark gray ground of the selected chat in the
+    unfocused list.
+  - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
+    `TITLE_MIN_COLS`): the picture, or the stand-in glyph, at the left, the title and the
+    details next to it. Else one row.
+  - The timeline draws a dim rule with the day above the first message of each day
+    (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, the weekday within six
+    days, `12 March`, `12 March 2025`). A day with more than 30 loaded messages
+    (`timeline::BUSY_DAY`) gets the rule at each hour that has messages: `Today, 14:00`. The
+    rules take the clock of `App::now`; the time of each message (`format::fmt_when`) takes
+    the clock of the system.
   - `sidebar_items` also hides Signal contacts without a message (`app::is_empty_contact`):
     the phone's contact sync makes a chat of each contact. The finder and an open chat still
     show them. This is a view filter, and the daemon keeps every row.

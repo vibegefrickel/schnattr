@@ -21,6 +21,64 @@ pub fn fmt_when(ts: i64, offset: time::UtcOffset) -> String {
     t.format(fmt).unwrap_or_default()
 }
 
+/// The age of `ts` in words, for the chat list: `just now`, `3 hours ago`, `yesterday`,
+/// `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`.
+pub fn age(ts: i64, now: time::OffsetDateTime) -> String {
+    let hours = (now.unix_timestamp() - ts / 1000).max(0) / 3600;
+    let days = hours / 24;
+    let (count, unit) = if hours < 1 {
+        return "just now".to_owned();
+    } else if hours < 24 {
+        (hours, "hour")
+    } else if days == 1 {
+        return "yesterday".to_owned();
+    } else if days < 7 {
+        (days, "day")
+    } else if days < 30 {
+        (days / 7, "week")
+    } else if days < 365 {
+        ((days / 30).max(1), "month")
+    } else {
+        (days / 365, "year")
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
+/// The day of `ts` in `offset`, for the rules of the timeline.
+pub fn local_date(ts: i64, offset: time::UtcOffset) -> Option<time::Date> {
+    time::OffsetDateTime::from_unix_timestamp(ts / 1000)
+        .ok()
+        .map(|t| t.to_offset(offset).date())
+}
+
+/// The hour of `ts` in `offset`.
+pub fn local_hour(ts: i64, offset: time::UtcOffset) -> u8 {
+    time::OffsetDateTime::from_unix_timestamp(ts / 1000).map_or(0, |t| t.to_offset(offset).hour())
+}
+
+/// A day in words, for the rules of the timeline: `Today`, `Yesterday`, the weekday within
+/// the last six days, `12 March` within the year, `12 March 2025` before.
+pub fn day_label(day: time::Date, now: time::OffsetDateTime, offset: time::UtcOffset) -> String {
+    let today = now.to_offset(offset).date();
+    let back = (today - day).whole_days();
+    if back == 0 {
+        return "Today".to_owned();
+    }
+    if back == 1 {
+        return "Yesterday".to_owned();
+    }
+    if (2..7).contains(&back) {
+        return day.weekday().to_string();
+    }
+    let fmt = if day.year() == today.year() {
+        time::macros::format_description!("[day padding:none] [month repr:long]")
+    } else {
+        time::macros::format_description!("[day padding:none] [month repr:long] [year]")
+    };
+    day.format(fmt).unwrap_or_default()
+}
+
 /// Cut `s` to at most `max` terminal cells (not chars: emoji and CJK take two), marking a cut
 /// with `…`. Measured per grapheme, as the terminal draws it: ❤️ is one heart, two cells.
 pub fn truncate_width(s: &str, max: usize) -> String {

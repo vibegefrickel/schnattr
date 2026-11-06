@@ -65,12 +65,22 @@ fn a_network_tab_lists_only_its_chats_without_network_markers() {
     assert_eq!(ids, ["signal:alice", "signal:g:abcd"]);
     let signal = render(&mut app, 100, 30);
     assert!(!signal.contains("Family"), "{signal}");
-    // Two rows per chat: a block for the picture that is not there, the title, and below it
-    // the time of the newest activity.
+    // Two rows per chat: the stand-in for the picture that is not there (a person, the group
+    // glyph for a group), the title, and below it the age of the newest activity in words.
     let lines: Vec<&str> = signal.lines().collect();
-    assert!(lines[0].starts_with("░░░░ Alice Example"), "{signal}");
-    assert!(lines[1].starts_with("░░░░ 14 Nov 2023 22:13"), "{signal}");
-    assert!(lines[2].contains("Very long group name"), "{signal}");
+    assert!(
+        lines[0].trim_start().starts_with('\u{F0004}') && lines[0].contains("Alice Example"),
+        "{signal}"
+    );
+    assert_eq!(
+        sidebar_row(&signal, "yesterday").trim(),
+        "yesterday",
+        "{signal}"
+    );
+    assert!(
+        lines[2].trim_start().starts_with('\u{F000E}') && lines[2].contains("Very long group name"),
+        "{signal}"
+    );
     assert_eq!(app.hits.list_row_height, 2);
     insta::assert_snapshot!(signal);
 }
@@ -121,7 +131,7 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     .unwrap();
     assert!(pictured(&mut app), "the picture in the first two rows");
     let s = render(&mut app, 100, 30);
-    assert!(!s.lines().next().unwrap().starts_with('░'), "{s}");
+    assert!(!s.lines().next().unwrap().contains('\u{F0004}'), "{s}");
     // The All tab keeps one row per chat, without pictures.
     actions::select_tab(&mut app, None);
     assert!(!pictured(&mut app));
@@ -393,8 +403,9 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
         "no divider without a list:\n{s}"
     );
     assert!(
-        lines[0].starts_with(" 󰭹 Alice Example"),
-        "the header at the left edge, on the first row:\n{s}"
+        lines[0].trim_start().starts_with("󰭹 Alice Example")
+            && lines[1].starts_with("    \u{F0004}"),
+        "the header at the left edge, on the first row, with the stand-in in its box:\n{s}"
     );
     assert!(!s.contains("Family"), "the list is gone:\n{s}");
     assert!(app.hits.list.width == 0, "no list for the mouse");

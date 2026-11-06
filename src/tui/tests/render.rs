@@ -577,6 +577,87 @@ fn the_middle_of_the_bar_is_centered_and_the_icons_are_green_or_red() {
 }
 
 #[test]
+fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    let s = render(&mut app, 100, 40);
+    let rules: Vec<&str> = s
+        .lines()
+        .filter(|l| l.contains("── ") && l.contains(" ──"))
+        .collect();
+    // The fixture runs on 2023-11-16: its messages are of the 14th, the 15th and the 16th.
+    assert!(rules[0].contains("─ Tuesday ─"), "{s}");
+    assert!(rules[1].contains("─ Yesterday ─"), "{s}");
+    assert!(rules[2].contains("─ Today ─"), "{s}");
+    assert_eq!(rules.len(), 3, "{s}");
+
+    // A day with more than 30 messages gets a rule at each hour that has messages.
+    let nine = time::macros::datetime!(2023-11-16 09:00 UTC).unix_timestamp() * 1000;
+    let ten = nine + 3_600_000;
+    app.timeline.messages = (0..32)
+        .map(|n| {
+            let ts = if n < 16 { nine } else { ten } + i64::from(n) * 1000;
+            fixtures::message(&format!("b{n}"), "signal:alice", ts, n % 2 == 0, "hi")
+        })
+        .collect();
+    app.timeline.cursor = 0;
+    app.timeline.unread_marker = None;
+    let s = render(&mut app, 100, 40);
+    assert!(s.contains("─ Today, 09:00 ─"), "{s}");
+    // The rule of the next hour sits right above its first message, in view with the cursor.
+    app.timeline.cursor = 16;
+    let s = render(&mut app, 100, 40);
+    assert!(s.contains("─ Today, 10:00 ─"), "{s}");
+    assert!(!s.contains("─ Today ─"), "{s}");
+}
+
+#[test]
+fn ages_and_day_labels_are_spelled_out() {
+    use crate::tui::format::{age, day_label};
+    let now = time::macros::datetime!(2026-11-07 12:00 UTC);
+    let ago = |secs: i64| age((now.unix_timestamp() - secs) * 1000, now);
+    assert_eq!(ago(20 * 60), "just now");
+    assert_eq!(ago(3600), "1 hour ago");
+    assert_eq!(ago(3 * 3600), "3 hours ago");
+    assert_eq!(ago(30 * 3600), "yesterday");
+    assert_eq!(ago(2 * 86_400), "2 days ago");
+    assert_eq!(ago(21 * 86_400), "3 weeks ago");
+    assert_eq!(ago(65 * 86_400), "2 months ago");
+    assert_eq!(ago(400 * 86_400), "1 year ago");
+    assert_eq!(ago(800 * 86_400), "2 years ago");
+    assert_eq!(ago(-60), "just now", "a clock ahead of ours");
+
+    let utc = time::UtcOffset::UTC;
+    let day = |back: i64| day_label(now.date() - time::Duration::days(back), now, utc);
+    assert_eq!(day(0), "Today");
+    assert_eq!(day(1), "Yesterday");
+    assert_eq!(day(2), "Thursday");
+    assert_eq!(day(6), "Sunday");
+    assert_eq!(day(7), "31 October");
+    assert_eq!(day(400), "3 October 2025");
+}
+
+#[test]
+fn the_secondary_text_of_the_selected_chat_stays_readable() {
+    use ratatui::style::{Color, Modifier};
+    let (_dir, mut app) = fixture();
+    actions::select_tab(&mut app, Some(Network::Signal));
+    app.sidebar_sel = 0;
+    // The focused list highlights in reverse video: the age is faint, not dark gray.
+    app.focus = Focus::Sidebar;
+    let style = list_style(&mut app, "yesterday");
+    assert!(style.add_modifier.contains(Modifier::DIM), "{style:?}");
+    assert_ne!(style.fg, Some(Color::DarkGray), "{style:?}");
+    // The unfocused list highlights with a dark gray ground: the age is the lighter gray.
+    app.focus = Focus::Timeline;
+    let style = list_style(&mut app, "yesterday");
+    assert_eq!(style.fg, Some(Color::Gray), "{style:?}");
+    // A chat that is not selected keeps the dim text.
+    app.sidebar_sel = 1;
+    assert_eq!(list_style(&mut app, "yesterday").fg, Some(Color::DarkGray));
+}
+
+#[test]
 fn snapshot_mode_normal_with_a_notice() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
@@ -677,11 +758,17 @@ async fn the_header_shows_picture_members_and_read_only() {
     app.convs[1].avatar = Some(png(dir.path(), "family.png", 40, 40));
     app.convs[1].participants_count = Some(5);
     app.open = Some(family);
+    // Four header rows from the start: the stand-in glyph of a group where the picture goes,
+    // the title and the details on the first two rows next to it.
     let s = render(&mut app, 120, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    let chat_side = |line: &str| line.split('│').nth(1).unwrap_or_default().to_owned();
     assert!(
-        s.contains("Family  ·  5 participants  ·  read-only"),
-        "one header row until the picture is decoded:\n{s}"
+        chat_side(lines[1]).contains('\u{F000E}') && lines[0].contains("Family"),
+        "the stand-in until the picture is decoded:\n{s}"
     );
+    assert!(lines[1].contains("5 participants  ·  read-only"), "{s}");
+    assert!(lines[4].contains("│───"), "the rule under four rows:\n{s}");
     tokio::time::timeout(Duration::from_secs(5), async {
         while fake.settle(&mut app).await == 0 {}
     })
@@ -692,6 +779,10 @@ async fn the_header_shows_picture_members_and_read_only() {
     assert!(
         lines[0].contains("Family") && lines[1].contains("5 participants  ·  read-only"),
         "title and details on two rows next to the picture:\n{s}"
+    );
+    assert!(
+        !chat_side(lines[1]).contains('\u{F000E}'),
+        "the picture replaced the stand-in:\n{s}"
     );
     // Too narrow for picture and title (the chat area under 24 columns): no picture, because
     // Kitty cannot clip it.
@@ -731,15 +822,23 @@ async fn a_removed_picture_leaves_the_header_and_the_cache() {
     })
     .await
     .unwrap();
-    // The header starts on row 0: with a picture, its second row carries the details.
-    let two_rows = |s: &str| s.lines().nth(1).is_some_and(|l| l.contains("participants"));
-    assert!(two_rows(&render(&mut app, 120, 30)), "the picture is shown");
+    let pictured = |app: &mut App| {
+        render_buffer(app, 120, 30)
+            .content
+            .iter()
+            .any(|c| matches!(c.bg, ratatui::style::Color::Rgb(..)))
+    };
+    assert!(pictured(&mut app), "the picture is shown");
 
     let mut cleared = app.convs[1].clone();
     cleared.avatar = None;
     daemon_push(&mut app, "imessage", Push::Conversation(cleared.clone()));
+    assert!(!pictured(&mut app), "no picture once removed");
     let s = render(&mut app, 120, 30);
-    assert!(!two_rows(&s), "no picture once removed:\n{s}");
+    assert!(
+        s.lines().nth(1).unwrap().contains('\u{F000E}'),
+        "the stand-in is back:\n{s}"
+    );
 
     // A new picture at the old path is decoded afresh, not taken from the cache.
     png(dir.path(), "family.png", 20, 40);
@@ -987,8 +1086,10 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
         s.contains("Alice Example \u{F0403} \u{F0164}"),
         "the mark follows the pin:\n{s}"
     );
+    // The header has four rows now: the state sits on the details row.
     assert!(
-        s.contains("Alice Example  ·  not on Signal any more"),
+        s.lines().next().unwrap().contains("Alice Example")
+            && s.lines().nth(1).unwrap().contains("not on Signal any more"),
         "{s}"
     );
     insta::assert_snapshot!(s);

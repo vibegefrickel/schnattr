@@ -2,15 +2,14 @@
 source: src/tui/tests/tabs.rs
 expression: signal
 ---
-░░░░ Alice Example                3 │ 󰭹 Alice Example                                               
-░░░░ 14 Nov 2023 22:13              │───────────────────────────────────────────────────────────────
-░░░░ 󰀎 Very long group name th…  12 │                  k / g: load older messages                   
-░░░░ 14 Nov 2023 22:13              │ Alice  14 Nov 2023 22:13                                      
-                                    │ hello there, this is a rather long line of text that must     
-                                    │ wrap around the timeline width several times to exercise the  
-                                    │ wrapping code path properly                                   
+ 󰀄   Alice Example                3 │           󰭹 Alice Example                                     
+     yesterday                      │    󰀄                                                          
+ 󰀎   󰀎 Very long group name th…  12 │                                                               
+     yesterday                      │                                                               
+                                    │───────────────────────────────────────────────────────────────
                                     │ ❤️  me                                                         
                                     │                                                               
+                                    │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 
                                     │                                                    reply with 
@@ -24,6 +23,7 @@ expression: signal
                                     │ look                                                          
                                     │ loading picture…                                              
                                     │                                                               
+                                    │ ─────────────────────────── Today ─────────────────────────── 
                                     │ Alice  16 Nov 2023 22:13                                      
                                     │ renamed the group                                             
                                     │                                                               

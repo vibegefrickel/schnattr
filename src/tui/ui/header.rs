@@ -10,7 +10,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::{dim, group_marker, network_color, timeline};
+use super::{dim, group_marker, network_color, sidebar, timeline};
 use crate::{
     config::Icons,
     model::{ConvKind, Conversation},
@@ -20,10 +20,13 @@ use crate::{
     },
 };
 
-/// Chat header rows: three when a picture is shown, else one.
-const HEADER_ROWS_WITH_AVATAR: u16 = 3;
+/// Chat header rows: four, with the picture or its stand-in at the left; one when the chat
+/// area is too narrow for both.
+const HEADER_ROWS: u16 = 4;
 /// The widest a header picture gets.
 const AVATAR_MAX_COLS: u16 = 12;
+/// The box of the stand-in glyph: a square picture of four rows.
+const STAND_IN_COLS: u16 = 8;
 /// A picture is shown only with this much room beside it for the title: Kitty cannot clip,
 /// so one wider than the header draws over the border and the list.
 const TITLE_MIN_COLS: u16 = 10;
@@ -55,16 +58,13 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
         .open
         .as_ref()
         .and_then(|id| app.convs.iter().find(|c| &c.id == id));
-    let room = area.width >= AVATAR_MAX_COLS + 2 + TITLE_MIN_COLS;
+    let room = conv.is_some() && area.width >= AVATAR_MAX_COLS + 2 + TITLE_MIN_COLS;
     let avatar = conv
         .as_ref()
         .filter(|_| room)
         .and_then(|c| header_avatar(&mut app.images, c));
-    let header_h = if avatar.is_some() {
-        HEADER_ROWS_WITH_AVATAR
-    } else {
-        1
-    };
+    let group = conv.is_some_and(|c| c.kind == ConvKind::Group);
+    let header_h = if room { HEADER_ROWS } else { 1 };
     let [header, rule, timeline] = Layout::vertical([
         Constraint::Length(header_h),
         Constraint::Length(1),
@@ -74,6 +74,7 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
 
     let text_area = match &avatar {
         Some(avatar) => draw_avatar(f, &mut app.images, avatar, header),
+        None if room => draw_stand_in(f, app.cfg.icons, group, header),
         None => header,
     };
     let lines = match &conv {
@@ -96,8 +97,7 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
 fn header_avatar(images: &mut ImageCache, c: &Conversation) -> Option<Avatar> {
     let path = c.avatar.clone()?;
     let key = avatar_key(&c.id);
-    let (cols, rows) =
-        images.size_for_path(&key, &path, AVATAR_MAX_COLS, HEADER_ROWS_WITH_AVATAR)?;
+    let (cols, rows) = images.size_for_path(&key, &path, AVATAR_MAX_COLS, HEADER_ROWS)?;
     Some((key, path, cols, rows))
 }
 
@@ -115,6 +115,23 @@ fn draw_avatar(
         Rect::new(header.x + 1, header.y, *cols, *rows),
     );
     let used = cols + 2;
+    Rect::new(
+        header.x + used,
+        header.y,
+        header.width.saturating_sub(used),
+        header.height,
+    )
+}
+
+/// The stand-in glyph where the picture would be; returns the rest of the header, for the text.
+fn draw_stand_in(f: &mut Frame<'_>, icons: Icons, group: bool, header: Rect) -> Rect {
+    let used = STAND_IN_COLS + 2;
+    sidebar::draw_stand_in(
+        f,
+        icons,
+        group,
+        Rect::new(header.x + 1, header.y, STAND_IN_COLS, header.height),
+    );
     Rect::new(
         header.x + used,
         header.y,

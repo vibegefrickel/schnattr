@@ -270,7 +270,8 @@ Naming: user-facing text says "chat". Code says "conversation".
 - The color of a tab shows the connection state of its network. All is always green.
 - A row in the chat list shows a group marker, the title, markers for draft, pin and mute, and
   the unread count. An unread title is bold. On a network tab, each chat has two rows: its
-  picture at the left, and the time of its newest activity under the title.
+  picture (or a stand-in glyph) at the left, and the age of its newest activity in words
+  under the title. The timeline marks each day with a rule, and each hour in a busy chat.
 
 The right column has three parts:
 

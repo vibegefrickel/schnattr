@@ -22,7 +22,7 @@ use crate::{
     tui::{
         App, Focus,
         app::Hits,
-        format::{display_width, fmt_when, truncate_width},
+        format::{age, display_width, truncate_width},
         images::avatar_key,
     },
 };
@@ -61,9 +61,12 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
 struct Entry {
     key: String,
     avatar: Option<PathBuf>,
+    group: bool,
     title: Line<'static>,
     unread: String,
     when: String,
+    /// The style of the time and the markers: readable on the selected chat too.
+    secondary: Style,
 }
 
 /// The list of a network tab: two rows per chat, the picture at the left, the title and the
@@ -116,7 +119,7 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
                 ..text
             };
             f.render_widget(
-                Paragraph::new(Span::styled(entry.when, dim())).style(style),
+                Paragraph::new(Span::styled(entry.when, entry.secondary)).style(style),
                 second,
             );
         }
@@ -142,8 +145,9 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     let markers = truncate_width(&markers(icons, c), width.saturating_sub(fixed));
     let avail = width.saturating_sub(fixed + display_width(&markers) + 1);
     let title = truncate_width(&c.title, avail);
+    let secondary = secondary(at == app.sidebar_sel, focused);
     let mut title_style = if c.unlisted {
-        unlisted_title(!focused && at == app.sidebar_sel)
+        secondary
     } else {
         Style::default()
     };
@@ -153,18 +157,20 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     Entry {
         key: avatar_key(&c.id),
         avatar: c.avatar.clone(),
+        group: c.kind == ConvKind::Group,
         title: Line::from(vec![
             Span::raw(kind),
             Span::styled(title, title_style),
-            Span::styled(markers, dim()),
+            Span::styled(markers, secondary),
         ]),
         unread,
-        when: fmt_when(c.last_activity, app.offset),
+        when: age(c.last_activity, (app.now)()),
+        secondary,
     }
 }
 
-/// The picture of the chat in its box, centered; a dimmed block while there is none or the
-/// decode runs, so the titles line up.
+/// The picture of the chat in its box, centered; the stand-in glyph while there is none or
+/// the decode runs, so the titles line up.
 fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect) {
     let placed = entry.avatar.as_ref().and_then(|path| {
         let (cols, rows) = app
@@ -180,10 +186,31 @@ fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect) {
         Some(())
     });
     if placed.is_none() {
-        let fill = "░".repeat(usize::from(area.width));
-        let lines: Vec<Line<'_>> = (0..area.height).map(|_| Line::from(fill.clone())).collect();
-        f.render_widget(Paragraph::new(lines).style(dim()), area);
+        draw_stand_in(f, app.cfg.icons, entry.group, area);
     }
+}
+
+/// The stand-in for a missing picture, centered in its box: a person for a direct chat, the
+/// group glyph for a group, dim. A nerd glyph takes two cells, so it starts one left of the
+/// middle.
+pub(super) fn draw_stand_in(f: &mut Frame<'_>, icons: Icons, group: bool, area: Rect) {
+    let glyph = match (icons, group) {
+        (Icons::Nerd, false) => "\u{F0004}", // md-account
+        (Icons::Nerd, true) => "\u{F000E}",  // md-account_multiple
+        (Icons::Text, false) => "o",
+        (Icons::Text, true) => "#",
+    };
+    let cols = if icons == Icons::Nerd { 2 } else { 1 };
+    if area.width < cols || area.height == 0 {
+        return;
+    }
+    let at = Rect::new(
+        area.x + (area.width - cols) / 2,
+        area.y + (area.height - 1) / 2,
+        cols,
+        1,
+    );
+    f.render_widget(Paragraph::new(Span::styled(glyph, dim())), at);
 }
 
 /// The unread count as a pill on the right edge.
@@ -207,13 +234,14 @@ fn markers(icons: Icons, c: &Conversation) -> String {
     .collect()
 }
 
-/// The title of a chat that the network no longer lists. On the selected row of an unfocused
-/// list, the highlight is dark gray too, so the title is faint there instead.
-fn unlisted_title(on_highlight: bool) -> Style {
-    if on_highlight {
-        Style::default().add_modifier(Modifier::DIM)
-    } else {
-        dim()
+/// Secondary text (the time, the markers, the title of a gone chat): dim, but readable on the
+/// selected chat too. There the dark gray would vanish: faint on the reverse video of the
+/// focused list, the lighter gray on the dark gray ground of the unfocused one.
+fn secondary(selected: bool, focused: bool) -> Style {
+    match (selected, focused) {
+        (false, _) => dim(),
+        (true, true) => Style::default().add_modifier(Modifier::DIM),
+        (true, false) => Style::default().fg(Color::Gray),
     }
 }
 
@@ -267,8 +295,9 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             let title = truncate_width(&c.title, avail);
             // Unread rows: bold title and the count as a pill on the right edge, so they stand out.
             // A chat that the network no longer lists is dimmed: only the user keeps it.
+            let secondary = secondary(at == app.sidebar_sel, focused);
             let title_style = if c.unlisted {
-                unlisted_title(!focused && at == app.sidebar_sel)
+                secondary
             } else {
                 Style::default()
             };
@@ -286,7 +315,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
                 Span::styled(badge, Style::default().fg(network_color(c.network))),
                 Span::raw(kind),
                 Span::styled(title, title_style),
-                Span::styled(markers, dim()),
+                Span::styled(markers, secondary),
             ];
             if !unread.is_empty() {
                 spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));

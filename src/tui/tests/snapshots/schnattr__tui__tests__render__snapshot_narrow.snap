@@ -6,11 +6,11 @@ expression: "render(&mut app, 40, 12)"
  󰀎 Family                              
                                         
 ────────────────────────────────────────
- 󰭹 Alice Example                        
+           󰭹 Alice Example              
+    󰀄                                   
+                                        
+                                        
 ────────────────────────────────────────
-                                        
-            ✗ failed  16 Nov 2023 22:13 
                         message deleted 
-                                        
  N     󰭹       󰂚  󰌘  Thu 16 Nov 22:13 
 ❯

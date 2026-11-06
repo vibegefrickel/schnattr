@@ -16,7 +16,10 @@ use crate::{
     model::{Delivery, Message, MsgKind},
     tui::{
         App, Focus,
-        format::{clock, display_width, emoji_style, fmt_when, one_line, truncate_width},
+        format::{
+            clock, day_label, display_width, emoji_style, fmt_when, local_date, local_hour,
+            one_line, truncate_width,
+        },
         images::ImageCache,
         voice,
     },
@@ -65,7 +68,12 @@ enum ItemKind {
     LoadNewer,
     /// The "new" rule above the first message that was unread when the chat opened.
     NewMarker,
+    /// A rule with the day, and the hour in a busy chat, above the first message of it.
+    Rule(String),
 }
+
+/// A day with more loaded messages than this gets a rule at each hour too.
+const BUSY_DAY: usize = 30;
 
 /// The line above or below a loaded window that does not reach that end of the chat.
 fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
@@ -120,8 +128,10 @@ fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
     // Measuring borrows `app` mutably (line cache, image cache), so take the messages out.
     let messages = std::mem::take(&mut app.timeline.messages);
     let offset = app.offset;
+    let rules = Rules::new(&messages, (app.now)(), offset);
     for (idx, m) in messages.iter().enumerate() {
         let marked = app.timeline.unread_marker.as_deref() == Some(m.id.as_str());
+        let rule = rules.before(idx, &messages);
         let tw = text_width_for(m, width);
         let text_lines = app.timeline.text_lines(m, tw, || {
             text_line_count(&text_lines(m, &messages, tw, offset, false), tw)
@@ -130,7 +140,7 @@ fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
         let reaction_rows = rows_of(reactions.len());
         let fixed = text_lines
             .saturating_add(reaction_rows)
-            .saturating_add(1 + u16::from(marked));
+            .saturating_add(1 + u16::from(marked) + u16::from(rule.is_some()));
         let image_rows = picture_rows(m, viewport, fixed);
         let (pictures, grid_height) = measure_grid(&mut app.images, m, width, image_rows);
         let cards = rows_of(m.attachments.len() - pictures.len());
@@ -141,6 +151,13 @@ fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
         if idx < last {
             h = h.saturating_add(1); // one empty line between messages
         }
+        let ruled = rule.is_some();
+        if let Some(label) = rule {
+            items.push(Item {
+                height: 1,
+                kind: ItemKind::Rule(label),
+            });
+        }
         if marked {
             items.push(Item {
                 height: 1,
@@ -149,7 +166,7 @@ fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
         }
         if idx == app.timeline.cursor {
             cursor_item = items.len();
-            cursor_from = cursor_item - usize::from(marked);
+            cursor_from = cursor_item - usize::from(marked) - usize::from(ruled);
         }
         items.push(Item {
             height: h,
@@ -272,7 +289,8 @@ fn render(
                     .style(dim()),
                 rect,
             ),
-            ItemKind::NewMarker => f.render_widget(new_marker(width), rect),
+            ItemKind::NewMarker => f.render_widget(rule(width, " new "), rect),
+            ItemKind::Rule(label) => f.render_widget(rule(width, &format!(" {label} ")), rect),
             ItemKind::Message { idx, layout } => {
                 let selected = focused && *idx == app.timeline.cursor;
                 app.hits.messages.push((rect, *idx));
@@ -356,14 +374,57 @@ pub(crate) fn measure_grid(
     (pictures, y)
 }
 
-/// A dim rule across the timeline with "new" in its middle.
-fn new_marker(width: u16) -> Paragraph<'static> {
-    let label = " new ";
-    let sides = usize::from(width).saturating_sub(label.len());
+/// A dim rule across the timeline with `label` in its middle.
+fn rule(width: u16, label: &str) -> Paragraph<'static> {
+    let sides = usize::from(width).saturating_sub(display_width(label));
     let (left, right) = ("─".repeat(sides / 2), "─".repeat(sides - sides / 2));
     Paragraph::new(format!("{left}{label}{right}"))
         .alignment(Alignment::Center)
         .style(dim())
+}
+
+/// The day of each loaded message and how many messages each day has, for the rules.
+struct Rules {
+    days: Vec<Option<time::Date>>,
+    per_day: std::collections::HashMap<time::Date, usize>,
+    now: time::OffsetDateTime,
+    offset: time::UtcOffset,
+}
+
+impl Rules {
+    fn new(messages: &[Message], now: time::OffsetDateTime, offset: time::UtcOffset) -> Self {
+        let days: Vec<Option<time::Date>> =
+            messages.iter().map(|m| local_date(m.ts, offset)).collect();
+        let mut per_day = std::collections::HashMap::new();
+        for day in days.iter().flatten() {
+            *per_day.entry(*day).or_insert(0) += 1;
+        }
+        Self {
+            days,
+            per_day,
+            now,
+            offset,
+        }
+    }
+
+    /// The rule above message `idx`: the day when it is the first of its day, and in a busy
+    /// day also the hour when it is the first of its hour.
+    fn before(&self, idx: usize, messages: &[Message]) -> Option<String> {
+        let day = self.days[idx]?;
+        let busy = self.per_day.get(&day).is_some_and(|n| *n > BUSY_DAY);
+        let hour = local_hour(messages[idx].ts, self.offset);
+        let new_day = idx == 0 || self.days[idx - 1] != Some(day);
+        let new_hour = busy && (new_day || local_hour(messages[idx - 1].ts, self.offset) != hour);
+        if !new_day && !new_hour {
+            return None;
+        }
+        let label = day_label(day, self.now, self.offset);
+        Some(if busy {
+            format!("{label}, {hour:02}:00")
+        } else {
+            label
+        })
+    }
 }
 
 /// Rows the text block takes at `text_width`, wrapped exactly as `draw_message` wraps it.

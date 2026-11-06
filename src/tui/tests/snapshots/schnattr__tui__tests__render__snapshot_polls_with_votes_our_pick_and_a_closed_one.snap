@@ -2,12 +2,11 @@
 source: src/tui/tests/render.rs
 expression: s
 ---
-󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
- 󰀎 Family                          │───────────────────────────────────────────────────────────────
+󰭹 Alice Example                   3 │           󰭹 Alice Example                                     
+ 󰀎 Family                          │    󰀄                                                          
 󰭹 󰀎 Very long group name that…   12 │                                                               
                                     │                                                               
-                                    │                                                               
-                                    │                                                               
+                                    │───────────────────────────────────────────────────────────────
                                     │                                                               
                                     │                                                               
                                     │                                                               
@@ -16,6 +15,7 @@ expression: s
                                     │                                                               
                                     │                                                               
                                     │                  k / g: load older messages                   
+                                    │ ────────────────────────── Tuesday ────────────────────────── 
                                     │ Alice  14 Nov 2023 22:18                                      
                                     │ Lunch where?                                                  
                                     │   1. Pizza (2) Anna, Ben                                      

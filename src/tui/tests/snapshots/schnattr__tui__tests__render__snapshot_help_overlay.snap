@@ -2,20 +2,20 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
-󰭹 Alice Example                   3 │ 󰭹 Alice Example                                               
- 󰀎 Family                          │───────────────────────────────────────────────────────────────
-󰭹 󰀎 Very long group name that…   12 │                  k / g: load older messages                   
-                                    │ Alice  14 Nov 2023 22:13                                      
-            ┌ schnattr keys ───────────────────────────────────────────────────────────┐at must     
-            │ Move                                 Messages                            │ercise the  
+󰭹 Alice Example                   3 │           󰭹 Alice Example                                     
+ 󰀎 Family                          │    󰀄                                                          
+󰭹 󰀎 Very long group name that…   12 │                                                               
+                                    │                                                               
+            ┌ schnattr keys ───────────────────────────────────────────────────────────┐────────────
+            │ Move                                 Messages                            │            
             │ j k g G    down / up / first / last  i r        write / reply            │            
-            │ ctrl+d u   page down / up            a ctrl+a   attach a file            │            
-            │ tab ctrl+b switch / hide the list    m          record a voice message   │            
-            │ H L        previous / next tab       o l enter  open attachment or link  │ 2023 22:13 
-            │ u          next unread chat          y          copy the text            │ather long… 
-            │ esc        back                      x          react: 1–6 or an emoji   │ reply with 
-            │ mouse      click picks, wheel moves  v          vote on a poll           │   multiple 
-            │                                      e          edit own message         │      lines 
+            │ ctrl+d u   page down / up            a ctrl+a   attach a file            │─────────── 
+            │ tab ctrl+b switch / hide the list    m          record a voice message   │ 2023 22:13 
+            │ H L        previous / next tab       o l enter  open attachment or link  │ather long… 
+            │ u          next unread chat          y          copy the text            │ reply with 
+            │ esc        back                      x          react: 1–6 or an emoji   │   multiple 
+            │ mouse      click picks, wheel moves  v          vote on a poll           │      lines 
+            │                                      e          edit own message         │            
             │ Chats                                s          re-send a failed message │            
             │ enter l    open the chat                                                 │            
             │ i          open and write            Write                               │            
@@ -23,7 +23,7 @@ expression: "render(&mut app, 100, 30)"
             │ :help      delete, block, mute, pin  ⇧/⌥+enter  new line                 │            
             │ q ctrl+c   quit                      ctrl+u w   clear line / delete word │            
             │                                      tab        complete the file path   │            
-            │ Search and find                                                          │            
+            │ Search and find                                                          │─────────── 
             │ /          search this tab or chat                                       │            
             │ f          find a chat by name                                           │            
             │ ↑ ↓ enter  pick and open                                                 │            
