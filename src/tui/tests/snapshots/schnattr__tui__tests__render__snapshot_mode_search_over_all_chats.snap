@@ -2,12 +2,12 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
-󰭹 Alice Example                   3 │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
- 󰀎 Family                          │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
-󰭹 󰀎 Very long group name that…   12 │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice:                     
-                                    │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice: look                
-                                    │ 16 Nov 2023 22:13 󰭹 Alice Example  Alice: renamed the group   
-                                    │ 16 Nov 2023 22:13 󰭹 Alice Example  me:                        
+▄▄▄▄ Alice Example                  │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
+▄▄▄▄ yesterday on 󰭹               3 │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
+▄▄▄▄ Family                         │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice:                     
+▀▀▀▄ yesterday on                  │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice: look                
+▄▄▄▄ Very long group name that does…│ 16 Nov 2023 22:13 󰭹 Alice Example  Alice: renamed the group   
+▀▀▀▄ yesterday on 󰭹              12 │ 16 Nov 2023 22:13 󰭹 Alice Example  me:                        
                                     │                                                               
                                     │                                                               
                                     │                                                               

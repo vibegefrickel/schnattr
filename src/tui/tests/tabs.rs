@@ -47,16 +47,15 @@ fn tabs_are_all_then_each_network_once_in_its_worst_state() {
 }
 
 #[test]
-fn a_network_tab_lists_only_its_chats_without_network_markers() {
+fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Sidebar;
     let all = render(&mut app, 100, 30);
-    let marker = format!("{} Alice Example", Network::Signal.icon());
-    assert!(
-        sidebar_row(&all, "Alice Example").starts_with(&marker),
-        "{all}"
-    );
+    let second_row = format!("yesterday on {}", Network::Signal.icon());
+    let row = sidebar_row(&all, &second_row);
+    assert!(row.contains(" 3 "), "the pill on the second row:\n{all}");
     assert!(all.contains("Family"));
+    assert_eq!(app.hits.list_row_height, 2);
 
     actions::select_tab(&mut app, Some(Network::Signal));
     let ids: Vec<String> = app
@@ -68,7 +67,7 @@ fn a_network_tab_lists_only_its_chats_without_network_markers() {
     let signal = render(&mut app, 100, 30);
     assert!(!signal.contains("Family"), "{signal}");
     // Two rows per chat: the generated picture for the one that is not there (a person, two
-    // for a group), the title next to it, and below it the age of the newest activity in words.
+    // for a group), the name next to it, and below it the age in words and the network.
     let lines: Vec<&str> = signal.lines().collect();
     let next_to_the_picture = |line: &str| line.chars().skip(5).collect::<String>();
     let buf = render_buffer(&mut app, 100, 30);
@@ -78,10 +77,10 @@ fn a_network_tab_lists_only_its_chats_without_network_markers() {
         !direct.is_empty() && next_to_the_picture(lines[0]).starts_with("Alice Example"),
         "{signal}"
     );
-    assert_eq!(
-        next_to_the_picture(&sidebar_row(&signal, "yesterday")).trim(),
-        "yesterday",
-        "{signal}"
+    let below = next_to_the_picture(&sidebar_row(&signal, "yesterday"));
+    assert!(
+        below.starts_with(&second_row) && below.trim_end().ends_with(" 3"),
+        "the same second row as on the All tab:\n{signal}"
     );
     assert!(
         !group.is_empty() && next_to_the_picture(lines[2]).contains("Very long group name"),
@@ -144,8 +143,12 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
         pictured(&mut app).iter().all(|c| *c == PNG_COLOR),
         "the picture replaced the generated one in the first two rows"
     );
-    // The All tab keeps one row per chat, without pictures.
+    // The All tab shows the same two rows per chat with the picture.
     actions::select_tab(&mut app, None);
+    assert!(pictured(&mut app).iter().all(|c| *c == PNG_COLOR));
+    assert_eq!(app.hits.list_row_height, 2);
+    // The finder keeps one row per chat, without pictures.
+    press(&mut app, "f");
     assert!(picture_colors(&render_buffer(&mut app, 100, 30), Rect::new(0, 0, 4, 1)).is_empty());
     assert_eq!(app.hits.list_row_height, 1);
 }
@@ -235,11 +238,11 @@ fn a_click_on_a_chat_opens_it_at_once() {
     app.focus = Focus::Timeline;
     render(&mut app, 100, 30);
     let list = app.hits.list;
-    mouse(&mut app, LEFT, (list.x + 3, list.y + 1));
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 2));
     assert_eq!(app.open, Some(conv("imessage:chat1")));
     assert_eq!((app.focus, app.sidebar_sel), (Focus::Sidebar, 1));
     assert!(app.pending_open.is_none(), "no debounce for a click");
-    mouse(&mut app, LEFT, (list.x + 3, list.y + 5));
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 8));
     assert_eq!(
         app.open,
         Some(conv("imessage:chat1")),
@@ -430,7 +433,7 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
             .chars()
             .skip(10)
             .collect::<String>()
-            .starts_with(" 󰭹 Alice Example")
+            .starts_with(" Alice Example")
             && picture_colors(&buf, Rect::new(0, 0, 1, 4)).is_empty()
             && !picture_colors(&buf, Rect::new(1, 0, 8, 4)).is_empty(),
         "the header at the left edge, on the first row, with the stand-in in its box:\n{s}"
@@ -617,9 +620,14 @@ fn a_full_chat_list_fills_down_to_the_status_bar() {
         .iter()
         .position(|l| l.contains(" NORMAL "))
         .expect("the status bar");
+    // Two rows per chat: the 27 rows of the list hold 13 chats, so the odd row stays empty
+    // next to the empty row over the bar.
+    let list = |at: usize| lines[at].chars().take(35).collect::<String>();
     assert!(
-        lines[bar - 2].contains("Extra") && !lines[bar - 1].contains("Extra"),
-        "the list fills up to one empty row over the bar:\n{s}"
+        list(bar - 3).contains(" ago on ")
+            && list(bar - 2).trim().is_empty()
+            && list(bar - 1).trim().is_empty(),
+        "the list fills up to the odd row and the empty row over the bar:\n{s}"
     );
 }
 

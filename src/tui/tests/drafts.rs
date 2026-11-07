@@ -352,7 +352,7 @@ fn the_draft_marker_leads_the_markers_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "\u{F03EB}");
     assert!(
-        alice.contains("Alice Example \u{F03EB} ") && alice.contains(" 3 │"),
+        alice.contains("\u{F03EB}  yesterday on ") && alice.contains(" 3 │"),
         "{alice}"
     );
     app.convs[0].pinned = true;
@@ -360,17 +360,17 @@ fn the_draft_marker_leads_the_markers_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "\u{F03EB}");
     assert!(
-        alice.contains("Alice Example \u{F03EB} \u{F0403} \u{F0581}"),
+        alice.contains("\u{F03EB} \u{F0403} \u{F0581}  yesterday"),
         "{alice}"
     );
     assert!(alice.contains(" 3 │"), "pill on the right edge: {alice}");
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "(draft)");
-    assert!(alice.contains("(draft) (pinned) (m"), "{alice}");
+    assert!(alice.contains("(draft) (pinned) (muted)  y"), "{alice}");
     assert!(
         alice.contains(" 3 │"),
-        "markers give way to the pill: {alice}"
+        "the age gives way to the pill: {alice}"
     );
     app.convs[0].pinned = false;
     let s = render(&mut app, 100, 30);
@@ -379,8 +379,13 @@ fn the_draft_marker_leads_the_markers_and_keeps_the_pill_on_the_edge() {
         alice.contains("(draft) (muted)") && alice.contains(" 3 │"),
         "{alice}"
     );
-    let family = row(&s, "Family");
-    assert!(!family.contains("(draft)"), "{family}");
+    let lines: Vec<&str> = s.lines().collect();
+    let family = lines.iter().position(|l| l.contains("Family")).unwrap();
+    assert!(
+        !lines[family + 1].contains("(draft)"),
+        "{}",
+        lines[family + 1]
+    );
 }
 
 #[test]

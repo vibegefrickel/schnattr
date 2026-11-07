@@ -2,10 +2,10 @@
 source: src/tui/tests/tabs.rs
 expression: signal
 ---
-▄▄▄▄ Alice Example                3 │   ▄▄▄▄    󰭹 Alice Example                                     
-▄▄▄▄ yesterday                      │   ▄▄▄▄                                                        
-▄▄▄▄ 󰀎 Very long group name th…  12 │  ▄▄▄▄▄▄                                                       
-▀▀▀▄ yesterday                      │  ▀▀▀▀▀▀                                                       
+▄▄▄▄ Alice Example                  │   ▄▄▄▄    Alice Example                                       
+▄▄▄▄ yesterday on 󰭹               3 │   ▄▄▄▄    yesterday on 󰭹                                      
+▄▄▄▄ Very long group name that does…│  ▄▄▄▄▄▄                                                       
+▀▀▀▄ yesterday on 󰭹              12 │  ▀▀▀▀▀▀                                                       
                                     │───────────────────────────────────────────────────────────────
                                     │ ❤️  me                                                         
                                     │                                                               

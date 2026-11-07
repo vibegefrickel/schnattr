@@ -1,6 +1,7 @@
-//! Conversation list on the left: network marker (All tab only), group marker, title, draft,
-//! pinned and muted markers, unread. On a network tab, each chat has two rows: its picture
-//! (or its generated stand-in) next to the title, and the age of its newest activity below.
+//! Conversation list on the left: two rows per chat, its picture (or its generated stand-in)
+//! next to the name, and below it the markers, the age of the newest activity, the network and
+//! the unread pill. The finder keeps one row per chat: network marker, group marker, title,
+//! markers, unread.
 
 use std::path::PathBuf;
 
@@ -13,21 +14,20 @@ use ratatui::{
 };
 
 use super::{
-    dim, draft_marker, group_marker, muted_marker, network_color, network_label, pinned_marker,
-    unlisted_marker,
+    chat_row::{markers, second_row},
+    dim, group_marker, network_color, network_label,
 };
 use crate::{
-    config::Icons,
     model::{ConvKind, Conversation},
     tui::{
         App, Focus,
         app::Hits,
-        format::{age, display_width, truncate_width},
+        format::{display_width, truncate_width},
         images::{list_avatar_key, list_stand_in_key},
     },
 };
 
-/// The picture of a chat on a network tab: two rows high, four columns for a square one.
+/// The picture of a chat in the list: two rows high, four columns for a square one.
 const PICTURE_COLS: u16 = 4;
 const PICTURE_ROWS: u16 = 2;
 
@@ -42,8 +42,9 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
     if list_area.height == 0 || list_area.width < 4 {
         return Hits::default();
     }
-    let two_rows = app.tab.is_some() && app.find.is_none();
-    let (list_offset, list_row_height) = if two_rows && list_area.height >= PICTURE_ROWS {
+    let no_accounts = app.cfg.accounts.is_empty() && app.accounts.is_empty();
+    let two_rows = app.find.is_none() && !no_accounts && list_area.height >= PICTURE_ROWS;
+    let (list_offset, list_row_height) = if two_rows {
         (draw_pictured_list(f, app, list_area), PICTURE_ROWS)
     } else {
         (draw_list(f, app, list_area), 1)
@@ -56,8 +57,8 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
     }
 }
 
-/// One chat of a network tab, taken out of the list so the pictures can be drawn: the image
-/// cache is borrowed mutably while the chat is read.
+/// One chat of the list, taken out of it so the pictures can be drawn: the image cache is
+/// borrowed mutably while the chat is read.
 struct Entry {
     key: String,
     avatar: Option<PathBuf>,
@@ -68,15 +69,13 @@ struct Entry {
     name: String,
     title: Line<'static>,
     unread: String,
-    when: String,
-    /// The style of the time and the markers: readable on the selected chat too.
-    secondary: Style,
+    /// The markers, the age and the network, as the chat header shows them.
+    second: Line<'static>,
 }
 
-/// The list of a network tab: two rows per chat, the picture at the left, the title and the
-/// unread count on the first row, the age of the newest activity on the second. Returns the
-/// index of its first visible chat: the selected one stays in view, at the bottom when the
-/// list scrolled.
+/// The list: two rows per chat, the picture at the left, the name on the first row, the
+/// shared second row and the unread pill below. Returns the index of its first visible chat:
+/// the selected one stays in view, at the bottom when the list scrolled.
 fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usize {
     let focused = app.focus == Focus::Sidebar;
     let per_page = usize::from(list_area.height / PICTURE_ROWS).max(1);
@@ -109,46 +108,35 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
         };
         f.render_widget(Paragraph::new("").style(style), text);
         draw_picture(f, app, &entry, picture);
-        let first = Rect { height: 1, ..text };
-        let unread = u16::try_from(entry.unread.len()).unwrap_or(u16::MAX);
-        f.render_widget(Paragraph::new(entry.title).style(style), first);
-        if unread > 0 && first.width > unread {
-            let pill = Rect::new(first.right() - unread, first.y, unread, 1);
-            f.render_widget(Paragraph::new(entry.unread).style(pill_style()), pill);
-        }
+        f.render_widget(
+            Paragraph::new(entry.title).style(style),
+            Rect { height: 1, ..text },
+        );
         if text.height > 1 {
             let second = Rect {
                 y: text.y + 1,
                 height: 1,
                 ..text
             };
-            f.render_widget(
-                Paragraph::new(Span::styled(entry.when, entry.secondary)).style(style),
-                second,
-            );
+            f.render_widget(Paragraph::new(entry.second).style(style), second);
+            let unread = u16::try_from(entry.unread.len()).unwrap_or(u16::MAX);
+            if unread > 0 && second.width > unread {
+                let pill = Rect::new(second.right() - unread, second.y, unread, 1);
+                f.render_widget(Paragraph::new(entry.unread).style(pill_style()), pill);
+            }
         }
     }
     offset
 }
 
-/// The texts of one chat on a network tab: the title with its markers, cut to `width`, the
-/// unread pill and the age of the newest activity in words.
+/// The texts of one chat in the list: the name cut to `width`, bold while unread and dimmed
+/// while the network no longer lists the chat, the shared second row and the unread pill.
 fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) -> Entry {
-    let icons = app.cfg.icons;
     let unread = if c.unread > 0 {
         format!(" {} ", c.unread)
     } else {
         String::new()
     };
-    let kind = if c.kind == ConvKind::Group {
-        group_marker(icons)
-    } else {
-        ""
-    };
-    let fixed = display_width(kind) + unread.len();
-    let markers = truncate_width(&markers(icons, c), width.saturating_sub(fixed));
-    let avail = width.saturating_sub(fixed + display_width(&markers) + 1);
-    let title = truncate_width(&c.title, avail);
     let secondary = secondary(at == app.sidebar_sel, focused);
     let mut title_style = if c.unlisted {
         secondary
@@ -158,20 +146,28 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     if !unread.is_empty() {
         title_style = title_style.add_modifier(Modifier::BOLD);
     }
+    // The pill keeps one column between itself and the second row.
+    let pill = if unread.is_empty() {
+        0
+    } else {
+        unread.len() + 1
+    };
+    let second = second_row(
+        app.cfg.icons,
+        c,
+        (app.now)(),
+        secondary,
+        width.saturating_sub(pill),
+    );
     Entry {
         key: list_avatar_key(&c.id),
         avatar: c.avatar.clone(),
         stand_in_key: list_stand_in_key(c.kind == ConvKind::Group, &c.title),
         group: c.kind == ConvKind::Group,
         name: c.title.clone(),
-        title: Line::from(vec![
-            Span::raw(kind),
-            Span::styled(title, title_style),
-            Span::styled(markers, secondary),
-        ]),
+        title: Line::from(Span::styled(truncate_width(&c.title, width), title_style)),
         unread,
-        when: age(c.last_activity, (app.now)()),
-        secondary,
+        second,
     }
 }
 
@@ -217,20 +213,7 @@ fn pill_style() -> Style {
         .add_modifier(Modifier::BOLD)
 }
 
-/// What follows a title: draft, pinned, muted and unlisted markers, in that order.
-fn markers(icons: Icons, c: &Conversation) -> String {
-    [
-        (c.draft.is_some(), draft_marker(icons)),
-        (c.pinned, pinned_marker(icons)),
-        (c.muted, muted_marker(icons)),
-        (c.unlisted, unlisted_marker(icons)),
-    ]
-    .into_iter()
-    .filter_map(|(on, marker)| on.then_some(marker))
-    .collect()
-}
-
-/// Secondary text (the time, the markers, the title of a gone chat): dim, but readable on the
+/// Secondary text (the second row, the markers, the title of a gone chat): dim, but readable on the
 /// selected chat too. There the dark gray would vanish: faint on the reverse video of the
 /// focused list, the lighter gray on the dark gray ground of the unfocused one.
 fn secondary(selected: bool, focused: bool) -> Style {
@@ -245,7 +228,8 @@ fn secondary(selected: bool, focused: bool) -> Style {
 const NO_ACCOUNTS: &str =
     "No account is enabled. Edit ~/.config/schnattr/config.toml, then run :reload.";
 
-/// The list under the tabs; returns the index of its first visible row.
+/// One row per chat, with the network marker: the finder, and a list one row high. Returns the
+/// index of its first visible row.
 fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
     if list_area.height < 1 {
         return 0;

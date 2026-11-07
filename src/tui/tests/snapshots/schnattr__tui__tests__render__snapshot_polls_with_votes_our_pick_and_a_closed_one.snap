@@ -2,12 +2,12 @@
 source: src/tui/tests/render.rs
 expression: s
 ---
-󰭹 Alice Example                   3 │   ▄▄▄▄    󰭹 Alice Example                                     
- 󰀎 Family                          │   ▄▄▄▄                                                        
-󰭹 󰀎 Very long group name that…   12 │  ▄▄▄▄▄▄                                                       
-                                    │  ▀▀▀▀▀▀                                                       
-                                    │───────────────────────────────────────────────────────────────
-                                    │                                                               
+▄▄▄▄ Alice Example                  │   ▄▄▄▄    Alice Example                                       
+▄▄▄▄ yesterday on 󰭹               3 │   ▄▄▄▄    yesterday on 󰭹                                      
+▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
+▀▀▀▄ yesterday on                  │  ▀▀▀▀▀▀                                                       
+▄▄▄▄ Very long group name that does…│───────────────────────────────────────────────────────────────
+▀▀▀▄ yesterday on 󰭹              12 │                                                               
                                     │                                                               
                                     │                                                               
                                     │                                                               

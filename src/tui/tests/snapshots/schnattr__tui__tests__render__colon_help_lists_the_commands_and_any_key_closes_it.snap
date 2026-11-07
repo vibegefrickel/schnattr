@@ -2,12 +2,12 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 80, 24)"
 ---
-󰭹 Alice Example                   3 │   ▄▄▄▄    󰭹 Alice Example                 
- 󰀎 Family                          │   ▄▄▄▄                                    
-󰭹 󰀎 Very long group name that…   12 │  ▄▄▄▄▄▄                                   
-                                    │  ▀▀▀▀▀▀                                   
-    ┌ schnattr commands ────────────────────────────────────────────────────┐───
-    │ :block     report the chat in the list as spam, block it, delete it   │le 
+▄▄▄▄ Alice Example                  │   ▄▄▄▄    Alice Example                   
+▄▄▄▄ yesterday on 󰭹               3 │   ▄▄▄▄    yesterday on 󰭹                  
+▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                   
+▀▀▀▄ yesterday on                  │  ▀▀▀▀▀▀                                   
+▄▄▄▄┌ schnattr commands ────────────────────────────────────────────────────┐───
+▀▀▀▄│ :block     report the chat in the list as spam, block it, delete it   │le 
     │ :delete    delete the chat in the list, or your message in a chat     │es 
     │ :help      show this list                                             │   
     │ :logout    log out of the chat's account and remove its data here     │   

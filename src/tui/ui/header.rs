@@ -1,6 +1,7 @@
-//! The chat area: header (picture, title, member count, state) above the timeline.
+//! The chat area: header (picture, name, the second row of the list, state, members) above the
+//! timeline.
 
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use ratatui::{
     Frame,
@@ -10,12 +11,12 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::{dim, group_marker, network_color, sidebar, timeline};
+use super::{chat_row::second_row, dim, sidebar, timeline};
 use crate::{
-    config::Icons,
-    model::{ConvKind, Conversation},
+    model::{ConvKind, Conversation, Message, Network},
     tui::{
         App,
+        format::{display_width, one_line, truncate_width},
         images::{ImageCache, avatar_key, stand_in_key},
     },
 };
@@ -79,7 +80,7 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
         },
     };
     let lines = match &conv {
-        Some(c) => header_lines(app.cfg.icons, c, header_h == 1),
+        Some(c) => header_lines(app, c, header_h == 1, usize::from(text_area.width)),
         None => vec![Line::from(Span::styled(" no chat selected", dim()))],
     };
     f.render_widget(Paragraph::new(lines), text_area);
@@ -149,37 +150,52 @@ fn draw_stand_in(
     )
 }
 
-/// Title and details on one line, or the details below the title beside a picture.
-fn header_lines(icons: Icons, c: &Conversation, one_line: bool) -> Vec<Line<'static>> {
+/// The name and the second row of the list, then the details and the members of a group
+/// beside a picture; the name, the second row and the details on one line without one.
+fn header_lines(app: &App, c: &Conversation, one_line: bool, width: usize) -> Vec<Line<'static>> {
+    // One column of padding at the left.
+    let width = width.saturating_sub(1);
     let details = details(c);
-    let title = title_line(icons, c);
+    let name = Span::styled(
+        c.title.clone(),
+        Style::default().add_modifier(Modifier::BOLD),
+    );
+    let room = if one_line {
+        width.saturating_sub(display_width(&c.title) + 2)
+    } else {
+        width
+    };
+    let second = second_row(app.cfg.icons, c, (app.now)(), dim(), room);
     if one_line {
-        let mut spans = title.spans;
+        let mut spans = vec![Span::raw(" "), name, Span::raw("  ")];
+        spans.extend(second.spans);
         if !details.is_empty() {
             spans.push(separator());
             spans.extend(details);
         }
-        vec![Line::from(spans)]
-    } else {
-        let mut details_line = vec![Span::raw(" ")];
-        details_line.extend(details);
-        vec![title, Line::from(details_line)]
+        return vec![Line::from(spans)];
     }
+    let mut lines = vec![Line::from(vec![Span::raw(" "), name]), padded(second.spans)];
+    if !details.is_empty() {
+        lines.push(padded(details));
+    }
+    if let Some(members) = members(c, &app.timeline.messages, width) {
+        lines.push(padded(vec![Span::styled(members, dim())]));
+    }
+    lines
 }
 
-/// The member count of a group, whether the chat is read-only and whether the network still
-/// lists it.
+/// A header row after the one column of padding at the left.
+fn padded(spans: Vec<Span<'static>>) -> Line<'static> {
+    let mut padded = vec![Span::raw(" ")];
+    padded.extend(spans);
+    Line::from(padded)
+}
+
+/// Whether the chat is read-only and whether the network still lists it: what the second row
+/// does not carry.
 fn details(c: &Conversation) -> Vec<Span<'static>> {
-    let count = c
-        .participants_count
-        .map_or(c.participants.len(), |n| n as usize);
     let mut details = Vec::new();
-    if c.kind == ConvKind::Group && count > 0 {
-        push_detail(
-            &mut details,
-            Span::styled(format!("{count} participants"), dim()),
-        );
-    }
     if !c.can_send {
         push_detail(
             &mut details,
@@ -198,29 +214,80 @@ fn details(c: &Conversation) -> Vec<Span<'static>> {
     details
 }
 
-/// Same shape as the sidebar entry: network marker, group marker, title.
-fn title_line(icons: Icons, c: &Conversation) -> Line<'static> {
-    let marker = if icons == Icons::Nerd {
-        c.network.icon()
-    } else {
-        c.network.name()
-    };
-    let group = if c.kind == ConvKind::Group {
-        group_marker(icons)
-    } else {
-        ""
-    };
-    Line::from(vec![
-        Span::styled(
-            format!(" {marker} "),
-            Style::default().fg(network_color(c.network)),
-        ),
-        Span::raw(group),
-        Span::styled(
-            c.title.clone(),
-            Style::default().add_modifier(Modifier::BOLD),
-        ),
-    ])
+/// The members of a group, `38 participants: Detlef, Hans, …`, cut to `width`: who wrote last
+/// comes first, so the names that matter in the open chat fit. Telegram lists no names, so its
+/// row is the count alone. A direct chat has no row.
+fn members(c: &Conversation, messages: &[Message], width: usize) -> Option<String> {
+    if c.kind != ConvKind::Group {
+        return None;
+    }
+    let count = c
+        .participants_count
+        .map_or(c.participants.len(), |n| n as usize);
+    if count == 0 {
+        return None;
+    }
+    let senders = Senders::of(messages);
+    let mut names: Vec<(&str, Option<i64>)> = c
+        .participants
+        .iter()
+        .filter_map(|participant| senders.name(c.network, participant))
+        .collect();
+    // A stable sort: the newest sender first, the names without a loaded message keep their
+    // stored order after them.
+    names.sort_by_key(|&(_, last)| std::cmp::Reverse(last));
+    let mut row = format!("{count} participants");
+    for (at, (name, _)) in names.iter().enumerate() {
+        // The cut below hides the rest: a group of a thousand members joins only what shows.
+        if display_width(&row) > width {
+            break;
+        }
+        row.push_str(if at == 0 { ": " } else { ", " });
+        row.push_str(name);
+    }
+    Some(truncate_width(&one_line(&row), width))
+}
+
+/// The senders of the loaded messages, gathered in one pass: the member row looks each member
+/// up here instead of in every message.
+struct Senders<'a> {
+    /// The name and the newest time of each sender id.
+    by_id: HashMap<&'a str, (&'a str, i64)>,
+    /// The newest time of each sender name.
+    by_name: HashMap<&'a str, i64>,
+}
+
+impl<'a> Senders<'a> {
+    /// The newest message of each sender, by id and by name.
+    fn of(messages: &'a [Message]) -> Self {
+        let mut senders = Self {
+            by_id: HashMap::new(),
+            by_name: HashMap::new(),
+        };
+        for m in messages {
+            let by_id = senders
+                .by_id
+                .entry(m.sender_id.as_str())
+                .or_insert((m.sender.as_str(), m.ts));
+            if m.ts >= by_id.1 {
+                *by_id = (m.sender.as_str(), m.ts);
+            }
+            let by_name = senders.by_name.entry(m.sender.as_str()).or_insert(m.ts);
+            *by_name = (*by_name).max(m.ts);
+        }
+        senders
+    }
+
+    /// The name of one member and when it last wrote. Signal and `WhatsApp` store member ids
+    /// (ACIs, JIDs): an id gets the name of its loaded messages, and an id without one stays
+    /// out, so the row never shows a raw id. iMessage stores the names themselves.
+    fn name(&self, network: Network, participant: &'a str) -> Option<(&'a str, Option<i64>)> {
+        if let Some(&(name, ts)) = self.by_id.get(participant) {
+            return Some((name, Some(ts)));
+        }
+        (network == Network::Imessage)
+            .then(|| (participant, self.by_name.get(participant).copied()))
+    }
 }
 
 fn separator() -> Span<'static> {
@@ -233,4 +300,112 @@ fn push_detail<'a>(details: &mut Vec<Span<'a>>, span: Span<'a>) {
         details.push(separator());
     }
     details.push(span);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::members;
+    use crate::model::{
+        ConvKind, Message, Network,
+        fixtures::{conv, message},
+    };
+
+    /// A message of `sender` at `ts` in the group.
+    fn from(sender: &str, ts: i64) -> Message {
+        let mut m = message(&format!("{sender}{ts}"), "imessage:group", ts, false, "hi");
+        m.sender = sender.to_owned();
+        m.sender_id = format!("{sender}@example.org");
+        m
+    }
+
+    /// An iMessage group with five members in their stored order: iMessage stores names.
+    fn group() -> crate::model::Conversation {
+        let mut c = conv("imessage:group");
+        c.network = Network::Imessage;
+        c.kind = ConvKind::Group;
+        c.participants = ["Detlef", "Hans", "Petra", "Ulla", "Werner"]
+            .map(String::from)
+            .to_vec();
+        c.participants_count = Some(38);
+        c
+    }
+
+    #[test]
+    fn the_newest_sender_comes_first_and_the_rest_keep_their_order() {
+        let messages = [from("Petra", 10), from("Werner", 30), from("Petra", 20)];
+        assert_eq!(
+            members(&group(), &messages, 80).as_deref(),
+            Some("38 participants: Werner, Petra, Detlef, Hans, Ulla")
+        );
+        assert_eq!(
+            members(&group(), &[], 80).as_deref(),
+            Some("38 participants: Detlef, Hans, Petra, Ulla, Werner")
+        );
+    }
+
+    #[test]
+    fn member_ids_take_the_names_of_their_messages_and_never_show_raw() {
+        let mut signal = group();
+        signal.network = Network::Signal;
+        signal.participants = ["aci-1", "aci-2", "aci-3"].map(String::from).to_vec();
+        signal.participants_count = None;
+        let mut hans = from("Hans", 10);
+        hans.sender_id = "aci-2".to_owned();
+        let mut renamed = from("Hans Example", 20);
+        renamed.sender_id = "aci-2".to_owned();
+        assert_eq!(
+            members(&signal, &[hans, renamed], 80).as_deref(),
+            Some("3 participants: Hans Example"),
+            "the name of the newest message, and no ids"
+        );
+        assert_eq!(
+            members(&signal, &[], 80).as_deref(),
+            Some("3 participants"),
+            "no loaded message names an id"
+        );
+    }
+
+    #[test]
+    fn the_member_row_is_cut_to_the_width_on_one_line() {
+        let mut c = group();
+        c.participants[0] = "Det\nlef".to_owned();
+        assert_eq!(
+            members(&c, &[], 30).as_deref(),
+            Some("38 participants: Det lef, Han…")
+        );
+    }
+
+    #[test]
+    fn a_large_group_joins_only_what_fits() {
+        let mut c = group();
+        c.participants = (0..1000).map(|n| format!("Member {n}")).collect();
+        c.participants_count = None;
+        let messages = [from("Member 999", 5)];
+        assert_eq!(
+            members(&c, &messages, 40).as_deref(),
+            Some("1000 participants: Member 999, Member 0…")
+        );
+    }
+
+    #[test]
+    fn a_count_without_names_and_a_direct_chat() {
+        let mut telegram = group();
+        telegram.network = Network::Telegram;
+        telegram.participants.clear();
+        assert_eq!(
+            members(&telegram, &[], 80).as_deref(),
+            Some("38 participants")
+        );
+        let mut counted = group();
+        counted.participants_count = None;
+        assert!(members(&counted, &[], 80).is_some_and(|row| row.starts_with("5 participants:")));
+        assert_eq!(
+            members(&conv("signal:alice"), &[from("Alice", 1)], 80),
+            None
+        );
+        let mut empty = group();
+        empty.participants.clear();
+        empty.participants_count = None;
+        assert_eq!(members(&empty, &[], 80), None);
+    }
 }

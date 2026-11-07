@@ -2,12 +2,12 @@
 source: src/tui/tests/navigation.rs
 expression: "render(&mut app, 100, 30)"
 ---
-󰭹 Alice Example                   3 │   ▄▄▄▄    󰭹 Alice Example                                     
- 󰀎 Family                          │   ▄▄▄▄                                                        
-󰭹 󰀎 Very long group name that…   12 │  ▄▄▄▄▄▄                                                       
-                                    │  ▀▀▀▀▀▀                                                       
-                                    │───────────────────────────────────────────────────────────────
-                                    │                                                               
+▄▄▄▄ Alice Example                  │   ▄▄▄▄    Alice Example                                       
+▄▄▄▄ yesterday on 󰭹               3 │   ▄▄▄▄    yesterday on 󰭹                                      
+▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
+▀▀▀▄ yesterday on                  │  ▀▀▀▀▀▀                                                       
+▄▄▄▄ Very long group name that does…│───────────────────────────────────────────────────────────────
+▀▀▀▄ yesterday on 󰭹              12 │                                                               
                                     │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 

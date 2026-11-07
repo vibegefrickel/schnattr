@@ -2,8 +2,8 @@
 source: src/tui/tests/tabs.rs
 expression: s
 ---
-   ▄▄▄▄    󰭹 Alice Example                                                                          
-   ▄▄▄▄                                                                                             
+   ▄▄▄▄    Alice Example                                                                            
+   ▄▄▄▄    yesterday on 󰭹                                                                           
   ▄▄▄▄▄▄                                                                                            
   ▀▀▀▀▀▀                                                                                            
 ────────────────────────────────────────────────────────────────────────────────────────────────────

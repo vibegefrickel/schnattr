@@ -244,7 +244,10 @@ async fn mute_toggles_the_selected_or_open_conversation() {
         "{reqs:?}"
     );
     let s = render(&mut app, 100, 30);
-    assert!(s.contains("Alice Example \u{F0581}"), "muted glyph:\n{s}");
+    assert!(
+        s.contains("\u{F0581}  yesterday on \u{F0B79}"),
+        "the muted glyph on the second row:\n{s}"
+    );
     app.cfg.icons = crate::config::Icons::Text;
     assert!(render(&mut app, 100, 30).contains("(muted)"));
 }
@@ -339,15 +342,18 @@ fn pinned_marker_sits_before_the_muted_one_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "\u{F0403}");
     assert!(
-        alice.contains("Alice Example \u{F0403} \u{F0581}"),
+        alice.contains("\u{F0403} \u{F0581}  yesterday on \u{F0B79}"),
         "{alice}"
     );
     assert!(alice.contains(" 3 │"), "pill on the right edge: {alice}");
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "(pinned)");
-    assert!(alice.contains("Alice… (pinned) (muted)  3 │"), "{alice}");
-    // Narrow: the title gives way, the markers and the pill stay.
+    assert!(
+        alice.contains("(pinned) (muted)  yesterda…  3 │"),
+        "{alice}"
+    );
+    // Narrow: the age and the network give way, the markers and the pill stay.
     let s = render(&mut app, 60, 16);
     let alice = row(&s, "(pinned)");
     assert!(

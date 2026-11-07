@@ -2,15 +2,15 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 50, 20)"
 ---
-󰭹 Alice Example                                 3 
- 󰀎 Family                                        
-󰭹 󰀎 Very long group name that does not fit a…  12 
-                                                  
+▄▄▄▄ Alice Example                                
+▄▄▄▄ yesterday on 󰭹                             3 
+▄▄▄▄ Family                                       
+▀▀▀▄ yesterday on                                
                                                   
                                                   
 ──────────────────────────────────────────────────
-   ▄▄▄▄    󰭹 Alice Example                        
-   ▄▄▄▄                                           
+   ▄▄▄▄    Alice Example                          
+   ▄▄▄▄    yesterday on 󰭹                         
   ▄▄▄▄▄▄                                          
   ▀▀▀▀▀▀                                          
 ──────────────────────────────────────────────────

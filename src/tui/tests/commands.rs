@@ -27,14 +27,14 @@ fn a_click_or_wheel_cancels_a_pending_question() {
     app.timeline.cursor = 1;
     command(&mut app, "delete");
     assert!(matches!(app.status.asks(), Some(&Ask::DeleteMessage(_))));
-    mouse(&mut app, MouseEventKind::ScrollUp, (list.x + 3, list.y + 1));
+    mouse(&mut app, MouseEventKind::ScrollUp, (list.x + 3, list.y + 2));
     assert!(app.status.question.is_none(), "the wheel answers no");
     assert_eq!(app.status.text, "delete cancelled");
 
     app.focus = Focus::Sidebar;
     command(&mut app, "block");
     assert!(matches!(app.status.asks(), Some(&Ask::Block(_))));
-    mouse(&mut app, LEFT, (list.x + 3, list.y + 1));
+    mouse(&mut app, LEFT, (list.x + 3, list.y + 2));
     assert!(app.status.question.is_none(), "the click answers no");
     assert_eq!(app.status.text, "block cancelled");
     command(&mut app, "block");

@@ -378,7 +378,7 @@ fn below_sixty_columns_the_list_sits_above_the_chat() {
 
     // A click on a row of the list opens that chat, as beside the chat.
     let second = app.sidebar_items()[1].id.clone();
-    mouse(&mut app, LEFT, (2, list.y + 1));
+    mouse(&mut app, LEFT, (2, list.y + 2));
     assert_eq!(app.open, Some(second));
 
     // `ctrl+b` hides the list: the chat takes the whole height, and `ctrl+b` shows it again.
@@ -768,7 +768,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     app.convs[1].participants_count = Some(5);
     app.open = Some(family);
     // Four header rows from the start: the generated picture of a group where the picture
-    // goes, the title and the details on the first two rows next to it.
+    // goes, the name, the second row of the list, the details and the members next to it.
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
     let divider = lines[1].chars().position(|c| c == '│').unwrap();
@@ -778,7 +778,13 @@ async fn the_header_shows_picture_members_and_read_only() {
         !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR) && lines[0].contains("Family"),
         "the generated picture until the picture is decoded:\n{s}"
     );
-    assert!(lines[1].contains("5 participants  ·  read-only"), "{s}");
+    let rows = |lines: &[&str]| {
+        lines[0].contains("Family")
+            && lines[1].contains("yesterday on")
+            && lines[2].contains("read-only")
+            && lines[3].contains("5 participants: a, b")
+    };
+    assert!(rows(&lines), "{s}");
     assert!(lines[4].contains("│───"), "the rule under four rows:\n{s}");
     tokio::time::timeout(Duration::from_secs(5), async {
         while fake.settle(&mut app).await == 0 {}
@@ -787,17 +793,15 @@ async fn the_header_shows_picture_members_and_read_only() {
     .unwrap();
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
-    assert!(
-        lines[0].contains("Family") && lines[1].contains("5 participants  ·  read-only"),
-        "title and details on two rows next to the picture:\n{s}"
-    );
+    assert!(rows(&lines), "the four rows next to the picture:\n{s}");
     let decoded = picture_colors(&render_buffer(&mut app, 120, 30), header_box);
     assert!(
         !decoded.is_empty() && decoded.iter().all(|c| *c == PNG_COLOR),
         "the picture replaced the generated one:\n{s}"
     );
     // Too narrow for picture and title (the chat area under 24 columns): no picture, because
-    // Kitty cannot clip it.
+    // Kitty cannot clip it. The list is hidden, so its pictures do not count.
+    app.show_list = false;
     let picture = |app: &mut App, w: u16| {
         let mut terminal = Terminal::new(TestBackend::new(w, 30)).unwrap();
         terminal.draw(|f| ui::draw(f, app)).unwrap();
@@ -813,11 +817,34 @@ async fn the_header_shows_picture_members_and_read_only() {
     for w in [24, 48, 50, 60] {
         assert!(picture(&mut app, w), "{w} columns");
     }
+    app.show_list = true;
     app.convs[1].participants = Vec::new();
     app.convs[1].participants_count = None;
     app.convs[1].can_send = true;
     let s = render(&mut app, 120, 30);
     assert!(!s.contains("participants") && !s.contains("read-only"));
+}
+
+#[test]
+fn the_list_and_the_header_show_the_same_second_row() {
+    let (_dir, mut app) = fixture();
+    app.convs[0].unread = 0;
+    app.convs[0].pinned = true;
+    app.convs[0].draft = Some(crate::model::Draft::of("later", None));
+    let s = render(&mut app, 120, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    let divider = lines[1].chars().position(|c| c == '│').unwrap();
+    // The list: the picture in four columns and one gap, the name, then the second row.
+    let list: String = lines[1].chars().skip(5).take(divider - 5).collect();
+    let second = list.trim();
+    assert_eq!(second, "\u{F03EB} \u{F0403}  yesterday on \u{F0B79}", "{s}");
+    let name: String = lines[0].chars().skip(5).take(divider - 5).collect();
+    assert_eq!(name.trim(), "Alice Example", "the name alone:\n{s}");
+    let header: String = lines[1].chars().skip(divider + 1).collect();
+    assert!(
+        header.trim_end().ends_with(second),
+        "the header repeats the row:\n{s}"
+    );
 }
 
 #[tokio::test]
@@ -1091,13 +1118,18 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     });
     let s = render(&mut app, 100, 30);
     assert!(
-        s.contains("Alice Example \u{F0403} \u{F0164}"),
+        s.contains("\u{F0403} \u{F0164}  yesterday on"),
         "the mark follows the pin:\n{s}"
     );
-    // The header has four rows now: the state sits on the details row.
+    // The header has four rows: the state sits on the details row, under the second row.
+    let lines: Vec<&str> = s.lines().collect();
     assert!(
-        s.lines().next().unwrap().contains("Alice Example")
-            && s.lines().nth(1).unwrap().contains("not on Signal any more"),
+        lines[0].contains("Alice Example")
+            && lines[1]
+                .matches("\u{F0403} \u{F0164}  yesterday on")
+                .count()
+                == 2
+            && lines[2].contains("not on Signal any more"),
         "{s}"
     );
     insta::assert_snapshot!(s);
@@ -1120,5 +1152,5 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     );
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 100, 30);
-    assert!(s.contains("Alice… (pinned) (gone)"), "{s}");
+    assert!(s.contains("(pinned) (gone)  yesterday"), "{s}");
 }

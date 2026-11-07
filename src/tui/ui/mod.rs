@@ -1,6 +1,7 @@
 //! Drawing. `draw` lays out the screen; each widget has its own file. Nothing here mutates
 //! state except the image cache (decoded pictures).
 
+mod chat_row;
 mod composer;
 mod header;
 mod help;
