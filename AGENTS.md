@@ -200,6 +200,10 @@ For each release:
 - **Send order:** `outbox_due` gives out no item of a chat while an older pending item of that
   chat waits for its backoff. `outbox_finish` deletes the outbox row and the optimistic message
   in one transaction.
+- **A group announce without members keeps the stored names.** `Store::write_conversation`
+  keeps `participants` when a group announce carries an empty list. An adapter sends an empty
+  list when it did not read the member list in this run (a failed fetch, a live announce
+  before the import). A direct chat and a non-empty list replace the stored list.
 
 ### Adapters
 
@@ -537,11 +541,13 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     - Rows 3 and 4, for a group: the members (`header::members`: `38 participants: …`).
       The rows hold whole names, the newest sender among the loaded messages first. A name
       wider than a row is skipped. When not all names show, `, …` follows the last shown
-      name. Telegram groups show the count only. A direct chat has no member rows.
-      `Conversation::participants` holds names on iMessage and ids on Signal and WhatsApp.
-      An id takes the name of its loaded messages (`Message::sender_id`) and is never shown
-      raw, so on Signal and WhatsApp the rows name only the members that wrote a loaded
-      message and count the rest.
+      name. A direct chat has no member rows. `Conversation::participants` holds the names
+      of the members without ourselves on iMessage, Signal, WhatsApp and small Telegram
+      groups, and `Conversation::participants_count` the full count. Telegram channels and
+      supergroups show the count only. A Signal member without a name in the local stores
+      shows as a short id. A stored row from before the names can still hold ids: an id
+      takes the name of its loaded messages (`Message::sender_id`) and is never shown raw,
+      and the next announce replaces it.
 
     Else the header has one row: the name first, then the second row and the details. When
     the room is short, the details go first, then the icons (`header::right_side`).
@@ -900,6 +906,11 @@ Ids:
 - The presage store has sqlx migrations (`left_groups` since `aeaedf9`). An older build refuses
   a store that a newer build opened. presage also fetches the groups of the storage service, so
   a group without messages can show up as a chat.
+- Group members get names from the local stores only: the contact, macOS Contacts and the
+  stored profile (`names::stored_member_name`), else `short_id`. A member never costs a
+  profile fetch, because the import describes every group before `Connected`, and
+  Signal-Server rate-limits profile fetches. Message senders keep the full `resolve`. A
+  `short_id` is not cached, so a message of the member still resolves the full name.
 
 ### Telegram
 
@@ -917,6 +928,12 @@ Ids:
 - grammers' `send_message` picks its own `random_id`, so the adapter builds `SendMessage` and
   `SendMedia` itself and maps the answer (`send::sent_message`). `RANDOM_ID_DUPLICATE` means
   that an earlier attempt landed: the send counts as done, and the catch-up brings the message.
+- After the import, the member names of small groups come from `messages.getFullChat`, one
+  group at a time with 2 s between them (`MEMBERS_PACE`, `names::fetch_queued_members`),
+  beside the backfill. A failed fetch announces nothing, and the store keeps the names of an
+  earlier run. A small group that a live update shows for the first time in a run gets its
+  pass at the next start. Channels and supergroups give the count only
+  (`channels.getFullChannel`), never a member list.
 
 ### WhatsApp
 
@@ -934,6 +951,12 @@ Ids:
   target as the message arrived (`Origin::participant`), not the phone JID that we show. After a
   restart, the adapter uses the stored `sender_id` that `Command::React` carries, and maps it to
   the addressing mode of the group.
+- The adapter keeps the members of a group for the run (`State::members`), named through
+  `name_for`. The LID of a member gets its number from the metadata or the LID store of the
+  session (`names::member_numbers`), for the name only: this writes no `lid_to_pn` entry and
+  emits no merge, so a message under a LID still merges through `canon_live`. Right after a
+  pairing, the history sync remembers the group titles first, so those groups get their names
+  at the next run.
 
 ### iMessage
 

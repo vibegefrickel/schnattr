@@ -78,6 +78,10 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       the same second row as in the list with the red details (read-only, gone) before the
       icons, and for a group `38 participants: …` over two rows with the most recent writer
       first. Below 24 columns of chat area, the header is one row.
+- [ ] The member rows name every member, not only the writers: a WhatsApp group (the family
+      group has 12 members), a Signal group and a small Telegram group, each after one daemon
+      restart. The count is the full count. Nobody appears as a raw id. The daemon log has no
+      FLOOD_WAIT and no Signal rate-limit line after the start.
 - [ ] The stand-in in Kitty: the corners of the disc show the terminal background, the colors
       are muted and differ between chats, and the disc stays whole on the selected row and in
       a dimmed pane. Two chats with the same title on one tab both show their disc.
@@ -272,11 +276,13 @@ There is no CI. Do these steps on the maintainer machine.
 
 ## Known limits
 
-- The member row of the chat header names every member only on iMessage. On Signal and
-  WhatsApp, `Conversation::participants` holds ids, so the row names only the members that
-  wrote a loaded message, and counts the rest. Telegram has a count and no members. A full
-  list needs the adapters to store names: Signal from the contacts and profiles, WhatsApp
-  from the push names, Telegram from `channels.getParticipants`.
+- The member rows of the chat header have gaps. Telegram channels and supergroups give the
+  count only (the adapter never calls `channels.getParticipants`). A Telegram group that a
+  live update shows for the first time in a run gets its names at the next start. A WhatsApp
+  group from the history sync right after a pairing gets its names at the next run; one
+  `get_participating()` after the sync would fill them in one request. A Signal member
+  without a contact, a Contacts entry or a stored profile shows as a short id until a
+  message of that member resolves the profile.
 - Contacts photos that only iCloud holds do not show. The address book database marks them as
   `ZIMAGETYPE = 'PHOTO'` without data. Only the Contacts framework loads them. schnattr reads
   the database only.

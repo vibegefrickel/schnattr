@@ -49,7 +49,8 @@ pub struct Conversation {
     /// Notifications off, as the network has it; networks without a mute leave it `false`.
     pub muted: bool,
     pub can_send: bool,
-    /// Member count when the network reports one without listing members (Telegram).
+    /// The full member count of a group, ourselves included. `participants` leaves us out,
+    /// and a Telegram channel lists nobody.
     pub participants_count: Option<u32>,
     /// Group or contact picture, cached on disk by the adapter.
     pub avatar: Option<PathBuf>,
