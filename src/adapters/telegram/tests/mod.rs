@@ -27,6 +27,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::{
     Connection, Handler, State, TelegramAdapter,
+    commands::{leave_result, newest_read_id, target, telegram_emoticon},
     convert::*,
     ids::*,
     import::{
@@ -40,9 +41,9 @@ use super::{
     names::{MEMBERS_PACE, Members, members_wait, peer_title, through_floods},
     persist,
     send::{
-        Sent, VOICE_MIME, edited_message, file_media, file_payload, leave_result, message_of,
-        newest_read_id, notify_settings, random_id_of, rpc_error, send_media_request, send_result,
-        sent_message, target, telegram_emoticon, text_message, voice_media,
+        Sent, VOICE_MIME, edited_message, file_media, file_payload, message_of, notify_settings,
+        random_id_of, rpc_error, send_media_request, send_result, sent_message, text_message,
+        voice_media,
     },
     serve,
     session::*,

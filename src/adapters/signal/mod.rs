@@ -1,6 +1,7 @@
 //! Signal through presage as a linked device. presage futures are not `Send`, so the whole
 //! adapter lives on its own thread with a current-thread runtime and a `LocalSet`.
 
+mod commands;
 mod convert;
 mod ids;
 mod import;
@@ -344,12 +345,12 @@ impl Drop for Downloading {
 
 impl<M: Transport + Clone + 'static> Commands for Handler<M> {
     async fn send_text(&mut self, text: SendText) -> Result<()> {
-        send::send(&mut self.manager, &self.ctx, text, Vec::new()).await
+        commands::send(&mut self.manager, &self.ctx, text, Vec::new()).await
     }
 
     fn send_file(&mut self, file: SendFile) -> impl Future<Output = Reply<()>> {
         let (mut manager, ctx) = (self.manager.clone(), self.ctx.clone());
-        let reply = self.later(async move { send::send_file(&mut manager, &ctx, file).await });
+        let reply = self.later(async move { commands::send_file(&mut manager, &ctx, file).await });
         std::future::ready(reply)
     }
 
@@ -380,7 +381,7 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
     /// forgets the chat here.
     async fn block(&mut self, conv: ConvId, _messages: BlockMessages) -> Result<bool> {
         use presage::libsignal_service::proto::sync_message::message_request_response::Type;
-        send::message_request(&mut self.manager, self.me, &conv, Type::Block)
+        commands::message_request(&mut self.manager, self.me, &conv, Type::Block)
             .await
             .map(|()| true)
     }
@@ -388,14 +389,14 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
     /// Accepting the message request again lifts the block on every device.
     async fn unblock(&mut self, conv: ConvId) -> Result<bool> {
         use presage::libsignal_service::proto::sync_message::message_request_response::Type;
-        send::message_request(&mut self.manager, self.me, &conv, Type::Accept)
+        commands::message_request(&mut self.manager, self.me, &conv, Type::Accept)
             .await
             .map(|()| true)
     }
 
     /// A `DeleteForMe` sync: our other devices delete the conversation too.
     async fn delete_conversation(&mut self, conv: ConvId, newest: Vec<Message>) -> Result<bool> {
-        send::delete_for_me(&mut self.manager, self.me, &conv, &newest).await
+        commands::delete_for_me(&mut self.manager, self.me, &conv, &newest).await
     }
 
     /// A linked device can unlink itself. The list of linked devices on the phone loses it.
@@ -407,15 +408,15 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
     }
 
     async fn react(&mut self, reaction: React) -> Result<()> {
-        send::react(&mut self.manager, &self.ctx, self.me, reaction).await
+        commands::react(&mut self.manager, &self.ctx, self.me, reaction).await
     }
 
     async fn vote(&mut self, vote: Vote) -> Result<()> {
-        send::vote(&mut self.manager, &self.ctx, self.me, vote).await
+        commands::vote(&mut self.manager, &self.ctx, self.me, vote).await
     }
 
     async fn edit(&mut self, conv: ConvId, message_id: String, body: String) -> Result<()> {
-        send::edit(
+        commands::edit(
             &mut self.manager,
             &self.ctx,
             self.me,
@@ -427,6 +428,6 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
     }
 
     async fn delete(&mut self, conv: ConvId, message_id: String) -> Result<()> {
-        send::delete(&mut self.manager, &self.ctx, conv, message_id).await
+        commands::delete(&mut self.manager, &self.ctx, conv, message_id).await
     }
 }

@@ -1,6 +1,7 @@
 //! Telegram through grammers (`MTProto`) as a regular user client. Telegram explicitly allows
 //! third-party clients. Each user registers their own `api_id/api_hash` at my.telegram.org.
 
+mod commands;
 mod convert;
 mod ids;
 mod import;

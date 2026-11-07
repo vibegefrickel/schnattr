@@ -1,15 +1,19 @@
-//! UI state. Everything here is plain data plus pure helpers; IO lives in `tasks`/`actions`.
+//! UI state: plain data, grouped by part. The submodules hold the pure helpers. IO is in `tasks`
+//! and `actions`.
+
+mod hits;
+mod list;
+mod question;
+mod unread;
 
 use std::{
     collections::{HashMap, HashSet},
     time::Instant,
 };
 
-use ratatui::layout::{Position, Rect};
-
 use crate::{
     config::{Config, Notifications},
-    model::{Account, ConnState, ConvId, ConvKind, Conversation, Message, Network, SearchScope},
+    model::{Account, ConvId, Conversation, Message, Network, SearchScope},
     paths::Paths,
 };
 
@@ -19,6 +23,11 @@ use super::{
     images::ImageCache,
     tasks::Tasks,
 };
+
+pub use hits::Hits;
+pub use list::stepped;
+pub use question::{Ask, Question};
+pub use unread::{first_unread, unread_before};
 
 /// Messages fetched per history page.
 pub const HISTORY_PAGE: u32 = 200;
@@ -95,132 +104,6 @@ pub enum HelpPage {
     #[default]
     Keys,
     Commands,
-}
-
-/// A pending confirmation on the status line; the very next key or click answers it. Only
-/// `:delete`, `:block` and `:logout` ask, and `y` confirms.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Question {
-    pub ask: Ask,
-    /// The prompt as it was put on the status line, empty until `actions::ask` shows it.
-    pub shown: String,
-}
-
-/// What a question is about.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Ask {
-    /// This own message is deleted for everyone.
-    DeleteMessage(String),
-    /// This conversation is reported, blocked and deleted.
-    Block(ConvId),
-    /// This conversation is deleted for us.
-    DeleteConversation(ConvId),
-    /// This account is logged out: revoked on the network, its data removed here. Asked in the
-    /// list or in the chat, and answered there.
-    Logout { account: String, asked_in: Focus },
-}
-
-impl Question {
-    pub fn new(ask: Ask) -> Self {
-        Self {
-            ask,
-            shown: String::new(),
-        }
-    }
-
-    /// The status line that asks it.
-    pub fn prompt(&self, app: &App) -> String {
-        let what = match &self.ask {
-            Ask::DeleteMessage(_) => "delete for everyone".to_owned(),
-            Ask::DeleteConversation(conv) => {
-                format!("delete {} for you", question_title(app, conv))
-            }
-            Ask::Block(conv) => format!(
-                "report {} as spam, block and delete it",
-                question_title(app, conv)
-            ),
-            Ask::Logout { account, .. } => {
-                format!("log out of {account}: revoke this device and remove its chats here")
-            }
-        };
-        format!("{what}? y/n")
-    }
-
-    /// The focus that `y` must be pressed in: the part that the question is about.
-    pub fn focus(&self) -> Focus {
-        match self.ask {
-            Ask::DeleteMessage(_) => Focus::Timeline,
-            Ask::Block(_) | Ask::DeleteConversation(_) => Focus::Sidebar,
-            Ask::Logout { asked_in, .. } => asked_in,
-        }
-    }
-
-    /// The status line once anything else answered it.
-    pub fn cancelled(&self) -> &'static str {
-        match self.ask {
-            Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete cancelled",
-            Ask::Block(_) => "block cancelled",
-            Ask::Logout { .. } => "logout cancelled",
-        }
-    }
-}
-
-/// A chat's title for a question, its id when the list no longer has it.
-fn question_title(app: &App, conv: &ConvId) -> String {
-    app.convs
-        .iter()
-        .find(|c| &c.id == conv)
-        .map_or_else(|| conv.to_string(), |c| c.title.clone())
-}
-
-/// Where the last frame put things, so a click or wheel event can find its target.
-#[derive(Default, Debug)]
-pub struct Hits {
-    pub tabs: Vec<(Rect, Option<Network>)>,
-    /// The chat list and the index of its first visible row.
-    pub list: Rect,
-    pub list_offset: usize,
-    /// The rows of one chat in the list: two (picture, name and second row), one in the finder.
-    pub list_row_height: u16,
-    /// Chat header and timeline (or the search results).
-    pub main: Rect,
-    pub composer: Rect,
-    /// The visible part of each message on screen, with its index into `TimelineView::messages`.
-    pub messages: Vec<(Rect, usize)>,
-    /// The search result list and the index of its first visible row.
-    pub results: Rect,
-    pub results_offset: usize,
-}
-
-impl Hits {
-    /// The tab drawn at `at`, as (where, which).
-    pub fn tab_at(&self, at: Position) -> Option<&(Rect, Option<Network>)> {
-        self.tabs.iter().find(|(r, _)| r.contains(at))
-    }
-
-    /// Index into `App::sidebar_items` of the list row at `at` (it can be past the end). The
-    /// spare row under the last whole chat of an odd height holds no chat.
-    pub fn list_row(&self, at: Position) -> Option<usize> {
-        let height = self.list_row_height.max(1);
-        let drawn = self.list.height - self.list.height % height;
-        (self.list.contains(at) && at.y - self.list.y < drawn)
-            .then(|| self.list_offset + usize::from((at.y - self.list.y) / height))
-    }
-
-    /// Index into the search results of the row at `at` (it can be past the end).
-    pub fn result_row(&self, at: Position) -> Option<usize> {
-        self.results
-            .contains(at)
-            .then(|| self.results_offset + usize::from(at.y - self.results.y))
-    }
-
-    /// Index into `TimelineView::messages` of the message drawn at `at`.
-    pub fn message_at(&self, at: Position) -> Option<usize> {
-        self.messages
-            .iter()
-            .find(|(r, _)| r.contains(at))
-            .map(|(_, idx)| *idx)
-    }
 }
 
 pub struct Search {
@@ -473,51 +356,6 @@ impl App {
         }
     }
 
-    /// Change the conversation list and re-sort it, pinned chats first, each part newest first.
-    /// The selection stays on the chat it was on; if that is gone, on the open chat; else on
-    /// the nearest row.
-    pub fn update_convs(&mut self, change: impl FnOnce(&mut Vec<Conversation>)) {
-        let selected = self.selected_id();
-
-        change(&mut self.convs);
-        self.convs.sort_by(|a, b| {
-            b.pinned
-                .cmp(&a.pinned)
-                .then_with(|| b.last_activity.cmp(&a.last_activity))
-                .then_with(|| a.title.cmp(&b.title))
-        });
-        find::refresh(self);
-        let pos = selected
-            .as_ref()
-            .and_then(|id| self.position_of(id))
-            .or_else(|| self.open.as_ref().and_then(|id| self.position_of(id)));
-        let last = self.sidebar_items().len().saturating_sub(1);
-        self.sidebar_sel = pos.unwrap_or(self.sidebar_sel).min(last);
-    }
-
-    /// Where `id` is in the list as shown now (the tab's chats or the finder's matches).
-    pub fn position_of(&self, id: &ConvId) -> Option<usize> {
-        self.sidebar_items().iter().position(|c| &c.id == id)
-    }
-
-    /// Move the list selection one row, never past either end.
-    pub fn step_selection(&mut self, down: bool) {
-        self.sidebar_sel = stepped(self.sidebar_sel, self.sidebar_items().len(), down);
-    }
-
-    /// The sidebar shows the current tab's conversations, pinned first, newest activity first;
-    /// while finding, the matches of every network, best first.
-    pub fn sidebar_items(&self) -> Vec<&Conversation> {
-        if let Some(find) = &self.find {
-            return find.matches(&self.convs);
-        }
-        self.convs
-            .iter()
-            .filter(|c| self.tab.is_none_or(|n| c.network == n))
-            .filter(|c| !is_empty_contact(c) || self.open.as_ref() == Some(&c.id))
-            .collect()
-    }
-
     /// The mode of the keys: a recording first, then a question, then the inputs that take the
     /// box, then the composer, else NORMAL.
     pub fn mode(&self) -> Mode {
@@ -550,60 +388,9 @@ impl App {
         matches!(self.composer.mode, ComposerMode::Record { .. })
     }
 
-    /// The conversation under the sidebar cursor.
-    pub fn selected_conv(&self) -> Option<&Conversation> {
-        self.sidebar_items().get(self.sidebar_sel).copied()
-    }
-
-    /// The id of the chat selected in the list, if any.
-    pub fn selected_id(&self) -> Option<ConvId> {
-        self.selected_conv().map(|c| c.id.clone())
-    }
-
-    /// All, then every configured network once, in account order.
-    pub fn tabs(&self) -> Vec<Option<Network>> {
-        let mut tabs = vec![None];
-        for a in &self.accounts {
-            if !tabs.contains(&Some(a.network)) {
-                tabs.push(Some(a.network));
-            }
-        }
-        tabs
-    }
-
-    /// The least healthy state of a network's accounts: one broken account colours the tab.
-    pub fn network_state(&self, network: Network) -> Option<&ConnState> {
-        let rank = |s: &ConnState| match s {
-            ConnState::Connected => 0,
-            ConnState::Connecting => 1,
-            ConnState::Disconnected => 2,
-            ConnState::LoggedOut | ConnState::Error(_) => 3,
-        };
-        self.accounts
-            .iter()
-            .filter(|a| a.network == network)
-            .map(|a| &a.state)
-            .max_by_key(|s| rank(s))
-    }
-
     pub fn open_conv(&self) -> Option<&Conversation> {
         let id = self.open.as_ref()?;
         self.convs.iter().find(|c| &c.id == id)
-    }
-
-    /// The next chat of the current tab with unread messages after the selection, wrapping
-    /// around; muted chats are skipped, and so is the open one.
-    pub fn next_unread(&self) -> Option<usize> {
-        let items = self.sidebar_items();
-        let n = items.len();
-        (1..=n)
-            .map(|k| (self.sidebar_sel + k) % n)
-            .find(|&i| self.wants_reading(items[i]))
-    }
-
-    /// An unread, unmuted chat that is not the one on screen.
-    pub fn wants_reading(&self, c: &Conversation) -> bool {
-        c.unread > 0 && !c.muted && self.open.as_ref() != Some(&c.id)
     }
 
     /// Back to plain writing with the chat's draft: after esc or a completed mode action.
@@ -626,27 +413,6 @@ impl App {
             .iter()
             .find(|c| &c.id == id)
             .map_or_else(|| id.remote.clone(), |c| c.title.clone())
-    }
-
-    pub fn upsert_conv(&mut self, c: Conversation) {
-        self.forget_changed_avatar(&c);
-        self.update_convs(|convs| match convs.iter_mut().find(|x| x.id == c.id) {
-            Some(x) => *x = c,
-            None => convs.push(c),
-        });
-    }
-
-    /// Drop the decoded picture of `c` when its avatar changed: a removed picture must not come
-    /// back from the cache when a new one later lands at the same path.
-    pub fn forget_changed_avatar(&mut self, c: &Conversation) {
-        if self
-            .convs
-            .iter()
-            .find(|x| x.id == c.id)
-            .is_some_and(|x| x.avatar != c.avatar)
-        {
-            self.images.forget_avatar(&c.id);
-        }
     }
 }
 
@@ -823,42 +589,4 @@ impl StatusLine {
             self.text.clear();
         }
     }
-}
-
-/// A Signal contact without a message: the phone's contact sync makes a chat of each contact,
-/// and the Signal app lists none of them. The list hides it; the finder still finds it, and an
-/// open one stays in view.
-pub fn is_empty_contact(c: &Conversation) -> bool {
-    c.network == Network::Signal
-        && c.kind == ConvKind::Dm
-        && c.last_activity == 0
-        && c.draft.is_none()
-        && !c.pinned
-}
-
-/// `sel` one row down or up in a list of `len` rows, staying on the list.
-pub fn stepped(sel: usize, len: usize, down: bool) -> usize {
-    if down {
-        (sel + 1).min(len.saturating_sub(1))
-    } else {
-        sel.saturating_sub(1)
-    }
-}
-
-/// How many of `unread` incoming messages lie before `messages`, beyond the oldest loaded one.
-pub fn unread_before(messages: &[Message], unread: u32) -> u32 {
-    let incoming = messages.iter().filter(|m| !m.from_me).count();
-    unread.saturating_sub(incoming as u32)
-}
-
-/// The first of the last `unread` incoming messages; the oldest loaded one when fewer are
-/// loaded, since the rest of the unread ones lie before it.
-pub fn first_unread(messages: &[Message], unread: u32) -> Option<&Message> {
-    let n = (unread as usize).checked_sub(1)?;
-    messages
-        .iter()
-        .rev()
-        .filter(|m| !m.from_me)
-        .nth(n)
-        .or_else(|| messages.first())
 }

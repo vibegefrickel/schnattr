@@ -364,13 +364,13 @@ async fn a_chat_delete_goes_to_our_own_devices_as_a_delete_for_me_sync() {
     );
     // Without a message to name (an empty chat, only queued sends), nothing is sent.
     assert!(
-        !send::delete_for_me(&mut wire, me, &conv, &[])
+        !commands::delete_for_me(&mut wire, me, &conv, &[])
             .await
             .unwrap()
     );
     assert!(wire.sent.is_empty());
     assert!(
-        send::delete_for_me(&mut wire, me, &conv, &[theirs, ours])
+        commands::delete_for_me(&mut wire, me, &conv, &[theirs, ours])
             .await
             .unwrap()
     );
@@ -419,11 +419,11 @@ async fn blocks_and_unblocks_go_to_our_own_devices_as_message_request_syncs() {
     let mut wire = Wire::new(dir.path()).await;
     let me = Uuid::parse_str(OWN).unwrap();
     let contact = ConvId::new("signal", UUID);
-    send::message_request(&mut wire, me, &contact, Type::Block)
+    commands::message_request(&mut wire, me, &contact, Type::Block)
         .await
         .unwrap();
     let group = ConvId::new("signal", format!("g:{}", "ab".repeat(32)));
-    send::message_request(&mut wire, me, &group, Type::Accept)
+    commands::message_request(&mut wire, me, &group, Type::Accept)
         .await
         .unwrap();
     let syncs: Vec<_> = wire
@@ -472,7 +472,7 @@ async fn a_block_of_a_phone_number_identity_or_a_bad_chat_is_permanent_and_sends
     let me = Uuid::parse_str(OWN).unwrap();
     for remote in [format!("PNI:{BOB}"), "not a service id".to_owned()] {
         let conv = ConvId::new("signal", remote);
-        let err = send::message_request(&mut wire, me, &conv, Type::Block)
+        let err = commands::message_request(&mut wire, me, &conv, Type::Block)
             .await
             .unwrap_err();
         assert!(is_permanent(&err), "{err:#}");
@@ -496,7 +496,7 @@ async fn a_group_delete_names_the_group_in_the_sync() {
         Vec::new(),
     );
     assert!(
-        send::delete_for_me(&mut wire, me, &conv, &[ours])
+        commands::delete_for_me(&mut wire, me, &conv, &[ours])
             .await
             .unwrap()
     );
@@ -527,7 +527,7 @@ async fn a_group_delete_names_the_group_in_the_sync() {
         Vec::new(),
     );
     let before = wire.sent.len();
-    let err = send::delete_for_me(&mut wire, me, &bad, &[ours])
+    let err = commands::delete_for_me(&mut wire, me, &bad, &[ours])
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");

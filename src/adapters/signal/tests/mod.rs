@@ -41,6 +41,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::{
     Handler, Mgr, STABLE, STILL_DOWNLOADING, SignalAdapter, TRANSFERS_GRACE,
+    commands::{self, target_timestamp},
     convert::{
         Account, Incoming, convert, edit_message, is_silent, kind_of, quote_id,
         reaction_or_tombstone,
@@ -57,8 +58,8 @@ use super::{
     panic_message, reconnect_forever,
     send::{
         self, OneAtATime, Transport, deletion_of, edit_echo, edit_of, group_context, quote_of,
-        reaction_of, read_syncs, receipts_by_sender, sent_echo, stored_author, target_timestamp,
-        text_message, with_duration,
+        reaction_of, read_syncs, receipts_by_sender, sent_echo, stored_author, text_message,
+        with_duration,
     },
     session::open_store,
     updates::{handle_stream, read_events, read_sender},

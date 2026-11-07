@@ -1,0 +1,360 @@
+//! One message on screen: its header line, text, reply quote, poll, pictures, cards and
+//! reactions.
+
+use std::path::Path;
+
+use ratatui::{
+    Frame,
+    layout::{Alignment, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Paragraph, Wrap},
+};
+
+use super::{Layout, Picture, text_width_for};
+use crate::{
+    model::{Delivery, Message, MsgKind},
+    tui::{
+        format::{clock, display_width, emoji_style, fmt_when, one_line, truncate_width},
+        images::ImageCache,
+        ui::{dim, selection},
+    },
+};
+
+/// Header, reply quote and body of `m`. The measure and the draw use the same lines, so the
+/// measure counts a header that wraps in a narrow own-message column.
+pub(super) fn text_lines<'a>(
+    m: &'a Message,
+    messages: &[Message],
+    tw: u16,
+    offset: time::UtcOffset,
+    selected: bool,
+) -> Vec<Line<'a>> {
+    let mut lines: Vec<Line<'_>> = vec![header_line(m, offset, selected)];
+    if let Some(reply_id) = &m.reply_to {
+        let quoted = messages.iter().find(|x| &x.id == reply_id).map_or_else(
+            || "(original message not loaded)".to_owned(),
+            |x| {
+                format!(
+                    "{}: {}",
+                    x.sender,
+                    x.body.lines().next().unwrap_or_default()
+                )
+            },
+        );
+        let quoted = truncate_width(&quoted, tw.saturating_sub(2) as usize);
+        lines.push(Line::from(Span::styled(format!("┃ {quoted}"), dim())));
+    }
+    let italic_grey = Style::default()
+        .fg(Color::DarkGray)
+        .add_modifier(Modifier::ITALIC);
+    match m.kind {
+        MsgKind::Deleted => lines.push(Line::from(Span::styled("message deleted", italic_grey))),
+        MsgKind::System => lines.push(Line::from(Span::styled(m.body.as_str(), italic_grey))),
+        _ => lines.extend(m.body.lines().map(Line::from)),
+    }
+    if m.kind == MsgKind::Poll {
+        lines.extend(poll_lines(m, usize::from(tw)));
+    }
+    lines
+}
+
+/// Under the question: one line per option, then what kind of poll it is, dim.
+fn poll_lines(m: &Message, width: usize) -> Vec<Line<'static>> {
+    let Some(poll) = &m.poll else {
+        return Vec::new();
+    };
+    let ours = poll
+        .own_vote()
+        .map(|v| v.options.as_slice())
+        .unwrap_or_default();
+    let mut lines: Vec<Line<'static>> = (0u32..)
+        .zip(&poll.options)
+        .map(|(index, option)| {
+            let voters: Vec<&str> = poll
+                .votes
+                .iter()
+                .filter(|v| v.options.contains(&index))
+                .map(|v| v.sender.as_str())
+                .collect();
+            let number = u64::from(index) + 1;
+            option_line(number, option, &voters, ours.contains(&index), width)
+        })
+        .collect();
+    let mut kind = vec!["poll"];
+    if poll.allow_multiple {
+        kind.push("multiple choice");
+    }
+    if poll.closed {
+        kind.push("closed");
+    }
+    lines.push(Line::from(Span::styled(kind.join(" · "), dim())));
+    lines
+}
+
+/// If fewer cells than this are left for the voters, the option shows only its count.
+const MIN_VOTER_ROOM: usize = 6;
+
+/// `✓ 2. text (count) names`: our pick marked and bold. The code cuts the names to the width, so a
+/// narrow line wraps only for a long option text.
+fn option_line(
+    number: u64,
+    option: &str,
+    voters: &[&str],
+    chosen: bool,
+    width: usize,
+) -> Line<'static> {
+    let mark = if chosen { "✓" } else { " " };
+    let mut text = format!("{mark} {number}. {} ({})", one_line(option), voters.len());
+    let room = width.saturating_sub(display_width(&text) + 1);
+    if !voters.is_empty() && room >= MIN_VOTER_ROOM {
+        text.push(' ');
+        text.push_str(&truncate_width(&one_line(&voters.join(", ")), room));
+    }
+    let style = if chosen {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    };
+    Line::from(Span::styled(text, style))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "measured sizes travel with the message"
+)]
+pub(super) fn draw_message(
+    f: &mut Frame<'_>,
+    images: &mut ImageCache,
+    messages: &[Message],
+    shown: &Shown<'_>,
+    idx: usize,
+    selected: bool,
+    rect: Rect,
+    clip_top: u16,
+    layout: &Layout,
+) {
+    let m = &messages[idx];
+    let text_h = layout.text_lines;
+    let align = if m.from_me {
+        Alignment::Right
+    } else {
+        Alignment::Left
+    };
+    let tw = text_width_for(m, rect.width);
+    // Own messages live in a right-aligned column.
+    let col = if m.from_me {
+        Rect::new(rect.x + rect.width - tw, rect.y, tw, rect.height)
+    } else {
+        rect
+    };
+
+    let lines = text_lines(m, messages, tw, shown.offset, selected);
+
+    // Text part first, then attachments and reactions below it.
+    let mut y = i64::from(rect.y) - i64::from(clip_top);
+    let bottom = i64::from(rect.y + rect.height);
+    let text_top = y.max(i64::from(rect.y));
+    let text_bottom = (y + i64::from(text_h)).min(bottom).max(text_top);
+    if text_bottom > text_top {
+        let para = Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .alignment(align)
+            .scroll(((text_top - y) as u16, 0));
+        f.render_widget(
+            para,
+            Rect::new(
+                col.x,
+                text_top as u16,
+                col.width,
+                (text_bottom - text_top) as u16,
+            ),
+        );
+    }
+    y += i64::from(text_h);
+
+    // The picture grid uses the full timeline width, also for own messages.
+    for row in layout.pictures.chunk_by(|a, b| a.y == b.y) {
+        draw_picture_row(f, images, m, row, y + i64::from(row[0].y), rect, align);
+    }
+    y += i64::from(layout.grid_height);
+
+    // One-row cards for everything that is not drawn as a picture, below the grid.
+    for (ai, att) in m.attachments.iter().enumerate() {
+        if layout.pictures.iter().any(|p| p.att == ai) {
+            continue;
+        }
+        if y >= i64::from(rect.y) && y < bottom {
+            let row = Rect::new(col.x, y as u16, col.width, 1);
+            if images.is_pending(&att.id) {
+                f.render_widget(
+                    Paragraph::new("loading picture…")
+                        .alignment(align)
+                        .style(dim()),
+                    row,
+                );
+            } else {
+                let card = attachment_card(att, m.from_me, shown.voice_dir);
+                f.render_widget(card.alignment(align), row);
+            }
+        }
+        y += 1;
+    }
+    for line in &layout.reactions {
+        if y >= i64::from(rect.y) && y < bottom {
+            f.render_widget(
+                Paragraph::new(line.as_str())
+                    .alignment(align)
+                    .style(Style::default().fg(Color::Yellow)),
+                Rect::new(col.x, y as u16, col.width, 1),
+            );
+        }
+        y += 1;
+    }
+}
+
+/// One row of the grid, its top at `top` (above `rect` for a clipped row). Kitty cannot clip, so a
+/// row that is partly scrolled out shows one full-width label that names its pictures.
+fn draw_picture_row(
+    f: &mut Frame<'_>,
+    images: &mut ImageCache,
+    m: &Message,
+    row: &[Picture],
+    top: i64,
+    rect: Rect,
+    align: Alignment,
+) {
+    let height = row.iter().map(|p| p.rows).max().unwrap_or(0);
+    let (end, bottom) = (top + i64::from(height), i64::from(rect.y + rect.height));
+    if top >= i64::from(rect.y) && end <= bottom {
+        for p in row {
+            let area = Rect::new(rect.x + p.x, top as u16, p.cols, p.rows);
+            images.render(f, &m.attachments[p.att], area);
+        }
+    } else if end > i64::from(rect.y) && top < bottom {
+        let first = top.max(i64::from(rect.y)) as u16;
+        let visible = (end.min(bottom) - i64::from(first)).max(1) as u16;
+        let names = row
+            .iter()
+            .map(|p| {
+                m.attachments[p.att]
+                    .filename
+                    .as_deref()
+                    .unwrap_or("picture")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let noun = if row.len() == 1 {
+            "picture"
+        } else {
+            "pictures"
+        };
+        let label = format!("▒ {names}  (scroll here to show the {noun})");
+        f.render_widget(
+            Paragraph::new(label).alignment(align).style(dim()),
+            Rect::new(rect.x, first, rect.width, visible),
+        );
+    }
+}
+
+/// What each message draws with besides itself: the time zone, and where our recordings lie.
+pub(super) struct Shown<'a> {
+    pub(super) offset: time::UtcOffset,
+    pub(super) voice_dir: &'a Path,
+}
+
+/// One-row card for an attachment that is not shown as a picture.
+fn attachment_card(
+    att: &crate::model::Attachment,
+    from_me: bool,
+    voice_dir: &Path,
+) -> Paragraph<'static> {
+    let size = att.size.map(crate::model::human_size).unwrap_or_default();
+    let state = if att.local_path.is_some() {
+        ""
+    } else {
+        " (not downloaded)"
+    };
+    let name = card_name(att, from_me, voice_dir);
+    Paragraph::new(format!("▣ {name} {size}{state}")).style(Style::default().fg(Color::Magenta))
+}
+
+/// Audio with a known length is a voice message: the length says more than a file name. Our
+/// own recording before its echo has no length yet, but its file lies in `voice_dir`.
+fn card_name(att: &crate::model::Attachment, from_me: bool, voice_dir: &Path) -> String {
+    match att.duration_ms {
+        Some(ms) if att.mime.starts_with("audio/") => {
+            format!("voice message {}", clock(u64::from(ms) / 1000))
+        }
+        None if from_me
+            && att
+                .local_path
+                .as_ref()
+                .is_some_and(|p| p.starts_with(voice_dir)) =>
+        {
+            "voice message".to_owned()
+        }
+        _ => att.display_name(),
+    }
+}
+
+/// Reactions as "emoji name" chunks packed into lines no wider than `width`, so nothing is
+/// cut off on narrow terminals.
+pub(super) fn reaction_lines(m: &Message, width: u16) -> Vec<String> {
+    let width = usize::from(width.max(8));
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for r in &m.reactions {
+        let chunk = format!("{} {}", emoji_style(&r.emoji), r.sender);
+        let len = display_width;
+        if cur.is_empty() {
+            cur = chunk;
+        } else if len(&cur) + 3 + len(&chunk) <= width {
+            cur.push_str("   ");
+            cur.push_str(&chunk);
+        } else {
+            lines.push(std::mem::replace(&mut cur, chunk));
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
+/// First row of a message: sender, time, edited mark, and for own messages the delivery mark.
+fn header_line(m: &Message, offset: time::UtcOffset, selected: bool) -> Line<'static> {
+    let when = Span::styled(fmt_when(m.ts, offset), dim());
+    let mut header: Vec<Span<'_>> = Vec::new();
+    if m.from_me {
+        let (mark, style) = match &m.delivery {
+            Delivery::Pending => ("○", dim()),
+            Delivery::Sent => ("✓", dim()),
+            Delivery::Delivered => ("✓✓", dim()),
+            Delivery::Read => ("✓✓", Style::default().fg(Color::Blue)),
+            Delivery::Failed(_) => ("✗ failed", Style::default().fg(Color::Red)),
+        };
+        if m.edited_at.is_some() {
+            header.push(Span::styled("(edited)  ", dim()));
+        }
+        header.push(Span::styled(format!("{mark}  "), style));
+        header.push(when);
+    } else {
+        header.push(Span::styled(
+            m.sender.clone(),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ));
+        header.push(Span::raw("  "));
+        header.push(when);
+        if m.edited_at.is_some() {
+            header.push(Span::styled("  (edited)", dim()));
+        }
+    }
+    let mut header_line = Line::from(header);
+    if selected {
+        header_line = header_line.style(selection());
+    }
+    header_line
+}

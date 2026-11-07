@@ -14,7 +14,7 @@ use tokio::{
 
 use super::{
     BackgroundTasks, Daemon, Shared, build_accounts,
-    handler::{Keep, fit_page, page_response},
+    handler::pages::{Keep, fit_page, page_response},
     lock_within, open_store, serve, serve_ipc, shutdown, single_instance, spawn_background,
     stored_own_ids,
     supervisor::{Builder, Supervised, restart_backoff},

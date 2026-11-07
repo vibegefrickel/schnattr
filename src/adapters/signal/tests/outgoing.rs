@@ -124,7 +124,9 @@ async fn texts_go_to_the_contact_and_echo_under_the_sent_timestamp() {
         key: 1_700_000_000_123,
         ..SendText::new(conv.clone(), "hi")
     };
-    send::send(&mut wire, &ctx, text, Vec::new()).await.unwrap();
+    commands::send(&mut wire, &ctx, text, Vec::new())
+        .await
+        .unwrap();
     let (ContentBody::DataMessage(dm), ts) = wire.single(UUID) else {
         panic!("{:?}", wire.sent)
     };
@@ -141,7 +143,7 @@ async fn texts_go_to_the_contact_and_echo_under_the_sent_timestamp() {
 
     wire.fail = true;
     let again = SendText::new(conv.clone(), "again");
-    let err = send::send(&mut wire, &ctx, again, Vec::new()).await;
+    let err = commands::send(&mut wire, &ctx, again, Vec::new()).await;
     assert!(
         err.is_err() && !is_permanent(&err.unwrap_err()),
         "retried by the outbox"
@@ -157,7 +159,7 @@ async fn sends_to_a_malformed_conversation_are_not_retried() {
     let (ctx, mut rx, dir) = context();
     let mut wire = Wire::new(dir.path()).await;
     let conv = ConvId::new("signal", "not a thread");
-    let err = send::send(
+    let err = commands::send(
         &mut wire,
         &ctx,
         SendText::new(conv.clone(), "hi"),
@@ -172,7 +174,9 @@ async fn sends_to_a_malformed_conversation_are_not_retried() {
         path: missing,
         ..SendFile::new(conv, "")
     };
-    let err = send::send_file(&mut wire, &ctx, file).await.unwrap_err();
+    let err = commands::send_file(&mut wire, &ctx, file)
+        .await
+        .unwrap_err();
     assert!(is_permanent(&err), "checked before the upload: {err:#}");
     assert!(wire.sent.is_empty() && drain_events(&mut rx).is_empty());
 }
@@ -194,7 +198,7 @@ async fn group_texts_and_files_carry_the_group_context() {
         caption: Some("look".into()),
         ..SendFile::new(conv, "")
     };
-    send::send_file(&mut wire, &ctx, file).await.unwrap();
+    commands::send_file(&mut wire, &ctx, file).await.unwrap();
     let (ContentBody::DataMessage(dm), ts) = wire.single(&remote) else {
         panic!("{:?}", wire.sent)
     };
@@ -230,7 +234,9 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
         emoji: "👍".into(),
         remove: false,
     };
-    send::react(&mut wire, &ctx, own(), reaction).await.unwrap();
+    commands::react(&mut wire, &ctx, own(), reaction)
+        .await
+        .unwrap();
     let (ContentBody::DataMessage(dm), ts) = wire.single(UUID) else {
         panic!("{:?}", wire.sent)
     };
@@ -248,7 +254,7 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
     );
 
     wire.sent.clear();
-    send::edit(
+    commands::edit(
         &mut wire,
         &ctx,
         own(),
@@ -267,7 +273,7 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
     assert_eq!((m.body.as_str(), m.edited_at), ("fixed", Some(ts as i64)));
 
     wire.sent.clear();
-    send::delete(&mut wire, &ctx, conv, id.clone())
+    commands::delete(&mut wire, &ctx, conv, id.clone())
         .await
         .unwrap();
     let (ContentBody::DataMessage(dm), _) = wire.single(UUID) else {
@@ -297,7 +303,7 @@ async fn reactions_on_messages_outside_the_presage_store_name_the_stored_author(
     // A message from before a new link: the daemon names the author, `ME` for ours.
     for (sender_id, author) in [(BOB, BOB), (ME, OWN)] {
         wire.sent.clear();
-        send::react(&mut wire, &ctx, own(), reaction(sender_id))
+        commands::react(&mut wire, &ctx, own(), reaction(sender_id))
             .await
             .unwrap();
         let (ContentBody::DataMessage(dm), _) = wire.single(UUID) else {
@@ -313,7 +319,7 @@ async fn reactions_on_messages_outside_the_presage_store_name_the_stored_author(
     }
     assert_eq!(drain_events(&mut rx).len(), 2, "both reactions echo");
 
-    let err = send::react(&mut wire, &ctx, own(), reaction("nobody"))
+    let err = commands::react(&mut wire, &ctx, own(), reaction("nobody"))
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
@@ -337,7 +343,7 @@ async fn votes_carry_the_poll_protocol_and_echo_under_me() {
         count: 3,
     };
 
-    send::vote(&mut wire, &ctx, own(), vote(1_600, ME))
+    commands::vote(&mut wire, &ctx, own(), vote(1_600, ME))
         .await
         .unwrap();
     let (ContentBody::DataMessage(dm), ts) = wire.single(UUID) else {
@@ -380,7 +386,7 @@ async fn votes_carry_the_poll_protocol_and_echo_under_me() {
     // A poll that is not in the presage store (sent before a new link): the daemon names the author.
     for (sender_id, author) in [(BOB, BOB), (ME, OWN)] {
         wire.sent.clear();
-        send::vote(&mut wire, &ctx, own(), vote(1_700, sender_id))
+        commands::vote(&mut wire, &ctx, own(), vote(1_700, sender_id))
             .await
             .unwrap();
         let (ContentBody::DataMessage(dm), _) = wire.single(UUID) else {
@@ -392,7 +398,7 @@ async fn votes_carry_the_poll_protocol_and_echo_under_me() {
             Some(Aci::from(uuid(author)))
         );
     }
-    let err = send::vote(&mut wire, &ctx, own(), vote(1_700, "nobody"))
+    let err = commands::vote(&mut wire, &ctx, own(), vote(1_700, "nobody"))
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
@@ -605,7 +611,7 @@ async fn voice_sends_flag_only_an_m4a_recording() {
             voice: true,
             ..SendFile::new(conv.clone(), "")
         };
-        send::send_file(&mut wire, &ctx, file).await.unwrap();
+        commands::send_file(&mut wire, &ctx, file).await.unwrap();
         let (_, body, _) = wire.sent.pop().unwrap();
         let ContentBody::DataMessage(dm) = body else {
             panic!("{body:?}")

@@ -1,0 +1,21 @@
+//! The first unread message of a loaded page, for the "new" rule.
+
+use crate::model::Message;
+
+/// How many of `unread` incoming messages lie before `messages`, beyond the oldest loaded one.
+pub fn unread_before(messages: &[Message], unread: u32) -> u32 {
+    let incoming = messages.iter().filter(|m| !m.from_me).count();
+    unread.saturating_sub(incoming as u32)
+}
+
+/// The first of the last `unread` incoming messages; the oldest loaded one when fewer are
+/// loaded, since the rest of the unread ones lie before it.
+pub fn first_unread(messages: &[Message], unread: u32) -> Option<&Message> {
+    let n = (unread as usize).checked_sub(1)?;
+    messages
+        .iter()
+        .rev()
+        .filter(|m| !m.from_me)
+        .nth(n)
+        .or_else(|| messages.first())
+}

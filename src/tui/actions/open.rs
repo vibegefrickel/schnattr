@@ -50,7 +50,7 @@ pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
 
 /// Open `conv` ready to write, from any tab. The chat opens before the TUI asks the list for its
 /// row. The list hides a Signal contact without a message until it is the open chat
-/// (`app::is_empty_contact`). The finder shows such a chat. If the list has no such chat, it
+/// (`app::list::is_empty_contact`). The finder shows such a chat. If the list has no such chat, it
 /// returns false.
 pub fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
     let Some(network) = app.convs.iter().find(|c| &c.id == conv).map(|c| c.network) else {

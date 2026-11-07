@@ -17,8 +17,9 @@ use crate::model::{Account, AccountId, ConnState, ConvId, Conversation, Message,
 /// A reserved part of the wire shape of `Response::Hello`: it never changes, and nothing
 /// compares it. The build id is the only compatibility gate (see [`build_id`]).
 pub const PROTOCOL_VERSION: u32 = 10;
-/// Above any page that the daemon sends (it cuts them at `daemon::handler::MAX_PAGE_BYTES`). A
-/// bigger frame is a bug or a hostile peer. A reply too large to frame becomes `Response::Error`.
+/// Above any page that the daemon sends (it cuts them at
+/// `daemon::handler::pages::MAX_PAGE_BYTES`). A bigger frame is a bug or a hostile peer. A reply
+/// too large to frame becomes `Response::Error`.
 pub const MAX_FRAME: u32 = 64 * 1024 * 1024;
 
 /// The identity of the binary that this process started from (size and mtime of the executable).

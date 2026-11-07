@@ -1,0 +1,385 @@
+//! Adapter events become store updates and client broadcasts. The store is the single source of
+//! truth. The daemon reads unread counts, merged reactions and delivery states back from it
+//! before it pushes them to clients.
+
+mod annotations;
+mod sanitize;
+mod sweep;
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::{Result, anyhow};
+
+use super::{
+    Daemon,
+    merge::{delivery_rank, merge_message},
+};
+use crate::{
+    adapter::{AdapterEvent, Event},
+    adapters::common,
+    ipc::Push,
+    model::{ConnState, ConvId, ConvKind, Conversation, Message, Network, redact},
+    store::is_busy,
+};
+
+pub(super) use sanitize::redact_ids;
+use sanitize::sanitize_event;
+
+/// The conversation of an event. An event without a conversation gives `None`.
+fn conv_of(event: &Event) -> Option<&ConvId> {
+    match event {
+        Event::Conversation(c) => Some(&c.id),
+        Event::Message(m) => Some(&m.conv),
+        Event::Reaction { conv, .. }
+        | Event::Reactions { conv, .. }
+        | Event::PollVote { conv, .. }
+        | Event::PollClosed { conv, .. }
+        | Event::Receipt { conv, .. }
+        | Event::Read { conv, .. }
+        | Event::Muted { conv, .. } => Some(conv),
+        Event::MergeConversation { into, .. } => Some(into),
+        _ => None,
+    }
+}
+
+/// How often an event meets a busy store before the dispatcher gives it up.
+const DISPATCH_ATTEMPTS: u32 = 3;
+/// The pause between two attempts.
+const DISPATCH_PAUSE: Duration = Duration::from_millis(500);
+/// The pause after a conversation push that failed, so a broken store does not flood the log.
+const PUSH_RETRY: Duration = Duration::from_secs(2);
+
+/// The message of a content event, redacted for the log line of a lost event.
+fn content_of(event: &Event) -> Option<String> {
+    let (conv, message_id) = match event {
+        Event::Message(m) => (&m.conv, &m.id),
+        Event::Reaction {
+            conv, message_id, ..
+        }
+        | Event::Reactions {
+            conv, message_id, ..
+        }
+        | Event::PollVote {
+            conv, message_id, ..
+        } => (conv, message_id),
+        _ => return None,
+    };
+    let network_id = common::network_id(message_id).unwrap_or_default();
+    Some(format!("{} {}", conv.redacted(), redact(network_id)))
+}
+
+/// What an event is about, redacted for the log line of a lost event.
+fn what_of(event: &Event) -> String {
+    content_of(event)
+        .or_else(|| conv_of(event).map(ConvId::redacted))
+        .unwrap_or_else(|| "an event".to_owned())
+}
+
+/// Log a failed attempt to store `event`. The result tells whether another attempt can fix it.
+fn try_again(account: &str, event: &Event, e: &anyhow::Error, attempt: u32) -> bool {
+    if !is_busy(e) {
+        tracing::warn!("dispatch failed: {e:#}");
+        return false;
+    }
+    if attempt == DISPATCH_ATTEMPTS {
+        let what = what_of(event);
+        tracing::error!("[{account}] lost {what} after {DISPATCH_ATTEMPTS} attempts: {e:#}");
+        return false;
+    }
+    // A handler can commit a first step and fail on a later one. Then it must push on the
+    // next attempt too (`on_merge` keeps `merges_due`, `on_muted` reads before it writes).
+    let what = what_of(event);
+    tracing::info!("[{account}] store busy, {what} tried again: {e:#}");
+    true
+}
+
+impl Daemon {
+    /// Drop events about blocked chats, and all but newer content about deleted chats. This
+    /// function holds the guards until the store holds the event. So a block (`handler.rs`)
+    /// or a delete (`deleted.rs`) waits for an event in flight, and that event cannot write
+    /// over it.
+    pub(super) async fn dispatch(&self, mut ev: AdapterEvent) -> Result<()> {
+        // Before the delete guard parks an announcement that comes back without `apply`.
+        sanitize_event(&mut ev.event);
+        // Held like the guards below: a logout waits for the event in flight.
+        let logged_out = self.logged_out.read().await;
+        if logged_out.contains(&ev.account) {
+            return Ok(());
+        }
+        // Moving a block writes the set the guard below reads.
+        if let Event::MergeConversation { from, into } = &ev.event
+            && self.carry_block(&ev.account, from, into).await?
+        {
+            return Ok(());
+        }
+        let blocked = self.blocked.read().await;
+        if conv_of(&ev.event).is_some_and(|conv| blocked.contains(conv)) {
+            return Ok(());
+        }
+        let deleted = self.deleted.read().await;
+        if let Some(&upto) = conv_of(&ev.event).and_then(|conv| deleted.get(conv))
+            && !self.past_delete(&ev, upto).await?
+        {
+            return Ok(());
+        }
+        self.apply(ev).await
+    }
+
+    /// Dispatch an event. When an event hits a busy store, this function tries it
+    /// [`DISPATCH_ATTEMPTS`] times. So a long write beside the dispatcher does not lose it,
+    /// because the adapter never sends it again. A retry cannot fix other errors, so this
+    /// function logs them once.
+    pub(super) async fn dispatch_retrying(&self, ev: AdapterEvent) {
+        for attempt in 1..=DISPATCH_ATTEMPTS {
+            let Err(e) = self.dispatch(ev.clone()).await else {
+                return;
+            };
+            if !try_again(&ev.account, &ev.event, &e, attempt) {
+                return;
+            }
+            tokio::time::sleep(DISPATCH_PAUSE).await;
+        }
+    }
+
+    /// Store one adapter event and push what clients need to see of it.
+    pub(super) async fn apply(&self, ev: AdapterEvent) -> Result<()> {
+        let AdapterEvent { account, mut event } = ev;
+        self.file_own(&account, &mut event).await;
+        // `deleted.rs` calls this without `dispatch`. A second pass changes nothing.
+        sanitize_event(&mut event);
+        let out = match event {
+            Event::State(state) => Some(self.on_state(&account, state).await),
+            Event::Conversation(c) => Some(self.on_conversation(c).await?),
+            Event::Message(m) => Some(self.on_message(&account, m).await?),
+            Event::Reaction { .. }
+            | Event::Reactions { .. }
+            | Event::PollVote { .. }
+            | Event::PollClosed { .. } => self.on_annotation(&account, event).await?,
+            Event::Receipt {
+                message_id,
+                delivery,
+                ..
+            } => self.on_receipt(&message_id, delivery).await?,
+            Event::Read { conv, upto_ts } => {
+                self.store.mark_read_settled(&conv, upto_ts).await?;
+                self.touch(conv).await;
+                None
+            }
+            Event::Muted { conv, muted } => self.on_muted(&conv, muted).await?,
+            Event::ConversationsComplete { ids } => {
+                self.on_conversations_complete(&account, ids).await?;
+                None
+            }
+            Event::ConversationRemoved { conv } => self.on_conversation_removed(conv).await?,
+            Event::MergeConversation { from, into } => {
+                self.on_merge(&account, from, into).await?;
+                None
+            }
+            Event::LoginRequired => Some(Push::LoginRequired),
+            Event::Identity { ids } => {
+                self.on_identity(&account, ids).await?;
+                None
+            }
+            // Pairing progress is for the `schnattr login` client following the stream.
+            Event::LoginCode { code, valid_secs } => Some(Push::LoginCode { code, valid_secs }),
+            Event::Linked => Some(Push::Linked),
+            Event::LoginFailed(e) => Some(Push::LoginFailed(e)),
+            Event::Log(s) => {
+                tracing::info!("[{account}] {}", redact_ids(&s));
+                Some(Push::Log(s))
+            }
+        };
+        if let Some(push) = out {
+            self.broadcast(account, push);
+        }
+        Ok(())
+    }
+
+    /// A reconnect wakes the outbox so queued sends and owed read receipts go out at once. The
+    /// `Disconnected` of an adapter stopping after a logout keeps the account logged out.
+    async fn on_state(&self, account: &str, state: ConnState) -> Push {
+        let mut accounts = self.accounts.write().await;
+        let state = match accounts.get_mut(account) {
+            Some(a) if a.state == ConnState::LoggedOut && state == ConnState::Disconnected => {
+                ConnState::LoggedOut
+            }
+            Some(a) => {
+                a.state = state.clone();
+                state
+            }
+            None => state,
+        };
+        drop(accounts);
+        if state == ConnState::Connected {
+            self.wake_after_reconnect(account);
+        }
+        Push::State(state)
+    }
+
+    /// Store the row. Never let a placeholder or a bare phone number overwrite a real title,
+    /// because an adapter that restarted knows no push names yet. The broadcast carries the
+    /// store's unread count, not the adapter's zero.
+    pub(super) async fn on_conversation(&self, mut c: Conversation) -> Result<Push> {
+        let weak = |title: &str| common::is_placeholder(title) || common::is_phone_number(title);
+        if weak(&c.title)
+            && let Some(old) = self.store.conversation(&c.id).await?
+            && !weak(&old.title)
+        {
+            c.title = old.title;
+        }
+        self.store.upsert_conversation(&c).await?;
+        Ok(Push::Conversation(
+            self.store.conversation(&c.id).await?.unwrap_or(c),
+        ))
+    }
+
+    async fn on_message(&self, account: &str, mut m: Message) -> Result<Push> {
+        let network = self.adapters.get(account).map(|a| a.network);
+        // A receipt that came first. The merge keeps the better of it and the stored state.
+        let id = m.id.clone();
+        let early = self.early_receipt(&id);
+        if let Some(delivery) = early.clone()
+            && delivery_rank(&delivery) > delivery_rank(&m.delivery)
+        {
+            m.delivery = delivery;
+        }
+        // One transaction writes a placeholder for an unknown chat, the merged row, the
+        // chat's activity and, for our own message, the read marker. All that came before our
+        // own message is read, on each device that we wrote it on.
+        let placeholder = |m: &Message| {
+            let network = network.ok_or_else(|| anyhow!("unknown account {account}"))?;
+            Ok(placeholder_conversation(network, m))
+        };
+        let merged = self
+            .store
+            .store_message(m, placeholder, merge_message)
+            .await?;
+        if early.is_some() {
+            // By both ids: a store that re-keys the message must not leave the entry behind.
+            self.spend_early_receipt(&id);
+            self.spend_early_receipt(&merged.id);
+        }
+        // Unread count and ordering live in the store. The debounced push carries them, so the
+        // TUI never has to guess (it cannot tell imports from live messages).
+        self.touch(merged.conv.clone()).await;
+        Ok(Push::Message(merged))
+    }
+
+    /// Queue a conversation for the next debounced push of its stored row.
+    pub(super) async fn touch(&self, conv: ConvId) {
+        self.touched.lock().await.insert(conv);
+        self.touched_notify.notify_one();
+    }
+
+    /// Push touched conversation rows at most every 200 ms. An import of thousands of messages
+    /// becomes a handful of pushes instead of one per message, and the TUI re-sorts once.
+    #[expect(clippy::infinite_loop, reason = "runs for the daemon's lifetime")]
+    pub(super) async fn flush_touched(self: Arc<Self>) {
+        loop {
+            self.touched_notify.notified().await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if !self.push_touched().await {
+                tokio::time::sleep(PUSH_RETRY).await;
+            }
+        }
+    }
+
+    /// Push the touched rows. The result tells whether all of them went out. A failed one
+    /// stays touched.
+    async fn push_touched(&self) -> bool {
+        let ids: Vec<ConvId> = std::mem::take(&mut *self.touched.lock().await)
+            .into_iter()
+            .collect();
+        let mut all = true;
+        for id in ids {
+            if let Err(e) = self.push_conversation(&id).await {
+                tracing::warn!("push conversation {}: {e:#}", id.redacted());
+                self.touch(id).await;
+                all = false;
+            }
+        }
+        all
+    }
+}
+
+/// A thread that we did not see as a conversation yet (a brand-new DM, for example). Announce
+/// it with what the first message tells us. The adapter's real description replaces it later.
+fn placeholder_conversation(network: Network, m: &Message) -> Conversation {
+    let group = m.conv.remote.starts_with("g:");
+    let title = if group {
+        "(group)".to_owned()
+    } else if m.from_me {
+        m.conv.remote.clone()
+    } else {
+        m.sender.clone()
+    };
+    let kind = if group { ConvKind::Group } else { ConvKind::Dm };
+    Conversation {
+        last_activity: m.ts,
+        ..Conversation::new(m.conv.clone(), network, kind, title)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Reaction;
+
+    #[test]
+    fn placeholder_conversation_follows_the_first_message() {
+        let m = Message::own(
+            "signal:g:abcd".parse().unwrap(),
+            "signal:g:abcd:1".into(),
+            5,
+            "hi".into(),
+            None,
+            Vec::new(),
+        );
+        let c = placeholder_conversation(Network::Signal, &m);
+        assert_eq!(c.kind, ConvKind::Group);
+        assert!(common::is_placeholder(&c.title));
+        let mut dm = Message::own(
+            "signal:+49".parse().unwrap(),
+            "signal:+49:1".into(),
+            5,
+            "hi".into(),
+            None,
+            Vec::new(),
+        );
+        dm.from_me = false;
+        dm.sender = "Alice".into();
+        let c = placeholder_conversation(Network::Signal, &dm);
+        assert_eq!(c.kind, ConvKind::Dm);
+        assert_eq!(c.title, "Alice");
+        assert_eq!(c.last_activity, 5);
+    }
+
+    #[test]
+    fn only_messages_and_reactions_are_content_that_a_busy_store_retries() {
+        let conv: ConvId = "signal:+49".parse().unwrap();
+        let reaction = Reaction::new("👍", crate::model::Author::of(false, "Alice", "+49"), 20);
+        let message = content_of(&Event::Message(crate::model::fixtures::message(
+            "signal:+49:1",
+            "signal:+49",
+            10,
+            false,
+            "hi",
+        )));
+        assert!(message.is_some());
+        let one = Event::Reaction {
+            conv: conv.clone(),
+            message_id: "signal:+49:1".into(),
+            reaction: reaction.clone(),
+            removed: false,
+        };
+        let all = Event::Reactions {
+            conv,
+            message_id: "signal:+49:1".into(),
+            reactions: vec![reaction],
+            keep_own: false,
+        };
+        assert_eq!(content_of(&one), message);
+        assert_eq!(content_of(&all), message);
+        assert_eq!(content_of(&Event::State(ConnState::Connected)), None);
+    }
+}

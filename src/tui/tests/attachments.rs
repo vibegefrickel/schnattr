@@ -354,7 +354,7 @@ fn pictures_message(
 
 #[test]
 fn pictures_measure_as_a_grid_of_three_per_row() {
-    use crate::tui::ui::timeline::{Picture, measure_grid};
+    use crate::tui::ui::timeline::{Picture, layout::measure_grid};
     let (dir, mut app) = fixture();
     let sizes = [(300, 200), (200, 400), (100, 100), (100, 60)];
     let at = |att, x, y, cols, rows| Picture {

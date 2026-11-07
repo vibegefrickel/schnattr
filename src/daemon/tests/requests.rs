@@ -773,3 +773,101 @@ async fn a_download_for_an_attachment_that_vanished_meanwhile_still_returns_the_
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn every_request_reaches_the_group_that_answers_it() {
+    let h = harness().await;
+    let conv: ConvId = "nobody:+49".parse().unwrap();
+    let message_id = || "nobody:+49:1".to_owned();
+    let account = || "nobody".to_owned();
+    let requests = [
+        Request::Hello,
+        Request::Accounts,
+        Request::Conversations,
+        Request::History {
+            conv: conv.clone(),
+            before_ts: None,
+            after_ts: None,
+            limit: 10,
+        },
+        Request::SendText {
+            conv: conv.clone(),
+            body: "hi".into(),
+            reply_to: None,
+        },
+        Request::SendFile {
+            conv: conv.clone(),
+            path: "/nonexistent".into(),
+            caption: None,
+            reply_to: None,
+            voice: false,
+        },
+        Request::Download {
+            message_id: message_id(),
+            attachment_id: "nobody:+49:1:0".into(),
+        },
+        Request::MarkRead {
+            conv: conv.clone(),
+            upto_ts: 1,
+        },
+        Request::SetMuted {
+            conv: conv.clone(),
+            muted: true,
+        },
+        Request::SetPinned {
+            conv: conv.clone(),
+            pinned: true,
+        },
+        Request::SetDraft {
+            conv: conv.clone(),
+            body: String::new(),
+            reply_to: None,
+        },
+        Request::React {
+            message_id: message_id(),
+            emoji: "👍".into(),
+            remove: false,
+        },
+        Request::Vote {
+            message_id: message_id(),
+            options: vec![1],
+        },
+        Request::Edit {
+            message_id: message_id(),
+            body: "hi".into(),
+        },
+        Request::Delete {
+            message_id: message_id(),
+        },
+        Request::Block { conv: conv.clone() },
+        Request::Unblock { conv: conv.clone() },
+        Request::BlockedConversations,
+        Request::DeleteConversation { conv: conv.clone() },
+        Request::Search {
+            query: "hi".into(),
+            limit: 10,
+            scope: SearchScope::All,
+        },
+        Request::Retry {
+            message_id: message_id(),
+        },
+        Request::MarkAllRead { account: None },
+        Request::Subscribe,
+        Request::Shutdown,
+        Request::PauseAccount { account: account() },
+        Request::ResumeAccount { account: account() },
+        Request::Login { account: account() },
+        Request::AccountCounts { account: account() },
+        Request::Logout { account: account() },
+        Request::OpenChat { conv },
+    ];
+    for request in requests {
+        let what = format!("{request:?}");
+        let response = tokio::time::timeout(Duration::from_secs(5), h.daemon.handle(request))
+            .await
+            .unwrap_or_else(|_| panic!("{what} got no answer"));
+        if let Response::Error(text) = response {
+            assert!(!text.starts_with("not a"), "{what} went to the wrong group");
+        }
+    }
+}

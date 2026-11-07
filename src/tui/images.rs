@@ -105,10 +105,9 @@ fn file_stamp(path: &Path) -> File {
 pub struct ImageCache {
     picker: Picker,
     entries: LruCache<String, Slot>,
-    /// The pixel size of each message picture that was decoded once. The layout reads it, so
-    /// sizing a picture never holds or decodes its bitmap: only drawing does. Without it, a
-    /// chat with more pictures than `MAX_ENTRIES` evicted and decoded them again in each
-    /// frame, without end.
+    /// The pixel size of each message picture after its first decode. The layout reads it, so
+    /// only drawing holds or decodes a bitmap. A chat with more pictures than `MAX_ENTRIES` then
+    /// decodes each picture once, not in each frame.
     sizes: HashMap<String, (u32, u32)>,
     /// Decodes that wait for a free worker, the newest request last: it runs first.
     queue: Vec<Job>,
@@ -304,8 +303,8 @@ impl ImageCache {
     }
 
     /// Drop the least recently used pictures beyond `MAX_ENTRIES` that are not on screen. The
-    /// newest entry stays: it was just asked for, and its frame is not marked yet. Without it,
-    /// a full screen evicted each new slot at once, and that picture never decoded.
+    /// newest entry stays, because the draw asks for it now and its frame has no mark yet. So a
+    /// full screen keeps each new slot until its decode lands.
     fn trim(&mut self) {
         let excess = self.entries.len().saturating_sub(MAX_ENTRIES.get());
         if excess == 0 {
@@ -360,9 +359,8 @@ impl ImageCache {
     /// Keep the result of decode `decode` of `key`, as `ready` describes. A message picture
     /// is a file that never changes, so any decode of it is good. A slot that was evicted and
     /// asked for again under a newer number takes it. The cache then drops the newer decode
-    /// unstarted. Without this, a slot evicted while its decode ran asked again in each frame,
-    /// and no result ever landed. An avatar file changes in place, so an avatar takes only its
-    /// own decode.
+    /// unstarted. So a slot that the cache evicts during its decode still gets a result. An
+    /// avatar file changes in place, so an avatar takes only its own decode.
     fn settle(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
         if self.forgotten.get(&key).is_some_and(|&last| decode <= last) {
             return;
