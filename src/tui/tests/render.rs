@@ -855,6 +855,33 @@ async fn the_header_shows_picture_members_and_read_only() {
     for w in [24, 48, 50, 60] {
         assert!(picture(&mut app, w), "{w} columns");
     }
+    // A chat area of 3 to 5 rows has no room for four header rows, the rule and one row of
+    // the timeline: the header is one row, and no picture cell sits on or under the rule.
+    for height in 5..=8 {
+        let mut terminal = Terminal::new(TestBackend::new(60, height)).unwrap();
+        terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        let rule = (0..height)
+            .find(|&y| buf[(30, y)].symbol() == "─")
+            .unwrap_or_else(|| panic!("a rule in {height} rows:\n{buf:?}"));
+        let pictured: Vec<u16> = (0..height)
+            .filter(|&y| (0..60).any(|x| matches!(buf[(x, y)].bg, ratatui::style::Color::Rgb(..))))
+            .collect();
+        let chat_rows = height - 2;
+        if chat_rows < 6 {
+            assert_eq!(rule, 1, "the one-row header at {chat_rows} rows:\n{buf:?}");
+            assert!(
+                pictured.is_empty(),
+                "no picture at {chat_rows} rows:\n{buf:?}"
+            );
+        } else {
+            assert_eq!(rule, 4, "four header rows at {chat_rows} rows:\n{buf:?}");
+            assert!(
+                !pictured.is_empty() && pictured.iter().all(|&y| y < rule),
+                "the picture above the rule at {chat_rows} rows:\n{buf:?}"
+            );
+        }
+    }
     app.show_list = true;
     app.convs[1].participants = Vec::new();
     app.convs[1].participants_count = None;
@@ -893,6 +920,37 @@ fn the_members_of_a_group_fill_two_header_rows_at_every_width() {
         );
         assert!(lines[4].contains("│───"), "the rule under four rows:\n{s}");
     }
+}
+
+#[test]
+fn a_tab_or_a_newline_in_a_title_moves_nothing_in_the_list_and_the_header() {
+    let (_dir, mut app) = fixture();
+    app.convs[0].unread = 3;
+    app.convs[0].pinned = true;
+    let rows = |app: &mut App, title: &str| {
+        app.convs[0].title = title.to_owned();
+        let s = render(app, 120, 30);
+        let lines: Vec<String> = s.lines().map(str::to_owned).collect();
+        let list = lines
+            .iter()
+            .position(|l| l.contains("Alice Example Two"))
+            .unwrap_or_else(|| panic!("the title in the list:\n{s}"));
+        // The name row and the second row of the list, the first two rows of the header.
+        (lines[list..list + 2].to_vec(), lines[0..2].to_vec(), s)
+    };
+    let (plain_list, plain_header, _) = rows(&mut app, "Alice Example Two");
+    let (list, header, s) = rows(&mut app, "Alice\tExample\nTwo");
+    assert_eq!(
+        list, plain_list,
+        "the pill and the markers stay in place:\n{s}"
+    );
+    assert_eq!(header, plain_header, "the header stays in place:\n{s}");
+    app.show_list = false;
+    let one_row = render(&mut app, 23, 20);
+    assert!(
+        one_row.starts_with(" Alice Example Two"),
+        "the one-row header: {one_row}"
+    );
 }
 
 #[test]

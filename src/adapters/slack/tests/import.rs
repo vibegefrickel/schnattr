@@ -612,6 +612,26 @@ async fn the_start_up_import_asks_an_unreadable_chat_once_and_a_page_clears_the_
 }
 
 #[tokio::test]
+async fn a_chat_that_was_unreadable_before_logs_its_channel_not_found_at_debug() {
+    let routes = Routes::start().await;
+    let listing = r#"{"ok":true,"channels":[{"id":"C1","name":"dev","is_channel":true}],
+        "response_metadata":{"next_cursor":""}}"#;
+    let (state, _rx, _dir) = state(&routes, own_file());
+    let (_guard, logs) = capture_logs();
+    for start in ["first", "second"] {
+        routes.ok("users.conversations", listing);
+        failed(&routes, "conversations.history", "channel_not_found");
+        state.import().await.unwrap();
+        let lines = logs.take("history of C1");
+        let level = if start == "first" { "WARN" } else { "DEBUG" };
+        assert!(
+            lines.len() == 1 && lines[0].contains(level),
+            "the {start} start logs at {level}: {lines:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_failed_import_is_tried_again_before_the_backfill() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = state(&routes, own_file());

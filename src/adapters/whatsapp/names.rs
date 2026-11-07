@@ -34,7 +34,8 @@ fn phone_of(chat_key: &str) -> Option<String> {
 }
 
 impl State {
-    /// Contact name > macOS Contacts > push name > number.
+    /// Contact name > macOS Contacts > push name > number. A LID without any of them is a short
+    /// id, as on Signal: its digits are no phone number and must not look like one.
     pub(super) fn name_for(&self, chat_key: &str, push_name: Option<&str>) -> String {
         if let Some(n) = self.names.get(chat_key) {
             return n;
@@ -44,6 +45,9 @@ impl State {
         }
         if let Some(p) = push_name.map(str::trim).filter(|p| !p.is_empty()) {
             return p.to_owned();
+        }
+        if let Some(lid) = chat_key.strip_suffix("@lid") {
+            return common::short_id(lid);
         }
         phone_of(chat_key)
             .unwrap_or_else(|| chat_key.split('@').next().unwrap_or(chat_key).to_owned())

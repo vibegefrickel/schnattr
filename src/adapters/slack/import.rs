@@ -329,12 +329,11 @@ impl State {
         let (conv, last_read) = self.describe(ch).await;
         self.ctx.emit(Event::Conversation(conv)).await;
         // There before the page, so a failed one leaves the newest page to the backfill.
-        let newest = lock(&self.file)
-            .conversations
-            .entry(ch.id.clone())
-            .or_default()
-            .newest
-            .clone();
+        let (newest, was_unreadable) = {
+            let mut file = lock(&self.file);
+            let progress = file.conversations.entry(ch.id.clone()).or_default();
+            (progress.newest.clone(), progress.unreadable)
+        };
         let link = lock(&self.coverage).link();
         let page = match self
             .history(&ch.id, &newest, "", FIRST_PAGE, Priority::User)
@@ -342,8 +341,13 @@ impl State {
         {
             Ok(page) => page,
             Err(e) => {
-                tracing::warn!("{}: history of {}: {e:#}", self.ctx.account, ch.id);
-                self.mark_unreadable(&ch.id, &e);
+                // A chat that a start before marked unreadable (the Slackbot DM) answers the
+                // same on each start: that is no news.
+                if self.mark_unreadable(&ch.id, &e) && was_unreadable {
+                    tracing::debug!("{}: history of {}: {e:#}", self.ctx.account, ch.id);
+                } else {
+                    tracing::warn!("{}: history of {}: {e:#}", self.ctx.account, ch.id);
+                }
                 lock(&self.coverage).covered(&ch.id, None);
                 return 0;
             }

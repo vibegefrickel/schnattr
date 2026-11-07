@@ -40,15 +40,27 @@ const TITLE_CELLS: usize = 40;
 /// The bar, left to right: the mode block, the tabs, the middle (the status text, then the
 /// hint) centered in the free room, the right edge and the icons of the run at the end. The
 /// right edge gives up its groups from the left when the middle does not fit whole, and keeps
-/// the time whole as long as the bar has room. Returns where the tabs landed, for the mouse.
+/// the time whole as long as the bar has room: the tabs give way to the icons and the time.
+/// Returns where the tabs landed, for the mouse.
 pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
     let mode = app.mode();
     let block = mode_block(app, mode, area.width);
-    let tabs_from = area
-        .x
-        .saturating_add(u16::try_from(block.width()).unwrap_or(u16::MAX));
-    let (tabs, hits) = tabs(app, Rect::new(tabs_from, area.y, area.width, 1));
     let icons = icons(app);
+    let cells = |spans: &[Span<'_>]| {
+        u16::try_from(spans.iter().map(Span::width).sum::<usize>()).unwrap_or(u16::MAX)
+    };
+    let block_cells = cells(std::slice::from_ref(&block));
+    let groups = right_groups(app);
+    let time = groups.last().map_or(0, |g| padded(g).width());
+    // The tabs get what the mode block, the icons of the run and the time leave, so the icons
+    // and the time stay whole; `H` and `L` reach the tabs that are left out.
+    let tabs_room = area
+        .width
+        .saturating_sub(block_cells)
+        .saturating_sub(cells(&icons))
+        .saturating_sub(u16::try_from(time).unwrap_or(u16::MAX));
+    let tabs_from = area.x.saturating_add(block_cells);
+    let (tabs, hits) = tabs(app, Rect::new(tabs_from, area.y, tabs_room, 1));
     let mut spans = vec![block];
     spans.extend(tabs);
     let used: usize = spans.iter().chain(&icons).map(Span::width).sum();
@@ -57,8 +69,6 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
     let hint = hint(app, mode);
     let middle_full =
         status.as_deref().map_or(0, |s| padded(s).width()) + padded(&hint.join(SEPARATOR)).width();
-    let groups = right_groups(app);
-    let time = groups.last().map_or(0, |g| padded(g).width());
     let right = fit_right(
         groups,
         width.saturating_sub(middle_full).max(time).min(width),

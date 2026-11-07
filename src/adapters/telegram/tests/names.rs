@@ -364,15 +364,61 @@ async fn small_groups_wait_for_the_paced_member_pass() {
     assert!(conv.participants.is_empty(), "the import does not wait");
     assert_eq!(conv.participants_count, Some(3), "the dialog count stays");
     assert_eq!(st.members_queue.lock().unwrap().len(), 1, "queued");
+    let band = chat_peer(&client, raw_chat(8, "Band", 4));
+    let band_ref = PeerRef {
+        id: PeerId::chat(8).unwrap(),
+        auth: PeerAuth::from_hash(0),
+    };
+    st.members_for(&client, &band, &band_ref, &mut st.conversation(&band, None))
+        .await;
+    assert_eq!(st.members_queue.lock().unwrap().len(), 2, "both queued");
 
     let started = tokio::time::Instant::now();
     st.fetch_queued_members(&client).await;
-    assert!(started.elapsed() >= MEMBERS_PACE, "paced");
+    assert!(
+        started.elapsed() >= MEMBERS_PACE * 2,
+        "paced, and a failed group does not end the pass"
+    );
     assert!(st.members_queue.lock().unwrap().is_empty());
     assert!(
         drain_events(&mut rx).is_empty(),
         "a failed fetch announces nothing, so the stored names stay"
     );
+}
+
+#[test]
+fn the_member_pass_waits_out_a_long_flood_wait_and_skips_other_errors() {
+    assert_eq!(
+        members_wait(&flood(300)),
+        Some(Duration::from_secs(301)),
+        "over the 60 s that grammers sleeps itself"
+    );
+    assert_eq!(members_wait(&rpc("CHAT_ID_INVALID")), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_member_request_is_asked_again_after_the_flood_wait() {
+    let mut answers = vec![Ok(7), Err(flood(300))];
+    let started = tokio::time::Instant::now();
+    let answer = through_floods(-7, || {
+        let next = answers.pop();
+        async move { next }
+    })
+    .await;
+    assert_eq!(answer, Some(7), "the answer after the wait");
+    assert!(started.elapsed() >= Duration::from_secs(301), "waited out");
+    assert!(answers.is_empty(), "asked twice");
+
+    let mut answers = vec![Ok(7), Err(rpc("CHAT_ID_INVALID"))];
+    let started = tokio::time::Instant::now();
+    let answer = through_floods(-7, || {
+        let next = answers.pop();
+        async move { next }
+    })
+    .await;
+    assert_eq!(answer, None, "another error skips the group");
+    assert_eq!(started.elapsed(), Duration::ZERO);
+    assert_eq!(answers.len(), 1, "asked once");
 }
 
 #[tokio::test]

@@ -68,7 +68,7 @@ async fn group_metadata_gives_title_and_member_names_without_us() {
             member(Jid::lid("111222"), Some(Jid::pn("4917000001")), None),
             member(Jid::lid("333444"), None, None),
             member(Jid::lid("555666"), None, Some("Eve Push")),
-            member(Jid::lid("777888"), None, None),
+            member(Jid::lid("100000000777888"), None, None),
             member(Jid::pn("4917000009"), None, None),
             member(Jid::lid("999000"), None, None),
         ],
@@ -89,13 +89,14 @@ async fn group_metadata_gives_title_and_member_names_without_us() {
                 "Carl Contact",
                 "Dora Contact",
                 "Eve Push",
-                "777888"
+                "10000000…"
             ]
             .map(String::from)
             .to_vec(),
             count: Some(7),
         },
-        "a number from the metadata or a known LID pair names the member, never a raw JID"
+        "a number from the metadata or a known LID pair names the member, never a raw JID, and \
+         a LID without a name is a short id, not digits that look like a phone number"
     );
     meta.subject = "  ".into();
     assert_eq!(st.describe_group(&meta, &numbers, &own).0, "(group)");

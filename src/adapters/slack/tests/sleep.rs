@@ -71,49 +71,6 @@ async fn connection_error() -> anyhow::Error {
     e
 }
 
-/// The log lines at `debug` and above, for the thread of the test, while the guard lives.
-fn capture_logs() -> (tracing::subscriber::DefaultGuard, LogSink) {
-    let sink = LogSink::default();
-    let writer = sink.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_max_level(tracing::Level::DEBUG)
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    (tracing::subscriber::set_default(subscriber), sink)
-}
-
-#[derive(Clone, Default)]
-struct LogSink(Arc<StdMutex<Vec<u8>>>);
-
-impl LogSink {
-    /// The lines with `needle` since the last call; the sink is empty after it.
-    fn take(&self, needle: &str) -> Vec<String> {
-        let bytes = std::mem::take(&mut *self.0.lock().unwrap());
-        String::from_utf8(bytes)
-            .unwrap()
-            .lines()
-            .filter(|line| line.contains(needle))
-            .map(str::to_owned)
-            .collect()
-    }
-}
-
-impl std::io::Write for LogSink {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn a_connect_failure_after_a_sleep_is_told_apart() {
     let reset = connection_error().await;

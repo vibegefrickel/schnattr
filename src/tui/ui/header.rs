@@ -16,7 +16,7 @@ use super::{
     dim, sidebar, timeline,
 };
 use crate::{
-    model::{ConvKind, Conversation, Message, Network},
+    model::{ConvKind, Conversation, Message},
     tui::{
         App,
         format::{display_width, one_line, truncate_width},
@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Chat header rows: four, with the picture or its stand-in at the left; one when the chat
-/// area is too narrow for both.
+/// area is too narrow or too short for both.
 const HEADER_ROWS: u16 = 4;
 /// The widest a header picture gets.
 const AVATAR_MAX_COLS: u16 = 12;
@@ -62,7 +62,11 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
         .open
         .as_ref()
         .and_then(|id| app.convs.iter().find(|c| &c.id == id));
-    let room = conv.is_some() && area.width >= AVATAR_MAX_COLS + 2 + TITLE_MIN_COLS;
+    // The picture needs all four rows above the rule and one row of the timeline: Kitty cannot
+    // clip, so in a shorter header it would draw over the rule and the timeline.
+    let room = conv.is_some()
+        && area.width >= AVATAR_MAX_COLS + 2 + TITLE_MIN_COLS
+        && area.height >= HEADER_ROWS + 2;
     let avatar = conv
         .as_ref()
         .filter(|_| room)
@@ -155,16 +159,14 @@ fn draw_stand_in(
 
 /// The name, then the second row of the list with the details before its markers, then the
 /// members of a group over two rows beside a picture; all of it on one line without one.
-fn header_lines(app: &App, c: &Conversation, one_line: bool, width: usize) -> Vec<Line<'static>> {
+fn header_lines(app: &App, c: &Conversation, single_row: bool, width: usize) -> Vec<Line<'static>> {
     // One column of padding at the left.
     let width = width.saturating_sub(1);
-    let name = Span::styled(
-        c.title.clone(),
-        Style::default().add_modifier(Modifier::BOLD),
-    );
+    let title = one_line(&c.title);
+    let room = width.saturating_sub(display_width(&title) + 1);
+    let name = Span::styled(title, Style::default().add_modifier(Modifier::BOLD));
     let second = SecondRow::of(app.cfg.icons, c, (app.now)(), dim(), false);
-    if one_line {
-        let room = width.saturating_sub(display_width(&c.title) + 1);
+    if single_row {
         let right = right_side(details(c), second.icons, room);
         let mut left = vec![name, Span::raw("  ")];
         left.extend(second.left);
@@ -237,8 +239,8 @@ fn details(c: &Conversation) -> Vec<Span<'static>> {
 const MEMBER_ROWS: usize = 2;
 
 /// The members of a group, `38 participants: Detlef, Hans, …`, over two rows of `width`: who
-/// wrote last comes first, so the names that matter in the open chat fit. Telegram lists no
-/// names, so its row is the count alone. A direct chat has no row.
+/// wrote last comes first, so the names that matter in the open chat fit. A group without a
+/// stored name (a Telegram channel or supergroup) has the count alone. A direct chat has no row.
 fn members(c: &Conversation, messages: &[Message], width: usize) -> Vec<String> {
     if c.kind != ConvKind::Group {
         return Vec::new();
@@ -253,7 +255,7 @@ fn members(c: &Conversation, messages: &[Message], width: usize) -> Vec<String> 
     let mut names: Vec<(&str, Option<i64>)> = c
         .participants
         .iter()
-        .filter_map(|participant| senders.name(c.network, participant))
+        .filter_map(|participant| senders.name(participant))
         .collect();
     if names.is_empty() {
         return vec![truncate_width(&format!("{count} participants"), width)];
@@ -381,16 +383,38 @@ impl<'a> Senders<'a> {
         senders
     }
 
-    /// The name of one member and when it last wrote. Signal and `WhatsApp` store member ids
-    /// (ACIs, JIDs): an id gets the name of its loaded messages, and an id without one stays
-    /// out, so the row never shows a raw id. iMessage stores the names themselves.
-    fn name(&self, network: Network, participant: &'a str) -> Option<(&'a str, Option<i64>)> {
+    /// The name of one member and when it last wrote. The adapters store names, but a row from
+    /// before the names holds ids (Signal ACIs, `WhatsApp` JIDs): an id gets the name of its
+    /// loaded messages, and an id without one stays out, so the row never shows a raw id.
+    fn name(&self, participant: &'a str) -> Option<(&'a str, Option<i64>)> {
         if let Some(&(name, ts)) = self.by_id.get(participant) {
             return Some((name, Some(ts)));
         }
-        (network == Network::Imessage)
-            .then(|| (participant, self.by_name.get(participant).copied()))
+        (!is_network_id(participant)).then(|| (participant, self.by_name.get(participant).copied()))
     }
+}
+
+/// The servers of the `WhatsApp` JIDs that a stored member row from before the names holds.
+const JID_SERVERS: [&str; 3] = ["s.whatsapp.net", "lid", "c.us"];
+
+/// Whether a stored member is a network id and not a name: a `WhatsApp` JID (`<digits>@lid`), a
+/// Signal ACI or PNI (a UUID, `PNI:` before it). A name with an `@` (a Telegram `@username`, an
+/// e-mail handle on iMessage, `Max @ Home`) is no id.
+fn is_network_id(participant: &str) -> bool {
+    let jid = participant.split_once('@').is_some_and(|(user, server)| {
+        !user.is_empty() && !user.contains(' ') && JID_SERVERS.contains(&server)
+    });
+    jid || participant.rsplit(':').next().is_some_and(is_uuid)
+}
+
+/// Whether `text` has the shape of a UUID: hex digits in groups of 8, 4, 4, 4 and 12.
+fn is_uuid(text: &str) -> bool {
+    let groups: Vec<&str> = text.split('-').collect();
+    groups.len() == 5
+        && groups
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(group, len)| group.len() == len && group.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 fn separator() -> Span<'static> {
@@ -446,16 +470,22 @@ mod tests {
         );
     }
 
+    /// Signal ACIs, as a stored row from before the names holds them.
+    const ACI_1: &str = "00000000-0000-4000-8000-000000000001";
+    const ACI_2: &str = "00000000-0000-4000-8000-000000000002";
+
     #[test]
     fn member_ids_take_the_names_of_their_messages_and_never_show_raw() {
         let mut signal = group();
         signal.network = Network::Signal;
-        signal.participants = ["aci-1", "aci-2", "aci-3"].map(String::from).to_vec();
+        signal.participants = [ACI_1, ACI_2, "PNI:00000000-0000-4000-8000-00000000000a"]
+            .map(String::from)
+            .to_vec();
         signal.participants_count = None;
         let mut hans = from("Hans", 10);
-        hans.sender_id = "aci-2".to_owned();
+        hans.sender_id = ACI_2.to_owned();
         let mut renamed = from("Hans Example", 20);
-        renamed.sender_id = "aci-2".to_owned();
+        renamed.sender_id = ACI_2.to_owned();
         assert_eq!(
             members(&signal, &[hans, renamed], 80),
             ["3 participants: Hans Example"],
@@ -465,6 +495,52 @@ mod tests {
             members(&signal, &[], 80),
             ["3 participants"],
             "no loaded message names an id"
+        );
+    }
+
+    #[test]
+    fn stored_names_show_on_each_network_with_the_newest_writer_first() {
+        for network in [Network::Signal, Network::Whatsapp, Network::Telegram] {
+            let mut c = group();
+            c.network = network;
+            let messages = [from("Ulla", 10), from("Hans", 30), from("Ulla", 20)];
+            assert_eq!(
+                members(&c, &messages, 26),
+                ["38 participants: Hans,", "Ulla, Detlef, Petra, …"],
+                "{network:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stored_whatsapp_id_never_shows_and_a_name_with_an_at_sign_does() {
+        let mut c = group();
+        c.network = Network::Whatsapp;
+        c.participants = [
+            "4915100000001@s.whatsapp.net",
+            "100000000000001@lid",
+            "Petra",
+        ]
+        .map(String::from)
+        .to_vec();
+        c.participants_count = None;
+        assert_eq!(members(&c, &[], 80), ["3 participants: Petra"]);
+        let mut telegram = group();
+        telegram.network = Network::Telegram;
+        telegram.participants = ["@alice", "Max @ Home"].map(String::from).to_vec();
+        telegram.participants_count = None;
+        assert_eq!(
+            members(&telegram, &[], 80),
+            ["2 participants: @alice, Max @ Home"],
+            "a username and a name with an @ are names"
+        );
+        let mut imessage = group();
+        imessage.participants = vec!["petra@example.org".to_owned()];
+        imessage.participants_count = None;
+        assert_eq!(
+            members(&imessage, &[], 80),
+            ["1 participants: petra@example.org"],
+            "an iMessage handle is a name"
         );
     }
 

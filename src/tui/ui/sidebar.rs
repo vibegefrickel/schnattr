@@ -22,7 +22,7 @@ use crate::{
     tui::{
         App, Focus,
         app::Hits,
-        format::{display_width, truncate_width},
+        format::{display_width, one_line, truncate_width},
         images::{list_avatar_key, list_stand_in_key},
     },
 };
@@ -139,7 +139,7 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
         title_style = title_style.add_modifier(Modifier::BOLD);
         pill.push(Span::styled(format!(" {} ", c.unread), pill_style()));
     }
-    let name = vec![Span::styled(c.title.clone(), title_style)];
+    let name = vec![Span::styled(one_line(&c.title), title_style)];
     let on_selection = at == app.sidebar_sel && focused;
     let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary, on_selection);
     Entry {
@@ -254,7 +254,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             let fixed = display_width(&badge) + display_width(kind) + unread.len();
             let markers = truncate_width(&markers(icons, c), width.saturating_sub(fixed));
             let avail = width.saturating_sub(fixed + display_width(&markers) + 1);
-            let title = truncate_width(&c.title, avail);
+            let title = truncate_width(&one_line(&c.title), avail);
             // Unread rows: bold title and the count as a pill on the right edge, so they stand out.
             // A chat that the network no longer lists is dimmed: only the user keeps it.
             let secondary = secondary(at == app.sidebar_sel, focused);

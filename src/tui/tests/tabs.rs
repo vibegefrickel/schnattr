@@ -123,6 +123,43 @@ fn clicks_on_a_network_tab_map_through_the_two_rows_of_each_chat() {
     assert_eq!(app.sidebar_sel, app.hits.list_offset);
 }
 
+#[test]
+fn a_click_on_the_spare_row_under_the_last_chat_opens_nothing() {
+    let (_dir, mut app) = fixture();
+    for n in 0..40 {
+        app.convs.push(with_activity(Conversation::new(
+            format!("signal:extra{n}").parse().unwrap(),
+            Network::Signal,
+            ConvKind::Dm,
+            format!("Extra {n}"),
+        )));
+    }
+    app.focus = Focus::Sidebar;
+    app.sidebar_sel = 0;
+    // Find the height that gives the list an odd number of rows, and so one spare row.
+    let height = (30..32)
+        .find(|&height| {
+            render(&mut app, 100, height);
+            app.hits.list.height % 2 == 1
+        })
+        .unwrap();
+    let s = render(&mut app, 100, height);
+    let list = app.hits.list;
+    let spare = list.bottom() - 1;
+    let below = s.lines().nth(usize::from(spare)).unwrap_or_default();
+    assert!(!below.contains("Extra"), "the spare row is empty:\n{s}");
+    let open = app.open.clone();
+    mouse(&mut app, LEFT, (list.x + 3, spare));
+    assert_eq!(app.sidebar_sel, 0, "no chat under the spare row");
+    assert_eq!(app.open, open);
+    mouse(&mut app, LEFT, (list.x + 3, spare - 1));
+    assert_eq!(
+        app.sidebar_sel,
+        usize::from(list.height / 2) - 1,
+        "the last chat shown"
+    );
+}
+
 #[tokio::test]
 async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
@@ -486,10 +523,35 @@ fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
         "the tabs after the mode, the icons at the right edge:\n{s}"
     );
     assert!(lines[0].contains("Alice Example"), "the list on top:\n{s}");
-    // At 40 columns the last tab has no room and is left out; `H` and `L` still reach it.
-    let s = render(&mut app, 40, 30);
-    assert_eq!(app.hits.tabs.len(), 4, "{s}");
-    assert!(!s.contains("telegram"), "{s}");
+    // Narrower, the tabs that have no room beside the mode, the time and the icons are left
+    // out; `H` and `L` still reach them. The time and the icons stay whole.
+    let right = " Thu 16 Nov 22:13  notify  daemon ";
+    for (width, shown) in [(60, 2), (40, 0)] {
+        let s = render(&mut app, width, 30);
+        let bar = s.lines().nth(28).unwrap_or_default();
+        assert_eq!(app.hits.tabs.len(), shown, "{width} columns:\n{s}");
+        assert!(!bar.contains("imessage"), "{width} columns:\n{s}");
+        assert!(
+            bar.ends_with(right),
+            "the time and the icons whole at the right edge at {width} columns:\n{s}"
+        );
+        let right = u16::try_from(right.len()).unwrap_or(u16::MAX);
+        assert!(
+            app.hits
+                .tabs
+                .iter()
+                .all(|(r, _)| r.right() <= width - right),
+            "the tab hits stay inside the bar, before the time, at {width} columns:\n{s}"
+        );
+    }
+    app.focus = Focus::Sidebar;
+    app.tab = None;
+    press(&mut app, "LLLL");
+    assert_eq!(
+        app.tab,
+        Some(Network::Telegram),
+        "L reaches a tab that is left out"
+    );
 }
 
 #[tokio::test]

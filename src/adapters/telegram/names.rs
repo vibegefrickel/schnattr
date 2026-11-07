@@ -3,13 +3,13 @@
 use std::{path::PathBuf, time::Duration};
 
 use grammers_client::{
-    Client,
+    Client, InvocationError,
     peer::{Peer, User},
     tl,
 };
 use grammers_session::types::PeerRef;
 
-use super::State;
+use super::{State, import::flood_wait};
 use crate::{
     adapter::Event,
     adapters::common::{self, lock},
@@ -204,11 +204,7 @@ impl State {
         let queued = std::mem::take(&mut *lock(&self.members_queue));
         for due in queued {
             tokio::time::sleep(MEMBERS_PACE).await;
-            if self
-                .fetch_members(client, &due.peer, &due.peer_ref)
-                .await
-                .is_none()
-            {
+            if self.fetch_paced(client, &due).await.is_none() {
                 tracing::debug!(
                     "telegram: no member list for {}",
                     self.chat_of(due.peer.id())
@@ -229,20 +225,26 @@ impl State {
         p: &Peer,
         peer_ref: &PeerRef,
     ) -> Option<Members> {
-        let full = if is_channel_like(p) {
-            client
-                .invoke(&tl::functions::channels::GetFullChannel {
-                    channel: tl::enums::InputChannel::from(peer_ref),
-                })
-                .await
-        } else {
-            client
-                .invoke(&tl::functions::messages::GetFullChat {
-                    chat_id: small_group_id(p)?,
-                })
-                .await
-        };
-        let members = self.full_members(client, full.ok()?)?;
+        let full = full_chat(client, p, peer_ref).await?.ok()?;
+        self.keep_members(client, p, full)
+    }
+
+    /// The members of a group of the paced pass. A `FLOOD_WAIT` over the limit of grammers is
+    /// waited out, as the backfill does, so one wait does not fail the rest of the pass.
+    async fn fetch_paced(&self, client: &Client, due: &Due) -> Option<Members> {
+        let chat = self.chat_of(due.peer.id());
+        let full = through_floods(chat, || full_chat(client, &due.peer, &due.peer_ref)).await?;
+        self.keep_members(client, &due.peer, full)
+    }
+
+    /// The members of a full chat, remembered for the run.
+    fn keep_members(
+        &self,
+        client: &Client,
+        p: &Peer,
+        full: tl::enums::messages::ChatFull,
+    ) -> Option<Members> {
+        let members = self.full_members(client, full)?;
         lock(&self.members).insert(self.chat_of(p.id()), members.clone());
         Some(members)
     }
@@ -287,6 +289,59 @@ impl State {
             .collect();
         let count = u32::try_from(list.participants.len()).ok();
         Some(Members { names, count })
+    }
+}
+
+/// The full chat of a group: `channels.getFullChannel` for a channel or megagroup,
+/// `messages.getFullChat` for a small group. `None` for a peer that is neither.
+async fn full_chat(
+    client: &Client,
+    p: &Peer,
+    peer_ref: &PeerRef,
+) -> Option<Result<tl::enums::messages::ChatFull, InvocationError>> {
+    Some(if is_channel_like(p) {
+        client
+            .invoke(&tl::functions::channels::GetFullChannel {
+                channel: tl::enums::InputChannel::from(peer_ref),
+            })
+            .await
+    } else {
+        client
+            .invoke(&tl::functions::messages::GetFullChat {
+                chat_id: small_group_id(p)?,
+            })
+            .await
+    })
+}
+
+/// Asks with `ask` again after each `FLOOD_WAIT` of `chat`, once the wait is over. `None` for a
+/// peer without a full chat and for every other error, which skips the group.
+pub(super) async fn through_floods<T, F, Fut>(chat: i64, mut ask: F) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<Result<T, InvocationError>>>,
+{
+    loop {
+        match ask().await? {
+            Ok(answer) => return Some(answer),
+            Err(e) => {
+                let wait = members_wait(&e)?;
+                tracing::info!(
+                    "telegram: member list of {chat}: {e}; waiting {}s",
+                    wait.as_secs()
+                );
+                tokio::time::sleep(wait).await;
+            }
+        }
+    }
+}
+
+/// How long the paced pass waits after a failed member request before it asks again: the
+/// `FLOOD_WAIT` of Telegram. `None` for every other error, which skips the group.
+pub(super) fn members_wait(e: &InvocationError) -> Option<Duration> {
+    match e {
+        InvocationError::Rpc(r) if r.code == 420 => Some(flood_wait(r.value)),
+        _ => None,
     }
 }
 
