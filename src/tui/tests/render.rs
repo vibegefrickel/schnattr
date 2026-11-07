@@ -768,7 +768,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     app.convs[1].participants_count = Some(5);
     app.open = Some(family);
     // Four header rows from the start: the generated picture of a group where the picture
-    // goes, the name, the second row of the list, the details and the members next to it.
+    // goes, the name, the second row of the list with the details, and the members next to it.
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
     let divider = lines[1].chars().position(|c| c == '│').unwrap();
@@ -780,9 +780,9 @@ async fn the_header_shows_picture_members_and_read_only() {
     );
     let rows = |lines: &[&str]| {
         lines[0].contains("Family")
-            && lines[1].contains("yesterday on")
-            && lines[2].contains("read-only")
-            && lines[3].contains("5 participants: a, b")
+            && lines[1].contains("· yesterday")
+            && lines[1].contains("read-only")
+            && lines[2].contains("5 participants: a, b")
     };
     assert!(rows(&lines), "{s}");
     assert!(lines[4].contains("│───"), "the rule under four rows:\n{s}");
@@ -826,6 +826,70 @@ async fn the_header_shows_picture_members_and_read_only() {
 }
 
 #[test]
+fn the_members_of_a_group_fill_two_header_rows_at_every_width() {
+    let (_dir, mut app) = fixture();
+    app.convs[1].participants = (1..=60).map(|n| format!("Member {n}")).collect();
+    app.convs[1].participants_count = None;
+    app.open = Some(conv("imessage:chat1"));
+    for width in [80, 100, 120, 160, 220] {
+        let s = render(&mut app, width, 30);
+        let lines: Vec<&str> = s.lines().collect();
+        let divider = lines[1].chars().position(|c| c == '│').unwrap();
+        let header = |at: usize| {
+            lines[at]
+                .chars()
+                .skip(divider + 1)
+                .collect::<String>()
+                .trim()
+                .trim_start_matches(['▄', '▀', ' '])
+                .to_owned()
+        };
+        assert!(
+            header(2).starts_with("60 participants: Member 1,"),
+            "{width} columns:\n{s}"
+        );
+        let second = header(3);
+        assert!(
+            second.starts_with("Member ") && second.ends_with(", …"),
+            "{width} columns: whole names, then the ellipsis:\n{s}"
+        );
+        assert!(lines[4].contains("│───"), "the rule under four rows:\n{s}");
+    }
+}
+
+#[test]
+fn the_one_row_header_keeps_the_name_before_the_details() {
+    let (_dir, mut app) = fixture();
+    app.show_list = false;
+    app.convs[0].unlisted = true;
+    app.convs[0].pinned = true;
+    let first_row = |app: &mut App, width: u16| {
+        render(app, width, 20)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let wide = first_row(&mut app, 23);
+    assert!(
+        wide.contains("Alice Example") && wide.contains("\u{F0403} \u{F0164}"),
+        "the details give way to the name, the markers stay: {wide}"
+    );
+    assert!(!wide.contains("not on Signal"), "{wide}");
+    let narrow = first_row(&mut app, 15);
+    assert!(
+        narrow.starts_with(" Alice Example"),
+        "the name stays when nothing else fits: {narrow}"
+    );
+    app.show_list = true;
+    let s = render(&mut app, 120, 30);
+    assert!(
+        s.contains("not on Signal any more  \u{F0403} \u{F0164} "),
+        "the details beside a picture:\n{s}"
+    );
+}
+
+#[test]
 fn the_list_and_the_header_show_the_same_second_row() {
     let (_dir, mut app) = fixture();
     app.convs[0].unread = 0;
@@ -834,17 +898,44 @@ fn the_list_and_the_header_show_the_same_second_row() {
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
     let divider = lines[1].chars().position(|c| c == '│').unwrap();
-    // The list: the picture in four columns and one gap, the name, then the second row.
+    // The list: the picture in four columns and one gap, the name, then the second row with
+    // the network and the age at the left and the markers at the right edge.
     let list: String = lines[1].chars().skip(5).take(divider - 5).collect();
-    let second = list.trim();
-    assert_eq!(second, "\u{F03EB} \u{F0403}  yesterday on \u{F0B79}", "{s}");
+    let left = "via \u{F0B79} · yesterday";
+    let icons = "\u{F03EB} \u{F0403}";
+    assert!(
+        list.starts_with(left) && list.ends_with(&format!("{icons} ")),
+        "the second row:\n{s}"
+    );
     let name: String = lines[0].chars().skip(5).take(divider - 5).collect();
     assert_eq!(name.trim(), "Alice Example", "the name alone:\n{s}");
     let header: String = lines[1].chars().skip(divider + 1).collect();
+    let header = header.trim();
     assert!(
-        header.trim_end().ends_with(second),
+        header.contains(left) && header.ends_with(icons),
         "the header repeats the row:\n{s}"
     );
+}
+
+#[test]
+fn the_pill_sits_on_the_first_row_and_the_icons_on_the_second() {
+    let (_dir, mut app) = fixture();
+    app.convs[0].unread = 3;
+    app.convs[0].muted = true;
+    for width in [80, 100, 120, 160, 220] {
+        let s = render(&mut app, width, 30);
+        let lines: Vec<&str> = s.lines().collect();
+        let divider = lines[1].chars().position(|c| c == '│').unwrap();
+        let row = |at: usize| lines[at].chars().take(divider).collect::<String>();
+        assert!(
+            row(0).contains("Alice Example") && row(0).ends_with(" 3 "),
+            "{width} columns: the name and the pill at the right edge:\n{s}"
+        );
+        assert!(
+            row(1).contains("via \u{F0B79} · ") && row(1).ends_with("\u{F0581} "),
+            "{width} columns: the second row and the icon at the right edge:\n{s}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1118,18 +1209,15 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     });
     let s = render(&mut app, 100, 30);
     assert!(
-        s.contains("\u{F0403} \u{F0164}  yesterday on"),
+        s.contains("\u{F0403} \u{F0164} │"),
         "the mark follows the pin:\n{s}"
     );
-    // The header has four rows: the state sits on the details row, under the second row.
+    // The header has four rows: the state sits on the second row, before the markers.
     let lines: Vec<&str> = s.lines().collect();
     assert!(
         lines[0].contains("Alice Example")
-            && lines[1]
-                .matches("\u{F0403} \u{F0164}  yesterday on")
-                .count()
-                == 2
-            && lines[2].contains("not on Signal any more"),
+            && lines[1].matches("via \u{F0B79} · yesterday").count() == 2
+            && lines[1].contains("not on Signal any more  \u{F0403} \u{F0164}"),
         "{s}"
     );
     insta::assert_snapshot!(s);
@@ -1152,5 +1240,5 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     );
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 100, 30);
-    assert!(s.contains("(pinned) (gone)  yesterday"), "{s}");
+    assert!(s.contains("(pinned) (gone) │"), "{s}");
 }

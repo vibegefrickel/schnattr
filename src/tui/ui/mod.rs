@@ -144,10 +144,11 @@ fn dim_pane(buf: &mut Buffer, app: &App, list: Rect, main: Rect) {
     }
 }
 
-/// A quarter of the width, 36 to 48 columns (room for every network tab), but never wider
-/// than the chat: below 72 columns both get half.
+/// Three tenths of the width, at least 36 columns (room for every network tab and the two rows
+/// of a chat), but never wider than the chat: below 72 columns both get half.
 fn sidebar_width(total: u16) -> u16 {
-    (total / 4).clamp(36, 48).min(total / 2)
+    let share = u16::try_from(u32::from(total) * 3 / 10).unwrap_or(u16::MAX);
+    share.max(36).min(total / 2)
 }
 
 pub fn network_color(n: Network) -> Color {
@@ -228,11 +229,14 @@ mod tests {
     use super::sidebar_width;
 
     #[test]
-    fn sidebar_yields_to_the_chat_on_narrow_terminals() {
+    fn sidebar_takes_three_tenths_and_yields_to_the_chat_on_narrow_terminals() {
         for (total, sidebar) in [
-            (240, 48),
-            (160, 40),
+            (u16::MAX, 19_660),
+            (220, 66),
+            (160, 48),
             (120, 36),
+            (100, 36),
+            (80, 36),
             (72, 36),
             (60, 30),
             (50, 25),

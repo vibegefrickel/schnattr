@@ -51,9 +51,10 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Sidebar;
     let all = render(&mut app, 100, 30);
-    let second_row = format!("yesterday on {}", Network::Signal.icon());
-    let row = sidebar_row(&all, &second_row);
-    assert!(row.contains(" 3 "), "the pill on the second row:\n{all}");
+    let second_row = format!("via {} · yesterday", Network::Signal.icon());
+    let row = sidebar_row(&all, "Alice Example");
+    assert!(row.ends_with(" 3 "), "the pill on the first row:\n{all}");
+    assert!(sidebar_row(&all, &second_row).contains(&second_row));
     assert!(all.contains("Family"));
     assert_eq!(app.hits.list_row_height, 2);
 
@@ -67,19 +68,21 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     let signal = render(&mut app, 100, 30);
     assert!(!signal.contains("Family"), "{signal}");
     // Two rows per chat: the generated picture for the one that is not there (a person, two
-    // for a group), the name next to it, and below it the age in words and the network.
+    // for a group), the name and the pill next to it, and below it the network and the age.
     let lines: Vec<&str> = signal.lines().collect();
     let next_to_the_picture = |line: &str| line.chars().skip(5).collect::<String>();
     let buf = render_buffer(&mut app, 100, 30);
     let direct = picture_colors(&buf, Rect::new(0, 0, 4, 2));
     let group = picture_colors(&buf, Rect::new(0, 2, 4, 2));
     assert!(
-        !direct.is_empty() && next_to_the_picture(lines[0]).starts_with("Alice Example"),
+        !direct.is_empty()
+            && next_to_the_picture(lines[0]).starts_with("Alice Example")
+            && sidebar_row(&signal, "Alice Example").ends_with(" 3 "),
         "{signal}"
     );
     let below = next_to_the_picture(&sidebar_row(&signal, "yesterday"));
     assert!(
-        below.starts_with(&second_row) && below.trim_end().ends_with(" 3"),
+        below.starts_with(&second_row),
         "the same second row as on the All tab:\n{signal}"
     );
     assert!(
@@ -624,7 +627,7 @@ fn a_full_chat_list_fills_down_to_the_status_bar() {
     // next to the empty row over the bar.
     let list = |at: usize| lines[at].chars().take(35).collect::<String>();
     assert!(
-        list(bar - 3).contains(" ago on ")
+        list(bar - 3).contains(" · ")
             && list(bar - 2).trim().is_empty()
             && list(bar - 1).trim().is_empty(),
         "the list fills up to the odd row and the empty row over the bar:\n{s}"

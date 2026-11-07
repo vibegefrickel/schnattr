@@ -245,8 +245,8 @@ async fn mute_toggles_the_selected_or_open_conversation() {
     );
     let s = render(&mut app, 100, 30);
     assert!(
-        s.contains("\u{F0581}  yesterday on \u{F0B79}"),
-        "the muted glyph on the second row:\n{s}"
+        s.contains("via \u{F0B79} · yesterday") && s.contains("\u{F0581} │"),
+        "the muted glyph at the right edge of the second row:\n{s}"
     );
     app.cfg.icons = crate::config::Icons::Text;
     assert!(render(&mut app, 100, 30).contains("(muted)"));
@@ -342,23 +342,25 @@ fn pinned_marker_sits_before_the_muted_one_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "\u{F0403}");
     assert!(
-        alice.contains("\u{F0403} \u{F0581}  yesterday on \u{F0B79}"),
+        alice.contains("via \u{F0B79} · yesterday") && alice.contains("\u{F0403} \u{F0581} │"),
         "{alice}"
     );
-    assert!(alice.contains(" 3 │"), "pill on the right edge: {alice}");
+    let name = row(&s, "Alice Example");
+    assert!(name.contains(" 3 │"), "pill on the right edge: {name}");
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "(pinned)");
     assert!(
-        alice.contains("(pinned) (muted)  yesterda…  3 │"),
-        "{alice}"
+        alice.contains("via signal ·… (pinned) (muted) │"),
+        "the age gives way to the markers: {alice}"
     );
-    // Narrow: the age and the network give way, the markers and the pill stay.
+    // Narrow: the network gives way too, the markers and the pill stay.
     let s = render(&mut app, 60, 16);
     let alice = row(&s, "(pinned)");
+    let name = row(&s, "Alice");
     assert!(
-        alice.contains("(muted)") && alice.contains(" 3 │"),
-        "{alice}"
+        alice.contains("(pinned) (muted) │") && name.contains(" 3 │"),
+        "{alice}\n{name}"
     );
 }
 

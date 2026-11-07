@@ -1,5 +1,5 @@
-//! The second row of one chat, which the list and the chat header share: the markers, the age
-//! of the newest activity and the network, `󰏫  4 days ago on 󰭹`.
+//! The second row of one chat, which the list and the chat header share: the network and the
+//! age of the newest activity at the left, `via 󰭹 · 4 days ago`, the markers at the right edge.
 
 use ratatui::{
     style::Style,
@@ -15,38 +15,87 @@ use crate::{
     tui::format::{age, display_width, truncate_width},
 };
 
-/// The second row of `c` in `style`, cut to `width`: one function, so the list and the header
-/// can never differ. A short row is cut from its end, so the markers stay longest.
-pub(super) fn second_row(
-    icons: Icons,
-    c: &Conversation,
-    now: time::OffsetDateTime,
-    style: Style,
+/// The second row of a chat, before it is placed: one builder, so the list and the header can
+/// never differ.
+pub(super) struct SecondRow {
+    /// `via`, the network and the age, which give way first in a narrow row.
+    pub(super) left: Vec<Span<'static>>,
+    /// The markers for the right edge with one column of padding, empty when the chat carries
+    /// none.
+    pub(super) icons: Vec<Span<'static>>,
+}
+
+impl SecondRow {
+    /// The texts of the second row of `c` in `style`; the network glyph keeps its color.
+    pub(super) fn of(
+        icons: Icons,
+        c: &Conversation,
+        now: time::OffsetDateTime,
+        style: Style,
+    ) -> Self {
+        let network = network_label(icons, c.network).trim_end().to_owned();
+        let left = vec![
+            Span::styled("via ", style),
+            Span::styled(network, style.fg(network_color(c.network))),
+            Span::styled(format!(" · {}", age(c.last_activity, now)), style),
+        ];
+        let shown = markers(icons, c);
+        let icons = match shown.trim_start() {
+            "" => Vec::new(),
+            // One column of padding, so the last glyph keeps off the divider and the screen
+            // edge: terminals often draw Nerd Font glyphs wider than one cell.
+            shown => vec![Span::styled(format!("{shown} "), style)],
+        };
+        Self { left, icons }
+    }
+}
+
+/// `left` at the start and `right` at the end of a row of `width`, one column apart at least:
+/// the left text gives way first, from its end, so the pill, the details and the icons stay.
+pub(super) fn spread(
+    left: Vec<Span<'static>>,
+    right: Vec<Span<'static>>,
     width: usize,
 ) -> Line<'static> {
-    let shown = markers(icons, c);
-    let markers = match shown.trim_start() {
-        "" => String::new(),
-        shown => format!("{shown}  "),
-    };
-    let when = format!("{} on ", age(c.last_activity, now));
-    let network = network_label(icons, c.network).trim_end().to_owned();
-    let pieces = [
-        (markers, style),
-        (when, style),
-        (network, style.fg(network_color(c.network))),
-    ];
-    let mut room = width;
-    let mut spans = Vec::new();
-    for (text, piece_style) in pieces {
-        if room == 0 {
-            break;
-        }
-        let text = truncate_width(&text, room);
-        room = room.saturating_sub(display_width(&text));
-        spans.push(Span::styled(text, piece_style));
+    let right_width = spans_width(&right);
+    if right_width == 0 {
+        return Line::from(cut(left, width));
     }
+    if right_width >= width {
+        return Line::from(cut(right, width));
+    }
+    let mut spans = cut(left, width - right_width - 1);
+    let gap = width - right_width - spans_width(&spans);
+    spans.push(Span::raw(" ".repeat(gap)));
+    spans.extend(right);
     Line::from(spans)
+}
+
+/// The spans that fit `room`, the first one that does not cut with `…` and the rest left out.
+fn cut(spans: Vec<Span<'static>>, room: usize) -> Vec<Span<'static>> {
+    let mut room = room;
+    let mut kept = Vec::new();
+    for span in spans {
+        let width = display_width(&span.content);
+        if width <= room {
+            room -= width;
+            kept.push(span);
+            continue;
+        }
+        if room > 0 {
+            kept.push(Span::styled(
+                truncate_width(&span.content, room),
+                span.style,
+            ));
+        }
+        break;
+    }
+    kept
+}
+
+/// The columns that `spans` take.
+pub(super) fn spans_width(spans: &[Span<'_>]) -> usize {
+    spans.iter().map(|span| display_width(&span.content)).sum()
 }
 
 /// What a chat carries beyond its name: draft, pinned, muted and unlisted markers, in that
@@ -61,4 +110,50 @@ pub(super) fn markers(icons: Icons, c: &Conversation) -> String {
     .into_iter()
     .filter_map(|(on, marker)| on.then_some(marker))
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::text::{Line, Span};
+
+    use super::spread;
+
+    /// The text of a placed row.
+    fn text(line: &Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    /// Spans of plain text.
+    fn plain(texts: &[&'static str]) -> Vec<Span<'static>> {
+        texts.iter().map(|&text| Span::raw(text)).collect()
+    }
+
+    #[test]
+    fn the_right_side_sits_at_the_edge_and_the_left_gives_way() {
+        let row = |width| {
+            text(&spread(
+                plain(&["via ", "signal", " · 4 days ago"]),
+                plain(&["(draft)"]),
+                width,
+            ))
+        };
+        assert_eq!(row(32), "via signal · 4 days ago  (draft)");
+        assert_eq!(row(20), "via signal…  (draft)");
+        assert_eq!(row(12), "via  (draft)");
+        assert_eq!(
+            row(7),
+            "(draft)",
+            "the icons stay when the left has no room"
+        );
+        assert_eq!(row(4), "(dr…", "a row narrower than the icons cuts them");
+    }
+
+    #[test]
+    fn a_row_without_a_right_side_is_the_left_cut() {
+        let line = spread(plain(&["via ", "signal"]), Vec::new(), 8);
+        assert_eq!(text(&line), "via sig…");
+    }
 }

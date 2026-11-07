@@ -11,7 +11,10 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::{chat_row::second_row, dim, sidebar, timeline};
+use super::{
+    chat_row::{SecondRow, spans_width, spread},
+    dim, sidebar, timeline,
+};
 use crate::{
     model::{ConvKind, Conversation, Message, Network},
     tui::{
@@ -150,45 +153,61 @@ fn draw_stand_in(
     )
 }
 
-/// The name and the second row of the list, then the details and the members of a group
-/// beside a picture; the name, the second row and the details on one line without one.
+/// The name, then the second row of the list with the details before its markers, then the
+/// members of a group over two rows beside a picture; all of it on one line without one.
 fn header_lines(app: &App, c: &Conversation, one_line: bool, width: usize) -> Vec<Line<'static>> {
     // One column of padding at the left.
     let width = width.saturating_sub(1);
-    let details = details(c);
     let name = Span::styled(
         c.title.clone(),
         Style::default().add_modifier(Modifier::BOLD),
     );
-    let room = if one_line {
-        width.saturating_sub(display_width(&c.title) + 2)
-    } else {
-        width
-    };
-    let second = second_row(app.cfg.icons, c, (app.now)(), dim(), room);
+    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), dim());
     if one_line {
-        let mut spans = vec![Span::raw(" "), name, Span::raw("  ")];
-        spans.extend(second.spans);
-        if !details.is_empty() {
-            spans.push(separator());
-            spans.extend(details);
-        }
-        return vec![Line::from(spans)];
+        let room = width.saturating_sub(display_width(&c.title) + 1);
+        let right = right_side(details(c), second.icons, room);
+        let mut left = vec![name, Span::raw("  ")];
+        left.extend(second.left);
+        return vec![padded(spread(left, right, width))];
     }
-    let mut lines = vec![Line::from(vec![Span::raw(" "), name]), padded(second.spans)];
-    if !details.is_empty() {
-        lines.push(padded(details));
-    }
-    if let Some(members) = members(c, &app.timeline.messages, width) {
-        lines.push(padded(vec![Span::styled(members, dim())]));
-    }
+    let right = right_side(details(c), second.icons, usize::MAX);
+    let mut lines = vec![
+        padded(Line::from(name)),
+        padded(spread(second.left, right, width)),
+    ];
+    lines.extend(
+        members(c, &app.timeline.messages, width)
+            .into_iter()
+            .map(|row| padded(Line::from(Span::styled(row, dim())))),
+    );
     lines
 }
 
+/// The right side of the second row, the details before the markers, narrower than `room`:
+/// the details go first and then the markers, so the name keeps its place in the one-row form.
+fn right_side(
+    details: Vec<Span<'static>>,
+    icons: Vec<Span<'static>>,
+    room: usize,
+) -> Vec<Span<'static>> {
+    let mut right = details;
+    if !right.is_empty() && !icons.is_empty() {
+        right.push(Span::raw("  "));
+    }
+    right.extend(icons.iter().cloned());
+    if spans_width(&right) < room {
+        right
+    } else if spans_width(&icons) < room {
+        icons
+    } else {
+        Vec::new()
+    }
+}
+
 /// A header row after the one column of padding at the left.
-fn padded(spans: Vec<Span<'static>>) -> Line<'static> {
+fn padded(line: Line<'static>) -> Line<'static> {
     let mut padded = vec![Span::raw(" ")];
-    padded.extend(spans);
+    padded.extend(line.spans);
     Line::from(padded)
 }
 
@@ -214,18 +233,21 @@ fn details(c: &Conversation) -> Vec<Span<'static>> {
     details
 }
 
-/// The members of a group, `38 participants: Detlef, Hans, …`, cut to `width`: who wrote last
-/// comes first, so the names that matter in the open chat fit. Telegram lists no names, so its
-/// row is the count alone. A direct chat has no row.
-fn members(c: &Conversation, messages: &[Message], width: usize) -> Option<String> {
+/// The rows that the members of a group fill.
+const MEMBER_ROWS: usize = 2;
+
+/// The members of a group, `38 participants: Detlef, Hans, …`, over two rows of `width`: who
+/// wrote last comes first, so the names that matter in the open chat fit. Telegram lists no
+/// names, so its row is the count alone. A direct chat has no row.
+fn members(c: &Conversation, messages: &[Message], width: usize) -> Vec<String> {
     if c.kind != ConvKind::Group {
-        return None;
+        return Vec::new();
     }
     let count = c
         .participants_count
         .map_or(c.participants.len(), |n| n as usize);
     if count == 0 {
-        return None;
+        return Vec::new();
     }
     let senders = Senders::of(messages);
     let mut names: Vec<(&str, Option<i64>)> = c
@@ -233,19 +255,100 @@ fn members(c: &Conversation, messages: &[Message], width: usize) -> Option<Strin
         .iter()
         .filter_map(|participant| senders.name(c.network, participant))
         .collect();
+    if names.is_empty() {
+        return vec![truncate_width(&format!("{count} participants"), width)];
+    }
     // A stable sort: the newest sender first, the names without a loaded message keep their
     // stored order after them.
     names.sort_by_key(|&(_, last)| std::cmp::Reverse(last));
-    let mut row = format!("{count} participants");
-    for (at, (name, _)) in names.iter().enumerate() {
-        // The cut below hides the rest: a group of a thousand members joins only what shows.
-        if display_width(&row) > width {
-            break;
+    let names: Vec<&str> = names.into_iter().map(|(name, _)| name).collect();
+    wrap_names(&format!("{count} participants:"), &names, width)
+}
+
+/// `names` after `prefix` in whole names over at most two rows, each name with a comma before
+/// the next; when not all show, `…` follows the last shown name. A name wider than a row is
+/// left out, and the fill stops when both rows are full, so a group of a thousand members
+/// looks only at what shows.
+fn wrap_names(prefix: &str, names: &[&str], width: usize) -> Vec<String> {
+    let mut rows = vec![vec![prefix.to_owned()]];
+    let mut shown = 0;
+    for (at, name) in names.iter().enumerate() {
+        let comma = if at + 1 < names.len() { "," } else { "" };
+        match push_word(&mut rows, format!("{}{comma}", one_line(name)), width) {
+            Placed::Shown => shown += 1,
+            Placed::TooWide => {}
+            Placed::Full => break,
         }
-        row.push_str(if at == 0 { ": " } else { ", " });
-        row.push_str(name);
     }
-    Some(truncate_width(&one_line(&row), width))
+    if shown < names.len() {
+        end_with_ellipsis(&mut rows, width);
+    }
+    rows.iter()
+        .map(|row| truncate_width(&row.join(" "), width))
+        .collect()
+}
+
+/// What became of one name in the member rows.
+enum Placed {
+    /// On the last row or the next one.
+    Shown,
+    /// Wider than a row: left out, and the next name can still fit.
+    TooWide,
+    /// Both rows are full: the fill ends.
+    Full,
+}
+
+/// The columns of a row of words, one space between them.
+fn row_width(row: &[String]) -> usize {
+    row.iter().map(|word| display_width(word)).sum::<usize>() + row.len().saturating_sub(1)
+}
+
+/// Adds `word` to the last row, or starts the next row with it, when one of them has room.
+fn push_word(rows: &mut Vec<Vec<String>>, word: String, width: usize) -> Placed {
+    let Some(last) = rows.last_mut() else {
+        return Placed::Full;
+    };
+    if row_width(last) + 1 + display_width(&word) <= width {
+        last.push(word);
+        return Placed::Shown;
+    }
+    if display_width(&word) > width {
+        return Placed::TooWide;
+    }
+    if rows.len() < MEMBER_ROWS {
+        rows.push(vec![word]);
+        return Placed::Shown;
+    }
+    Placed::Full
+}
+
+/// Ends the rows with `, …`: after the last row when it has room, else on the next row, else in
+/// place of the last names of the second row.
+fn end_with_ellipsis(rows: &mut Vec<Vec<String>>, width: usize) {
+    // The last shown name needs its comma when a name after it was left out.
+    let comma = |row: &[String]| usize::from(row.last().is_some_and(|word| !word.ends_with(',')));
+    let fits = |row: &[String], prefix_only: bool| {
+        let comma = if prefix_only { 0 } else { comma(row) };
+        row_width(row) + comma + 2 <= width
+    };
+    let prefix_only = |rows: &[Vec<String>]| rows.len() == 1 && rows[0].len() == 1;
+    if rows.len() < MEMBER_ROWS && rows.last().is_some_and(|row| !fits(row, prefix_only(rows))) {
+        rows.push(Vec::new());
+    }
+    let prefix_only = prefix_only(rows);
+    let Some(last) = rows.last_mut() else {
+        return;
+    };
+    while !last.is_empty() && !fits(last, prefix_only) {
+        last.pop();
+    }
+    if let Some(word) = last.last_mut()
+        && !prefix_only
+        && !word.ends_with(',')
+    {
+        word.push(',');
+    }
+    last.push("…".to_owned());
 }
 
 /// The senders of the loaded messages, gathered in one pass: the member row looks each member
@@ -334,12 +437,12 @@ mod tests {
     fn the_newest_sender_comes_first_and_the_rest_keep_their_order() {
         let messages = [from("Petra", 10), from("Werner", 30), from("Petra", 20)];
         assert_eq!(
-            members(&group(), &messages, 80).as_deref(),
-            Some("38 participants: Werner, Petra, Detlef, Hans, Ulla")
+            members(&group(), &messages, 80),
+            ["38 participants: Werner, Petra, Detlef, Hans, Ulla"]
         );
         assert_eq!(
-            members(&group(), &[], 80).as_deref(),
-            Some("38 participants: Detlef, Hans, Petra, Ulla, Werner")
+            members(&group(), &[], 80),
+            ["38 participants: Detlef, Hans, Petra, Ulla, Werner"]
         );
     }
 
@@ -354,24 +457,38 @@ mod tests {
         let mut renamed = from("Hans Example", 20);
         renamed.sender_id = "aci-2".to_owned();
         assert_eq!(
-            members(&signal, &[hans, renamed], 80).as_deref(),
-            Some("3 participants: Hans Example"),
+            members(&signal, &[hans, renamed], 80),
+            ["3 participants: Hans Example"],
             "the name of the newest message, and no ids"
         );
         assert_eq!(
-            members(&signal, &[], 80).as_deref(),
-            Some("3 participants"),
+            members(&signal, &[], 80),
+            ["3 participants"],
             "no loaded message names an id"
         );
     }
 
     #[test]
-    fn the_member_row_is_cut_to_the_width_on_one_line() {
+    fn the_members_fill_two_rows_with_whole_names() {
         let mut c = group();
         c.participants[0] = "Det\nlef".to_owned();
         assert_eq!(
-            members(&c, &[], 30).as_deref(),
-            Some("38 participants: Det lef, Han…")
+            members(&c, &[], 26),
+            ["38 participants: Det lef,", "Hans, Petra, Ulla, Werner"],
+            "a name that does not fit moves whole to the second row"
+        );
+    }
+
+    #[test]
+    fn the_last_shown_name_is_followed_by_an_ellipsis() {
+        assert_eq!(
+            members(&group(), &[], 22),
+            ["38 participants:", "Detlef, Hans, Petra, …"]
+        );
+        assert_eq!(
+            members(&group(), &[], 21),
+            ["38 participants:", "Detlef, Hans, …"],
+            "Petra gives way to the ellipsis"
         );
     }
 
@@ -382,8 +499,27 @@ mod tests {
         c.participants_count = None;
         let messages = [from("Member 999", 5)];
         assert_eq!(
-            members(&c, &messages, 40).as_deref(),
-            Some("1000 participants: Member 999, Member 0…")
+            members(&c, &messages, 40),
+            [
+                "1000 participants: Member 999, Member 0,",
+                "Member 1, Member 2, Member 3, …"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_wider_than_a_row_is_skipped_and_the_next_one_shows() {
+        let mut c = group();
+        c.participants = vec!["A very long name of a member".to_owned(), "Hans".to_owned()];
+        assert_eq!(
+            members(&c, &[], 20),
+            ["38 participants:", "Hans, …"],
+            "the next name still shows, and the ellipsis says that one is left out"
+        );
+        c.participants.insert(0, "Detlef".to_owned());
+        assert_eq!(
+            members(&c, &[], 26),
+            ["38 participants: Detlef,", "Hans, …"]
         );
     }
 
@@ -392,20 +528,14 @@ mod tests {
         let mut telegram = group();
         telegram.network = Network::Telegram;
         telegram.participants.clear();
-        assert_eq!(
-            members(&telegram, &[], 80).as_deref(),
-            Some("38 participants")
-        );
+        assert_eq!(members(&telegram, &[], 80), ["38 participants"]);
         let mut counted = group();
         counted.participants_count = None;
-        assert!(members(&counted, &[], 80).is_some_and(|row| row.starts_with("5 participants:")));
-        assert_eq!(
-            members(&conv("signal:alice"), &[from("Alice", 1)], 80),
-            None
-        );
+        assert!(members(&counted, &[], 80)[0].starts_with("5 participants:"));
+        assert!(members(&conv("signal:alice"), &[from("Alice", 1)], 80).is_empty());
         let mut empty = group();
         empty.participants.clear();
         empty.participants_count = None;
-        assert_eq!(members(&empty, &[], 80), None);
+        assert!(members(&empty, &[], 80).is_empty());
     }
 }

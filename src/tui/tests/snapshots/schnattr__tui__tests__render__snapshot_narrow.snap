@@ -2,12 +2,12 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 40, 12)"
 ---
-▄▄▄▄ Alice Example                      
-▄▄▄▄ yesterday on 󰭹                   3 
+▄▄▄▄ Alice Example                    3 
+▄▄▄▄ via 󰭹 · yesterday                  
                                         
 ────────────────────────────────────────
    ▄▄▄▄    Alice Example                
-   ▄▄▄▄    yesterday on 󰭹               
+   ▄▄▄▄    via 󰭹 · yesterday            
   ▄▄▄▄▄▄                                
   ▀▀▀▀▀▀                                
 ────────────────────────────────────────

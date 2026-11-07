@@ -1,6 +1,6 @@
 //! Conversation list on the left: two rows per chat, its picture (or its generated stand-in)
-//! next to the name, and below it the markers, the age of the newest activity, the network and
-//! the unread pill. The finder keeps one row per chat: network marker, group marker, title,
+//! next to the name and the unread pill, and below it the network, the age of the newest
+//! activity and the markers. The finder keeps one row per chat: network marker, group marker, title,
 //! markers, unread.
 
 use std::path::PathBuf;
@@ -14,7 +14,7 @@ use ratatui::{
 };
 
 use super::{
-    chat_row::{markers, second_row},
+    chat_row::{SecondRow, markers, spread},
     dim, group_marker, network_color, network_label,
 };
 use crate::{
@@ -67,15 +67,15 @@ struct Entry {
     group: bool,
     /// The whole title, for the color of the generated picture.
     name: String,
+    /// The name and the unread pill at the right edge.
     title: Line<'static>,
-    unread: String,
-    /// The markers, the age and the network, as the chat header shows them.
+    /// The network and the age, the markers at the right edge, as the chat header shows them.
     second: Line<'static>,
 }
 
-/// The list: two rows per chat, the picture at the left, the name on the first row, the
-/// shared second row and the unread pill below. Returns the index of its first visible chat:
-/// the selected one stays in view, at the bottom when the list scrolled.
+/// The list: two rows per chat, the picture at the left, the name and the unread pill on the
+/// first row, the shared second row below. Returns the index of its first visible chat: the
+/// selected one stays in view, at the bottom when the list scrolled.
 fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usize {
     let focused = app.focus == Focus::Sidebar;
     let per_page = usize::from(list_area.height / PICTURE_ROWS).max(1);
@@ -119,55 +119,36 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
                 ..text
             };
             f.render_widget(Paragraph::new(entry.second).style(style), second);
-            let unread = u16::try_from(entry.unread.len()).unwrap_or(u16::MAX);
-            if unread > 0 && second.width > unread {
-                let pill = Rect::new(second.right() - unread, second.y, unread, 1);
-                f.render_widget(Paragraph::new(entry.unread).style(pill_style()), pill);
-            }
         }
     }
     offset
 }
 
-/// The texts of one chat in the list: the name cut to `width`, bold while unread and dimmed
-/// while the network no longer lists the chat, the shared second row and the unread pill.
+/// The two rows of one chat in the list, placed in `width`: the name, bold while unread and
+/// dimmed while the network no longer lists the chat, with the unread pill at the right edge,
+/// then the shared second row.
 fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) -> Entry {
-    let unread = if c.unread > 0 {
-        format!(" {} ", c.unread)
-    } else {
-        String::new()
-    };
     let secondary = secondary(at == app.sidebar_sel, focused);
     let mut title_style = if c.unlisted {
         secondary
     } else {
         Style::default()
     };
-    if !unread.is_empty() {
+    let mut pill = Vec::new();
+    if c.unread > 0 {
         title_style = title_style.add_modifier(Modifier::BOLD);
+        pill.push(Span::styled(format!(" {} ", c.unread), pill_style()));
     }
-    // The pill keeps one column between itself and the second row.
-    let pill = if unread.is_empty() {
-        0
-    } else {
-        unread.len() + 1
-    };
-    let second = second_row(
-        app.cfg.icons,
-        c,
-        (app.now)(),
-        secondary,
-        width.saturating_sub(pill),
-    );
+    let name = vec![Span::styled(c.title.clone(), title_style)];
+    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary);
     Entry {
         key: list_avatar_key(&c.id),
         avatar: c.avatar.clone(),
         stand_in_key: list_stand_in_key(c.kind == ConvKind::Group, &c.title),
         group: c.kind == ConvKind::Group,
         name: c.title.clone(),
-        title: Line::from(Span::styled(truncate_width(&c.title, width), title_style)),
-        unread,
-        second,
+        title: spread(name, pill, width),
+        second: spread(second.left, second.icons, width),
     }
 }
 

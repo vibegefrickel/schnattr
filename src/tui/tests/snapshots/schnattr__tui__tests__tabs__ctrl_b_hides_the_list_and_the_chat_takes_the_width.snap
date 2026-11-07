@@ -3,7 +3,7 @@ source: src/tui/tests/tabs.rs
 expression: s
 ---
    ▄▄▄▄    Alice Example                                                                            
-   ▄▄▄▄    yesterday on 󰭹                                                                           
+   ▄▄▄▄    via 󰭹 · yesterday                                                                        
   ▄▄▄▄▄▄                                                                                            
   ▀▀▀▀▀▀                                                                                            
 ────────────────────────────────────────────────────────────────────────────────────────────────────
