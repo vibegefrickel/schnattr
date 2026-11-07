@@ -135,7 +135,7 @@ For each release:
   a setting, delete it. An unknown key then fails to parse. The one exception is the store:
   a schema change is a step in `schema::migrate` (see "Store schema"), so the maintainer's
   store survives a rebuild.
-- **The daemon sanitizes network text once.** `events::sanitize_event` strips control
+- **The daemon sanitizes network text once.** `events::sanitize::sanitize_event` strips control
   characters (except `\n` and `\t`) and the bidi overrides U+202D (LRO) and U+202E (RLO) from
   every text field of an event. Balanced embeddings (U+202A, U+202B with U+202C) and isolates
   (U+2066 to U+2068 with U+2069) stay, because Arabic and Hebrew text uses them. It removes an
@@ -196,8 +196,8 @@ For each release:
 - **A receipt can come before its message.** The send echo arrives after the network call
   returns, so a fast delivery receipt can come first. `on_receipt` keeps a receipt for an
   unknown message id in `Daemon::early_receipts`: the best `Delivery` per message id, at most
-  1 000 entries (`events::EARLY_RECEIPTS`), oldest out. `on_message` applies it before the
-  merge and removes it by both ids after the store. When the map is full, a receipt for a
+  1 000 entries (`events::annotations::EARLY_RECEIPTS`), oldest out. `on_message` applies it
+  before the merge and removes it by both ids after the store. When the map is full, a receipt for a
   message that never arrives leaves it.
 - **Send order:** `outbox_due` gives out no item of a chat while an older pending item of that
   chat waits for its backoff. `outbox_finish` deletes the outbox row and the optimistic message
@@ -575,12 +575,12 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     and the details. When the room is short, the details go first, then the icons
     (`header::right_side`).
   - The timeline draws a dim rule with the day above the first message of each recent day
-    (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, `last Monday` within six
+    (`timeline::rules::Rules`, `format::day_label`: `Today`, `Yesterday`, `last Monday` within six
     days). An older day gets no rule, because each message shows its date. A recent day with
-    more than 30 loaded messages (`timeline::BUSY_DAY`) gets the rule at each hour that has
+    more than 30 loaded messages (`timeline::rules::BUSY_DAY`) gets the rule at each hour that has
     messages: `Today, 14:00`. The rules take the clock of `App::now`. The time of each
     message (`format::fmt_when`) takes the clock of the system.
-  - `sidebar_items` also hides Signal contacts without a message (`app::is_empty_contact`):
+  - `sidebar_items` also hides Signal contacts without a message (`app::list::is_empty_contact`):
     the phone's contact sync makes a chat of each contact. The finder and an open chat still
     show them. This is a view filter, and the daemon keeps every row.
   - Change `App::convs` only through `App::update_convs`. It sorts again and keeps the
@@ -610,8 +610,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
 
 - **Functions stay small.** The clippy threshold for cognitive complexity is 25, and for lines 150.
   `tracing` macros count heavily, so a dispatcher is a thin `match` over methods
-  (`daemon/events.rs`, `daemon/handler.rs`, the `run` of each adapter). Functions take fewer
+  (`daemon/events/`, `daemon/handler/`, the `run` of each adapter). Functions take fewer
   than 7 arguments.
+- **A new `Request` variant needs three entries:** an arm in `handler::handle_inner`, an arm in
+  its group function, and an entry in the test `every_request_reaches_the_group_that_answers_it`.
+  The compiler makes sure of the first one only.
 - **Pure code motion stays pure.** A refactor does not change behavior. Features come
   separately.
 - **Idiomatic, short Rust.** Use `let else`, `is_some_and`, iterators and small functions. Give
@@ -651,7 +654,13 @@ src/cli/logout.rs           `schnattr logout <account>`: confirmation, Request::
 src/daemon/mod.rs           Daemon struct, start-up, shutdown
 src/daemon/supervisor.rs    adapter supervision: restarts with backoff, pause and resume, the
                             control channel (`Daemon::control`)
-src/daemon/events.rs        adapter Event -> store update -> ipc::Push to clients
+src/daemon/events/mod.rs    adapter Event -> store update -> ipc::Push: dispatch, apply, messages,
+                            the debounced conversation pushes
+src/daemon/events/sanitize.rs
+                            network text made safe once (sanitize_event), ids redacted for the log
+src/daemon/events/annotations.rs
+                            reactions, poll votes, mutes, delivery receipts and early receipts
+src/daemon/events/sweep.rs  the end of a listing and a removal: the sweep of unlisted chats
 src/daemon/own.rs           our own network ids: content from them is filed under ME
 src/daemon/merge.rs         WhatsApp LID merges: blocks and delete markers carried along
 src/daemon/outbox.rs        offline-first sends: enqueue, worker per account, backoff
@@ -667,7 +676,14 @@ src/daemon/watchdog.rs      core tasks (dispatcher, IPC server, supervisors, out
                             restart. The contacts reload and the first contacts load catch a
                             panic of one load: the first one logs at `error`, the same panic
                             again at `debug`, and the next check tries again
-src/daemon/handler.rs       IPC Request -> Response
+src/daemon/handler/mod.rs   IPC Request -> Response: one arm per group of requests, accounts
+src/daemon/handler/conversations.rs
+                            the chat list, reads, mutes, pins and drafts
+src/daemon/handler/blocks.rs
+                            block and unblock, the block that finishes in the background
+src/daemon/handler/messages.rs
+                            sends, retries, downloads, reactions, votes, edits and deletes
+src/daemon/handler/pages.rs history and search pages, cut to fit the socket (MAX_PAGE_BYTES)
 src/daemon/deleted.rs       Request::DeleteConversation: forget the chat under a marker, the network
                             delete, and what keeps it deleted (`past_delete` in `dispatch`)
 src/daemon/logout.rs        Request::Logout: Command::Logout to the adapter (network revoke), pause
@@ -700,8 +716,12 @@ src/ipc/server.rs           daemon side. An accept error is retried after 100 ms
 src/tui/mod.rs              run(): terminal setup (init_terminal), event loop, run_picker
 src/tui/backend.rs          the crossterm backend: trailing cells of wide emoji written first
 src/tui/start.rs            the daemon connection: start one, or replace one from an older build
-src/tui/app.rs              App state, grouped into TimelineView, ComposerState and StatusLine,
-                            plus pure helpers (sidebar items, sorting)
+src/tui/app/mod.rs          App state, grouped into TimelineView, ComposerState and StatusLine
+src/tui/app/list.rs         the chat list: order, rows per tab, selection, tab states,
+                            is_empty_contact
+src/tui/app/question.rs     the questions of the status line
+src/tui/app/hits.rs         the places of the last frame, for the mouse
+src/tui/app/unread.rs       the first unread message of a loaded page
 src/tui/keys.rs             key bindings per focus, mouse
 src/tui/actions/            what keys do (open, search, send, modes, tabs, attachments, votes,
                             recordings),
@@ -725,6 +745,10 @@ src/tui/ui/mod.rs           layout, colours, the divider, the dimmed pane, one f
                             shared by the list and the header), timeline, status (the status
                             bar with the network tabs), composer (the omnibox: draft, inputs,
                             status text), search, help
+src/tui/ui/timeline/        the timeline: mod.rs (draw, render, the shared types), layout.rs
+                            (measure, scroll, keep_in_view, picture rows), message.rs (one
+                            message: header, text, poll, pictures, cards, reactions), rules.rs
+                            (the day and hour rules)
 src/tui/tests/mod.rs        headless render tests: the fixtures, the fake daemon, shared helpers
 src/tui/tests/<topic>.rs    the tests by topic (basics, chat_actions, render, events, keys,
                             event_loop, answers, tabs, commands, navigation, drafts, search,
@@ -773,6 +797,8 @@ updates.rs   live updates (presage stream, client events, grammers updates, chat
 convert.rs   network message -> schnattr Message/Event
 media.rs     attachments down (and up where the network needs it)
 send.rs      outgoing text and files (Signal: also read receipts)
+commands.rs  Signal and Telegram: the command methods (sends, reads, reactions, edits, deletes,
+             blocks, mutes). send.rs keeps the transport and the request or message builders
 tests/       unit tests: mod.rs (the fixtures) and one file per topic
 ```
 
@@ -1050,8 +1076,8 @@ Ids:
   `images::list_stand_in_key` (list). The key holds the kind and the hash of the title, so a
   rename gets a new picture and nothing has to forget it. Two chats with the same kind and
   title share one entry and place one Kitty id twice at the same size.
-- **A message taller than the chat** keeps the view inside it (`ui::timeline::keep_in_view`).
-  From above, the view shows its start. From below, it shows its end. `j` and `k` scroll it by
+- **A message taller than the chat** keeps the view inside it
+  (`ui::timeline::layout::keep_in_view`). From above, the view shows its start. From below, it shows its end. `j` and `k` scroll it by
   half a screen while rows of it are hidden (`TimelineView::hidden_rows`,
   `actions::scroll_tall_message`), and only then move the cursor.
 - **Decoding turns pictures upright.** It applies the EXIF orientation. HEIC goes through
@@ -1140,9 +1166,8 @@ Ids:
   (`images::MAX_ENTRIES`). `trim` removes only pictures off screen, never the entry that the current
   request asks for. Any decode result of a message picture lands, also in a slot that the cache
   evicted and that the TUI asked for again. At most two decodes run at a time (`MAX_DECODES`), the
-  newest request first. Before this, a chat with more pictures than the cache holds decoded them
-  again in each frame, used gigabytes of memory and showed none. Avatars still go through `load`,
-  because the adapters rewrite their file in place.
+  newest request first. So a chat with more pictures than the cache holds decodes each picture
+  once. Avatars still go through `load`, because the adapters rewrite their file in place.
 - **A decode that panics counts as failed** (`images::decode_caught`), and the cache tries
   it again after 15 s.
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`). A read

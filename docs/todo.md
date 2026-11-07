@@ -28,17 +28,14 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ### Code
 
-The items of the review of 2026-11-07 are done (commit `5844bdd`). Do these cleanups in this
-order:
+The items of the review of 2026-11-07 are done (commit `5844bdd`), and the large files are
+split (commit `fc774d2`). Do these cleanups in this order:
 
-1. Split the largest files as pure code motion: the Telegram and Signal command methods out of
-   `send.rs`, `tui/ui/timeline.rs` into a `timeline/` directory, `daemon/events.rs` and
-   `daemon/handler.rs` by topic, and the pure helpers out of `tui/app.rs`. Rewrite the
-   comments that tell the history of an incident, mostly in `tui/images.rs`. One heavy worker
-   does this work.
-2. Shrink AGENTS.md to about 400 lines: the rules, the gotchas and the layout. The details of
+1. Shrink AGENTS.md to about 400 lines: the rules, the gotchas and the layout. The details of
    the look of the TUI move to section 5 of `docs/plan.md`. The README keeps the view of the
    user.
+2. Split `src/daemon/mod.rs` (about 520 production code lines) as pure code motion: the
+   start-up, the lock and pid helpers, and the shutdown.
 
 ### Live checks
 
