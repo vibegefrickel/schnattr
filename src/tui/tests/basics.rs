@@ -27,7 +27,10 @@ fn renders_everything_at_many_sizes_without_panicking() {
     }
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 80, 24);
-    assert!(s.contains("via signal · "), "network names in text mode");
+    assert!(
+        s.contains("signal  yesterday"),
+        "network names in text mode"
+    );
     app.cfg.icons = crate::config::Icons::Nerd;
     let s = render(&mut app, 80, 24);
     assert!(s.contains("\u{F0B79}"), "signal glyph in nerd mode");

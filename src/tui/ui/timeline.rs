@@ -11,7 +11,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use super::dim;
+use super::{dim, selection};
 use crate::{
     model::{Delivery, Message, MsgKind},
     tui::{
@@ -418,7 +418,7 @@ impl Rules {
         if !new_day && !new_hour {
             return None;
         }
-        let label = day_label(day, self.now, self.offset);
+        let label = day_label(day, self.now, self.offset)?;
         Some(if busy {
             format!("{label}, {hour:02}:00")
         } else {
@@ -769,7 +769,7 @@ fn header_line(m: &Message, offset: time::UtcOffset, selected: bool) -> Line<'st
     }
     let mut header_line = Line::from(header);
     if selected {
-        header_line = header_line.style(Style::default().add_modifier(Modifier::REVERSED));
+        header_line = header_line.style(selection());
     }
     header_line
 }

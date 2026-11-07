@@ -57,26 +57,21 @@ pub fn local_hour(ts: i64, offset: time::UtcOffset) -> u8 {
     time::OffsetDateTime::from_unix_timestamp(ts / 1000).map_or(0, |t| t.to_offset(offset).hour())
 }
 
-/// A day in words, for the rules of the timeline: `Today`, `Yesterday`, the weekday within
-/// the last six days, `12 March` within the year, `12 March 2025` before.
-pub fn day_label(day: time::Date, now: time::OffsetDateTime, offset: time::UtcOffset) -> String {
-    let today = now.to_offset(offset).date();
-    let back = (today - day).whole_days();
-    if back == 0 {
-        return "Today".to_owned();
+/// A recent day in words, for the rules of the timeline: `Today`, `Yesterday`, `last Monday`
+/// within the last six days. `None` for an older day: each message shows its date, so a rule
+/// with a date only repeats it.
+pub fn day_label(
+    day: time::Date,
+    now: time::OffsetDateTime,
+    offset: time::UtcOffset,
+) -> Option<String> {
+    let back = (now.to_offset(offset).date() - day).whole_days();
+    match back {
+        0 => Some("Today".to_owned()),
+        1 => Some("Yesterday".to_owned()),
+        2..=6 => Some(format!("last {}", day.weekday())),
+        _ => None,
     }
-    if back == 1 {
-        return "Yesterday".to_owned();
-    }
-    if (2..7).contains(&back) {
-        return day.weekday().to_string();
-    }
-    let fmt = if day.year() == today.year() {
-        time::macros::format_description!("[day padding:none] [month repr:long]")
-    } else {
-        time::macros::format_description!("[day padding:none] [month repr:long] [year]")
-    };
-    day.format(fmt).unwrap_or_default()
 }
 
 /// Cut `s` to at most `max` terminal cells (not chars: emoji and CJK take two), marking a cut

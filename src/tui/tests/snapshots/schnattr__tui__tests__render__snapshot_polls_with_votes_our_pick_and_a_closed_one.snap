@@ -3,11 +3,11 @@ source: src/tui/tests/render.rs
 expression: s
 ---
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
-▄▄▄▄ via 󰭹 · yesterday              │   ▄▄▄▄    via 󰭹 · yesterday                                   
+▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                                        
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
-▀▀▀▄ via  · yesterday              │  ▀▀▀▀▀▀                                                       
+▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
-▀▀▀▄ via 󰭹 · yesterday              │                                                               
+▀▀▀▄ 󰭹  yesterday                   │                                                               
                                     │                                                               
                                     │                                                               
                                     │                                                               
@@ -15,7 +15,7 @@ expression: s
                                     │                                                               
                                     │                                                               
                                     │                  k / g: load older messages                   
-                                    │ ────────────────────────── Tuesday ────────────────────────── 
+                                    │ ─────────────────────── last Tuesday ──────────────────────── 
                                     │ Alice  14 Nov 2023 22:18                                      
                                     │ Lunch where?                                                  
                                     │   1. Pizza (2) Anna, Ben                                      

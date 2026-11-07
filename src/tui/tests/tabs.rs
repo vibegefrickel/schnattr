@@ -51,7 +51,7 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Sidebar;
     let all = render(&mut app, 100, 30);
-    let second_row = format!("via {} · yesterday", Network::Signal.icon());
+    let second_row = format!("{}  yesterday", Network::Signal.icon());
     let row = sidebar_row(&all, "Alice Example");
     assert!(row.ends_with(" 3 "), "the pill on the first row:\n{all}");
     assert!(sidebar_row(&all, &second_row).contains(&second_row));
@@ -627,7 +627,7 @@ fn a_full_chat_list_fills_down_to_the_status_bar() {
     // next to the empty row over the bar.
     let list = |at: usize| lines[at].chars().take(35).collect::<String>();
     assert!(
-        list(bar - 3).contains(" · ")
+        list(bar - 3).contains(" ago")
             && list(bar - 2).trim().is_empty()
             && list(bar - 1).trim().is_empty(),
         "the list fills up to the odd row and the empty row over the bar:\n{s}"

@@ -3,7 +3,7 @@ source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
 󰭹 Alice Example                   3 │   ▄▄▄▄    Alice Example                                       
-󰭹 󰀎 Very long group name that…   12 │   ▄▄▄▄    via 󰭹 · yesterday                                   
+󰭹 󰀎 Very long group name that…   12 │   ▄▄▄▄    󰭹  yesterday                                        
  󰀎 Family                          │  ▄▄▄▄▄▄                                                       
                                     │  ▀▀▀▀▀▀                                                       
                                     │───────────────────────────────────────────────────────────────

@@ -3,9 +3,9 @@ source: src/tui/tests/tabs.rs
 expression: signal
 ---
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
-▄▄▄▄ via 󰭹 · yesterday              │   ▄▄▄▄    via 󰭹 · yesterday                                   
+▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                                        
 ▄▄▄▄ Very long group name that…  12 │  ▄▄▄▄▄▄                                                       
-▀▀▀▄ via 󰭹 · yesterday              │  ▀▀▀▀▀▀                                                       
+▀▀▀▄ 󰭹  yesterday                   │  ▀▀▀▀▀▀                                                       
                                     │───────────────────────────────────────────────────────────────
                                     │ ❤️  me                                                         
                                     │                                                               

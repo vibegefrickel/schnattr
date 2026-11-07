@@ -3,11 +3,11 @@ source: src/tui/tests/navigation.rs
 expression: "render(&mut app, 100, 30)"
 ---
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
-▄▄▄▄ via 󰭹 · yesterday              │   ▄▄▄▄    via 󰭹 · yesterday                                   
+▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                                        
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
-▀▀▀▄ via  · yesterday              │  ▀▀▀▀▀▀                                                       
+▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
-▀▀▀▄ via 󰭹 · yesterday              │                                                               
+▀▀▀▄ 󰭹  yesterday                   │                                                               
                                     │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 

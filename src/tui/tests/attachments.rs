@@ -604,3 +604,62 @@ fn launched_paths(status: &str, opener: &str) -> Vec<String> {
     let (paths, _) = rest.rsplit_once(": ").unwrap();
     paths.split(' ').map(str::to_owned).collect()
 }
+
+#[tokio::test]
+async fn more_pictures_on_screen_than_the_cache_holds_all_show_and_stay() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    // About thirty chats in the list, each with its generated picture.
+    let base = app.convs[0].clone();
+    let extra: Vec<Conversation> = (0..30)
+        .map(|n| {
+            let mut c = base.clone();
+            c.id = format!("signal:extra{n}").parse().unwrap();
+            c.title = format!("Chat {n}");
+            c.last_activity -= i64::from(n) + 1;
+            c
+        })
+        .collect();
+    app.update_convs(|convs| convs.extend(extra));
+    // One message with twenty photos that fit the view: with the list and the header, more
+    // than the 48 bitmaps of the cache are on screen at once.
+    let mut m = fixtures::message("photos", "signal:alice", 1_700_000_000_000, false, "photos");
+    for i in 0..20 {
+        let name = format!("photo-{i}.png");
+        m.attachments.push(Attachment {
+            filename: Some(name.clone()),
+            local_path: Some(png(dir.path(), &name, 30, 20)),
+            ..Attachment::new(format!("photos:a{i}"), "image/png")
+        });
+    }
+    let keys: Vec<String> = m.attachments.iter().map(|a| a.id.clone()).collect();
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.timeline.unread_marker = None;
+    app.focus = Focus::Timeline;
+    let ready = |app: &App| keys.iter().filter(|k| app.images.is_ready(k)).count();
+    for _ in 0..60 {
+        render(&mut app, 160, 60);
+        fake.settle(&mut app).await;
+        if ready(&app) == keys.len() {
+            break;
+        }
+    }
+    let missing: Vec<(String, bool)> = keys
+        .iter()
+        .filter(|k| !app.images.is_ready(k))
+        .map(|k| (k.clone(), app.images.is_pending(k)))
+        .collect();
+    assert_eq!(
+        ready(&app),
+        keys.len(),
+        "every photo on screen is decoded: {missing:?}"
+    );
+    let shown = app.hits.messages.len();
+    assert_eq!(shown, 1, "the whole message is on screen");
+    // The next frames keep them and decode nothing again.
+    for _ in 0..3 {
+        render(&mut app, 160, 60);
+        assert_eq!(fake.settle(&mut app).await, 0, "no decode started again");
+    }
+    assert_eq!(ready(&app), keys.len(), "the photos stay");
+}

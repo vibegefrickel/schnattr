@@ -162,7 +162,7 @@ fn header_lines(app: &App, c: &Conversation, one_line: bool, width: usize) -> Ve
         c.title.clone(),
         Style::default().add_modifier(Modifier::BOLD),
     );
-    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), dim());
+    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), dim(), false);
     if one_line {
         let room = width.saturating_sub(display_width(&c.title) + 1);
         let right = right_side(details(c), second.icons, room);

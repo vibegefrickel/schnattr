@@ -3,9 +3,9 @@ source: src/tui/tests/render.rs
 expression: "render(&mut app, 80, 24)"
 ---
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                   
-▄▄▄▄ via 󰭹 · yesterday              │   ▄▄▄▄    via 󰭹 · yesterday               
+▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                    
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                   
-▀▀▀▄ via  · yesterday              │  ▀▀▀▀▀▀                                   
+▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                   
 ▄▄▄▄┌ schnattr commands ────────────────────────────────────────────────────┐───
 ▀▀▀▄│ :block     report the chat in the list as spam, block it, delete it   │le 
     │ :delete    delete the chat in the list, or your message in a chat     │es 

@@ -1,5 +1,5 @@
 //! The second row of one chat, which the list and the chat header share: the network and the
-//! age of the newest activity at the left, `via 󰭹 · 4 days ago`, the markers at the right edge.
+//! age of the newest activity at the left, `󰭹  4 days ago`, the markers at the right edge.
 
 use ratatui::{
     style::Style,
@@ -18,7 +18,7 @@ use crate::{
 /// The second row of a chat, before it is placed: one builder, so the list and the header can
 /// never differ.
 pub(super) struct SecondRow {
-    /// `via`, the network and the age, which give way first in a narrow row.
+    /// The network and the age, which give way first in a narrow row.
     pub(super) left: Vec<Span<'static>>,
     /// The markers for the right edge with one column of padding, empty when the chat carries
     /// none.
@@ -26,18 +26,25 @@ pub(super) struct SecondRow {
 }
 
 impl SecondRow {
-    /// The texts of the second row of `c` in `style`; the network glyph keeps its color.
+    /// The texts of the second row of `c` in `style`. The network glyph keeps its color
+    /// unless `plain`: on the gray ground of the selected row, a colored glyph would be a
+    /// colored block.
     pub(super) fn of(
         icons: Icons,
         c: &Conversation,
         now: time::OffsetDateTime,
         style: Style,
+        plain: bool,
     ) -> Self {
-        let network = network_label(icons, c.network).trim_end().to_owned();
+        let network = network_label(icons, c.network).trim().to_owned();
+        let network_style = if plain {
+            style
+        } else {
+            style.fg(network_color(c.network))
+        };
         let left = vec![
-            Span::styled("via ", style),
-            Span::styled(network, style.fg(network_color(c.network))),
-            Span::styled(format!(" · {}", age(c.last_activity, now)), style),
+            Span::styled(network, network_style),
+            Span::styled(format!("  {}", age(c.last_activity, now)), style),
         ];
         let shown = markers(icons, c);
         let icons = match shown.trim_start() {
@@ -135,14 +142,14 @@ mod tests {
     fn the_right_side_sits_at_the_edge_and_the_left_gives_way() {
         let row = |width| {
             text(&spread(
-                plain(&["via ", "signal", " · 4 days ago"]),
+                plain(&["signal", "  4 days ago"]),
                 plain(&["(draft)"]),
                 width,
             ))
         };
-        assert_eq!(row(32), "via signal · 4 days ago  (draft)");
-        assert_eq!(row(20), "via signal…  (draft)");
-        assert_eq!(row(12), "via  (draft)");
+        assert_eq!(row(32), "signal  4 days ago       (draft)");
+        assert_eq!(row(20), "signal  4 d… (draft)");
+        assert_eq!(row(12), "sig… (draft)");
         assert_eq!(
             row(7),
             "(draft)",

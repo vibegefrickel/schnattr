@@ -15,7 +15,7 @@ use ratatui::{
 
 use super::{
     chat_row::{SecondRow, markers, spread},
-    dim, group_marker, network_color, network_label,
+    dim, group_marker, network_color, network_label, selection,
 };
 use crate::{
     model::{ConvKind, Conversation},
@@ -102,7 +102,7 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
         let style = if at != app.sidebar_sel {
             Style::default()
         } else if focused {
-            Style::default().add_modifier(Modifier::REVERSED)
+            selection()
         } else {
             Style::default().bg(Color::DarkGray)
         };
@@ -140,7 +140,8 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
         pill.push(Span::styled(format!(" {} ", c.unread), pill_style()));
     }
     let name = vec![Span::styled(c.title.clone(), title_style)];
-    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary);
+    let on_selection = at == app.sidebar_sel && focused;
+    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary, on_selection);
     Entry {
         key: list_avatar_key(&c.id),
         avatar: c.avatar.clone(),
@@ -195,8 +196,8 @@ fn pill_style() -> Style {
 }
 
 /// Secondary text (the second row, the markers, the title of a gone chat): dim, but readable on the
-/// selected chat too. There the dark gray would vanish: faint on the reverse video of the
-/// focused list, the lighter gray on the dark gray ground of the unfocused one.
+/// selected chat too. There the dark gray would vanish: the faint dark on the gray selection
+/// of the focused list, the lighter gray on the dark gray ground of the unfocused one.
 fn secondary(selected: bool, focused: bool) -> Style {
     match (selected, focused) {
         (false, _) => dim(),
@@ -286,7 +287,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
         })
         .collect();
     let highlight = if focused {
-        Style::default().add_modifier(Modifier::REVERSED)
+        selection()
     } else {
         Style::default().bg(Color::DarkGray)
     };

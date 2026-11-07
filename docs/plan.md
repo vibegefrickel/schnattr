@@ -176,8 +176,8 @@ Logins:
 Process model:
 
 - `schnattr daemon` owns all adapters and the store. The TUI is a thin client.
-- If no daemon runs, the TUI starts one. If the daemon comes from a different build, the TUI
-  replaces it (`src/tui/start.rs`). There is no launchd agent.
+- If no daemon runs, the TUI starts one. If the daemon comes from an older build, the TUI
+  replaces it (`src/tui/start.rs`). A newer daemon stays. There is no launchd agent.
 - One daemon runs for each data directory (`daemon.lock` and a `Hello` probe).
 - One supervisor for each account restarts a stopped adapter with backoff.
 - A watchdog (`daemon/watchdog.rs`) watches the core tasks. If one panics, the daemon stops with
@@ -271,11 +271,11 @@ Naming: user-facing text says "chat". Code says "conversation".
   current tab is bold on the dark gray ground of a selected row.
 - Each chat in the list has two rows on every tab: its picture (or a generated stand-in) at
   the left, the name and the unread count on the first row, bold while unread, and on the
-  second row `via`, the network, a dot and the age of its newest activity in words, with the
+  second row the network and the age of its newest activity in words, with the
   markers for draft, pin and mute at the right edge. The chat header starts with the same two
   rows and lists the members of a group over two rows. The list takes three tenths of the
   width, at least 36 columns and at most half. The finder keeps one row per chat. The
-  timeline marks each day with a rule, and each hour in a busy chat.
+  timeline marks each day of the last week with a rule, and each hour in a busy chat.
 
 The right column has three parts:
 
@@ -578,8 +578,8 @@ Daemon:
   chat, mute on the network, local pins.
 - The daemon files our own content under `ME` on each network. WhatsApp LID chats merge into
   the phone-number chat.
-- Clients get `ipc::Push` values and a `Resync` on lag. The TUI replaces a daemon from a
-  different build, by request and then by SIGTERM. All files on disk are owner-only (umask
+- Clients get `ipc::Push` values and a `Resync` on lag. The TUI replaces a daemon from an
+  older build, by request and then by SIGTERM. All files on disk are owner-only (umask
   0077). A logout, a stop and a file send are refused from a program that is not schnattr.
 
 TUI:

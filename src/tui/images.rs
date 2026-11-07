@@ -6,6 +6,7 @@ mod decode;
 mod stand_in;
 
 use std::{
+    collections::HashMap,
     num::NonZeroUsize,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
@@ -25,8 +26,14 @@ use crate::{
     model::{Attachment, ConvId},
 };
 
-/// Decoded bitmaps held in memory; the least recently drawn is dropped first.
+/// Decoded bitmaps held in memory beyond the ones on screen; the least recently drawn is
+/// dropped first. A picture drawn in this frame or the last one is never dropped, so a screen
+/// with more pictures holds them all.
 const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(48).unwrap();
+
+/// Decodes that run at the same time. A photo of 12 megapixels takes about 50 MB while it
+/// decodes, and a chat can ask for dozens of pictures in one frame.
+const MAX_DECODES: usize = 2;
 
 /// How often the file of a drawn avatar is compared with the decoded one.
 const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
@@ -97,12 +104,33 @@ fn file_stamp(path: &Path) -> File {
 pub struct ImageCache {
     picker: Picker,
     entries: LruCache<String, Slot>,
+    /// The pixel size of each message picture that was decoded once. The layout reads it, so
+    /// sizing a picture never holds or decodes its bitmap: only drawing does. Without it, a
+    /// chat with more pictures than `MAX_ENTRIES` evicted and decoded them again in each
+    /// frame, without end.
+    sizes: HashMap<String, (u32, u32)>,
+    /// Decodes that wait for a free worker, the newest request last: it runs first.
+    queue: Vec<Job>,
+    /// Decodes that run now, at most `MAX_DECODES`.
+    running: usize,
+    /// The number of the current frame, from 1 (`begin_frame`).
+    frame: u64,
+    /// The last decode number when a key was forgotten: its file was replaced, so a decode
+    /// that started before must not land.
+    forgotten: HashMap<String, u64>,
     thumb_dir: PathBuf,
     tx: mpsc::UnboundedSender<Msg>,
     /// Numbers the decodes, so a result lands only in the slot that still waits for it.
     decodes: u64,
     /// `decode`, and in tests a decoder that fails on purpose.
     decoder: Decoder,
+}
+
+/// One decode that waits for a worker.
+struct Job {
+    key: String,
+    path: PathBuf,
+    number: u64,
 }
 
 struct Slot {
@@ -116,6 +144,8 @@ struct Slot {
     stamp_checked: Instant,
     /// A second decode, started because the file changed while the old picture stays drawn.
     refresh: Option<u64>,
+    /// The frame that last drew this picture, 0 for never: `trim` keeps what is on screen.
+    drawn: u64,
 }
 
 enum State {
@@ -139,7 +169,12 @@ impl ImageCache {
         }
         Self {
             picker,
-            entries: LruCache::new(MAX_ENTRIES),
+            entries: LruCache::unbounded(),
+            sizes: HashMap::new(),
+            queue: Vec::new(),
+            running: 0,
+            frame: 1,
+            forgotten: HashMap::new(),
             thumb_dir,
             tx,
             decodes: 0,
@@ -185,6 +220,12 @@ impl ImageCache {
     ) -> Option<(u16, u16)> {
         if max_cols < 2 || max_rows < 1 {
             return None;
+        }
+        // An avatar is rewritten in place, so it goes through `load`, which compares its file.
+        if !key.starts_with(AVATAR_PREFIX)
+            && let Some(size) = self.sizes.get(key).copied()
+        {
+            return Some(self.cells(key, size, max_cols, max_rows));
         }
         let entry = self.load(key, path)?;
         let size = (entry.width_px, entry.height_px);
@@ -240,13 +281,53 @@ impl ImageCache {
         path: &Path,
         area: Rect,
     ) {
-        if self.load(key, path).is_some() {
+        let loaded = self.load(key, path).is_some();
+        self.mark_drawn(key);
+        if loaded {
             self.draw(frame, key, area);
+        }
+    }
+
+    /// Start a frame: what the last frame drew stays pinned through this one.
+    pub fn begin_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// Pin `key` for this frame, also while its decode runs.
+    fn mark_drawn(&mut self, key: &str) {
+        let frame = self.frame;
+        if let Some(slot) = self.entries.peek_mut(key) {
+            slot.drawn = frame;
+        }
+    }
+
+    /// Drop the least recently used pictures beyond `MAX_ENTRIES` that are not on screen. The
+    /// newest entry stays: it was just asked for, and its frame is not marked yet. Without it,
+    /// a full screen evicted each new slot at once, and that picture never decoded.
+    fn trim(&mut self) {
+        let excess = self.entries.len().saturating_sub(MAX_ENTRIES.get());
+        if excess == 0 {
+            return;
+        }
+        let frame = self.frame;
+        let newest = self.entries.peek_mru().map(|(key, _)| key.clone());
+        let victims: Vec<String> = self
+            .entries
+            .iter()
+            .rev()
+            .filter(|(key, _)| Some(*key) != newest.as_ref())
+            .filter(|(_, slot)| slot.drawn == 0 || slot.drawn + 1 < frame)
+            .take(excess)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in victims {
+            let _ = self.entries.pop(&key);
         }
     }
 
     /// Draw the generated picture that `size_for_stand_in` built under `key`.
     pub fn render_stand_in(&mut self, frame: &mut ratatui::Frame<'_>, key: &str, area: Rect) {
+        self.mark_drawn(key);
         self.draw(frame, key, area);
     }
 
@@ -269,6 +350,24 @@ impl ImageCache {
     /// forgotten or evicted meanwhile decodes again on its next draw, and an older decode
     /// finishing late never replaces a newer one.
     pub fn ready(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
+        self.running = self.running.saturating_sub(1);
+        self.settle(key, decode, image);
+        self.pump();
+    }
+
+    /// Keep the result of decode `decode` of `key`, as `ready` describes. A message picture
+    /// is a file that never changes, so any decode of it is good: a slot that was evicted and
+    /// asked for again under a newer number takes it, and the newer decode is dropped
+    /// unstarted. Without this, a slot evicted while its decode ran asked again in each frame,
+    /// and no result ever landed. An avatar is rewritten in place and takes only its own decode.
+    fn settle(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
+        if self.forgotten.get(&key).is_some_and(|&last| decode <= last) {
+            return;
+        }
+        let fixed_file = !key.starts_with(AVATAR_PREFIX);
+        if fixed_file && let Some(img) = &image {
+            self.sizes.insert(key.clone(), (img.width(), img.height()));
+        }
         let Some(slot) = self.entries.peek_mut(&key) else {
             return;
         };
@@ -278,7 +377,7 @@ impl ImageCache {
             if image.is_some() {
                 self.insert_decoded(key, image);
             }
-        } else if matches!(slot.state, State::Pending(d) if d == decode) {
+        } else if matches!(slot.state, State::Pending(d) if d == decode || fixed_file) {
             self.insert_decoded(key, image);
         }
     }
@@ -293,6 +392,7 @@ impl ImageCache {
             }))
         });
         let file = self.entries.peek(&key).and_then(|s| s.file);
+        let drawn = self.entries.peek(&key).map_or(0, |s| s.drawn);
         let _ = self.entries.push(
             key,
             Slot {
@@ -301,8 +401,10 @@ impl ImageCache {
                 file,
                 stamp_checked: Instant::now(),
                 refresh: None,
+                drawn,
             },
         );
+        self.trim();
     }
 
     /// The decoded entry when there is one; otherwise starts (or retries) the decode.
@@ -345,7 +447,7 @@ impl ImageCache {
 
     /// Register `key` as pending and decode on a blocking worker; the picture arrives as a `Msg`.
     fn start_decode(&mut self, key: &str, path: &Path, now: Instant) {
-        let number = self.spawn_decode(key, path);
+        let number = self.next_number();
         let _ = self.entries.push(
             key.to_owned(),
             Slot {
@@ -354,14 +456,17 @@ impl ImageCache {
                 file: file_stamp(path),
                 stamp_checked: now,
                 refresh: None,
+                drawn: 0,
             },
         );
+        self.trim();
+        self.queue_decode(key, path, number);
     }
 
     /// The file behind a drawn picture changed: decode it again, the old picture stays drawn
     /// until the new one lands (a failed slot has nothing to keep and decodes anew).
     fn refresh(&mut self, key: &str, path: &Path) {
-        let number = self.spawn_decode(key, path);
+        let number = self.next_number();
         let Some(slot) = self.entries.peek_mut(key) else {
             return;
         };
@@ -371,19 +476,49 @@ impl ImageCache {
         } else {
             slot.refresh = Some(number);
         }
+        self.queue_decode(key, path, number);
     }
 
-    /// Start a numbered decode of `path` on a blocking worker and return its number.
-    fn spawn_decode(&mut self, key: &str, path: &Path) -> u64 {
+    /// The number of the next decode.
+    fn next_number(&mut self) -> u64 {
         self.decodes += 1;
-        let number = self.decodes;
-        let (key, path, thumb_dir, tx, decoder) = (
-            key.to_owned(),
-            path.to_owned(),
-            self.thumb_dir.clone(),
-            self.tx.clone(),
-            self.decoder,
-        );
+        self.decodes
+    }
+
+    /// Put decode `number` of `key` in the queue, in place of an older one of the same key,
+    /// and start what the workers can take.
+    fn queue_decode(&mut self, key: &str, path: &Path, number: u64) {
+        self.queue.retain(|job| job.key != key);
+        self.queue.push(Job {
+            key: key.to_owned(),
+            path: path.to_owned(),
+            number,
+        });
+        self.pump();
+    }
+
+    /// Start the newest waiting decodes while fewer than `MAX_DECODES` run. A job whose slot
+    /// was forgotten or evicted, or waits for a newer decode, is dropped unstarted.
+    fn pump(&mut self) {
+        while self.running < MAX_DECODES {
+            let Some(job) = self.queue.pop() else {
+                return;
+            };
+            let wanted = self.entries.peek(&job.key).is_some_and(|s| {
+                s.refresh == Some(job.number)
+                    || matches!(s.state, State::Pending(d) if d == job.number)
+            });
+            if wanted {
+                self.running += 1;
+                self.spawn_decode(job);
+            }
+        }
+    }
+
+    /// Run `job` on a blocking worker; the picture arrives as a `Msg`.
+    fn spawn_decode(&self, job: Job) {
+        let Job { key, path, number } = job;
+        let (thumb_dir, tx, decoder) = (self.thumb_dir.clone(), self.tx.clone(), self.decoder);
         let work = move || {
             let image = decode_caught(decoder, &thumb_dir, &path);
             let _ = tx.send(Msg::ImageReady {
@@ -401,12 +536,22 @@ impl ImageCache {
                 std::thread::spawn(work);
             }
         }
-        number
     }
 
-    /// Drop `key`'s bitmap: its file was removed or replaced, the next draw decodes afresh.
+    /// Drop `key`'s bitmap and size: its file was removed or replaced, the next draw decodes
+    /// afresh.
     pub fn forget(&mut self, key: &str) {
         let _ = self.entries.pop(key);
+        self.sizes.remove(key);
+        self.forgotten.insert(key.to_owned(), self.decodes);
+    }
+
+    /// The picture under `key` is decoded and kept, for the render tests.
+    #[cfg(test)]
+    pub fn is_ready(&self, key: &str) -> bool {
+        self.entries
+            .peek(key)
+            .is_some_and(|s| matches!(s.state, State::Ready(_)))
     }
 
     /// Drop the picture of a chat in both places.
@@ -801,6 +946,73 @@ mod tests {
             cache.entries.peek("p").unwrap().state,
             State::Failed
         ));
+    }
+
+    #[test]
+    fn more_pictures_than_the_cache_holds_are_decoded_once_for_the_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let count = MAX_ENTRIES.get() + 12;
+        let paths: Vec<PathBuf> = (0..count)
+            .map(|n| png(dir.path(), &format!("p{n}.png"), 30, 20))
+            .collect();
+        // Each frame sizes every loaded picture, as the timeline does.
+        let frame = |cache: &mut ImageCache| {
+            paths
+                .iter()
+                .enumerate()
+                .filter(|(n, path)| {
+                    cache
+                        .size_for_path(&format!("p{n}"), path, 40, 20)
+                        .is_some()
+                })
+                .count()
+        };
+        let mut decoded = 0;
+        while frame(&mut cache) < count {
+            assert!(
+                cache.running <= MAX_DECODES,
+                "at most {MAX_DECODES} decodes run"
+            );
+            finish_decode(&mut cache, &mut rx);
+            decoded += 1;
+            assert!(decoded <= 2 * count, "the decodes never end");
+        }
+        // Later frames neither decode nor hold a bitmap: the sizes answer the layout.
+        for _ in 0..3 {
+            assert_eq!(frame(&mut cache), count);
+        }
+        assert_eq!(cache.running, 0);
+        assert!(rx.try_recv().is_err(), "no decode was started again");
+        assert!(cache.entries.len() <= MAX_ENTRIES.get());
+    }
+
+    #[test]
+    fn at_most_two_decodes_run_and_the_newest_request_goes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        for n in 0..5 {
+            let path = png(dir.path(), &format!("q{n}.png"), 4, 4);
+            assert_eq!(cache.size_for_path(&format!("q{n}"), &path, 40, 20), None);
+        }
+        let waiting = |cache: &ImageCache| -> Vec<String> {
+            cache.queue.iter().map(|job| job.key.clone()).collect()
+        };
+        assert_eq!(cache.running, MAX_DECODES, "q0 and q1 run");
+        assert_eq!(waiting(&cache), ["q2", "q3", "q4"]);
+        finish_decode(&mut cache, &mut rx);
+        assert_eq!(cache.running, MAX_DECODES);
+        assert_eq!(
+            waiting(&cache),
+            ["q2", "q3"],
+            "the newest request took the free worker"
+        );
+        for _ in 0..4 {
+            finish_decode(&mut cache, &mut rx);
+        }
+        assert_eq!(cache.running, 0);
+        assert!(cache.queue.is_empty());
+        assert!((0..5).all(|n| !cache.is_pending(&format!("q{n}"))));
     }
 
     #[test]

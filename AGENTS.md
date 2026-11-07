@@ -495,10 +495,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     mirrors a key, and do not add a key for a command.
   - The rare and the dangerous actions are commands only: `:delete`, `:block`, `:mute`,
     `:notify`, `:pin`, `:read-all`, `:reload` and `:logout`.
-  - `:notify` flips `App::notifications` for this run, the mode that `notify::notify` uses:
-    to off, or from off to `auto`, and back to the config value. The state is not saved. In
-    tests, `notify::notify` records the notification in `Notified::shown` and shows none; the
-    fixture sets the run to `auto` over a config that says off.
+  - `:notify` flips `App::notifications` for this run, the mode that `notify::notification`
+    uses: to off, or from off to `auto`, and back to the config value. The state is not saved.
+    In tests, `events::on_message` records the notification in `Notified::shown`, and
+    `notify::show` does not run. The fixture sets the run to `auto` over a config that says
+    off.
   - `:help` shows every command with `Command::about` (`ui/help.rs`, `HelpPage::Commands`).
     `?` shows the keys.
   - `actions::run_command` runs a command. `:logout` sends the same `Request::Logout` as
@@ -515,24 +516,29 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     chat, or its generated stand-in, is in four columns at the left. The first row is the
     name, bold while unread, dimmed while the network no longer lists the chat, with the
     unread pill at its right edge. The second row comes from `chat_row::SecondRow` and is
-    placed by `chat_row::spread`. At the left, it has `via`, the network glyph in its color
-    (`via signal` with text icons), ` · ` and the age of the newest activity in words
+    placed by `chat_row::spread`. At the left, it has the network glyph in its color
+    (`signal` with text icons), two spaces and the age of the newest activity in words
     (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`, `3 weeks ago`,
     `4 months ago`, `1 year ago`). At the right edge, it has the marker icons (draft, pin,
-    mute, gone) and one column of padding, for example `via 󰭹 · 4 days ago … 󰏫 󰐃 `. A
-    short row cuts the left text from its end and keeps the pill and the icons. The list
-    takes three tenths of the width (`ui::sidebar_width`), at least 36 columns and never
-    more than half, with no cap above. While a chat
-    has no picture, or its decode runs, a generated picture sits in the box
+    mute, gone) and one column of padding, for example `󰭹  4 days ago … 󰏫 󰐃 `. On the
+    gray selection of the focused list, the glyph has no color: a colored glyph would be a
+    colored block there (`SecondRow::of`, `plain`). A short row cuts the left text from its
+    end and keeps the pill and the icons. The list takes three tenths of the width
+    (`ui::sidebar_width`), at least 36 columns and never more than half, with no cap above.
+    While a chat has no picture, or its decode runs, a generated picture sits in the box
     (`images/stand_in.rs`): a disc in a muted color from the hash of the title, with a
     person for a direct chat and two persons for a group. It fills the box like a real
     picture. The finder keeps one row per chat with the network marker and the group marker
     (`sidebar::draw_list`). `Hits::list_row_height` maps the mouse. The list scrolls so that
     the selected chat is the last one shown.
+  - The selected row of a focused pane (the list, the search results, the header of the
+    selected message) is `ui::selection`: `Color::Black` on `Color::Gray`, the dark of the
+    palette on its gray (slot 7), as herdr draws its active tab. Never reverse video, which
+    takes the bright text color as the ground. The selected row of an unfocused list keeps
+    the dark gray ground.
   - Secondary text of the list (the second row, the title of a gone chat) follows
-    `sidebar::secondary`: dim, faint on the reverse video of the selected chat in the
-    focused list, the lighter gray on the dark gray ground of the selected chat in the
-    unfocused list.
+    `sidebar::secondary`: dim, the faint dark on the gray selection of the focused list, the
+    lighter gray on the dark gray ground of the selected chat in the unfocused list.
   - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
     `TITLE_MIN_COLS`). The picture, or the generated stand-in, is at the left. Next to it:
     - Row 1: the name, bold. The header shows no unread pill.
@@ -551,10 +557,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
 
     Else the header has one row: the name first, then the second row and the details. When
     the room is short, the details go first, then the icons (`header::right_side`).
-  - The timeline draws a dim rule with the day above the first message of each day
-    (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, the weekday within six
-    days, `12 March`, `12 March 2025`). A day with more than 30 loaded messages
-    (`timeline::BUSY_DAY`) gets the rule at each hour that has messages: `Today, 14:00`. The
+  - The timeline draws a dim rule with the day above the first message of each recent day
+    (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, `last Monday` within six
+    days). An older day gets no rule, because each message shows its date. A recent day with
+    more than 30 loaded messages (`timeline::BUSY_DAY`) gets the rule at each hour that has
+    messages: `Today, 14:00`. The
     rules take the clock of `App::now`; the time of each message (`format::fmt_when`) takes
     the clock of the system.
   - `sidebar_items` also hides Signal contacts without a message (`app::is_empty_contact`):
@@ -1099,6 +1106,17 @@ Ids:
   line: `actions::launch` splits it at whitespace (no quoting) and puts its words before the
   file. The child gets null stdin, stdout and stderr, so a player never reads the keys of the
   TUI or writes over its screen. It runs on after the TUI quits.
+- **Sizing never decodes twice, the screen stays pinned, and decodes are bounded.** The
+  timeline sizes every loaded picture in each frame. A message picture keeps its pixel size
+  in `ImageCache::sizes` after its first decode, so the layout reads the size and only
+  drawing loads the bitmap. `ui::draw` starts a cache frame (`ImageCache::begin_frame`), and
+  a picture drawn in this frame or the last one is never evicted: the cache keeps 48 other
+  bitmaps (`images::MAX_ENTRIES`) and `trim` drops only pictures off screen, never the entry
+  that was just asked for. Any decode result of a message picture lands, also in a slot that
+  was evicted and asked for again. At most two decodes run at a time (`MAX_DECODES`), the
+  newest request first. Before this, a chat with more pictures than the cache holds decoded
+  them again in each frame, used gigabytes of memory and showed none. Avatars still go
+  through `load`, because their file is rewritten in place.
 - **A decode that panics counts as failed** (`images::decode_caught`), and the cache tries
   it again after 15 s.
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`). A read

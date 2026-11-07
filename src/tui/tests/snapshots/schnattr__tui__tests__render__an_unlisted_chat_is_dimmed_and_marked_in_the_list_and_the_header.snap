@@ -3,11 +3,11 @@ source: src/tui/tests/render.rs
 expression: s
 ---
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
-▄▄▄▄ via 󰭹 · yesterday          󰐃 󰅤 │   ▄▄▄▄    via 󰭹 · yesterday       not on Signal any more  󰐃 󰅤 
+▄▄▄▄ 󰭹  yesterday               󰐃 󰅤 │   ▄▄▄▄    󰭹  yesterday            not on Signal any more  󰐃 󰅤 
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
-▀▀▀▄ via  · yesterday              │  ▀▀▀▀▀▀                                                       
+▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
-▀▀▀▄ via 󰭹 · yesterday              │ ❤️  me                                                         
+▀▀▀▄ 󰭹  yesterday                   │ ❤️  me                                                         
                                     │                                                               
                                     │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 

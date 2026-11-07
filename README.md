@@ -313,8 +313,8 @@ daemon. The chat list and the chat fill the rest of the screen. The one without 
 dimmed.
 
 Each chat in the list has two rows. The first row is its picture, its name and the number of
-unread messages. The second row is the network, a dot and how long ago the chat was active
-(`via 󰭹 · 4 days ago`), with the icons for a draft, a pin, a mute and a gone chat at its right
+unread messages. The second row is the network and how long ago the chat was active
+(`󰭹  4 days ago`), with the icons for a draft, a pin, a mute and a gone chat at its right
 edge. This is the same on the All tab and on a network tab. The chat finder (`f`) lists one
 row per chat. The chat header repeats the two rows and adds the state of the chat and, for a
 group, the number of members and their names over two rows, the most recent writer first.

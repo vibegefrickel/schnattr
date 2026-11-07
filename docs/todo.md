@@ -7,20 +7,59 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 ### Next session (from 2026-11-07)
 
 1. Install the build of `main` (`just install`) and run the "TUI of 2026-11-07" checks below.
-   The commits `1dc6fff` and `777bd88` changed the whole bottom of the screen, the chat list
-   and the timeline. No one has seen them in a real terminal yet.
+   On 2026-11-07 the status bar, the omnibox, the chat list, the chat header, the pictures
+   and the day rules changed, and the adapters now announce group members as names. No one
+   has seen this in a real terminal yet. Restart the daemon once, so the member names come.
+   For full-size WhatsApp group pictures at once, stop the daemon and delete the WhatsApp
+   `avatars/` cache and `pictures.json` (see the WhatsApp checks).
 2. Continue the live checks. On 2026-11-03 the maintainer did the TUI checks, the Signal
    checks with a partner, the voice message in mpv, the Signal send with Wi-Fi off, and the
    `:delete` refusals of iMessage and Slack. iMessage and Telegram "Every network" were
    skipped for now. The next groups in order: Slack (alone), Signal extras (`:block`,
    `:delete`, a member's edit, an old iMessage read), WhatsApp (needs a partner), then the rest.
-3. The record of the reviews and the fixes is the status table of `docs/fix-plan.md`. On
-   2026-11-07 the tree has 1 319 tests and `just check` passes. The last coverage run, on
+3. On 2026-11-07 the tree has 1 348 tests and `just check` passes. The last coverage run, on
    2026-11-04, gave 94.9 % of the lines (see "Known limits"). The tarball is reproducible.
    The first start of a store from before version 10 copies it to `before-v9.db` and
-   `before-v10.db`.
+   `before-v10.db`. Store version 10 is in daily use from 2026-11-04.
+   Delete `backups/before-v10.db` by hand.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The
    next presage update gets the same one-day watch.
+
+### Code
+
+The review of 2026-11-07 found these items. Do them in this order.
+
+1. The header member rows show no names on Signal, WhatsApp and Telegram.
+   `header::Senders::name` passes a participant through only on iMessage. Since `7e27425`,
+   the other adapters store names, so a name that is not a sender id stays out, and row 3
+   shows only `N participants`. Let the stored names through on every network. Keep the id
+   lookup for a stored row from before the names. Add a header test with a Signal group of
+   names. Update the doc comment of `Senders::name` and the comment "Telegram lists no
+   names" in `header.rs`.
+2. The status bar tabs can push the icons and the time off the bar below about 75 columns.
+   `status::draw_bar` gives `tabs` a rect that starts after the mode block but keeps the full
+   bar width, and it keeps no room for the icons. Give the rect the width that is left after
+   the mode block and the icons. Add a test that the icons stay at 40 columns with five
+   networks.
+3. A click on the spare bottom row of the list opens a chat that is not drawn. With an odd
+   list height, `draw_pictured_list` leaves one empty row, but `Hits::list` still holds it.
+   Make the hit rect end at the last drawn chat.
+4. On a chat area of 3 to 5 rows, the header picture can draw over the rule and the
+   timeline (`header::header_avatar` sizes for `HEADER_ROWS`, not for the given height).
+   `draw_stand_in` uses the real height already.
+5. Small items:
+   - The list and the header do not pass titles through `format::one_line`. A tab or a
+     newline in a title can move the pill or the icons by one column.
+   - The doc comment at `app.rs:183` says "two on a network tab". The list has two rows on
+     every tab.
+   - The Telegram member pass (`names::fetch_queued_members`) does not wait out a
+     `FLOOD_WAIT` over 60 s, as the backfill does. It then fails each remaining group of
+     the run. The store keeps the names, so nothing is lost.
+   - An unresolved WhatsApp LID member shows as raw digits that look like a phone number.
+     Signal shows a `short_id` in that case.
+   - Slack logs `channel_not_found` at `warn` on each start for a chat that already has the
+     mark `unreadable` (the Slackbot DM, 68 lines in the log). Log it at `debug` when the
+     mark is set already.
 
 ### Live checks
 
@@ -60,17 +99,19 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 
 - [ ] The status bar sits directly under the list and the chat. The mode block changes color
       with the mode (NORMAL red, INSERT green, FILTER and SEARCH blue, COMMAND yellow). The
-      tabs, the bell and the daemon icon are at the left, the chat, the unread total and the
-      clock at the right.
+      tabs follow the mode block, and the current tab is bold on a dark gray ground, not a
+      colored block. At the right: the chat, the unread total, the clock, then the bell and
+      the daemon icon at the edge. Two spaces set the parts apart, no dots.
 - [ ] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
 - [ ] The pane without the focus is dimmed. Pictures stay bright.
 - [ ] On every tab, each chat has two rows: the picture or the generated stand-in (a colored
       disc with one person, two for a group) at the left, the name with the unread pill at
-      the right on the first row, and `via 󰭹 · 4 days ago` with the marker icons at the
-      right edge below it. The second row of the selected chat stays readable, with and
-      without the focus. The finder (`f`) keeps one row per chat.
+      the right on the first row, and `󰭹  4 days ago` with the marker icons at the right
+      edge below it. The second row of the selected chat stays readable, with and without
+      the focus, and its network glyph has no colored block there. The finder (`f`) keeps
+      one row per chat.
 - [ ] The list takes three tenths of the width, at least 36 columns and at most half. At 80,
       120, 160 and 220 columns, the names and the ages are cut with `…` where they do not
       fit, and the pill and the icons stay at the right edge.
@@ -88,10 +129,11 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] A chat with a picture shows it in the list and in the header at the same time, and both
       stay while you move through the list. A small picture (a WhatsApp preview) fills its
       box.
-- [ ] The timeline shows a dim rule with the day above the first message of each day
-      (`Today`, `Yesterday`, `Tuesday`, `12 March`). A chat with more than 30 loaded
-      messages on one day gets a rule for each hour (`Today, 14:00`). The rules do not break
-      `j`, `k`, the mouse or the unread "new" rule.
+- [ ] The timeline shows a dim rule with the day above the first message of each day of the
+      last week (`Today`, `Yesterday`, `last Tuesday`). An older day has no rule. A chat with
+      more than 30 loaded messages on one recent day gets a rule for each hour
+      (`Today, 14:00`). The rules do not break `j`, `k`, the mouse or the unread "new"
+      rule.
 - [ ] `:notify` silences the notifications of this run: the bell shows `quiet`, and a message
       shows no notification. `:notify` again brings them back.
 - [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
@@ -120,8 +162,9 @@ grep -c "failed keepalives" "$L"
       receive loop failed at most 24 times per day, `not successful` 0, one `failed
       keepalives` line (2026-11-05).
 
-If `code=1000` comes back in a burst, restore `vendor/libsignal-service` and its `[patch]` from
-commit `7ed2cb6`.
+If `code=1000` comes back in a burst, libsignal-service needs its own keep-alive patch again,
+in `vendor/libsignal-service` with a `[patch]` entry. The old patch is not in the git history
+any more: the history starts with the squash of 2026-11-04.
 
 #### WhatsApp send id
 

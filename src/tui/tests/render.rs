@@ -595,7 +595,7 @@ fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
         .filter(|l| l.contains("── ") && l.contains(" ──"))
         .collect();
     // The fixture runs on 2023-11-16: its messages are of the 14th, the 15th and the 16th.
-    assert!(rules[0].contains("─ Tuesday ─"), "{s}");
+    assert!(rules[0].contains("─ last Tuesday ─"), "{s}");
     assert!(rules[1].contains("─ Yesterday ─"), "{s}");
     assert!(rules[2].contains("─ Today ─"), "{s}");
     assert_eq!(rules.len(), 3, "{s}");
@@ -618,6 +618,30 @@ fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
     let s = render(&mut app, 100, 40);
     assert!(s.contains("─ Today, 10:00 ─"), "{s}");
     assert!(!s.contains("─ Today ─"), "{s}");
+
+    // A day older than a week gets no rule, busy or not: each message shows its date.
+    let old = time::macros::datetime!(2023-11-01 09:00 UTC).unix_timestamp() * 1000;
+    let mut messages: Vec<_> = (0..32)
+        .map(|n| {
+            fixtures::message(
+                &format!("o{n}"),
+                "signal:alice",
+                old + i64::from(n),
+                false,
+                "hi",
+            )
+        })
+        .collect();
+    messages.push(fixtures::message("t", "signal:alice", nine, false, "hi"));
+    app.timeline.messages = messages;
+    app.timeline.cursor = 32;
+    let s = render(&mut app, 100, 40);
+    let rules: Vec<&str> = s
+        .lines()
+        .filter(|l| l.contains("── ") && l.contains(" ──"))
+        .collect();
+    assert_eq!(rules.len(), 1, "only the rule of today:\n{s}");
+    assert!(rules[0].contains("─ Today ─"), "{s}");
 }
 
 #[test]
@@ -638,12 +662,12 @@ fn ages_and_day_labels_are_spelled_out() {
 
     let utc = time::UtcOffset::UTC;
     let day = |back: i64| day_label(now.date() - time::Duration::days(back), now, utc);
-    assert_eq!(day(0), "Today");
-    assert_eq!(day(1), "Yesterday");
-    assert_eq!(day(2), "Thursday");
-    assert_eq!(day(6), "Sunday");
-    assert_eq!(day(7), "31 October");
-    assert_eq!(day(400), "3 October 2025");
+    assert_eq!(day(0).as_deref(), Some("Today"));
+    assert_eq!(day(1).as_deref(), Some("Yesterday"));
+    assert_eq!(day(2).as_deref(), Some("last Thursday"));
+    assert_eq!(day(6).as_deref(), Some("last Sunday"));
+    assert_eq!(day(7), None, "a week back: the messages show their dates");
+    assert_eq!(day(400), None);
 }
 
 #[test]
@@ -652,11 +676,25 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     let (_dir, mut app) = fixture();
     actions::select_tab(&mut app, Some(Network::Signal));
     app.sidebar_sel = 0;
-    // The focused list highlights in reverse video: the age is faint, not dark gray.
+    // The focused list highlights with the gray of the palette: the age is faint, not dark
+    // gray.
     app.focus = Focus::Sidebar;
     let style = list_style(&mut app, "yesterday");
     assert!(style.add_modifier.contains(Modifier::DIM), "{style:?}");
     assert_ne!(style.fg, Some(Color::DarkGray), "{style:?}");
+    // The network glyph has no color there: on the gray ground, a color would be a colored
+    // block. The ground is the gray of the palette, as herdr draws its active tab.
+    let glyph = Network::Signal.icon();
+    let style = list_style(&mut app, glyph);
+    assert_eq!(style.bg, Some(Color::Gray), "{style:?}");
+    assert!(
+        !style.add_modifier.contains(Modifier::REVERSED),
+        "{style:?}"
+    );
+    assert_ne!(style.fg, Some(Color::Blue), "{style:?}");
+    // The unfocused list keeps the color of the network.
+    app.focus = Focus::Timeline;
+    assert_eq!(list_style(&mut app, glyph).fg, Some(Color::Blue));
     // The unfocused list highlights with a dark gray ground: the age is the lighter gray.
     app.focus = Focus::Timeline;
     let style = list_style(&mut app, "yesterday");
@@ -780,7 +818,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     );
     let rows = |lines: &[&str]| {
         lines[0].contains("Family")
-            && lines[1].contains("· yesterday")
+            && lines[1].contains("  yesterday")
             && lines[1].contains("read-only")
             && lines[2].contains("5 participants: a, b")
     };
@@ -901,7 +939,7 @@ fn the_list_and_the_header_show_the_same_second_row() {
     // The list: the picture in four columns and one gap, the name, then the second row with
     // the network and the age at the left and the markers at the right edge.
     let list: String = lines[1].chars().skip(5).take(divider - 5).collect();
-    let left = "via \u{F0B79} · yesterday";
+    let left = "\u{F0B79}  yesterday";
     let icons = "\u{F03EB} \u{F0403}";
     assert!(
         list.starts_with(left) && list.ends_with(&format!("{icons} ")),
@@ -932,7 +970,7 @@ fn the_pill_sits_on_the_first_row_and_the_icons_on_the_second() {
             "{width} columns: the name and the pill at the right edge:\n{s}"
         );
         assert!(
-            row(1).contains("via \u{F0B79} · ") && row(1).ends_with("\u{F0581} "),
+            row(1).contains("\u{F0B79}  ") && row(1).ends_with("\u{F0581} "),
             "{width} columns: the second row and the icon at the right edge:\n{s}"
         );
     }
@@ -1216,7 +1254,7 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     let lines: Vec<&str> = s.lines().collect();
     assert!(
         lines[0].contains("Alice Example")
-            && lines[1].matches("via \u{F0B79} · yesterday").count() == 2
+            && lines[1].matches("\u{F0B79}  yesterday").count() == 2
             && lines[1].contains("not on Signal any more  \u{F0403} \u{F0164}"),
         "{s}"
     );

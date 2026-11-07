@@ -369,7 +369,7 @@ fn the_draft_marker_leads_the_markers_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "(draft)");
     assert!(
-        alice.contains("via … (draft) (pinned) (muted) │"),
+        alice.contains("sign… (draft) (pinned) (muted) │"),
         "the network gives way to the markers: {alice}"
     );
     app.convs[0].pinned = false;

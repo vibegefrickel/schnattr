@@ -47,6 +47,7 @@ enum Split {
 /// is the last row. The omnibox grows with its text, up to eight rows, without starving the
 /// chat above. The pane without the focus is dimmed.
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
+    app.images.begin_frame();
     let body = f.area();
     let max_input = body.height.saturating_sub(5).clamp(1, 8);
     let input_h = composer::lines(app, body.width).clamp(1, max_input);
@@ -182,6 +183,13 @@ fn state_color(state: &ConnState) -> Color {
 /// Secondary text: timestamps, hints, separators.
 fn dim() -> Style {
     Style::default().fg(Color::DarkGray)
+}
+
+/// The selected row in a focused pane: the dark of the palette on its gray (slot 7), as a
+/// terminal multiplexer such as herdr draws its active tab. Not reverse video: that takes the
+/// bright text color as the ground, which is louder than the rest of the screen.
+fn selection() -> Style {
+    Style::default().fg(Color::Black).bg(Color::Gray)
 }
 
 /// Marker in front of group conversations.

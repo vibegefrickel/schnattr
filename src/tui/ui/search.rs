@@ -3,12 +3,11 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{List, ListItem, ListState},
 };
 
-use super::{dim, network_label};
+use super::{dim, network_label, selection};
 use crate::tui::{
     App,
     format::{display_width, fmt_when, truncate_width},
@@ -53,7 +52,7 @@ pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
             ]))
         })
         .collect();
-    let list = List::new(items).highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    let list = List::new(items).highlight_style(selection());
     let mut state = ListState::default().with_selected(Some(search.sel));
     f.render_stateful_widget(list, inner, &mut state);
     (inner, state.offset())
