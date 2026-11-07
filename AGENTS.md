@@ -507,17 +507,18 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     picture of the chat in four columns at the left, the title with the unread pill, and the
     age of the newest activity in words below (`format::age`: `just now`, `3 hours ago`,
     `yesterday`, `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`). While a chat has
-    no picture, or its decode runs, the stand-in glyph sits in the box
-    (`sidebar::draw_stand_in`): a person for a direct chat, the group glyph for a group,
-    dim. The All tab and the finder keep one row per chat. `Hits::list_row_height` maps the
-    mouse. The list scrolls so that the selected chat is the last one shown.
+    no picture, or its decode runs, a generated picture sits in the box
+    (`images/stand_in.rs`): a disc in a muted color from the hash of the title, with a
+    person for a direct chat and two persons for a group. It fills the box like a real
+    picture. The All tab and the finder keep one row per chat. `Hits::list_row_height` maps
+    the mouse. The list scrolls so that the selected chat is the last one shown.
   - Secondary text of the list (the age, the markers, the title of a gone chat) follows
     `sidebar::secondary`: dim, faint on the reverse video of the selected chat in the
     focused list, the lighter gray on the dark gray ground of the selected chat in the
     unfocused list.
   - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
-    `TITLE_MIN_COLS`): the picture, or the stand-in glyph, at the left, the title and the
-    details next to it. Else one row.
+    `TITLE_MIN_COLS`): the picture, or the generated stand-in, at the left, the title and
+    the details next to it. Else one row.
   - The timeline draws a dim rule with the day above the first message of each day
     (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, the weekday within six
     days, `12 March`, `12 March 2025`). A day with more than 30 loaded messages
@@ -660,6 +661,7 @@ src/tui/notify.rs           macOS notifications (terminal-notifier if installed,
                             click runs `schnattr open <id>` and focuses the herdr workspace and tab
 src/tui/images.rs           Kitty inline pictures (ratatui-image)
 src/tui/images/decode.rs    EXIF, downsizing, HEIC via qlmanage (sips fallback)
+src/tui/images/stand_in.rs  the generated picture of a chat without one (disc and silhouette)
 src/tui/format.rs           timestamps, emoji style, one_line (control characters to spaces)
 src/tui/compose.rs          composer editing: cursor, grapheme backspace, word delete
 src/tui/ui/mod.rs           layout, colours, the divider, the dimmed pane, one file per widget:
@@ -958,12 +960,19 @@ Ids:
 - **Pictures** need the full picture on screen, because Kitty cannot clip. Their height
   is limited, so a message always fits the viewport. The layout reserves at most the decoded
   size (`Resize::Fit` never enlarges). A chat picture is the exception: it fills its box
-  (`Resize::Scale`, `images::resize_of`), because a WhatsApp preview is 96 px.
+  (`Resize::Scale`, `images::resize_of`), because a WhatsApp preview is 96 px. The
+  generated stand-in of a chat without a picture fills its box too. The UI thread builds it
+  on the first draw (`ImageCache::size_for_stand_in`): a 128x128 RGBA bitmap with
+  transparent corners, without a file and without a decode worker. It stays in the same
+  LRU.
 - **One Kitty image per place.** The list and the header draw the picture of a chat at two
   sizes in one frame. One `StatefulProtocol` holds one Kitty id, and each draw at another
   size transmits the image again under that id, so only the last placement shows. The header
   uses `images::avatar_key`, the list `images::list_avatar_key`, and `forget_avatar` drops
-  both.
+  both. The stand-in has its own keys per place too: `images::stand_in_key` (header) and
+  `images::list_stand_in_key` (list). The key holds the kind and the hash of the title, so a
+  rename gets a new picture and nothing has to forget it. Two chats with the same kind and
+  title share one entry and place one Kitty id twice at the same size.
 - **A message taller than the chat** keeps the view inside it (`ui::timeline::keep_in_view`).
   From above, the view shows its start. From below, it shows its end. `j` and `k` scroll it by
   half a screen while rows of it are hidden (`TimelineView::hidden_rows`,

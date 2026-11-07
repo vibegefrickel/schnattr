@@ -66,11 +66,15 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
 - [ ] The pane without the focus is dimmed. Pictures stay bright.
-- [ ] On a network tab, each chat has two rows: the picture or the stand-in glyph (a person, the
-      group glyph) at the left, the age in words below the title (`3 hours ago`, `yesterday`).
-      The age and the markers of the selected chat stay readable, with and without the focus.
-- [ ] The chat header has four rows with the picture or the stand-in glyph. The title and the
-      details sit next to it. Below 24 columns of chat area, the header is one row.
+- [ ] On a network tab, each chat has two rows: the picture or the generated stand-in (a
+      colored disc with one person, two for a group) at the left, the age in words below the
+      title (`3 hours ago`, `yesterday`). The age and the markers of the selected chat stay
+      readable, with and without the focus.
+- [ ] The chat header has four rows with the picture or the generated stand-in. The title and
+      the details sit next to it. Below 24 columns of chat area, the header is one row.
+- [ ] The stand-in in Kitty: the corners of the disc show the terminal background, the colors
+      are muted and differ between chats, and the disc stays whole on the selected row and in
+      a dimmed pane. Two chats with the same title on one tab both show their disc.
 - [ ] A chat with a picture shows it in the list and in the header at the same time, and both
       stay while you move through the list. A small picture (a WhatsApp preview) fills its
       box.
