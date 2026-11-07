@@ -523,8 +523,8 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `App::tab_selection` remembers the chat of each tab.
   - Each tab shows two rows per chat (`sidebar::draw_pictured_list`). The picture of the
     chat, or its generated stand-in, is in four columns at the left. The first row is the
-    name, bold while unread and dimmed while the network no longer lists the chat. The unread
-    pill is at its right edge. The second row comes from `chat_row::SecondRow`, and
+    name, bold while unread or selected, and dimmed while the network no longer lists the
+    chat. The unread pill is at its right edge. The second row comes from `chat_row::SecondRow`, and
     `chat_row::spread` places it. At the left, it has the network glyph in its color
     (`signal` with text icons) and two spaces. Then it has the age of the newest activity in
     words (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`, `3 weeks ago`,

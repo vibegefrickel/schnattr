@@ -136,8 +136,11 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     };
     let mut pill = Vec::new();
     if c.unread > 0 {
-        title_style = title_style.add_modifier(Modifier::BOLD);
         pill.push(Span::styled(format!(" {} ", c.unread), pill_style()));
+    }
+    // The selected name stays bold, so the open chat keeps its weight after its read.
+    if c.unread > 0 || at == app.sidebar_sel {
+        title_style = title_style.add_modifier(Modifier::BOLD);
     }
     let name = vec![Span::styled(one_line(&c.title), title_style)];
     let on_selection = at == app.sidebar_sel && focused;
@@ -263,7 +266,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             } else {
                 Style::default()
             };
-            let title_style = if unread.is_empty() {
+            let title_style = if unread.is_empty() && at != app.sidebar_sel {
                 title_style
             } else {
                 title_style.add_modifier(Modifier::BOLD)

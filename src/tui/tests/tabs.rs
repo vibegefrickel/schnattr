@@ -777,3 +777,26 @@ fn only_the_last_esc_dismisses_the_status_line() {
         (Focus::Timeline, "delete cancelled")
     );
 }
+
+#[test]
+fn the_selected_name_is_bold_and_a_read_name_is_not() {
+    use ratatui::style::Modifier;
+    let (_dir, mut app) = fixture();
+    for c in &mut app.convs {
+        c.unread = 0;
+    }
+    app.sidebar_sel = 1;
+    let buf = render_buffer(&mut app, 100, 30);
+    let list = app.hits.list;
+    let bold = |at: usize| {
+        let title = app.sidebar_items()[at].title.clone();
+        let first = title.chars().next().unwrap().to_string();
+        let y = list.y + u16::try_from((at - app.hits.list_offset) * 2).unwrap();
+        let x = (list.x..list.right())
+            .find(|&x| buf[(x, y)].symbol() == first)
+            .unwrap_or_else(|| panic!("{title} is not on row {y}"));
+        buf[(x, y)].modifier.contains(Modifier::BOLD)
+    };
+    assert!(bold(1), "the selected chat");
+    assert!(!bold(0), "a read chat that is not selected");
+}

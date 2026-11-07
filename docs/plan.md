@@ -271,8 +271,8 @@ Naming: user-facing text says "chat". Code says "conversation".
 - The color of a tab shows the connection state of its network. All is always green. The
   current tab is bold on the dark gray ground of a selected row.
 - Each chat in the list has two rows on every tab. Its picture (or a generated stand-in) is at
-  the left. The first row has the name and the unread count, bold while unread. The second row
-  has the network and the age of its newest activity in words. The markers for draft, pin and
+  the left. The first row has the name and the unread count, bold while unread or selected.
+  The second row has the network and the age of its newest activity in words. The markers for draft, pin and
   mute are at its right edge. The chat header starts with the same two
   rows and lists the members of a group over two rows. The list takes three tenths of the
   width, at least 36 columns and at most half. The finder keeps one row per chat. The
