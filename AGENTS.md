@@ -509,12 +509,16 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `App::tab_selection` remembers the chat of each tab.
   - Each tab shows two rows per chat (`sidebar::draw_pictured_list`). The picture of the
     chat, or its generated stand-in, is in four columns at the left. The first row is the
-    name only: bold while unread, dimmed while the network no longer lists the chat. The
-    second row is `chat_row::second_row`: the markers (draft, pin, mute, gone), the age of
-    the newest activity in words (`format::age`: `just now`, `3 hours ago`, `yesterday`,
-    `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`), then `on` and the network
-    glyph (`on signal` with text icons), for example `󰏫  4 days ago on 󰭹`. The unread pill
-    is at the right edge of the second row. A short row is cut from its end. While a chat
+    name, bold while unread, dimmed while the network no longer lists the chat, with the
+    unread pill at its right edge. The second row comes from `chat_row::SecondRow` and is
+    placed by `chat_row::spread`. At the left, it has `via`, the network glyph in its color
+    (`via signal` with text icons), ` · ` and the age of the newest activity in words
+    (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`, `3 weeks ago`,
+    `4 months ago`, `1 year ago`). At the right edge, it has the marker icons (draft, pin,
+    mute, gone) and one column of padding, for example `via 󰭹 · 4 days ago … 󰏫 󰐃 `. A
+    short row cuts the left text from its end and keeps the pill and the icons. The list
+    takes three tenths of the width (`ui::sidebar_width`), at least 36 columns and never
+    more than half, with no cap above. While a chat
     has no picture, or its decode runs, a generated picture sits in the box
     (`images/stand_in.rs`): a disc in a muted color from the hash of the title, with a
     person for a direct chat and two persons for a group. It fills the box like a real
@@ -526,17 +530,21 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     focused list, the lighter gray on the dark gray ground of the selected chat in the
     unfocused list.
   - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
-    `TITLE_MIN_COLS`). The picture, or the generated stand-in, is at the left. Next to it
-    are the name (bold), the same second row as in the list (`chat_row::second_row`), the
-    details (`read-only`, `not on <Network> any more`, red), and for a group the members
-    (`header::members`: `38 participants: …`). The header shows no unread pill. In the
-    member row, the newest sender among the loaded messages comes first, and the row is cut
-    with `…`. `Conversation::participants` holds names on iMessage and ids on Signal and
-    WhatsApp. An id takes the name of its loaded messages (`Message::sender_id`) and is
-    never shown raw, so on Signal and WhatsApp the row names only the members that wrote a
-    loaded message and counts the rest. Telegram groups show the count only. Without
-    details, the members move up one row. Else the header has one row: the name, the second
-    row and the details.
+    `TITLE_MIN_COLS`). The picture, or the generated stand-in, is at the left. Next to it:
+    - Row 1: the name, bold. The header shows no unread pill.
+    - Row 2: the same second row as in the list, in `dim()`. The red details (`read-only`,
+      `not on <Network> any more`) sit at the right side, before the marker icons.
+    - Rows 3 and 4, for a group: the members (`header::members`: `38 participants: …`).
+      The rows hold whole names, the newest sender among the loaded messages first. A name
+      wider than a row is skipped. When not all names show, `, …` follows the last shown
+      name. Telegram groups show the count only. A direct chat has no member rows.
+      `Conversation::participants` holds names on iMessage and ids on Signal and WhatsApp.
+      An id takes the name of its loaded messages (`Message::sender_id`) and is never shown
+      raw, so on Signal and WhatsApp the rows name only the members that wrote a loaded
+      message and count the rest.
+
+    Else the header has one row: the name first, then the second row and the details. When
+    the room is short, the details go first, then the icons (`header::right_side`).
   - The timeline draws a dim rule with the day above the first message of each day
     (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, the weekday within six
     days, `12 March`, `12 March 2025`). A day with more than 30 loaded messages

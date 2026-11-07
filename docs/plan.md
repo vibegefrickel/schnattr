@@ -270,10 +270,12 @@ Naming: user-facing text says "chat". Code says "conversation".
 - The color of a tab shows the connection state of its network. All is always green. The
   current tab is bold on the dark gray ground of a selected row.
 - Each chat in the list has two rows on every tab: its picture (or a generated stand-in) at
-  the left, the name on the first row, bold while unread, and on the second row the markers
-  for draft, pin and mute, the age of its newest activity in words, the network and the
-  unread count. The chat header starts with the same two rows. The finder keeps one row per
-  chat. The timeline marks each day with a rule, and each hour in a busy chat.
+  the left, the name and the unread count on the first row, bold while unread, and on the
+  second row `via`, the network, a dot and the age of its newest activity in words, with the
+  markers for draft, pin and mute at the right edge. The chat header starts with the same two
+  rows and lists the members of a group over two rows. The list takes three tenths of the
+  width, at least 36 columns and at most half. The finder keeps one row per chat. The
+  timeline marks each day with a rule, and each hour in a busy chat.
 
 The right column has three parts:
 

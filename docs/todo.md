@@ -67,14 +67,17 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       four rows.
 - [ ] The pane without the focus is dimmed. Pictures stay bright.
 - [ ] On every tab, each chat has two rows: the picture or the generated stand-in (a colored
-      disc with one person, two for a group) at the left, the name alone on the first row,
-      and below it the markers, the age in words and the network (`󰏫  4 days ago on 󰭹`)
-      with the unread pill at the right edge. The second row of the selected chat stays
-      readable, with and without the focus. The finder (`f`) keeps one row per chat.
+      disc with one person, two for a group) at the left, the name with the unread pill at
+      the right on the first row, and `via 󰭹 · 4 days ago` with the marker icons at the
+      right edge below it. The second row of the selected chat stays readable, with and
+      without the focus. The finder (`f`) keeps one row per chat.
+- [ ] The list takes three tenths of the width, at least 36 columns and at most half. At 80,
+      120, 160 and 220 columns, the names and the ages are cut with `…` where they do not
+      fit, and the pill and the icons stay at the right edge.
 - [ ] The chat header has four rows with the picture or the generated stand-in: the name,
-      the same second row as in the list, the red details (read-only, gone) and for a group
-      `38 participants: …` with the most recent writer first. Below 24 columns of chat
-      area, the header is one row.
+      the same second row as in the list with the red details (read-only, gone) before the
+      icons, and for a group `38 participants: …` over two rows with the most recent writer
+      first. Below 24 columns of chat area, the header is one row.
 - [ ] The stand-in in Kitty: the corners of the disc show the terminal background, the colors
       are muted and differ between chats, and the disc stays whole on the selected row and in
       a dimmed pane. Two chats with the same title on one tab both show their disc.
