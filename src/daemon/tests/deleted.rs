@@ -269,8 +269,9 @@ async fn tombstones_and_edits_of_messages_gone_with_a_deleted_chat_do_not_bring_
             .is_none()
     );
 
-    // An edit keeping its message's time (Signal, Slack, Telegram) of one written after the
-    // delete is new content: the chat comes back with it, under the name it had.
+    // If the message is newer than the delete, an edit that keeps the time of its message
+    // (Signal, Slack, Telegram) is new content. The chat comes back with it, under the name it
+    // had.
     let mut later = incoming("signal:+49:6", "signal:+49", 45, "written later, edited");
     later.edited_at = Some(70);
     h.daemon.event("signal", Event::Message(later)).await;

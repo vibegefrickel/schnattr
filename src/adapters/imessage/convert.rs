@@ -1,4 +1,4 @@
-//! chat.db rows -> schnattr messages and reactions, including the typedstream `attributedBody`.
+//! chat.db rows -> schnattr messages and reactions, the typedstream `attributedBody` included.
 
 use anyhow::Result;
 use sqlx::{
@@ -78,7 +78,7 @@ pub(super) async fn convert(
         load_attachments(pool, &ctx.media_dir, &id, r.get("rowid")).await?
     };
     if retracted {
-        // Unsent in Messages: keep a tombstone so the timeline shows that something was here.
+        // Unsent in Messages: keep a tombstone, so that the timeline shows that something was here.
         kind = MsgKind::Deleted;
         body.clear();
     } else if kind == MsgKind::Text && body.is_empty() && !attachments.is_empty() {
@@ -120,7 +120,7 @@ pub(super) fn is_tapback(assoc_type: i64) -> bool {
 }
 
 /// A tapback row as (emoji, removed, target message guid). `assoc_guid` looks like `p:0/GUID`
-/// or `bp:GUID`; custom emoji tapbacks (type 6) carry the emoji in `assoc_emoji`.
+/// or `bp:GUID`. Custom emoji tapbacks (type 6) carry the emoji in `assoc_emoji`.
 pub(super) fn tapback(
     assoc_type: i64,
     assoc_guid: Option<&str>,
@@ -169,7 +169,8 @@ pub(super) fn delivery(error: i64, date_read: i64, date_delivered: i64, is_sent:
     }
 }
 
-/// Text from the `attributedBody` typedstream when present, else the legacy `text` column.
+/// The text from the `attributedBody` typedstream, or the legacy `text` column without a
+/// typedstream.
 pub fn body_text(text: Option<String>, blob: Option<&[u8]>) -> Option<String> {
     if let Some(bytes) = blob {
         let mut ts = TypedStreamDeserializer::new(bytes);

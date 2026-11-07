@@ -1,6 +1,6 @@
-//! Inline image thumbnails for the timeline via the Kitty graphics protocol (ratatui-image).
-//! Decoding happens off the render thread: a miss starts a worker and the picture shows up a
-//! frame later, when its `Msg::ImageReady` has been applied.
+//! Inline image thumbnails for the timeline through the Kitty graphics protocol (ratatui-image).
+//! Decoding happens off the render thread: a miss starts a worker, and the picture shows up a
+//! frame later, after the TUI applies its `Msg::ImageReady`.
 
 mod decode;
 mod stand_in;
@@ -26,40 +26,41 @@ use crate::{
     model::{Attachment, ConvId},
 };
 
-/// Decoded bitmaps held in memory beyond the ones on screen; the least recently drawn is
-/// dropped first. A picture drawn in this frame or the last one is never dropped, so a screen
-/// with more pictures holds them all.
+/// Decoded bitmaps that the cache holds in memory beyond the ones on screen. The cache drops the
+/// least recently drawn bitmap first. It never drops a picture drawn in this frame or the last
+/// one, so a screen with more pictures holds them all.
 const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(48).unwrap();
 
 /// Decodes that run at the same time. A photo of 12 megapixels takes about 50 MB while it
 /// decodes, and a chat can ask for dozens of pictures in one frame.
 const MAX_DECODES: usize = 2;
 
-/// How often the file of a drawn avatar is compared with the decoded one.
+/// How often the cache compares the file of a drawn avatar with the decoded one.
 const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
 
-/// A file that failed to decode (half-written download, bad data) is tried again after this.
+/// After this time, the cache tries again a file that failed to decode (half-written download,
+/// bad data).
 const RETRY_FAILED_AFTER: Duration = Duration::from_secs(15);
 
-/// The cache key of a chat's picture in the header.
+/// The cache key of the picture of a chat in the header.
 pub fn avatar_key(conv: &ConvId) -> String {
     format!("{AVATAR_PREFIX}{conv}")
 }
 
-/// The cache key of a chat's picture in the list. The list and the header draw the picture
-/// at different sizes in one frame. One Kitty image cannot be placed at two sizes: each
+/// The cache key of the picture of a chat in the list. The list and the header draw the picture
+/// at different sizes in one frame. One Kitty image cannot be placed at two sizes. Each
 /// draw at another size transmits it again under the same id, and only the last placement
 /// shows. So each place keeps its own entry, with its own id.
 pub fn list_avatar_key(conv: &ConvId) -> String {
     format!("{AVATAR_PREFIX}list:{conv}")
 }
 
-/// Avatars keep one fixed path per peer and are rewritten in place, so their entries also
-/// remember the file's stamp (see `File`).
+/// Avatars keep one fixed path per peer, and their files change in place. So their entries also
+/// remember the stamp of the file (see `File`).
 const AVATAR_PREFIX: &str = "avatar:";
 
 /// The cache key of the generated picture of a chat without one, in the header. The kind and
-/// the hash of the title pick the picture, so a rename gets a new key and nothing has to
+/// the hash of the title pick the picture. So a rename gets a new key, and nothing has to
 /// forget the old one.
 pub fn stand_in_key(group: bool, title: &str) -> String {
     format!("{STAND_IN_PREFIX}{}", stand_in_name(group, title))
@@ -77,11 +78,11 @@ fn stand_in_name(group: bool, title: &str) -> String {
     format!("{kind}:{:016x}", fnv1a(title.as_bytes()))
 }
 
-/// Generated pictures have no file: they are built on the UI thread when first drawn.
+/// Generated pictures have no file: the UI thread builds them at their first draw.
 const STAND_IN_PREFIX: &str = "stand-in:";
 
-/// A chat picture fills its box, also when the file is smaller than the box (a `WhatsApp`
-/// preview is 96 px), and so does its generated stand-in. A message picture is never enlarged.
+/// A chat picture fills its box, even from a file smaller than the box (a `WhatsApp`
+/// preview is 96 px). Its generated stand-in fills its box too. A message picture never grows.
 fn resize_of(key: &str) -> Resize {
     if key.starts_with(AVATAR_PREFIX) || key.starts_with(STAND_IN_PREFIX) {
         Resize::Scale(Some(FilterType::Triangle))
@@ -90,7 +91,7 @@ fn resize_of(key: &str) -> Resize {
     }
 }
 
-/// What a picture file looked like when it was decoded: modification time and size.
+/// What a picture file looked like at its decode: modification time and size.
 type File = Option<(SystemTime, u64)>;
 
 /// Turns a picture file into a bitmap, with the thumbnail directory as its cache.
@@ -115,8 +116,8 @@ pub struct ImageCache {
     running: usize,
     /// The number of the current frame, from 1 (`begin_frame`).
     frame: u64,
-    /// The last decode number when a key was forgotten: its file was replaced, so a decode
-    /// that started before must not land.
+    /// The last decode number at the time when the cache forgot a key. A new file replaced the
+    /// file of that key, so a decode that started before must not land.
     forgotten: HashMap<String, u64>,
     thumb_dir: PathBuf,
     tx: mpsc::UnboundedSender<Msg>,
@@ -136,11 +137,12 @@ struct Job {
 struct Slot {
     state: State,
     last_used: Instant,
-    /// The file as it was when this slot's decode started; only avatars are compared with it.
-    /// A slot made without a decode has none, so an avatar's file is checked against it anew.
+    /// The file as it was when the decode of this slot started. The cache compares only avatars
+    /// with it. A slot made without a decode has none, so the cache compares the file of an
+    /// avatar with it anew.
     file: File,
-    /// When an avatar's file was last compared with `file`: the header draws it every frame, and
-    /// a `stat` on each of them blocks the UI thread.
+    /// The time when the cache last compared the file of an avatar with `file`. The header draws
+    /// it every frame, and a `stat` on each of them blocks the UI thread.
     stamp_checked: Instant,
     /// A second decode, started because the file changed while the old picture stays drawn.
     refresh: Option<u64>,
@@ -183,7 +185,7 @@ impl ImageCache {
     }
 
     /// Cells (cols, rows) for this attachment, fitted into `max_cols`×`max_rows` and never
-    /// enlarged; `None` for non-images, files not on disk, and until it is decoded.
+    /// enlarged. `None` for non-images, for files not on disk, and until the decode ends.
     pub fn size_for(
         &mut self,
         att: &Attachment,
@@ -203,7 +205,7 @@ impl ImageCache {
         }
     }
 
-    /// A decode for `key` is running; the timeline shows a placeholder meanwhile.
+    /// A decode for `key` is running. The timeline shows a placeholder in the meantime.
     pub fn is_pending(&self, key: &str) -> bool {
         self.entries
             .peek(key)
@@ -221,7 +223,7 @@ impl ImageCache {
         if max_cols < 2 || max_rows < 1 {
             return None;
         }
-        // An avatar is rewritten in place, so it goes through `load`, which compares its file.
+        // The file of an avatar changes in place, so it goes through `load`, which compares it.
         if !key.starts_with(AVATAR_PREFIX)
             && let Some(size) = self.sizes.get(key).copied()
         {
@@ -331,7 +333,7 @@ impl ImageCache {
         self.draw(frame, key, area);
     }
 
-    /// Draw the decoded picture under `key`, when there is one.
+    /// If there is a decoded picture under `key`, draw it.
     fn draw(&mut self, frame: &mut ratatui::Frame<'_>, key: &str, area: Rect) {
         if let Some(Slot {
             state: State::Ready(entry),
@@ -346,9 +348,9 @@ impl ImageCache {
         }
     }
 
-    /// The worker's result, kept only while its slot still waits for this decode: a slot
-    /// forgotten or evicted meanwhile decodes again on its next draw, and an older decode
-    /// finishing late never replaces a newer one.
+    /// The result of the worker, kept only while its slot still waits for this decode. A slot
+    /// that the cache forgot or evicted in the meantime decodes again on its next draw. An older
+    /// decode that finishes late never replaces a newer one.
     pub fn ready(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
         self.running = self.running.saturating_sub(1);
         self.settle(key, decode, image);
@@ -356,10 +358,11 @@ impl ImageCache {
     }
 
     /// Keep the result of decode `decode` of `key`, as `ready` describes. A message picture
-    /// is a file that never changes, so any decode of it is good: a slot that was evicted and
-    /// asked for again under a newer number takes it, and the newer decode is dropped
+    /// is a file that never changes, so any decode of it is good. A slot that was evicted and
+    /// asked for again under a newer number takes it. The cache then drops the newer decode
     /// unstarted. Without this, a slot evicted while its decode ran asked again in each frame,
-    /// and no result ever landed. An avatar is rewritten in place and takes only its own decode.
+    /// and no result ever landed. An avatar file changes in place, so an avatar takes only its
+    /// own decode.
     fn settle(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
         if self.forgotten.get(&key).is_some_and(|&last| decode <= last) {
             return;
@@ -373,7 +376,7 @@ impl ImageCache {
         };
         if slot.refresh == Some(decode) {
             slot.refresh = None;
-            // A failed refresh keeps the picture we have rather than blanking the header.
+            // A failed refresh keeps the picture that we have and does not blank the header.
             if image.is_some() {
                 self.insert_decoded(key, image);
             }
@@ -407,7 +410,8 @@ impl ImageCache {
         self.trim();
     }
 
-    /// The decoded entry when there is one; otherwise starts (or retries) the decode.
+    /// If there is a decoded entry, it returns that entry. Else it starts (or retries) the
+    /// decode.
     fn load(&mut self, key: &str, path: &Path) -> Option<&Entry> {
         let now = Instant::now();
         let changed = key.starts_with(AVATAR_PREFIX)
@@ -445,7 +449,8 @@ impl ImageCache {
         Some(entry)
     }
 
-    /// Register `key` as pending and decode on a blocking worker; the picture arrives as a `Msg`.
+    /// Register `key` as pending and decode on a blocking worker. The picture arrives as a
+    /// `Msg`.
     fn start_decode(&mut self, key: &str, path: &Path, now: Instant) {
         let number = self.next_number();
         let _ = self.entries.push(
@@ -463,7 +468,7 @@ impl ImageCache {
         self.queue_decode(key, path, number);
     }
 
-    /// The file behind a drawn picture changed: decode it again, the old picture stays drawn
+    /// The file behind a drawn picture changed: decode it again. The old picture stays drawn
     /// until the new one lands (a failed slot has nothing to keep and decodes anew).
     fn refresh(&mut self, key: &str, path: &Path) {
         let number = self.next_number();
@@ -485,8 +490,8 @@ impl ImageCache {
         self.decodes
     }
 
-    /// Put decode `number` of `key` in the queue, in place of an older one of the same key,
-    /// and start what the workers can take.
+    /// Put decode `number` of `key` in the queue, in place of an older one of the same key.
+    /// Then start what the workers can take.
     fn queue_decode(&mut self, key: &str, path: &Path, number: u64) {
         self.queue.retain(|job| job.key != key);
         self.queue.push(Job {
@@ -497,8 +502,9 @@ impl ImageCache {
         self.pump();
     }
 
-    /// Start the newest waiting decodes while fewer than `MAX_DECODES` run. A job whose slot
-    /// was forgotten or evicted, or waits for a newer decode, is dropped unstarted.
+    /// Start the newest waiting decodes while fewer than `MAX_DECODES` run. If the cache forgot
+    /// or evicted the slot of a job, or the slot waits for a newer decode, the cache drops the
+    /// job unstarted.
     fn pump(&mut self) {
         while self.running < MAX_DECODES {
             let Some(job) = self.queue.pop() else {
@@ -515,7 +521,7 @@ impl ImageCache {
         }
     }
 
-    /// Run `job` on a blocking worker; the picture arrives as a `Msg`.
+    /// Run `job` on a blocking worker. The picture arrives as a `Msg`.
     fn spawn_decode(&self, job: Job) {
         let Job { key, path, number } = job;
         let (thumb_dir, tx, decoder) = (self.thumb_dir.clone(), self.tx.clone(), self.decoder);
@@ -531,22 +537,22 @@ impl ImageCache {
             Ok(handle) => {
                 handle.spawn_blocking(work);
             }
-            // Headless renders run without a runtime; a plain thread does the same job.
+            // Headless renders run without a runtime. A plain thread does the same job.
             Err(_) => {
                 std::thread::spawn(work);
             }
         }
     }
 
-    /// Drop `key`'s bitmap and size: its file was removed or replaced, the next draw decodes
-    /// afresh.
+    /// Drop the bitmap and the size of `key`: its file is gone or replaced. The next draw
+    /// decodes afresh.
     pub fn forget(&mut self, key: &str) {
         let _ = self.entries.pop(key);
         self.sizes.remove(key);
         self.forgotten.insert(key.to_owned(), self.decodes);
     }
 
-    /// The picture under `key` is decoded and kept, for the render tests.
+    /// Whether the cache holds the decoded picture under `key`, for the render tests.
     #[cfg(test)]
     pub fn is_ready(&self, key: &str) -> bool {
         self.entries
@@ -561,8 +567,8 @@ impl ImageCache {
     }
 }
 
-/// A decode that panics counts as failed: `Failed` retries later, a `Pending` without its
-/// result would wait for good.
+/// A decode that panics counts as failed: `Failed` retries later. A `Pending` without its
+/// result waits forever.
 fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<DynamicImage> {
     std::panic::catch_unwind(|| decoder(thumb_dir, path)).unwrap_or_else(|_| {
         tracing::warn!("A picture decode panicked. The picture counts as failed.");
@@ -570,9 +576,9 @@ fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<Dyna
     })
 }
 
-/// The cells a `width`×`height` picture takes when drawn into `max` pixels, computed as
+/// The cells that a `width`×`height` picture takes in a draw into `max` pixels, computed as
 /// ratatui-image does (rounded up), so own pictures sit flush right. `Resize::Fit` never
-/// enlarges (`enlarge` false); `Resize::Scale` fills the box (`enlarge` true).
+/// enlarges (`enlarge` false). `Resize::Scale` fills the box (`enlarge` true).
 fn fit_cells(
     (width, height): (u32, u32),
     max: (u32, u32),
@@ -734,7 +740,7 @@ mod tests {
         assert_eq!(rows, 1, "the height cap wins");
         assert!(cols < 40);
 
-        // A big area (large display) reserves no more than the picture's own pixels.
+        // A big area (large display) reserves no more than the own pixels of the picture.
         let font = cache.picker.font_size();
         let (fw, fh) = (u32::from(font.width), u32::from(font.height));
         let (cols, rows) = cache.size_for_path("w", &wide, 500, 300).unwrap();

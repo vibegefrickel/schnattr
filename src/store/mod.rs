@@ -1,5 +1,5 @@
-//! schnattr's own SQLite store (sqlx). Messages are kept as JSON in a `data` column with a few
-//! indexed columns next to it (plus `body` for full-text search).
+//! schnattr's own SQLite store (sqlx). The store keeps messages as JSON in a `data` column, with
+//! a few indexed columns next to it (plus `body` for full-text search).
 //!
 //! One `Store` type, split by table: `conversations`, `messages`, `read_markers`, `outbox`,
 //! `drafts`, and `merge` for re-keyed chats. `schema` holds the DDL and the store version (see
@@ -43,7 +43,7 @@ impl Store {
         Self::open_waiting(path, BUSY_TIMEOUT).await
     }
 
-    /// A store whose writes give up on a lock sooner: tests of a busy store stay fast.
+    /// A store whose writes give up on a lock sooner, so that tests of a busy store stay fast.
     #[cfg(test)]
     pub async fn open_impatient(path: &Path, busy_timeout: Duration) -> Result<Self> {
         Self::open_waiting(path, busy_timeout).await
@@ -57,12 +57,12 @@ impl Store {
             .filename(path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
-            // WAL survives a crash with NORMAL (the last transactions can be lost, nothing is
-            // corrupted); FULL fsyncs twice per message during an import.
+            // WAL with NORMAL survives a crash: the last transactions can be lost, but nothing
+            // is corrupted. FULL fsyncs twice per message during an import.
             .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
             .foreign_keys(true)
             // Long write transactions (a merge, a logout, mark-all-read) run beside the
-            // dispatcher; it waits for them instead of failing after the default 5 s.
+            // dispatcher. The dispatcher waits for them instead of failing after the default 5 s.
             .busy_timeout(busy_timeout);
 
         let pool = SqlitePool::connect_with(opts)
@@ -114,9 +114,9 @@ impl Store {
     }
 
     /// `schnattr logout`: everything of `account`, all or nothing. Rows keyed by account go by
-    /// it, rows keyed by conversation by the `<account>:` prefix of their id (`blocked` and
-    /// `deleted_chats` too: a fresh login starts without them); the FTS triggers follow the
-    /// messages.
+    /// it. Rows keyed by conversation go by the `<account>:` prefix of their id. This includes
+    /// `blocked` and `deleted_chats`, so a fresh login starts without them. The FTS triggers
+    /// follow the messages.
     pub async fn delete_account(&self, account: &str) -> Result<()> {
         let prefix = format!("{account}:");
         let mut tx = self.pool.begin().await?;
@@ -150,9 +150,10 @@ impl Store {
         row.as_ref().map(map).transpose()
     }
 
-    /// Today's copy of the store in `dir` (`schnattr-YYYY-MM-DD.db`) unless there is one, the
-    /// oldest daily copies beyond `keep` removed; returns the new file. The store holds history a
-    /// linked device never gets again, and Time Machine copying a live WAL database is no backup.
+    /// Today's copy of the store in `dir` (`schnattr-YYYY-MM-DD.db`), unless there is one. The
+    /// oldest daily copies beyond `keep` are removed. Returns the new file. The store holds
+    /// history that a linked device never gets again. A Time Machine copy of a live WAL database
+    /// is no backup.
     pub async fn backup(&self, dir: &Path, keep: usize) -> Result<Option<PathBuf>> {
         tokio::fs::create_dir_all(dir).await?;
         let today = time::OffsetDateTime::now_utc().date();
@@ -182,10 +183,10 @@ impl Store {
         Ok(made)
     }
 
-    /// A fresh copy of the store as today's copy in `dir`, then every other file there removed.
-    /// After a logout, each older copy holds the removed account's history. A failed copy leaves
-    /// the older copies alone: they are the only backup then. A failed removal does not stop the
-    /// others.
+    /// Make a fresh copy of the store as today's copy in `dir`, then remove every other file
+    /// there. After a logout, each older copy holds the history of the removed account. A failed
+    /// copy leaves the older copies alone, because they are then the only backup. A failed
+    /// removal does not stop the others.
     pub async fn replace_backups(&self, dir: &Path) -> Backups {
         let today = time::OffsetDateTime::now_utc().date();
         let path = dir.join(format!("{DAILY_PREFIX}{today}.db"));
@@ -212,11 +213,12 @@ impl Store {
         }
     }
 
-    /// Daily upkeep: fresh query planner statistics, merged search index segments and a WAL
-    /// file shrunk back after the day's writes.
+    /// Daily upkeep: fresh query planner statistics, merged search index segments, and a WAL
+    /// file that shrinks back after the writes of the day.
     pub async fn optimize(&self) -> Result<()> {
         sqlx::query("PRAGMA optimize").execute(&self.pool).await?;
-        // Bounded work: a full `optimize` of years of trigrams holds the write lock.
+        // The work is bounded, because a full `optimize` of years of trigrams holds the write
+        // lock.
         sqlx::query("INSERT INTO messages_fts(messages_fts, rank) VALUES ('merge', 500)")
             .execute(&self.pool)
             .await?;
@@ -226,17 +228,19 @@ impl Store {
         Ok(())
     }
 
-    /// Flush and close every connection; call once at shutdown.
+    /// Flush and close every connection. Call this once at shutdown.
     pub async fn close(&self) {
         self.pool.close().await;
     }
 }
 
-/// Daily copies are named `schnattr-<date>.db`; other files in `backups/` are left alone.
+/// Daily copies have the name `schnattr-<date>.db`. The cleanup leaves other files in
+/// `backups/` alone.
 const DAILY_PREFIX: &str = "schnattr-";
 
 /// Whether `e` is a lock that another write held past the busy timeout (`SQLITE_BUSY`,
-/// `SQLITE_LOCKED` or one of their extended codes): the one store error that a retry can fix.
+/// `SQLITE_LOCKED` or one of their extended codes). This is the one store error that a retry
+/// can fix.
 pub fn is_busy(e: &anyhow::Error) -> bool {
     e.chain()
         .filter_map(|cause| cause.downcast_ref::<sqlx::Error>())
@@ -261,7 +265,7 @@ pub enum Backups {
         removed: usize,
         stayed: Vec<String>,
     },
-    /// No new copy, so the older copies stay as the only backup.
+    /// No new copy exists, so the older copies stay as the only backup.
     Failed(String),
 }
 
@@ -296,8 +300,8 @@ impl std::fmt::Display for Backups {
     }
 }
 
-/// Remove every entry of `dir` except `keep`, counted in `removed`; each entry that stays is
-/// named in `stayed`, and the others still go. An error is a listing that failed.
+/// Remove every entry of `dir` except `keep`, and count them in `removed`. `stayed` names each
+/// entry that stays, and the others still go. An error means that the listing failed.
 async fn remove_all_but(
     dir: &Path,
     keep: &Path,
@@ -327,7 +331,7 @@ async fn remove_all_but(
 async fn migrate(pool: &SqlitePool, path: &Path, version: i64) -> Result<()> {
     let dir = backup_dir(path);
     let copy = dir.join(format!("before-v{}.db", schema::USER_VERSION));
-    // A copy from an interrupted step stays: the store is still at the old version then.
+    // A copy from an interrupted step stays, because the store is then still at the old version.
     if !tokio::fs::try_exists(&copy).await? {
         tokio::fs::create_dir_all(&dir).await?;
         vacuum_into(pool, &copy).await?;
@@ -340,8 +344,8 @@ async fn migrate(pool: &SqlitePool, path: &Path, version: i64) -> Result<()> {
     schema::migrate(pool).await
 }
 
-/// A consistent copy of the open database at `path`: written under a temporary name and
-/// renamed, so an interrupted copy never looks like a backup.
+/// A consistent copy of the open database at `path`. The copy goes to a temporary name and then
+/// gets the final name, so an interrupted copy never looks like a backup.
 async fn vacuum_into(pool: &SqlitePool, path: &Path) -> Result<()> {
     let partial = path.with_extension("partial");
     let _ = tokio::fs::remove_file(&partial).await;

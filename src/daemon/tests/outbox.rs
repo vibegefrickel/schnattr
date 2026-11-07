@@ -54,7 +54,7 @@ async fn outbox_marks_permanent_failures_and_replaces_optimistic_copies() {
     expect_push(&mut h.pushes, |e| matches!(e, Push::MessageRemoved { .. }));
 }
 
-/// Answer the next send command with `outcome`; returns which kind it was.
+/// Answer the next send command with `outcome`. Returns which kind it was.
 async fn answer_send(
     commands: &mut mpsc::Receiver<Command>,
     outcome: anyhow::Result<()>,

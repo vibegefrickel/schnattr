@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use crate::{adapter::Adapter, config::AccountConfig, paths::Paths};
 
-/// Build the adapter for an account config; every network has one.
+/// Build the adapter for an account config. Every network has one.
 pub fn build(account: &str, cfg: &AccountConfig, paths: &Paths) -> Box<dyn Adapter> {
     match cfg {
         AccountConfig::Signal { .. } => Box::new(signal::SignalAdapter {
@@ -27,7 +27,7 @@ pub fn build(account: &str, cfg: &AccountConfig, paths: &Paths) -> Box<dyn Adapt
         }),
         AccountConfig::Telegram { .. } => Box::new(telegram::TelegramAdapter {
             session_path: telegram_session(paths, account),
-            // 0 = no credentials yet; the adapter then reports that a login is needed.
+            // 0 = no credentials yet. The adapter then reports that it needs a login.
             api_id: crate::config::telegram_credentials(account, crate::secrets::get)
                 .unwrap_or_else(|e| {
                     tracing::warn!("telegram credentials: {e:#}");
@@ -104,7 +104,7 @@ mod tests {
             acknowledge_unofficial: false,
         };
         let _built = build("whatsapp", &whatsapp, &p);
-        // The Keychain is read when the adapter starts, not here.
+        // The adapter reads the Keychain at its start, not here.
         let slack = AccountConfig::Slack { label: None };
         let _built = build("slack.acme", &slack, &p);
     }

@@ -36,11 +36,11 @@ use session::{ChatRow, Marker};
 
 const POLL: Duration = Duration::from_secs(2);
 
-/// How often chat.db is tried again while Full Disk Access is missing.
+/// How often the adapter tries chat.db again while Full Disk Access is missing.
 const ACCESS_PROBE: Duration = Duration::from_secs(30);
 
 pub struct ImessageAdapter {
-    /// `None`: the user's own chat.db ([`chat_db`]); tests pass a stand-in.
+    /// `None`: the user's own chat.db ([`chat_db`]). Tests pass a stand-in.
     pub db_path: Option<PathBuf>,
 }
 
@@ -61,23 +61,24 @@ struct State {
     chats: Vec<ChatRow>,
     /// chat.db chat rowid -> index into `chats`
     chat_by_rowid: HashMap<i64, usize>,
-    /// Chats that have messages; the set changes when chats appear or are deleted.
+    /// Chats that have messages. When chats appear or are deleted, the set changes.
     live_ids: HashSet<i64>,
-    /// Newest message rowid already processed.
+    /// The newest message rowid that the adapter processed already.
     last_rowid: i64,
-    /// Newest edit or unsend timestamp (Apple epoch) already processed.
+    /// The newest edit or unsend timestamp (Apple epoch) that the adapter processed already.
     last_change: i64,
     /// Outgoing rows whose delivery state we still watch.
     watched: HashMap<i64, session::DeliveryState>,
-    /// Highest read incoming date per chat we have already reported.
+    /// The highest read incoming date per chat that we reported already.
     read_marks: HashMap<i64, i64>,
     /// The Apple date after which the next poll looks for reads: the oldest incoming row that
-    /// was unread at the last poll, or seven days back if that is older. Zero asks for all rows.
+    /// was unread at the last poll. If seven days back is older than that row, the date is seven
+    /// days back. Zero asks for all rows.
     read_floor: i64,
     /// Cheap aggregates that change whenever the chat set or the read rows change.
     chats_marker: Marker,
     reads_marker: Marker,
-    /// Consecutive failed polls; chat.db is a live WAL, a locked read now and then is normal.
+    /// Consecutive failed polls. chat.db is a live WAL, so a locked read now and then is normal.
     failures: u32,
 }
 
@@ -104,8 +105,9 @@ impl Run for ImessageAdapter {
     }
 }
 
-/// Open chat.db; without Full Disk Access say so once and wait until it is granted, instead of
-/// a restart loop that fails the same way. `None`: shut down while waiting.
+/// Open chat.db. Without Full Disk Access, say so once. Then wait until the user grants it,
+/// instead of a restart loop that fails the same way. `None`: the adapter shut down during the
+/// wait.
 async fn open_when_allowed(
     ctx: &AdapterContext,
     cmds: &mut mpsc::Receiver<Command>,

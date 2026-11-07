@@ -29,9 +29,9 @@ struct Probes {
     slack_credentials: fn(&str) -> Result<config::SlackTokens>,
     /// Whether macOS refuses to open a file that is there: Full Disk Access is missing.
     denied: fn(&Path) -> bool,
-    /// The Contacts databases there are, and whether macOS refused to list them.
+    /// The Contacts databases that are there, and whether macOS refused to list them.
     address_books: fn() -> AddressBooks,
-    /// Who the permissions are granted to: the terminal app (and multiplexer).
+    /// The app that macOS grants the permissions to: the terminal app (and multiplexer).
     responsible: fn() -> String,
     /// The ffmpeg that records voice messages, from the PATH.
     ffmpeg: fn() -> Option<std::path::PathBuf>,
@@ -46,7 +46,7 @@ struct Report {
     needs_full_disk_access: bool,
 }
 
-/// Print the report, and offer the Full Disk Access pane when the grant is missing.
+/// Print the report. If the Full Disk Access grant is missing, offer its pane.
 pub fn run(paths: &Paths) -> Result<()> {
     let probes = Probes {
         telegram_credentials: |account| config::telegram_credentials(account, secrets::get),

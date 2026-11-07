@@ -1,6 +1,6 @@
 //! Daemon <-> TUI protocol over an interprocess local socket.
-//! Frame: u32 little-endian length + postcard(serde) payload. Requests carry an id; the matching
-//! response echoes it. Pushes use id 0.
+//! Frame: u32 little-endian length + postcard(serde) payload. Requests carry an id, and the
+//! matching response echoes it. Pushes use id 0.
 
 pub mod client;
 mod peer;
@@ -17,20 +17,21 @@ use crate::model::{Account, AccountId, ConnState, ConvId, Conversation, Message,
 /// A reserved part of the wire shape of `Response::Hello`: it never changes, and nothing
 /// compares it. The build id is the only compatibility gate (see [`build_id`]).
 pub const PROTOCOL_VERSION: u32 = 10;
-/// Above any page the daemon sends (it cuts them at `daemon::handler::MAX_PAGE_BYTES`); a bigger
-/// frame is a bug or a hostile peer. A reply too large to frame becomes `Response::Error`.
+/// Above any page that the daemon sends (it cuts them at `daemon::handler::MAX_PAGE_BYTES`). A
+/// bigger frame is a bug or a hostile peer. A reply too large to frame becomes `Response::Error`.
 pub const MAX_FRAME: u32 = 64 * 1024 * 1024;
 
-/// Identity of the binary this process started from (size and mtime of the executable): daemon
-/// and TUI are one file, so a mismatch means the daemon predates the last build. Pinned on first
-/// use, which `main` makes the process start; read later, it describes the rebuilt file.
+/// The identity of the binary that this process started from (size and mtime of the executable).
+/// The daemon and the TUI are one file, so a mismatch means that the daemon predates the last
+/// build. The first use pins the value, and `main` makes that the process start. A later read
+/// describes the rebuilt file.
 pub fn build_id() -> String {
     static ID: OnceLock<String> = OnceLock::new();
     ID.get_or_init(|| executable_id(std::env::current_exe().ok().as_deref()))
         .clone()
 }
 
-/// Size and mtime of `exe`; the crate version when there is no readable executable.
+/// The size and mtime of `exe`. Without a readable executable, the crate version.
 fn executable_id(exe: Option<&std::path::Path>) -> String {
     exe.and_then(|p| std::fs::metadata(p).ok())
         .and_then(|m| {
@@ -46,7 +47,7 @@ fn executable_id(exe: Option<&std::path::Path>) -> String {
 }
 
 /// Whether the build `id` is newer than the build `than`, by the mtime of the executable. A
-/// TUI leaves a newer daemon alone: an installed update must not be replaced by an older file.
+/// TUI leaves a newer daemon alone: an older file must not replace an installed update.
 /// An id without an mtime (the crate version fallback, an unknown greeting) counts as older.
 pub fn is_newer_build(id: &str, than: &str) -> bool {
     match (build_mtime(id), build_mtime(than)) {
@@ -71,14 +72,15 @@ pub struct Frame<T> {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum Request {
-    /// Stays variant 0 without fields: postcard encodes a variant by its index, and a TUI of
-    /// one build must greet a daemon of another to compare the build ids
+    /// This request stays variant 0 without fields, because postcard encodes a variant by its
+    /// index. A TUI of one build must greet a daemon of another build to compare the build ids
     /// (`tests::hello_frames_keep_their_bytes`).
     Hello,
     Accounts,
     Conversations,
-    /// A chronological page: the newest, the one ending before `before_ts`, or with `after_ts`
-    /// the one starting after it (paging forward; `before_ts` is then ignored).
+    /// A chronological page: the newest, or the one that ends before `before_ts`. With
+    /// `after_ts`, the page that starts after it (paging forward, and `before_ts` then counts
+    /// for nothing).
     History {
         conv: ConvId,
         before_ts: Option<i64>,
@@ -94,10 +96,10 @@ pub enum Request {
         conv: ConvId,
         path: PathBuf,
         caption: Option<String>,
-        /// The message the file answers (a thread on Slack, a quote on Signal).
+        /// The message that the file answers (a thread on Slack, a quote on Signal).
         reply_to: Option<String>,
-        /// A voice message: the networks that have them show it as one (Signal, `WhatsApp`,
-        /// Telegram), the others get the file.
+        /// A voice message. The networks that have them show it as one (Signal, `WhatsApp`,
+        /// Telegram). The others get the file.
         voice: bool,
     },
     Download {
@@ -108,8 +110,8 @@ pub enum Request {
         conv: ConvId,
         upto_ts: i64,
     },
-    /// Mute or unmute a conversation on its network (an error where the network cannot mute);
-    /// once the network accepted it, the daemon stores and pushes the row.
+    /// Mute or unmute a conversation on its network (an error where the network cannot mute).
+    /// After the network accepts it, the daemon stores and pushes the row.
     SetMuted {
         conv: ConvId,
         muted: bool,
@@ -119,8 +121,8 @@ pub enum Request {
         conv: ConvId,
         pinned: bool,
     },
-    /// Keep the composer text left in a conversation; empty text without a reply target drops
-    /// it. The daemon stores it and pushes the conversation back.
+    /// Keep the composer text that is left in a conversation. Empty text without a reply target
+    /// drops it. The daemon stores it and pushes the conversation back.
     SetDraft {
         conv: ConvId,
         body: String,
@@ -132,7 +134,7 @@ pub enum Request {
         emoji: String,
         remove: bool,
     },
-    /// Vote on a poll with the indexes of its options; no index takes our vote back.
+    /// Vote on a poll with the indexes of its options. No index takes our vote back.
     Vote {
         message_id: String,
         options: Vec<u32>,
@@ -146,24 +148,25 @@ pub enum Request {
     Delete {
         message_id: String,
     },
-    /// Report the conversation as spam, block it and delete it, on the network where it can
-    /// be done; the daemon forgets it and keeps it out from then on.
+    /// Report the conversation as spam, block it and delete it, where the network can do it.
+    /// The daemon forgets it and keeps it out from then on.
     Block {
         conv: ConvId,
     },
-    /// Lift a block: the network's where it has one, and the daemon stops keeping the chat
-    /// out; it returns with its next message or listing.
+    /// Lift a block: the block of the network where it has one, and the daemon stops keeping
+    /// the chat out. The chat returns with its next message or listing.
     Unblock {
         conv: ConvId,
     },
     /// The ids of every blocked conversation.
     BlockedConversations,
-    /// Delete the conversation for us: gone here at once, deleted on the network where it can
-    /// be done; older messages and announcements never bring it back, a newer message does.
+    /// Delete the conversation for us. It goes here at once, and the network deletes it where
+    /// the network can. Older messages and announcements never bring it back. A newer message
+    /// brings it back.
     DeleteConversation {
         conv: ConvId,
     },
-    /// Messages matching `query` in `scope`, newest first.
+    /// The messages that match `query` in `scope`, newest first.
     Search {
         query: String,
         limit: u32,
@@ -173,7 +176,8 @@ pub enum Request {
     Retry {
         message_id: String,
     },
-    /// Move every read marker (of one account) to the newest message; no receipts are sent.
+    /// Move every read marker (of one account) to the newest message. The daemon sends no
+    /// receipts.
     MarkAllRead {
         account: Option<String>,
     },
@@ -183,11 +187,12 @@ pub enum Request {
     PauseAccount {
         account: String,
     },
-    /// Start a paused (or waiting) account's adapter again, picking up a fresh login.
+    /// Start the adapter of a paused (or waiting) account again. The adapter then reads a fresh
+    /// login.
     ResumeAccount {
         account: String,
     },
-    /// Pair an account inside its adapter; codes and the outcome arrive as pushes.
+    /// Pair an account inside its adapter. The codes and the outcome arrive as pushes.
     Login {
         account: String,
     },
@@ -196,13 +201,13 @@ pub enum Request {
     AccountCounts {
         account: String,
     },
-    /// Remove an account: revoke on the network where it can be done, stop its adapter and
+    /// Remove an account: revoke on the network where the network can, stop its adapter and
     /// delete its stored rows, data directory and media cache. The Keychain items and the
     /// config section are the caller's.
     Logout {
         account: String,
     },
-    /// Open `conv` in every connected TUI (a click on its notification); the daemon only passes
+    /// Open `conv` in every connected TUI (a click on its notification). The daemon only passes
     /// it on as `Push::OpenChat`.
     OpenChat {
         conv: ConvId,
@@ -253,14 +258,14 @@ impl Request {
     reason = "built once per reply, never stored"
 )]
 pub enum Response {
-    /// Stays variant 0 with these fields in this order: postcard encodes a variant by its
-    /// index, and a TUI of one build must read the greeting of a daemon of another
-    /// (`tests::hello_frames_keep_their_bytes`).
+    /// This response stays variant 0 with these fields in this order, because postcard encodes
+    /// a variant by its index. A TUI of one build must read the greeting of a daemon of another
+    /// build (`tests::hello_frames_keep_their_bytes`).
     Hello {
         /// Always [`PROTOCOL_VERSION`]. It stays, so that the greeting keeps its bytes.
         protocol: u32,
         version: String,
-        /// Identity of the running binary, see [`build_id`]; a TUI with a different one
+        /// The identity of the running binary, see [`build_id`]. A TUI with a different one
         /// restarts the daemon.
         build: String,
         pid: u32,
@@ -268,25 +273,26 @@ pub enum Response {
     Accounts(Vec<Account>),
     Conversations(Vec<Conversation>),
     /// A page of messages (history or search hits). `more` says whether the store has rows
-    /// beyond the page in the paging direction: older for a `before_ts` page, newer for an
-    /// `after_ts` page, further hits for a search; a page cut to fit the socket always has.
+    /// beyond the page in the paging direction. That direction is older for a `before_ts` page,
+    /// newer for an `after_ts` page, and further hits for a search. A page that the daemon cut
+    /// to fit the socket always has more rows.
     Messages {
         messages: Vec<Message>,
         more: bool,
     },
     Path(PathBuf),
     Count(u64),
-    /// A blocked conversation; `on_network` is false where the network cannot block and the
-    /// chat was only hidden here.
+    /// A blocked conversation. `on_network` is false where the network cannot block and the
+    /// daemon only hid the chat here.
     Blocked {
         on_network: bool,
     },
-    /// A lifted block; `on_network` is false where the network had none.
+    /// A lifted block. `on_network` is false where the network had none.
     Unblocked {
         on_network: bool,
     },
     ConversationIds(Vec<ConvId>),
-    /// A deleted conversation, gone here in any case; `network` says what happened there.
+    /// A deleted conversation, gone here in any case. `network` says what happened there.
     ConversationDeleted {
         network: NetworkDelete,
     },
@@ -294,36 +300,38 @@ pub enum Response {
     Ok,
     Error(String),
     Push(Pushed),
-    /// A block the network has not finished within the action timeout: the chat stays hidden
-    /// and the daemon finishes it in the background (or brings the chat back if it fails).
+    /// A block that the network does not finish within the action timeout. The chat stays
+    /// hidden, and the daemon finishes the block in the background. If the block fails, the
+    /// daemon brings the chat back.
     Blocking,
     AccountCounts {
         conversations: u64,
         messages: u64,
     },
-    /// The account is gone locally; `network` says what the revoke did there, or why it failed
-    /// (the account is removed either way).
+    /// The account is gone locally. `network` says what the revoke did there, or why it failed
+    /// (the daemon removes the account in both cases).
     LoggedOut {
         network: Result<String, String>,
     },
 }
 
-/// What a chat delete did on the network; the chat is gone in schnattr in every case.
+/// What a chat delete did on the network. The chat is gone in schnattr in every case.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum NetworkDelete {
-    /// Deleted for us on the network too, on every device.
+    /// The network deleted it for us too, on every device.
     Done,
-    /// The network has no delete schnattr can send: other devices keep the chat.
+    /// The network has no delete that schnattr can send: other devices keep the chat.
     Unsupported,
-    /// No answer within the action timeout; the daemon finishes it and logs a failure.
+    /// No answer within the action timeout. The daemon finishes the delete and logs a
+    /// failure.
     Pending,
     /// The network refused or failed, with the reason.
     Failed(String),
 }
 
 /// What the daemon pushes to clients: stored rows as the store has them now, and the account
-/// state and login progress they follow. Adapter-only facts (reactions, receipts, reads) arrive
-/// here as the message or row they changed.
+/// state and login progress that they follow. Adapter-only facts (reactions, receipts, reads)
+/// arrive here as the message or row that they changed.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum Push {
     State(ConnState),
@@ -333,13 +341,14 @@ pub enum Push {
     ConversationRemoved {
         conv: ConvId,
     },
-    /// The network re-keyed a chat (`WhatsApp`: a contact's LID chat under its phone number):
-    /// `from` is gone, its content is in `into`, whose row was pushed just before.
+    /// The network re-keyed a chat (`WhatsApp`: the LID chat of a contact under its phone
+    /// number). `from` is gone, and its content is in `into`. The daemon pushed the row of
+    /// `into` directly before.
     ConversationMerged {
         from: ConvId,
         into: ConvId,
     },
-    /// A message disappeared locally (an optimistic outbox copy replaced by the real send).
+    /// A message disappeared locally (the real send replaced an optimistic outbox copy).
     MessageRemoved {
         conv: ConvId,
         message_id: String,
@@ -351,7 +360,7 @@ pub enum Push {
         code: String,
         valid_secs: u64,
     },
-    /// Pairing succeeded; the account is linked and connecting.
+    /// Pairing succeeded. The account is linked and connecting.
     Linked,
     /// Pairing ended without a link (codes ran out, refused).
     LoginFailed(String),
@@ -376,7 +385,7 @@ pub struct AccountPush {
 )]
 pub enum Pushed {
     Account(AccountPush),
-    /// The client missed pushes, or an account's rows changed wholesale: reload everything.
+    /// The client missed pushes, or all rows of an account changed: reload everything.
     Resync,
 }
 
@@ -387,8 +396,8 @@ pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T
     Ok(())
 }
 
-/// The wire bytes of one frame (length prefix included); an error, and nothing written, when
-/// the payload exceeds `MAX_FRAME`.
+/// The wire bytes of one frame (length prefix included). When the payload exceeds `MAX_FRAME`,
+/// the function returns an error and writes nothing.
 pub fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
     let mut frame = vec![0; 4];
     frame = postcard::to_extend(msg, frame)?;

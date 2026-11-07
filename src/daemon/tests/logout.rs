@@ -211,8 +211,8 @@ async fn logout_refuses_unknown_accounts_and_removes_one_whose_adapter_stopped_f
     ] {
         assert_eq!(error(h.daemon.handle(request).await), "no account whatsapp");
     }
-    // A supervisor that ended took both channels with it: the adapter stopped cleanly (as
-    // WhatsApp does once logged out by the phone), so nothing holds its files any more.
+    // A supervisor that ended took both channels with it. The adapter stopped cleanly (as
+    // WhatsApp does once the phone logs it out), so nothing holds its files any more.
     drop(std::mem::replace(&mut h.commands, mpsc::channel(1).1));
     drop(std::mem::replace(&mut h.control, mpsc::channel(1).1));
     let r = h

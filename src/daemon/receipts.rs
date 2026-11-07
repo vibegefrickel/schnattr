@@ -1,5 +1,5 @@
-//! Read receipts for what the user read here: owed until the adapter confirms them, and sent
-//! again once per reconnect by the outbox worker. See AGENTS.md, Chat actions.
+//! Read receipts for what the user read here. They stay owed until the adapter accepts them.
+//! The outbox worker sends them again once per reconnect. See AGENTS.md, Chat actions.
 
 use std::time::Duration;
 
@@ -13,18 +13,18 @@ use crate::{
     store::{OwedReceipts, Store},
 };
 
-/// Conversations per pass: a long offline spell does not turn into a flood after reconnecting.
+/// Conversations per pass. So a long time offline does not turn into a flood after a reconnect.
 const PASS_CONVERSATIONS: usize = 50;
-/// Receipts per conversation and request, the newest; older ones are given up with the range.
+/// Receipts per conversation and request, the newest. The older ones go with the range.
 pub(super) const PASS_RECEIPTS: usize = 200;
-/// An adapter that does not confirm within this time ends the pass; the next reconnect retries.
+/// An adapter that does not answer within this time ends the pass. The next reconnect retries.
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(60);
-/// Failed passes after which a chat's owed range is given up, so one chat the network keeps
-/// refusing does not come back on every reconnect forever.
+/// Failed passes after which the daemon gives up a chat's owed range. So one chat that the
+/// network keeps refusing does not come back on every reconnect forever.
 pub(super) const MAX_PASSES: i64 = 5;
 
 /// Record the adapter's answer for `owed`. Delivered and permanently refused ranges are settled
-/// (never retried); a transient failure keeps them owed. Returns whether the range is settled.
+/// (never retried). A transient failure keeps them owed. Return whether the range is settled.
 async fn settle(store: &Store, owed: &OwedReceipts, outcome: Result<()>) -> bool {
     if !settles(owed, outcome) {
         return false;
@@ -35,7 +35,8 @@ async fn settle(store: &Store, owed: &OwedReceipts, outcome: Result<()>) -> bool
     true
 }
 
-/// Whether an adapter's answer settles a range; a permanent refusal is logged and given up.
+/// Whether an adapter's answer settles a range. This function logs a permanent refusal and
+/// gives the range up.
 fn settles(owed: &OwedReceipts, outcome: Result<()>) -> bool {
     let conv = &owed.conv;
     match outcome {
@@ -52,13 +53,14 @@ fn settles(owed: &OwedReceipts, outcome: Result<()>) -> bool {
 }
 
 impl Daemon {
-    /// Senders hear about reads only with `read_receipts = "on_open"`; our devices always.
+    /// Senders hear about reads only with `read_receipts = "on_open"`. Our devices always hear
+    /// about them.
     pub(super) fn notify_senders(&self) -> bool {
         self.read_receipts == ReadReceipts::OnOpen
     }
 
-    /// The user read a chat here: hand what is owed to the adapter without waiting for the
-    /// network; its answer settles the range in the background.
+    /// The user read a chat here. Hand what is owed to the adapter, and do not wait for the
+    /// network. Its answer settles the range in the background.
     pub(super) async fn send_receipts(&self, owed: OwedReceipts) {
         let rx = match self.request_receipts(&owed).await {
             Ok(Some(rx)) => rx,
@@ -70,7 +72,7 @@ impl Daemon {
         };
         let store = self.store.clone();
         tokio::spawn(async move {
-            // An adapter that never answers keeps the range owed instead of a task forever.
+            // An adapter that never answers keeps the range owed, and no task waits forever.
             let outcome = match tokio::time::timeout(RECEIPT_TIMEOUT, rx).await {
                 Ok(received) => answer(&owed.conv.account, received),
                 Err(_) => Err(anyhow::anyhow!("no answer from the adapter")),
@@ -79,9 +81,9 @@ impl Daemon {
         });
     }
 
-    /// One pass over the account's owed receipts, most recently read chats first. A chat the
-    /// network refuses does not hold up the others; an adapter that is gone or does not answer
-    /// ends the pass, and the next reconnect starts a new one.
+    /// One pass over the account's owed receipts, most recently read chats first. A chat that
+    /// the network refuses does not hold up the others. An adapter that is gone or does not
+    /// answer ends the pass, and the next reconnect starts a new one.
     pub(super) async fn resend_receipts(&self, account: &str) {
         let owed = match self.store.owed_receipts(account, PASS_CONVERSATIONS).await {
             Ok(owed) => owed,
@@ -104,8 +106,9 @@ impl Daemon {
         }
     }
 
-    /// Send one conversation's owed receipts again and wait for the answer. `Err` only when the
-    /// adapter cannot be reached; a failed chat counts towards [`MAX_PASSES`].
+    /// Send one conversation's owed receipts again and wait for the answer. The result is `Err`
+    /// only for an adapter that the daemon cannot reach. A failed chat counts towards
+    /// [`MAX_PASSES`].
     async fn resend(&self, owed: &OwedReceipts) -> Result<()> {
         let Some(rx) = self.request_receipts(owed).await? else {
             return Ok(());
@@ -120,7 +123,7 @@ impl Daemon {
         Ok(())
     }
 
-    /// One more failed pass for `owed`; after [`MAX_PASSES`] the range is given up.
+    /// One more failed pass for `owed`. After [`MAX_PASSES`], the daemon gives the range up.
     async fn count_failed_pass(&self, owed: &OwedReceipts) {
         let conv = &owed.conv;
         match self.give_up_after_passes(owed).await {
@@ -135,7 +138,8 @@ impl Daemon {
         }
     }
 
-    /// Count the failed pass; whether that was the last one and the range is settled now.
+    /// Count the failed pass. The result tells whether that was the last one and the range is
+    /// settled now.
     async fn give_up_after_passes(&self, owed: &OwedReceipts) -> Result<bool> {
         if self.store.receipt_failed(&owed.conv).await? < MAX_PASSES {
             return Ok(false);
@@ -144,9 +148,9 @@ impl Daemon {
         Ok(true)
     }
 
-    /// The `MarkRead` for an owed range, its newest [`PASS_RECEIPTS`] receipts; the answer
+    /// The `MarkRead` for an owed range, its newest [`PASS_RECEIPTS`] receipts. The answer
     /// arrives on the returned channel. A range without incoming messages is settled at once
-    /// and asks nothing (`None`): no network call when there is nothing to tell.
+    /// and asks nothing (`None`). So nothing calls the network without news to tell.
     async fn request_receipts(
         &self,
         owed: &OwedReceipts,

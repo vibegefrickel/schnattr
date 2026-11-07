@@ -17,20 +17,20 @@ use interprocess::local_socket::tokio::Stream;
 
 use super::{Request, Response};
 
-/// The answer to a request that a foreign peer may not send.
+/// The answer to a request that a foreign peer must not send.
 pub const REFUSED: &str = "refused: the client is not the schnattr binary";
 
-/// The executable at the other end of one connection, read once when it opens.
+/// The executable at the other end of one connection. The server reads it once, at the open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Peer {
     /// The same executable as the daemon: the TUI and the CLI commands.
     Schnattr,
-    /// Another executable, or `None` when its path cannot be read.
+    /// Another executable. `None` means that the server cannot read its path.
     Foreign(Option<PathBuf>),
 }
 
 impl Peer {
-    /// Read the peer of `conn`; a peer that cannot be read counts as foreign.
+    /// Read the peer of `conn`. A peer that the server cannot read counts as foreign.
     pub fn of(conn: &Stream) -> Self {
         let peer = match peer_path(conn) {
             Ok(peer) => peer,
@@ -45,7 +45,7 @@ impl Peer {
         }
     }
 
-    /// The error reply for `req` when this peer may not send it, logged at `warn`.
+    /// The error reply for a `req` that this peer must not send, logged at `warn`.
     pub fn refusal(&self, req: &Request) -> Option<Response> {
         let Self::Foreign(path) = self else {
             return None;
@@ -61,8 +61,8 @@ impl Peer {
     }
 }
 
-/// The requests with effects that another program of the user must not trigger: a logout
-/// revokes the device and deletes the store, a shutdown stops the daemon, a file send reads
+/// The requests with effects that another program of the user must not trigger. A logout
+/// revokes the device and deletes the store. A shutdown stops the daemon. A file send reads
 /// any file.
 fn needs_schnattr(req: &Request) -> bool {
     matches!(
@@ -71,8 +71,8 @@ fn needs_schnattr(req: &Request) -> bool {
     )
 }
 
-/// Whether `peer` names the file at the canonical path `own`; a peer path that cannot be
-/// resolved never matches.
+/// Whether `peer` names the file at the canonical path `own`. A peer path that the function
+/// cannot resolve never matches.
 pub fn peer_is_trusted(peer: &Path, own: &Path) -> bool {
     peer.canonicalize().is_ok_and(|peer| peer == own)
 }
@@ -97,7 +97,7 @@ fn peer_path(conn: &Stream) -> Result<PathBuf> {
     executable_of(pid).with_context(|| format!("proc_pidpath of pid {pid}"))
 }
 
-/// The pid of the peer of a unix socket; `PeerCreds` of interprocess has none on macOS.
+/// The pid of the peer of a unix socket. `PeerCreds` of interprocess has none on macOS.
 #[expect(unsafe_code, reason = "getsockopt(2) has no safe std wrapper")]
 fn peer_pid(socket: BorrowedFd<'_>) -> std::io::Result<libc::pid_t> {
     let mut pid: libc::pid_t = 0;

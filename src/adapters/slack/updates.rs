@@ -1,5 +1,5 @@
-//! Live updates: the events that Socket Mode (`socket.rs`) hands over, mapped like history and
-//! applied to the conversations, the people and the custom emoji.
+//! Live updates: the events that Socket Mode (`socket.rs`) hands over. The adapter maps them
+//! like history and applies them to the conversations, the people and the custom emoji.
 
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
@@ -22,12 +22,12 @@ use crate::{
 };
 
 /// How long a conversation that Slack refused stays refused without a new question, in
-/// milliseconds of the wall clock: the monotonic clock stops while the Mac sleeps.
+/// milliseconds of the wall clock. The monotonic clock stops while the Mac sleeps.
 const REFUSED_FOR_MS: i64 = 60 * 60 * 1000;
-/// Refused conversations remembered at most; the oldest goes first.
+/// The most refused conversations that the adapter remembers. The oldest goes first.
 pub(super) const REFUSED_KEPT: NonZeroUsize = NonZeroUsize::new(1000).unwrap();
 
-/// The events the manifest subscribes to (`user_events`); anything else is ignored.
+/// The events that the manifest subscribes to (`user_events`). The adapter ignores all others.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum EventJson {
@@ -38,7 +38,7 @@ pub(super) enum EventJson {
     ChannelRename {
         channel: Renamed,
     },
-    /// Archived: the channel goes from the list, as from Slack's sidebar.
+    /// Archived: the channel goes from the list, as from the sidebar of Slack.
     #[serde(rename = "channel_archive", alias = "group_archive")]
     Archive {
         channel: String,
@@ -92,7 +92,7 @@ pub(super) struct ReactionEvent {
     pub(super) event_ts: String,
 }
 
-/// What a reaction is on; only messages are shown.
+/// What a reaction is on. The adapter shows only reactions on messages.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Item {
@@ -129,8 +129,8 @@ fn is_new(m: &MessageJson) -> bool {
     )
 }
 
-/// A reaction event for the daemon; ours under `ME`. Slack stamps no reaction time but the
-/// event's.
+/// A reaction event for the daemon, ours under `ME`. Slack gives a reaction no time except the
+/// time of the event.
 pub(super) fn reaction_event(cx: &Convert<'_>, r: &ReactionEvent, removed: bool) -> Event {
     let author = Author::of(r.user == cx.me, cx.names.user_name(&r.user), &r.user);
     let at = ts_to_ms(&r.event_ts).unwrap_or_else(now_ms);
@@ -166,8 +166,8 @@ impl State {
         }
     }
 
-    /// A new, edited or deleted message (thread replies and broadcasts included); a new one
-    /// moves the conversation's newest message unless a gap lies before it.
+    /// A new, edited or deleted message (thread replies and broadcasts included). A new one
+    /// moves the newest message of the conversation unless a gap lies before it.
     async fn on_message(&self, event: Box<MessageEvent>) {
         let channel = event.channel.as_str();
         if !self.admit(channel).await {
@@ -202,11 +202,11 @@ impl State {
         self.ctx.emit(reaction_event(&cx, &r, removed)).await;
     }
 
-    /// Whether events of `channel` are wanted: every imported conversation, and one met for the
-    /// first time once Slack describes it as ours (announced then). Socket Mode also sends
-    /// events of public channels that we are not in.
-    /// A conversation that Slack refuses (not a member, the self DM, not found) is not asked
-    /// for again during [`REFUSED_FOR_MS`], unless we join it.
+    /// Whether the adapter wants the events of `channel`: every imported conversation, and a
+    /// new one after Slack describes it as ours. The adapter announces a new one then. Socket
+    /// Mode also sends events of public channels that we are not in. Slack can refuse a
+    /// conversation (not a member, the self DM, not found). The adapter then does not ask for
+    /// it again during [`REFUSED_FOR_MS`], unless we join it.
     pub(super) async fn admit(&self, channel: &str) -> bool {
         if lock(&self.known).contains(channel) {
             return true;
@@ -250,7 +250,7 @@ impl State {
         lock(&self.refused).put(channel.to_owned(), now_ms());
     }
 
-    /// A conversation met live: announce it (a DM under its person), follow it from now on and
+    /// A conversation met live. Announce it (a DM under its person). Follow it from now on, and
     /// let the backfill bring its history.
     async fn discover(&self, ch: &ChannelJson) {
         if ch.is_im && is_user_id(&ch.user) {
@@ -265,8 +265,8 @@ impl State {
         tracing::info!("{}: new conversation {}", self.ctx.account, ch.id);
     }
 
-    /// Follow `channel` from now on: its events are taken, it counts as complete up to now and
-    /// the backfill brings what came before.
+    /// Follow `channel` from now on. The adapter takes its events, the channel counts as
+    /// complete up to now, and the backfill brings what came before.
     pub(super) fn track(&self, channel: &str) {
         lock(&self.known).insert(channel.to_owned());
         lock(&self.file)
@@ -298,7 +298,8 @@ impl State {
         }
     }
 
-    /// We joined `channel`: it becomes part of the set, also when Slack refused it before.
+    /// We joined `channel`, and it becomes part of the set. A refusal of Slack before the join
+    /// does not matter.
     async fn joined(&self, channel: &str) {
         lock(&self.refused).pop(channel);
         if lock(&self.known).contains(channel) {
@@ -308,8 +309,8 @@ impl State {
         }
     }
 
-    /// We left `channel`, or it was archived or deleted: it goes from the list, its progress
-    /// with it.
+    /// We left `channel`, or someone archived or deleted it. It goes from the list, and its
+    /// progress goes with it.
     async fn left(&self, channel: &str) {
         if !lock(&self.known).remove(channel) {
             return;
@@ -321,8 +322,8 @@ impl State {
         self.ctx.emit(Event::ConversationRemoved { conv }).await;
     }
 
-    /// Someone joined the workspace: a DM chat like the import makes of every member (people
-    /// only, and not one whose DM is listed already).
+    /// Someone joined the workspace. The adapter makes a DM chat, as the import does for every
+    /// member. This covers people only, and not a person whose DM is in the list already.
     async fn joined_workspace(&self, user: &UserJson) {
         self.names.remember_user(user, &self.ctx.contacts);
         if !is_member(user, &self.me) || lock(&self.file).im_with(&user.id).is_some() {
@@ -337,7 +338,7 @@ impl State {
     async fn user_changed(&self, user: &UserJson) {
         let before = self.names.is_deactivated(&user.id);
         self.names.remember_user(user, &self.ctx.contacts);
-        // A user that we did not know is left to the import: the import lists only the
+        // The adapter leaves a user that it did not know to the import. The import lists only the
         // members of our workspace. `users.info` also adds Slack Connect users of other
         // workspaces to the directory. These users get no DM chat.
         let ours = of_team(user, &lock(&self.file).team_id);
@@ -345,7 +346,7 @@ impl State {
             return;
         }
         let has_dm = lock(&self.file).im_with(&user.id).is_some();
-        // The import lists a deactivated person only when a DM with them exists.
+        // Without a DM, the import does not list a deactivated person.
         let event = if user.deleted && !has_dm {
             let conv = ConvId::new(&self.ctx.account, &user.id);
             Event::ConversationRemoved { conv }

@@ -1,4 +1,4 @@
-//! An adapter's run and its command loop: [`Commands`] says what to do with each command,
+//! The run of an adapter and its command loop. [`Commands`] says what to do with each command.
 //! [`run_commands`] owns the loop, the shutdown and the replies.
 
 use std::{path::PathBuf, time::Duration};
@@ -17,7 +17,7 @@ use crate::{
     model::{Attachment, ConnState, ConvId, Message},
 };
 
-/// Run an adapter's main future on the shared runtime and report when it stops. Adapters that
+/// Run the main future of an adapter on the shared runtime, and report its stop. Adapters that
 /// need their own thread (Signal) call [`report_stopped`] themselves.
 fn spawn_adapter(
     ctx: AdapterContext,
@@ -32,7 +32,7 @@ fn spawn_adapter(
     rx
 }
 
-/// Log and announce an adapter that ended with an error; the daemon restarts it.
+/// Log and announce an adapter that ended with an error. The daemon restarts it.
 pub async fn report_stopped(ctx: &AdapterContext, res: &Result<()>) {
     if let Err(e) = res {
         tracing::error!("{} adapter stopped: {e:#}", ctx.network.name());
@@ -41,8 +41,8 @@ pub async fn report_stopped(ctx: &AdapterContext, res: &Result<()>) {
     }
 }
 
-/// An adapter's whole run: what [`spawn_adapter`] starts on the shared runtime for every
-/// adapter but Signal, which needs its own thread.
+/// The whole run of an adapter: what [`spawn_adapter`] starts on the shared runtime for every
+/// adapter except Signal. Signal needs its own thread.
 pub trait Run: Send + 'static {
     fn run(
         self,
@@ -61,16 +61,16 @@ impl<T: Run> Adapter for T {
     }
 }
 
-/// What an adapter does with each command; [`run_commands`] owns the loop, the shutdown and
+/// What an adapter does with each command. [`run_commands`] owns the loop, the shutdown and
 /// the replies.
 pub trait Commands {
-    /// The interval of `tick`, read once when `run_commands` starts. The ticks keep it while
-    /// commands arrive; `None` means the adapter has nothing periodic.
+    /// The interval of `tick`. `run_commands` reads it once at its start. The ticks keep it
+    /// while commands arrive. `None` means that the adapter has nothing periodic.
     fn tick_every(&self) -> Option<Duration> {
         None
     }
 
-    /// One periodic step; an `Err` stops the adapter so the daemon restarts it.
+    /// One periodic step. An `Err` stops the adapter, so that the daemon restarts it.
     async fn tick(&mut self) -> Result<()> {
         Ok(())
     }
@@ -85,20 +85,21 @@ pub trait Commands {
         Reply::Now(Err(anyhow!("downloads are not supported on this network")))
     }
 
-    /// `receipts` became read; the senders hear about it only with `notify_senders`, our own
-    /// other devices always. Networks without read state have nothing to send: `Ok` at once.
+    /// `receipts` became read. The senders hear about it only with `notify_senders`, and our own
+    /// other devices always hear about it. Networks without read state have nothing to send and
+    /// answer `Ok` at once.
     async fn mark_read(&mut self, _read: MarkRead) -> Result<()> {
         Ok(())
     }
 
-    /// Networks without reactions answer with a permanent error so the TUI says so at once.
+    /// Networks without reactions answer with a permanent error, so that the TUI says so at once.
     async fn react(&mut self, _reaction: React) -> Result<()> {
         Err(permanent(anyhow!(
             "reactions are not supported on this network"
         )))
     }
 
-    /// Networks without polls answer with a permanent error so the TUI says so at once.
+    /// Networks without polls answer with a permanent error, so that the TUI says so at once.
     async fn vote(&mut self, _vote: Vote) -> Result<()> {
         Err(permanent(anyhow!(CANNOT_VOTE)))
     }
@@ -120,38 +121,39 @@ pub trait Commands {
         Ok(false)
     }
 
-    /// Lifting a block, where the network had one; the default has nothing to lift.
+    /// The lift of a block, where the network had one. The default has nothing to lift.
     async fn unblock(&mut self, _conv: ConvId) -> Result<bool> {
         Ok(false)
     }
 
-    /// Deleting a chat for us on the network; networks without a way answer `false`, the chat
-    /// is then gone in schnattr only.
+    /// The delete of a chat for us on the network. Networks without a way answer `false`, and
+    /// the chat is then gone in schnattr only.
     async fn delete_conversation(&mut self, _conv: ConvId, _newest: Vec<Message>) -> Result<bool> {
         Ok(false)
     }
 
-    /// Networks without a mute of their own refuse, pointing to what silences a chat there.
+    /// Networks without a mute of their own refuse. The refusal points to what silences a chat
+    /// there.
     async fn set_muted(&mut self, _conv: ConvId, _muted: bool) -> Result<()> {
         Err(permanent(anyhow!(CANNOT_MUTE)))
     }
 
-    /// Pairing through the daemon; other networks link in `schnattr login` itself.
+    /// Pairing through the daemon. Other networks link in `schnattr login` itself.
     async fn login(&mut self) -> Result<()> {
         Err(permanent(anyhow!(
             "this network does not pair through the daemon"
         )))
     }
 
-    /// Revoke our device or token on the network for `schnattr logout`; networks without a
-    /// way (or an account that is not linked) have nothing to revoke.
+    /// Revoke our device or token on the network for `schnattr logout`. Networks without a way
+    /// (or an account that is not linked) have nothing to revoke.
     async fn logout(&mut self) -> Result<String> {
         Ok(NOTHING_TO_REVOKE.to_owned())
     }
 }
 
-/// A command's answer: there at once, or still coming from a task of the adapter's own, so a
-/// slow transfer does not hold up the command loop.
+/// The answer to a command. It is there at once, or it still comes from a task of the adapter.
+/// The task keeps a slow transfer from holding up the command loop.
 pub enum Reply<T> {
     Now(Result<T>),
     /// A task that ends without answering leaves the command unanswered.
@@ -168,7 +170,7 @@ impl<T: Send + 'static> Reply<T> {
         Self::Later(rx)
     }
 
-    /// Pass the answer on to `reply`, a later one once it is there.
+    /// Pass the answer on to `reply`. Pass a later answer on after it arrives.
     fn answer(self, reply: oneshot::Sender<Result<T>>) {
         match self {
             Self::Now(res) => {
@@ -187,7 +189,7 @@ impl<T: Send + 'static> Reply<T> {
 
 #[cfg(test)]
 impl<T> Reply<T> {
-    /// The answer, waiting for a later one; panics when none comes.
+    /// The answer, after a wait for a later one. If none comes, this panics.
     pub async fn answered(self) -> Result<T> {
         match self {
             Self::Now(res) => res,
@@ -196,8 +198,8 @@ impl<T> Reply<T> {
     }
 }
 
-/// The answer of a network that cannot mute, short enough for the status line: the chat
-/// list's `:delete` deletes the chat instead.
+/// The answer of a network that cannot mute, short enough for the status line. `:delete` in the
+/// chat list deletes the chat instead.
 pub const CANNOT_MUTE: &str = "This network has no mute. `:delete` deletes the chat.";
 /// What a vote answers where the network has no polls.
 pub const CANNOT_VOTE: &str = "This network has no polls.";
@@ -289,7 +291,7 @@ async fn dispatch(handler: &mut impl Commands, cmd: Command) {
     }
 }
 
-/// The next command, ticking the handler when `ticks` is due. See AGENTS.md, Adapters, the
+/// The next command. When `ticks` is due, this ticks the handler. See AGENTS.md, Adapters, the
 /// command loop: `select!` picks at random, so neither side holds the other back.
 async fn next_command(
     cmds: &mut mpsc::Receiver<Command>,
@@ -307,8 +309,8 @@ async fn next_command(
     }
 }
 
-/// The daemon stopped waiting for this send or action (timeout) and will queue the item again:
-/// doing it now too puts the message on the network twice.
+/// The daemon stopped its wait for this send or action (timeout) and will queue the item again.
+/// If the adapter does it now too, the message goes on the network twice.
 fn gave_up(cmd: &Command) -> bool {
     match cmd {
         Command::SendText(_, reply)

@@ -1,5 +1,5 @@
-//! JIDs as conversation keys: groups vs users, and the LID -> phone number mapping `WhatsApp`
-//! uses for privacy-preserving senders.
+//! JIDs as conversation keys: groups and users, and the LID -> phone number mapping that
+//! `WhatsApp` uses for privacy-preserving senders.
 
 use whatsapp_rust::prelude::*;
 
@@ -18,7 +18,7 @@ pub(super) fn is_status(jid: &Jid) -> bool {
     jid.user.as_str() == "status" && jid.server.as_str() == "broadcast"
 }
 
-/// Seconds from the wire as milliseconds; a nonsense value becomes 0 instead of overflowing.
+/// Seconds from the wire as milliseconds. A nonsense value becomes 0 and does not overflow.
 pub(super) fn secs_to_ms(secs: u64) -> i64 {
     i64::try_from(secs)
         .ok()
@@ -35,7 +35,8 @@ impl State {
         common::message_id(&self.ctx.account, chat, id)
     }
 
-    /// The chat with our own number (`WhatsApp`'s "message yourself"); out of scope, dropped.
+    /// The chat with our own number (`WhatsApp`'s "message yourself"). It is out of scope, and the
+    /// adapter discards it.
     pub(super) fn is_self_chat(client: Live<'_>, chat_key: &str) -> bool {
         let Some(client) = client else {
             return false;
@@ -46,7 +47,8 @@ impl State {
             .any(|own| own.to_non_ad_string() == chat_key)
     }
 
-    /// Chat key: phone-number JID when a LID chat has a known phone mapping, without device part.
+    /// Chat key without the device part. When a LID chat has a known phone mapping, the key is the
+    /// phone-number JID.
     pub(super) async fn canon(&self, jid: &Jid) -> String {
         let bare = jid.to_non_ad();
         if bare.is_lid()
@@ -57,7 +59,7 @@ impl State {
         bare.to_non_ad_string()
     }
 
-    /// `canon` backed by the client's LID/PN store: a direct chat's receipts arrive from the
+    /// `canon` backed by the client's LID/PN store. A direct chat's receipts arrive from the
     /// contact's LID, often before any message of this run named its phone number.
     pub(super) async fn canon_live(&self, client: Live<'_>, jid: &Jid) -> String {
         let bare = jid.to_non_ad();
@@ -71,9 +73,9 @@ impl State {
         self.canon(&bare).await
     }
 
-    /// Remember a LID/PN pair. A pair new to this run can have a direct chat stored under the
-    /// LID from before it was known; the daemon merges that into the phone-number chat (and
-    /// ignores the merge when there is none).
+    /// Remember a LID/PN pair. A pair that is new to this run can have a direct chat under the
+    /// LID from before the adapter knew the pair. The daemon merges that chat into the
+    /// phone-number chat. When there is no such chat, the daemon ignores the merge.
     pub(super) async fn learn_lid(&self, lid: &Jid, pn: &Jid) {
         if !lid.is_lid() || !pn.server.carries_phone_number() {
             return;

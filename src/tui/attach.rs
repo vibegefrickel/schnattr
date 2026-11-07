@@ -1,5 +1,5 @@
 //! Attaching files: an external picker (yazi by default) that gets the terminal for a moment,
-//! and Tab completion for typed paths when there is none.
+//! and, without a picker, Tab completion for typed paths.
 
 use std::path::{Path, PathBuf};
 
@@ -11,8 +11,8 @@ use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
 /// Completion candidates listed in the status line before "+N more".
 const LISTED: usize = 6;
 
-/// The picker command for `config`, `{out}` / `{dir}` still unfilled; `auto` is yazi when
-/// `find` locates it.
+/// The picker command for `config`, with `{out}` / `{dir}` still unfilled. When `find` locates
+/// yazi, `auto` is yazi.
 pub fn picker_command(
     config: &AttachPicker,
     find: impl Fn(&str) -> Option<PathBuf>,
@@ -43,7 +43,7 @@ pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The paths a picker wrote, one per line, in the order they were picked.
+/// The paths a picker wrote, one per line, in the order that the user picked them.
 pub fn chosen(contents: &str) -> Vec<PathBuf> {
     contents
         .lines()
@@ -53,8 +53,8 @@ pub fn chosen(contents: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// After `a`: `pick` runs the filled picker command with the terminal, then what it chose is
-/// sent. The screen is redrawn in full afterwards, the picker drew over it.
+/// After `a`: `pick` runs the filled picker command with the terminal. Then the TUI sends what
+/// it chose. Afterwards the TUI draws the screen again in full, because the picker drew over it.
 pub fn run_pending<B>(
     app: &mut App,
     terminal: &mut ratatui::Terminal<B>,
@@ -101,7 +101,7 @@ where
     Ok(())
 }
 
-/// Every picked file as its own attachment, in order; missing ones are named and skipped.
+/// Every picked file as its own attachment, in order. The TUI names and skips missing files.
 pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
     if files.is_empty() {
         app.status.notice("Nothing attached");
@@ -112,7 +112,7 @@ pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
     if let Some(last) = found.last() {
         app.composer.last_attach_dir = last.parent().map(Path::to_path_buf);
     }
-    // Every file of the batch answers the message the composer was replying to.
+    // Every file of the batch answers the message that the composer replied to.
     let reply_to = app.composer.reply_to.take();
     for path in &found {
         actions::send_file(app, conv.clone(), path.clone(), reply_to.clone());
@@ -138,7 +138,7 @@ pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
 pub struct Completion {
     matches: Vec<String>,
     at: Option<usize>,
-    /// The composer text this completion produced; any other edit starts a new one.
+    /// The composer text that this completion produced. Any other edit starts a new completion.
     shown: String,
 }
 
@@ -150,8 +150,8 @@ pub fn split(input: &str) -> (&str, &str) {
         .map_or(("", input), |i| input.split_at(i + 1))
 }
 
-/// The completed inputs for `input` from its directory's `(name, is_dir)` entries: hidden
-/// entries only when the prefix starts with a dot, directories with a trailing `/`.
+/// The completed inputs for `input` from the `(name, is_dir)` entries of its directory. If the
+/// prefix does not start with a dot, hidden entries stay out. Directories get a trailing `/`.
 pub fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String> {
     let (dir, prefix) = split(input);
     let mut out: Vec<String> = entries
@@ -165,7 +165,7 @@ pub fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String> {
     out
 }
 
-/// The longest prefix every match shares, on character boundaries.
+/// The longest prefix that every match shares, on character boundaries.
 pub fn common_prefix(matches: &[String]) -> String {
     let Some((first, rest)) = matches.split_first() else {
         return String::new();
@@ -182,7 +182,7 @@ pub fn common_prefix(matches: &[String]) -> String {
     prefix.into_iter().collect()
 }
 
-/// `input`'s directory listing (`~` expanded, relative to the working directory); an
+/// The directory listing of `input` (`~` expanded, relative to the working directory). An
 /// unreadable directory lists nothing.
 fn entries(input: &str) -> Vec<(String, bool)> {
     let (dir, _) = split(input);
@@ -207,7 +207,7 @@ fn entries(input: &str) -> Vec<(String, bool)> {
 }
 
 /// Tab (`back` = shift+Tab) in the typed-path field: complete to the longest shared prefix,
-/// then cycle through the matches; the candidates show in the status line.
+/// then cycle through the matches. The candidates show in the status line.
 pub fn complete(app: &mut App, back: bool) {
     if let Some(c) = &mut app.composer.completion
         && c.shown == app.composer.text
@@ -275,7 +275,7 @@ fn listing(matches: &[String]) -> String {
     }
 }
 
-/// Replace the composer text, cursor at the end.
+/// Replace the composer text and put the cursor at the end.
 fn set_input(app: &mut App, text: &str) {
     text.clone_into(&mut app.composer.text);
     compose::end(app);

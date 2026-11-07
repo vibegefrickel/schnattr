@@ -19,7 +19,7 @@ fn script_quotes_body_for_applescript() {
             "to participant \"+4912345\" of (1st account whose service type is iMessage)"
         )
     );
-    // Inside the payload literal every quote is escaped.
+    // Inside the payload literal, every quote carries an escape.
     let payload = send
         .strip_prefix("send ")
         .and_then(|s| s.split(" to participant").next())
@@ -62,7 +62,8 @@ async fn send_rejects_unknown_chats_sms_groups_and_missing_files_without_message
     .unwrap_err();
     assert!(is_permanent(&group));
     assert!(group.to_string().contains("SMS/MMS group"), "{group:#}");
-    // The file is resolved before osascript runs, so a missing file never reaches Messages.app.
+    // The adapter resolves the file before osascript runs, so a missing file never reaches
+    // Messages.app.
     let missing = send(
         &chats,
         &crate::model::ConvId::new("imessage", ALICE),
@@ -104,7 +105,8 @@ async fn commands_answer_sends_and_downloads_and_tolerate_failed_polls() {
     assert!(missing.to_string().contains("no longer in"), "{missing:#}");
     assert!(state.tick_every().is_some());
 
-    // chat.db is a live WAL file: a locked read now and then is tolerated, a dead one is not.
+    // chat.db is a live WAL file. The adapter tolerates a locked read now and then, but not a
+    // dead one.
     state.pool.close().await;
     for n in 1..MAX_POLL_FAILURES {
         state.tick().await.unwrap();

@@ -83,8 +83,8 @@ impl Store {
     }
 
     /// `outbox_enqueue` at the time `now`. The key (`created`) is at least one more than the
-    /// newest key of the account: Signal names a message by it, so two sends in one
-    /// millisecond must not share it.
+    /// newest key of the account. Signal names a message by it, so two sends in one millisecond
+    /// must not share it.
     pub(super) async fn outbox_enqueue_at(
         &self,
         send: NewSend<'_>,
@@ -92,9 +92,10 @@ impl Store {
         now: i64,
     ) -> Result<(i64, Message)> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        // Unique only against the rows still in the outbox: a finished send leaves it, so a
-        // later key can match the key of a send that is gone. A send takes longer than 1 ms,
-        // so a later enqueue time is past that key, unless the clock went back.
+        // The key is unique only against the rows still in the outbox. A finished send leaves
+        // it, so a later key can match the key of a send that is gone. A send takes longer than
+        // 1 ms, so a later enqueue time is past that key. The exception is a clock that went
+        // back.
         let row = sqlx::query(
             "INSERT INTO outbox (account, conv, kind, body, path, reply_to, local_id, created)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '',
@@ -160,9 +161,10 @@ impl Store {
         Ok(())
     }
 
-    /// Record a failed attempt; `permanent` parks the item, else it becomes due at `next_attempt`.
-    /// A parked item marks its optimistic message failed in the same transaction, so a crash
-    /// never leaves a message pending whose send is given up. The message so marked, if any.
+    /// Record a failed attempt. `permanent` parks the item, else it becomes due at
+    /// `next_attempt`. A parked item marks its optimistic message failed in the same
+    /// transaction. Then a crash never leaves a message pending whose send the worker gave up.
+    /// Returns the message that it marked, or `None`.
     pub async fn outbox_fail(
         &self,
         id: i64,
@@ -199,7 +201,7 @@ impl Store {
     }
 
     /// Drop a sent item and its optimistic message in one transaction, so a crash between the
-    /// two never leaves the message pending. Whether the message was still there.
+    /// two never leaves the message pending. Returns whether the message was still there.
     pub async fn outbox_finish(&self, id: i64, local_id: &str) -> Result<bool> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM outbox WHERE id = ?")
@@ -223,7 +225,8 @@ impl Store {
     }
 }
 
-/// The optimistic message of a given-up send shows the error; `None` when it is gone.
+/// The optimistic message of a given-up send shows the error. If the message is gone, returns
+/// `None`.
 async fn mark_failed(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     local_id: &str,

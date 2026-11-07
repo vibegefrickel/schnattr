@@ -94,8 +94,8 @@ END;
 ";
 
 /// Create all tables in their current shape (idempotent). A new file gets [`USER_VERSION`] in
-/// the same transaction: interrupted, it is left with neither, never with unversioned tables that
-/// the next open takes for a pre-release store.
+/// the same transaction. If something interrupts it, the file has neither. It never has
+/// unversioned tables that the next open takes for a pre-release store.
 pub(super) async fn create(pool: &SqlitePool) -> Result<()> {
     let mut tx = pool.begin().await?;
     let new = version(&mut *tx).await? == 0;
@@ -112,15 +112,15 @@ pub(super) async fn create(pool: &SqlitePool) -> Result<()> {
 }
 
 /// Current `PRAGMA user_version`. Stores with tables and a version below [`OLDEST_MIGRATED`]
-/// are from before the first release and refused (`Store::open`).
+/// are from before the first release, and `Store::open` refuses them.
 pub(super) const USER_VERSION: i64 = 10;
 
 /// The oldest store version that [`migrate`] lifts to [`USER_VERSION`].
 pub(super) const OLDEST_MIGRATED: i64 = 7;
 
-/// Run each step from the stored version to [`USER_VERSION`] and stamp it, in one transaction:
-/// interrupted, the store keeps its old version and its old shape. The version is read again
-/// inside the lock, so a second opener runs no step twice.
+/// Run each step from the stored version to [`USER_VERSION`] and stamp it, in one transaction.
+/// If something interrupts it, the store keeps its old version and its old shape. The function
+/// reads the version again inside the lock, so a second opener runs no step twice.
 pub(super) async fn migrate(pool: &SqlitePool) -> Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let version = version(&mut *tx).await?;

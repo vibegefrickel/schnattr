@@ -318,7 +318,7 @@ async fn fts_structure(store: &Store) -> Vec<u8> {
         .unwrap()
 }
 
-/// A new store is at the current version; its index follows body edits and skips updates that
+/// A new store is at the current version. Its index follows body edits and skips updates that
 /// leave the body alone.
 #[tokio::test]
 async fn a_fresh_store_indexes_body_edits_only() {

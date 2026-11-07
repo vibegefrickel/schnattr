@@ -1,5 +1,5 @@
-//! History sync: the phone sends its conversations after linking; everything it sends becomes
-//! conversations and messages, however old.
+//! History sync: the phone sends its conversations after the link. Everything that it sends
+//! becomes conversations and messages, however old.
 
 use whatsapp_rust::prelude::*;
 
@@ -28,7 +28,7 @@ impl State {
             .await;
     }
 
-    /// Push names are the weakest source, so they never overwrite a name we already have.
+    /// Push names are the weakest source, so they never overwrite a name that we already have.
     async fn remember_push_names(&self, pushnames: &[wa::Pushname]) {
         for p in pushnames {
             let (Some(id), Some(name)) = (&p.id, &p.pushname) else {
@@ -44,7 +44,8 @@ impl State {
         }
     }
 
-    /// Announce one synced chat and import its messages; returns how many were emitted.
+    /// Announce one synced chat and import its messages. The result is the count of emitted
+    /// messages.
     async fn import_conversation(&self, client: Live<'_>, conv: &wa::Conversation) -> usize {
         let Ok(jid) = conv.id.parse::<Jid>() else {
             return 0;
@@ -95,7 +96,7 @@ impl State {
         imported
     }
 
-    /// One synced message with its reactions; returns how many message events were emitted.
+    /// One synced message with its reactions. The result is the count of emitted message events.
     async fn import_message(
         &self,
         client: Live<'_>,
@@ -109,7 +110,7 @@ impl State {
         };
         let key = wmi.key.as_option();
         let from_me = key.and_then(|k| k.from_me).unwrap_or(false);
-        // Group messages name their sender; in a direct chat the chat partner is the sender.
+        // Group messages name their sender. In a direct chat, the chat partner is the sender.
         let sender_jid: Option<Jid> = synced_participant(wmi)
             .and_then(|p| p.parse().ok())
             .or_else(|| (!is_group(jid)).then(|| jid.clone()));
@@ -161,7 +162,7 @@ impl State {
         imported
     }
 
-    /// A synced reaction belongs to the message that lists it; its key is the reaction's own,
+    /// A synced reaction belongs to the message that lists it. Its key is the reaction's own,
     /// so it names who reacted: us, a group participant, or (in a direct chat) the chat partner.
     async fn import_reaction(&self, incoming: &Incoming<'_>, r: &wa::Reaction) {
         let (Some(emoji), Some(rk)) = (r.text.as_deref(), r.key.as_option()) else {
@@ -200,7 +201,7 @@ pub(super) fn synced_mute(end: u64) -> bool {
 }
 
 /// The delivery state of our own synced message, so its ticks do not stay at "sent". The status
-/// is what the phone showed (in a group, read only when all members read). In a direct chat, the
+/// is what the phone showed (in a group, read only after all members read). In a direct chat, the
 /// one receipt of the partner also counts, for a message without a status. `None` says no more
 /// than "sent".
 pub(super) fn synced_delivery(wmi: &wa::WebMessageInfo, direct: bool) -> Option<Delivery> {
@@ -219,7 +220,7 @@ pub(super) fn synced_delivery(wmi: &wa::WebMessageInfo, direct: bool) -> Option<
     }
 }
 
-/// The participant a synced message names: its key's, else the one on the message itself
+/// The participant that a synced message names: its key's, else the one on the message itself
 /// (whatsapp-rust's own history sync falls back the same way).
 pub(super) fn synced_participant(wmi: &wa::WebMessageInfo) -> Option<&str> {
     wmi.key
@@ -229,9 +230,10 @@ pub(super) fn synced_participant(wmi: &wa::WebMessageInfo) -> Option<&str> {
         .or_else(|| wmi.participant.as_deref().filter(|p| !p.is_empty()))
 }
 
-/// The read marker that leaves exactly the phone's `unread` newest incoming messages unread:
-/// just below the oldest of them, or, with nothing unread, at the newest message or activity.
-/// `None` when the synced messages do not reach back to the oldest unread one.
+/// The read marker that leaves exactly the phone's `unread` newest incoming messages unread.
+/// It sits directly below the oldest of them, or, with nothing unread, at the newest message
+/// or activity. If the synced messages do not reach back to the oldest unread one, the result
+/// is `None`.
 pub(super) fn read_marker(
     messages: &[(i64, bool)],
     unread: usize,

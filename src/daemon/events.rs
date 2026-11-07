@@ -1,6 +1,6 @@
 //! Adapter events become store updates and client broadcasts. The store is the single source of
-//! truth: unread counts, merged reactions and delivery states are read back from it before they
-//! are pushed to clients.
+//! truth. The daemon reads unread counts, merged reactions and delivery states back from it
+//! before it pushes them to clients.
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
@@ -22,10 +22,10 @@ use crate::{
 };
 
 /// Strip terminal control characters, bidi overrides and unbalanced bidi marks from network
-/// text. ratatui filters control characters too, but the store and notifications must not
-/// depend on a rendering library for that, and a bidi override in a name reverses what the
-/// terminal shows. Balanced embeddings and isolates stay: Arabic and Hebrew text uses them,
-/// and an unterminated one would reorder the rest of the line it is shown in.
+/// text. ratatui filters control characters too. But the store and notifications must not
+/// depend on a rendering library for that. A bidi override in a name reverses what the
+/// terminal shows. Balanced embeddings and isolates stay, because Arabic and Hebrew text uses
+/// them. An unterminated one reorders the rest of the line that shows it.
 fn sanitize(s: &mut String) {
     if !s.chars().any(|c| is_unsafe(c) || bidi_mark(c).is_some()) {
         return;
@@ -58,7 +58,7 @@ fn sanitize(s: &mut String) {
         .collect();
 }
 
-/// A character that changes what the terminal shows instead of being shown.
+/// A character that changes what the terminal shows, and that the terminal does not show.
 fn is_unsafe(c: char) -> bool {
     (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{202D}' | '\u{202E}')
 }
@@ -96,7 +96,7 @@ fn sanitize_event(event: &mut Event) {
     }
 }
 
-/// The title, the participants and a draft are shown in the list and the header.
+/// The TUI shows the title, the participants and a draft in the list and the header.
 fn sanitize_conversation(c: &mut Conversation) {
     sanitize(&mut c.title);
     c.participants.iter_mut().for_each(sanitize);
@@ -124,13 +124,13 @@ fn sanitize_message(m: &mut Message) {
     }
 }
 
-/// The emoji and the name of a reaction are shown under the message.
+/// The TUI shows the emoji and the name of a reaction under the message.
 fn sanitize_reaction(reaction: &mut Reaction) {
     sanitize(&mut reaction.emoji);
     sanitize(&mut reaction.sender);
 }
 
-/// An adapter log line with each word that looks like a network id redacted: adapters write
+/// An adapter log line with each word that looks like a network id redacted. Adapters write
 /// free text, and the log file must not keep phone numbers or account ids.
 pub(super) fn redact_ids(line: &str) -> String {
     line.split(' ')
@@ -159,7 +159,7 @@ fn looks_like_id(word: &str) -> bool {
         })
 }
 
-/// The conversation an event is about, if it is about one.
+/// The conversation of an event. An event without a conversation gives `None`.
 fn conv_of(event: &Event) -> Option<&ConvId> {
     match event {
         Event::Conversation(c) => Some(&c.id),
@@ -176,7 +176,7 @@ fn conv_of(event: &Event) -> Option<&ConvId> {
     }
 }
 
-/// How often an event meets a busy store before it is given up.
+/// How often an event meets a busy store before the dispatcher gives it up.
 const DISPATCH_ATTEMPTS: u32 = 3;
 /// The pause between two attempts.
 const DISPATCH_PAUSE: Duration = Duration::from_millis(500);
@@ -211,7 +211,7 @@ fn what_of(event: &Event) -> String {
         .unwrap_or_else(|| "an event".to_owned())
 }
 
-/// Log a failed attempt to store `event`; whether another attempt can fix it.
+/// Log a failed attempt to store `event`. The result tells whether another attempt can fix it.
 fn try_again(account: &str, event: &Event, e: &anyhow::Error, attempt: u32) -> bool {
     if !is_busy(e) {
         tracing::warn!("dispatch failed: {e:#}");
@@ -222,17 +222,18 @@ fn try_again(account: &str, event: &Event, e: &anyhow::Error, attempt: u32) -> b
         tracing::error!("[{account}] lost {what} after {DISPATCH_ATTEMPTS} attempts: {e:#}");
         return false;
     }
-    // A handler that commits a first step and fails on a later one must push on the next
-    // attempt too (`on_merge` keeps `merges_due`, `on_muted` reads before it writes).
+    // A handler can commit a first step and fail on a later one. Then it must push on the
+    // next attempt too (`on_merge` keeps `merges_due`, `on_muted` reads before it writes).
     let what = what_of(event);
     tracing::info!("[{account}] store busy, {what} tried again: {e:#}");
     true
 }
 
 impl Daemon {
-    /// Events about blocked chats are dropped, about deleted ones all but newer content. The
-    /// guards are held until the event is stored, so a block (`handler.rs`) or a delete
-    /// (`deleted.rs`) waits for one in flight instead of being overwritten by it.
+    /// Drop events about blocked chats, and all but newer content about deleted chats. This
+    /// function holds the guards until the store holds the event. So a block (`handler.rs`)
+    /// or a delete (`deleted.rs`) waits for an event in flight, and that event cannot write
+    /// over it.
     pub(super) async fn dispatch(&self, mut ev: AdapterEvent) -> Result<()> {
         // Before the delete guard parks an announcement that comes back without `apply`.
         sanitize_event(&mut ev.event);
@@ -260,9 +261,10 @@ impl Daemon {
         self.apply(ev).await
     }
 
-    /// Dispatch an event. An event that hits a busy store is tried [`DISPATCH_ATTEMPTS`] times,
-    /// so a long write beside the dispatcher does not lose it: the adapter never sends it again.
-    /// Other errors cannot be fixed by a retry and are logged once.
+    /// Dispatch an event. When an event hits a busy store, this function tries it
+    /// [`DISPATCH_ATTEMPTS`] times. So a long write beside the dispatcher does not lose it,
+    /// because the adapter never sends it again. A retry cannot fix other errors, so this
+    /// function logs them once.
     pub(super) async fn dispatch_retrying(&self, ev: AdapterEvent) {
         for attempt in 1..=DISPATCH_ATTEMPTS {
             let Err(e) = self.dispatch(ev.clone()).await else {
@@ -350,9 +352,9 @@ impl Daemon {
         Push::State(state)
     }
 
-    /// Store the row, but never let a placeholder or a bare phone number overwrite a real title
-    /// (an adapter that restarted knows no push names yet); the broadcast carries the store's
-    /// unread count, not the adapter's zero.
+    /// Store the row. Never let a placeholder or a bare phone number overwrite a real title,
+    /// because an adapter that restarted knows no push names yet. The broadcast carries the
+    /// store's unread count, not the adapter's zero.
     pub(super) async fn on_conversation(&self, mut c: Conversation) -> Result<Push> {
         let weak = |title: &str| common::is_placeholder(title) || common::is_phone_number(title);
         if weak(&c.title)
@@ -369,7 +371,7 @@ impl Daemon {
 
     async fn on_message(&self, account: &str, mut m: Message) -> Result<Push> {
         let network = self.adapters.get(account).map(|a| a.network);
-        // A receipt that came first; the merge keeps the better of it and the stored state.
+        // A receipt that came first. The merge keeps the better of it and the stored state.
         let id = m.id.clone();
         let early = self.early_receipt(&id);
         if let Some(delivery) = early.clone()
@@ -377,9 +379,9 @@ impl Daemon {
         {
             m.delivery = delivery;
         }
-        // One transaction: a placeholder for an unknown chat, the merged row, the chat's
-        // activity and, for our own message, the read marker (whatever came before it is
-        // read, on whichever device we wrote it).
+        // One transaction writes a placeholder for an unknown chat, the merged row, the
+        // chat's activity and, for our own message, the read marker. All that came before our
+        // own message is read, on each device that we wrote it on.
         let placeholder = |m: &Message| {
             let network = network.ok_or_else(|| anyhow!("unknown account {account}"))?;
             Ok(placeholder_conversation(network, m))
@@ -393,13 +395,13 @@ impl Daemon {
             self.spend_early_receipt(&id);
             self.spend_early_receipt(&merged.id);
         }
-        // Unread count and ordering live in the store; the debounced push carries them so the
+        // Unread count and ordering live in the store. The debounced push carries them, so the
         // TUI never has to guess (it cannot tell imports from live messages).
         self.touch(merged.conv.clone()).await;
         Ok(Push::Message(merged))
     }
 
-    /// A reaction or a vote changes a stored message; pushed when the message changed.
+    /// A reaction or a vote changes a stored message. The daemon pushes a changed message.
     async fn on_annotation(&self, account: &str, event: Event) -> Result<Option<Push>> {
         match event {
             Event::Reaction {
@@ -426,7 +428,7 @@ impl Daemon {
     }
 
     /// A reaction replaces the sender's earlier one (only the same emoji where the network keeps
-    /// several per sender); `removed` drops it.
+    /// several per sender). `removed` drops it.
     async fn on_reaction(
         &self,
         account: &str,
@@ -457,8 +459,8 @@ impl Daemon {
             .is_some_and(|a| !a.network.one_reaction_per_sender())
     }
 
-    /// A message's complete reactions from the network; pushed only when they changed, so an
-    /// import of unchanged messages broadcasts nothing.
+    /// A message's complete reactions from the network. The daemon pushes only changed
+    /// reactions, so an import of unchanged messages broadcasts nothing.
     async fn on_reactions(
         &self,
         message_id: &str,
@@ -476,8 +478,8 @@ impl Daemon {
         Ok(m.filter(|_| changed).map(Push::Message))
     }
 
-    /// A vote on a poll: recorded on the poll message, pushed when it changed anything. A vote
-    /// on a message that is no poll, or on a closed poll, changes nothing.
+    /// A vote on a poll. The daemon records it on the poll message and pushes a changed poll. A
+    /// vote on a message that is no poll, or on a closed poll, changes nothing.
     async fn on_poll_vote(&self, message_id: &str, vote: PollVote) -> Result<Option<Push>> {
         let mut changed = false;
         let m = self
@@ -508,9 +510,10 @@ impl Daemon {
         Ok(m.filter(|_| changed).map(Push::Message))
     }
 
-    /// A mute changed on the network: the stored row follows and goes out; unknown chats and
-    /// repeats of the stored state (full syncs, the echo of our own `:mute`) push nothing. The
-    /// row is read before the write, so a busy store after the write cannot lose the push.
+    /// A mute changed on the network. The stored row follows and goes out. Unknown chats and
+    /// repeats of the stored state (full syncs, the echo of our own `:mute`) push nothing. This
+    /// function reads the row before the write, so a busy store after the write cannot lose the
+    /// push.
     async fn on_muted(&self, conv: &ConvId, muted: bool) -> Result<Option<Push>> {
         let Some(mut row) = self.store.conversation(conv).await? else {
             return Ok(None);
@@ -522,7 +525,7 @@ impl Daemon {
         Ok(Some(Push::Conversation(row)))
     }
 
-    /// A receipt for an unknown message waits for it: the send echo comes after the network
+    /// A receipt for an unknown message waits for it. The send echo comes after the network
     /// call returns, and a fast receipt can come before it.
     async fn on_receipt(&self, message_id: &str, delivery: Delivery) -> Result<Option<Push>> {
         let mut moved = false;
@@ -543,8 +546,8 @@ impl Daemon {
         Ok(m.filter(|_| moved).map(Push::Message))
     }
 
-    /// Keep the best receipt of a message that is not stored yet; the oldest goes when the
-    /// map is full, so receipts of messages that never come do not pile up.
+    /// Keep the best receipt of a message that the store does not hold yet. When the map is
+    /// full, the oldest goes, so receipts of messages that never come do not pile up.
     fn keep_early_receipt(&self, message_id: &str, delivery: Delivery) {
         let mut early = self
             .early_receipts
@@ -562,7 +565,8 @@ impl Daemon {
         early.insert(message_id.to_owned(), delivery);
     }
 
-    /// The waiting receipt of `message_id`, if any; it stays until the message is stored.
+    /// The waiting receipt of `message_id`, or `None`. It stays until the store holds the
+    /// message.
     fn early_receipt(&self, message_id: &str) -> Option<Delivery> {
         self.early_receipts
             .lock()
@@ -571,7 +575,7 @@ impl Daemon {
             .cloned()
     }
 
-    /// The message that a waiting receipt was for is stored: the receipt is spent.
+    /// The store holds the message of a waiting receipt, so the receipt is spent.
     fn spend_early_receipt(&self, message_id: &str) {
         self.early_receipts
             .lock()
@@ -579,12 +583,13 @@ impl Daemon {
             .shift_remove(message_id);
     }
 
-    /// Stored conversations the adapter no longer lists can be gone on the network side, or the
-    /// listing can be short: so the first miss marks a chat, and a miss a day later
-    /// (`SWEEP_CONFIRM` in the store) removes it. Deleting a long chat runs the search index trigger per message, so it happens beside
-    /// the event loop, one transaction per chat, each change pushed once it is done. Each
-    /// transaction keeps a chat that had activity after the snapshot or that the user pinned or
-    /// drafted, and one task at a time runs per account.
+    /// A stored conversation that the adapter no longer lists can be gone on the network side.
+    /// Or the listing can be short. So the first miss marks a chat, and a miss a day later
+    /// (`SWEEP_CONFIRM` in the store) removes it. The delete of a long chat runs the search
+    /// index trigger per message. So it runs beside the event loop, one transaction per chat,
+    /// and the daemon pushes each change after its transaction. Each transaction keeps a chat that
+    /// had activity after the snapshot or that the user pinned or drafted. One task at a time
+    /// runs per account.
     async fn on_conversations_complete(&self, account: &str, ids: Vec<ConvId>) -> Result<()> {
         let keep: HashSet<ConvId> = ids.into_iter().collect();
         for conv in self.store.relist_listed(account, &keep).await? {
@@ -618,8 +623,8 @@ impl Daemon {
     }
 
     /// The network removed one chat (Messages.app deleted it, Slack archived it). A pinned or
-    /// drafted chat stays with its mark, so the removal reaches the clients only when the rows
-    /// are gone.
+    /// drafted chat stays with its mark. So the removal reaches the clients only after the
+    /// store deleted the rows.
     async fn on_conversation_removed(&self, conv: ConvId) -> Result<Option<Push>> {
         if self.store.delete_unlisted(&conv, None).await? == Unlisted::Kept {
             log_kept(&self.kept_logged, &conv);
@@ -638,7 +643,7 @@ impl Daemon {
         self.touched_notify.notify_one();
     }
 
-    /// Push touched conversation rows at most every 200 ms: an import of thousands of messages
+    /// Push touched conversation rows at most every 200 ms. An import of thousands of messages
     /// becomes a handful of pushes instead of one per message, and the TUI re-sorts once.
     #[expect(clippy::infinite_loop, reason = "runs for the daemon's lifetime")]
     pub(super) async fn flush_touched(self: Arc<Self>) {
@@ -651,7 +656,8 @@ impl Daemon {
         }
     }
 
-    /// Push the touched rows; whether all of them went out. A failed one stays touched.
+    /// Push the touched rows. The result tells whether all of them went out. A failed one
+    /// stays touched.
     async fn push_touched(&self) -> bool {
         let ids: Vec<ConvId> = std::mem::take(&mut *self.touched.lock().await)
             .into_iter()
@@ -668,7 +674,7 @@ impl Daemon {
     }
 }
 
-/// One line for a chat that the network dropped and the user still wants, once per run: each
+/// One line for a chat that the network dropped and the user still wants, once per run. Each
 /// listing names it again, and Signal removes Note to Self on each start.
 fn log_kept(logged: &std::sync::Mutex<HashSet<ConvId>>, conv: &ConvId) {
     let fresh = logged.lock().is_ok_and(|mut set| set.insert(conv.clone()));
@@ -690,9 +696,9 @@ struct Sweeper {
 }
 
 impl Sweeper {
-    /// Mark or remove each stale chat of one listing in turn, and log the count of each
-    /// outcome, so a short listing shows in the log. The sweep mark of the account is lifted at
-    /// the end.
+    /// Mark or remove each stale chat of one listing in turn. Log the count of each outcome, so
+    /// a short listing shows in the log. At the end, this task lifts the sweep mark of the
+    /// account.
     async fn run(self, stale: Vec<(ConvId, i64)>) {
         let (mut marked, mut removed) = (0_usize, 0_usize);
         for (conv, seen_activity) in stale {
@@ -708,7 +714,7 @@ impl Sweeper {
         );
     }
 
-    /// Mark, keep or remove one stale chat and push what changed; `None` on a store error.
+    /// Mark, keep or remove one stale chat and push what changed. A store error gives `None`.
     async fn one(&self, conv: ConvId, seen_activity: i64) -> Option<Unlisted> {
         let account = &self.sweep.account;
         let outcome = self.store.delete_unlisted(&conv, Some(seen_activity)).await;
@@ -760,7 +766,7 @@ struct StaleSweep {
 }
 
 impl StaleSweep {
-    /// `None` when a sweep of the account runs already.
+    /// When a sweep of the account runs already, this gives `None`.
     fn start(running: &Arc<std::sync::Mutex<HashSet<String>>>, account: &str) -> Option<Self> {
         let fresh = running
             .lock()
@@ -780,8 +786,8 @@ impl Drop for StaleSweep {
     }
 }
 
-/// A thread we have not seen as a conversation yet (a brand-new DM, for example): announce it
-/// with what the first message tells us; the adapter's real description replaces it later.
+/// A thread that we did not see as a conversation yet (a brand-new DM, for example). Announce
+/// it with what the first message tells us. The adapter's real description replaces it later.
 fn placeholder_conversation(network: Network, m: &Message) -> Conversation {
     let group = m.conv.remote.starts_with("g:");
     let title = if group {

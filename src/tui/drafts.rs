@@ -1,7 +1,8 @@
 //! Per-chat drafts: the composer text and reply target of plain writing, kept by the daemon.
-//! Switching chats saves the one left and restores the one opened; while typing it is saved
-//! once the keys rest, an emptied composer at once. Other modes (attach, react, edit) are no
-//! drafts: they hold the composer, and plain writing gets the draft back when they end.
+//! A switch of chats saves the draft of the chat that the user leaves and restores the draft of
+//! the chat that opens. While the user types, the TUI saves the draft after the keys rest. It
+//! saves an emptied composer at once. Other modes (attach, react, edit) are no drafts: they hold
+//! the composer. When they end, plain writing gets the draft back.
 
 use std::time::{Duration, Instant};
 
@@ -12,16 +13,16 @@ use crate::{
 
 use super::{App, ComposerMode};
 
-/// A changed draft is saved once no key changed it for this long.
+/// When no key changed a changed draft for this long, the TUI saves it.
 pub const DRAFT_DEBOUNCE: Duration = Duration::from_secs(1);
 /// Quitting waits this long at most for the daemon to take the last draft.
 const QUIT_SAVE_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// The composer's draft and what the daemon has of it.
+/// The draft of the composer and what the daemon has of it.
 #[derive(Default, Debug)]
 pub struct Drafts {
-    /// The chat the composer's draft belongs to; `App::open` alone is not enough, a search jump
-    /// clears it before opening the next chat.
+    /// The chat that the draft of the composer belongs to. `App::open` alone is not enough,
+    /// because a search jump clears it before it opens the next chat.
     pub conv: Option<ConvId>,
     /// The draft as the daemon has it for `conv`, as far as this client knows.
     pub saved: Draft,
@@ -29,7 +30,7 @@ pub struct Drafts {
     pub seen: Option<(Draft, Instant)>,
 }
 
-/// The draft in the composer: plain writing's text, or the saved one while a mode holds it.
+/// The draft in the composer: the text of plain writing, or the saved one while a mode holds it.
 fn current(app: &App) -> Draft {
     if app.composer.mode == ComposerMode::Write {
         Draft {
@@ -41,7 +42,8 @@ fn current(app: &App) -> Draft {
     }
 }
 
-/// The request that brings the daemon up to date, marking the draft saved; `None` when it is.
+/// The request that brings the daemon up to date. It marks the draft saved. When the daemon is
+/// up to date, it returns `None`.
 fn take_unsaved(app: &mut App) -> Option<Request> {
     let conv = app.drafts.conv.clone()?;
     let draft = current(app);
@@ -58,8 +60,8 @@ fn take_unsaved(app: &mut App) -> Option<Request> {
     })
 }
 
-/// The user's own text is shown in the list at once instead of after the daemon's push, and
-/// a quick switch back finds it there; the push that follows says the same.
+/// The list shows the own text of the user at once, not after the push of the daemon. A quick
+/// switch back finds it there. The push that follows says the same.
 fn mirror(app: &mut App, conv: &ConvId, draft: &Draft) {
     app.update_convs(|convs| {
         if let Some(c) = convs.iter_mut().find(|c| &c.id == conv) {
@@ -68,7 +70,7 @@ fn mirror(app: &mut App, conv: &ConvId, draft: &Draft) {
     });
 }
 
-/// A text was sent from the composer, and the daemon drops the draft with it.
+/// The user sent a text from the composer, and the daemon drops the draft with it.
 pub fn sent(app: &mut App) {
     app.drafts.saved = Draft::default();
     app.drafts.seen = None;
@@ -77,7 +79,7 @@ pub fn sent(app: &mut App) {
     }
 }
 
-/// Send the composer's draft to the daemon if it changed; true when it did.
+/// If the draft of the composer changed, send it to the daemon. When it sends, it returns true.
 pub fn save(app: &mut App) -> bool {
     let Some(req) = take_unsaved(app) else {
         return false;
@@ -87,8 +89,9 @@ pub fn save(app: &mut App) -> bool {
     true
 }
 
-/// Opening `next`: the draft of the chat left is saved, `next`'s comes back into plain
-/// writing. Opening the same chat again (a reload) keeps the composer as it is.
+/// Opening `next`: the TUI saves the draft of the chat that the user leaves, and the draft of
+/// `next` comes back into plain writing. Opening the same chat again (a reload) keeps the
+/// composer as it is.
 pub fn switch(app: &mut App, next: &ConvId) {
     if app.drafts.conv.as_ref() == Some(next) {
         return;
@@ -106,8 +109,9 @@ pub fn switch(app: &mut App, next: &ConvId) {
     }
 }
 
-/// After a full reload: a row without the draft this client counts as saved gets it again, because
-/// a save sent while the daemon was down failed, and a switch back restores the old text.
+/// After a full reload: a row without the draft that this client counts as saved gets it again.
+/// The reason is that a save sent while the daemon was down failed, and a switch back restores
+/// the old text.
 pub fn resync(app: &mut App) {
     let Some(conv) = app.drafts.conv.clone() else {
         return;
@@ -131,8 +135,9 @@ pub fn resync(app: &mut App) {
     );
 }
 
-/// The composer's chat joined `into`, and the daemon merged its saved draft there: that one
-/// comes back, unless the composer holds unsaved text, which is saved to `into` as usual.
+/// The chat of the composer joined `into`, and the daemon merged its saved draft there. That
+/// draft comes back, unless the composer holds unsaved text. The TUI saves that text to `into`
+/// as usual.
 pub fn follow(app: &mut App, from: &ConvId, into: &ConvId) {
     if app.drafts.conv.as_ref() != Some(from) {
         return;
@@ -150,7 +155,7 @@ pub fn follow(app: &mut App, from: &ConvId, into: &ConvId) {
     }
 }
 
-/// The composer's chat is gone, and the daemon dropped its draft with it: nothing to save.
+/// The chat of the composer is gone, and the daemon dropped its draft with it: nothing to save.
 pub fn forget(app: &mut App, conv: &ConvId) {
     if app.drafts.conv.as_ref() == Some(conv) {
         app.drafts = Drafts::default();
@@ -158,8 +163,8 @@ pub fn forget(app: &mut App, conv: &ConvId) {
     }
 }
 
-/// From the tick: an emptied draft is saved at once (no stale marker), any other change once
-/// it rested for `DRAFT_DEBOUNCE`; true when it saved.
+/// From the tick: save an emptied draft at once (no stale marker). Save any other change after
+/// it rested for `DRAFT_DEBOUNCE`. When it saves, it returns true.
 pub fn flush(app: &mut App, now: Instant) -> bool {
     let draft = current(app);
     if draft == app.drafts.saved {
@@ -176,7 +181,8 @@ pub fn flush(app: &mut App, now: Instant) -> bool {
     (rested || draft.is_empty()) && save(app)
 }
 
-/// Quitting: the runtime ends with the event loop, so the last draft is sent and waited for.
+/// Quitting: the runtime ends with the event loop, so the TUI sends the last draft and waits
+/// for it.
 pub async fn save_before_quit(app: &mut App) {
     let Some(req) = take_unsaved(app) else {
         return;

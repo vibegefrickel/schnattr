@@ -1,7 +1,11 @@
 //! The omnibox: the last rows of the screen, under the status bar, as the command line of vim.
-//! It shows one thing at a time: a question, the input of the finder, the search or the
-//! command line, the status text while nothing is typed, else the draft. The draft grows with
-//! its text, and the terminal cursor marks the edit position.
+//! It shows one thing at a time, in this order:
+//! - a question
+//! - the input of the finder, the search or the command line
+//! - the status text while nothing is typed
+//! - else the draft
+//!
+//! The draft grows with its text, and the terminal cursor marks the edit position.
 
 use ratatui::{
     Frame,
@@ -35,8 +39,8 @@ enum Shown {
     Draft,
 }
 
-/// The one thing that the omnibox shows, in this order: a question, a typed line, the status
-/// text while the composer is not typed in, else the draft.
+/// The one thing that the omnibox shows. In this order, it is a question, a typed line, the
+/// status text while the composer is not typed in, or else the draft.
 fn shown(app: &App, mode: Mode) -> Shown {
     if mode == Mode::Confirm {
         return Shown::Status;
@@ -55,8 +59,8 @@ pub fn shows_status(app: &App) -> bool {
     matches!(shown(app, app.mode()), Shown::Status)
 }
 
-/// The text of the input that takes the omnibox in place of the draft: the command line with
-/// its `:`, the finder query or the search query.
+/// The text of the input that takes the omnibox in place of the draft. It is the command line
+/// with its `:`, the finder query or the search query.
 fn typed_elsewhere(app: &App, mode: Mode) -> Option<String> {
     match mode {
         Mode::Command => app.command.as_ref().map(|c| format!(":{}", c.text)),
@@ -66,7 +70,7 @@ fn typed_elsewhere(app: &App, mode: Mode) -> Option<String> {
     }
 }
 
-/// The text as measured: with the cursor cell when the composer is typed in.
+/// The text for the measure. When the composer is typed in, it carries the cursor cell.
 fn measured(app: &App) -> String {
     if app.mode().types_in_composer() {
         format!("{}{SENTINEL}", app.composer.text)
@@ -81,7 +85,7 @@ pub fn lines(app: &App, width: u16) -> u16 {
     if !matches!(shown(app, app.mode()), Shown::Draft) {
         return 1;
     }
-    // One column of right padding; the prompt takes the left ones.
+    // One column of right padding. The prompt takes the left ones.
     rows(app, width.saturating_sub(1))
 }
 
@@ -95,11 +99,11 @@ fn wrapped(text: &str) -> Paragraph<'_> {
     Paragraph::new(text).wrap(Wrap { trim: false })
 }
 
-/// (row, col) of the cursor after word wrapping at `width`: a sentinel is rendered where the
-/// cursor is and looked up, so the result matches what the widget does.
+/// (row, col) of the cursor after word wrapping at `width`. The code renders a sentinel where
+/// the cursor is and looks it up, so the result matches what the widget does.
 fn cursor_cell(before: &str, after: &str, width: u16) -> (u16, u16) {
-    // Inside a word, the word wraps as a whole: it is measured whole, the grapheme under the
-    // cursor replaced by sentinels of the same width.
+    // Inside a word, the word wraps as a whole. The code measures it whole, with the grapheme
+    // under the cursor replaced by sentinels of the same width.
     let Some(under) = after
         .graphemes(true)
         .next()
@@ -122,7 +126,7 @@ fn cursor_cell(before: &str, after: &str, width: u16) -> (u16, u16) {
 fn cursor_cell_at_word_end(before: &str, width: u16) -> (u16, u16) {
     let text = format!("{before}{SENTINEL}");
     let para = wrapped(&text);
-    // The sentinel glues to the last word; when that drags the word onto a new row the text
+    // The sentinel glues to the last word. When that drags the word onto a new row, the text
     // itself still fit, so the cursor belongs at the start of the next row.
     let rows = para.line_count(width);
     let rows_before = wrapped(before).line_count(width).max(1);
@@ -205,7 +209,7 @@ fn text_area(inner: Rect) -> Rect {
     )
 }
 
-/// The prompt on the first row of the omnibox, or on `row` when the text scrolled.
+/// The prompt on the first row of the omnibox, or on `row` after the text scrolled.
 fn draw_prompt(f: &mut Frame<'_>, inner: Rect, row: Option<u16>, style: Style) {
     if let Some(row) = row.filter(|r| *r < inner.height) {
         let area = Rect::new(inner.x, inner.y + row, PROMPT_COLS.min(inner.width), 1);
@@ -218,7 +222,7 @@ fn takes_text(app: &App, mode: Mode) -> bool {
     mode != Mode::Search || app.search.as_ref().is_some_and(|s| s.editing)
 }
 
-/// One input row, its end in view, with the cursor behind it when it takes text.
+/// One input row, with its end in view. When it takes text, the cursor sits behind it.
 fn draw_typed(f: &mut Frame<'_>, text: &str, inner: Rect, cursor: bool) {
     draw_prompt(f, inner, Some(0), Style::default());
     let area = text_area(inner);
@@ -233,14 +237,14 @@ fn draw_typed(f: &mut Frame<'_>, text: &str, inner: Rect, cursor: bool) {
     }
 }
 
-/// The composer text, wrapped; the cursor only where the composer is typed in. Only the first
+/// The composer text, wrapped. The cursor shows only where the composer is typed in. Only the first
 /// row of the message has the prompt, dimmed while the composer is not typed in.
 fn draw_draft(f: &mut Frame<'_>, app: &App, mode: Mode, inner: Rect) {
     let area = text_area(inner);
     if area.width == 0 {
         return;
     }
-    // Keep the end of the text visible when it exceeds the rows, unless the cursor is above.
+    // When the text exceeds the rows, keep its end visible, unless the cursor is above.
     let mut scroll = rows(app, inner.width).saturating_sub(inner.height);
     let cursor = mode.types_in_composer().then(|| {
         let after = app

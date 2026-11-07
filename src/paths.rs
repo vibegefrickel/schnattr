@@ -1,4 +1,4 @@
-//! Filesystem locations. macOS conventions for data and cache, XDG for config.
+//! Filesystem locations: the macOS conventions for data and cache, XDG for the config.
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +20,8 @@ impl Paths {
         ))
     }
 
-    /// `from_env` with the environment passed in, so tests need not touch the process env.
+    /// `from_env` with the environment as an argument, so that tests do not touch the process
+    /// env.
     fn from_env_with(home: &Path, xdg_config_home: Option<PathBuf>) -> Self {
         let config_dir = xdg_config_home
             .unwrap_or_else(|| home.join(".config"))
@@ -51,7 +52,8 @@ impl Paths {
         self.cache_dir.join("media").join(account)
     }
 
-    /// Create the directories; data and cache hold sessions and messages, so owner-only.
+    /// Create the directories. Data and cache hold sessions and messages, so they are
+    /// owner-only.
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt as _;
         for d in [&self.config_dir, &self.data_dir, &self.cache_dir] {
@@ -63,13 +65,13 @@ impl Paths {
         Ok(())
     }
 
-    /// Lock file that keeps a second daemon from stealing the socket.
+    /// The lock file that keeps a second daemon from stealing the socket.
     pub fn lock_file(&self) -> PathBuf {
         self.data_dir.join("daemon.lock")
     }
 }
 
-/// `$HOME`, or the password database when the environment has none.
+/// `$HOME`. Without it in the environment, the password database.
 pub fn home_dir() -> Result<PathBuf> {
     std::env::home_dir().context("no home directory: HOME is not set and the user has none")
 }

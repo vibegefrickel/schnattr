@@ -1,11 +1,11 @@
-//! The daemon log, capped: past `LOG_CAP` bytes it moves to `daemon.log.1` (replacing the one
-//! before) and starts over, so a daemon that runs for months cannot fill the disk. Everything
-//! logged goes through here, panics too (`cli::log_panics`). What the process prints to stdout /
-//! stderr still goes where its launcher pointed them.
+//! The daemon log, capped. Past `LOG_CAP` bytes, it moves to `daemon.log.1` (it replaces the
+//! one before) and starts over. So a daemon that runs for months cannot fill the disk. Every
+//! log line goes through here, panics too (`cli::log_panics`). What the process prints to
+//! stdout / stderr still goes where its launcher pointed them.
 //!
-//! The daemon and each TUI append to the same file. Appends are whole lines, the size comes from
-//! the file and not from a count of our own writes, and one writer at a time moves the file
-//! aside (`flock`), so a second writer follows the move instead of repeating it.
+//! The daemon and each TUI append to the same file. Appends are whole lines. The size comes
+//! from the file and not from a count of our own writes. One writer at a time moves the file
+//! aside (`flock`), so a second writer follows the move and does not repeat it.
 
 use std::{
     cell::Cell,
@@ -27,7 +27,7 @@ pub(crate) struct CappedLog {
 }
 
 impl CappedLog {
-    /// Open `path` for appending; a log already past `cap` moves aside first.
+    /// Open `path` for appending. A log already past `cap` moves aside first.
     pub fn open(path: PathBuf, cap: u64) -> io::Result<Self> {
         let log = Self {
             file: Mutex::new(open_append(&path)?),
@@ -38,12 +38,12 @@ impl CappedLog {
         Ok(log)
     }
 
-    /// The open file; a panic while it was held does not stop the log.
+    /// The open file. A panic while a thread held it does not stop the log.
     fn lock(&self) -> std::sync::MutexGuard<'_, File> {
         self.file.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Start over before a write when the file is at its cap. The size is the size of the file,
+    /// If the file is at its cap, start over before a write. The size is the size of the file,
     /// so the writes of the other processes count too.
     fn keep_under_cap(&self, file: &mut File) -> io::Result<()> {
         if file.metadata()?.len() < self.cap {
@@ -52,9 +52,9 @@ impl CappedLog {
         self.start_over(file)
     }
 
-    /// `daemon.log` becomes `daemon.log.1`, and a new `daemon.log` is opened. Under the `flock`,
-    /// only the first writer moves the file. A writer that comes later finds a new file at the
-    /// path and only opens it.
+    /// `daemon.log` becomes `daemon.log.1`, and the writer opens a new `daemon.log`. Under the
+    /// `flock`, only the first writer moves the file. A writer that comes later finds a new file
+    /// at the path and only opens it.
     fn start_over(&self, file: &mut File) -> io::Result<()> {
         file.lock()?;
         let moved = self.move_aside(file);
@@ -80,8 +80,8 @@ impl CappedLog {
     }
 }
 
-/// Open `path` for appending, made when missing. The log names accounts and chats, so it is
-/// owner-only whatever the umask of the process that made it.
+/// Open `path` for appending. If the file is missing, make it. The log names accounts and
+/// chats, so it is owner-only, for any umask of the process that made it.
 pub(crate) fn open_append(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().create(true).append(true).open(path)?;
     file.set_permissions(Permissions::from_mode(0o600))?;
@@ -89,17 +89,17 @@ pub(crate) fn open_append(path: &Path) -> io::Result<File> {
 }
 
 thread_local! {
-    /// Set while this thread holds the lock of a `CappedLog`.
+    /// True while this thread holds the lock of a `CappedLog`.
     static WRITING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether this thread is inside the log writer. A panic there must not log: the lock is held,
-/// and a second `lock` on the same thread deadlocks.
+/// Whether this thread is inside the log writer. A panic there must not log. The thread holds
+/// the lock, and a second `lock` on the same thread deadlocks.
 pub(crate) fn writing() -> bool {
     WRITING.get()
 }
 
-/// Marks this thread as inside the log writer until it is dropped.
+/// Marks this thread as inside the log writer until the guard drops.
 pub(crate) struct Writing;
 
 impl Writing {
@@ -120,7 +120,7 @@ impl Write for &CappedLog {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let _writing = Writing::enter();
         let mut file = self.lock();
-        // A failed move only means the log grows on; logging must not fail for it.
+        // A failed move only means that the log grows on. The log must not fail for it.
         let _ = self.keep_under_cap(&mut file);
         file.write(buf)
     }
@@ -141,13 +141,13 @@ mod tests {
         let path = dir.path().join("daemon.log");
         let old = dir.path().join("daemon.log.1");
         std::fs::write(&path, vec![b'x'; 120]).unwrap();
-        // Over the cap already: moved aside on open.
+        // Over the cap already: the open moves it aside.
         let log = CappedLog::open(path.clone(), 100).unwrap();
         assert_eq!(std::fs::metadata(&old).unwrap().len(), 120);
         let mut w = &log;
         w.write_all(&[b'a'; 60]).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 60);
-        // The write that reaches the cap is kept, then the file starts over.
+        // The file keeps the write that reaches the cap, then starts over.
         w.write_all(&[b'b'; 40]).unwrap();
         w.write_all(b"c").unwrap();
         w.flush().unwrap();

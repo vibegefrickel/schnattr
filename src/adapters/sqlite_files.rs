@@ -4,11 +4,11 @@ use std::{path::Path, time::Duration};
 
 use anyhow::{Context as _, Result};
 
-/// How long a probe waits for a store the daemon holds locked before it says "unknown".
+/// How long a probe waits for a store that the daemon holds locked before it says "unknown".
 const PROBE_BUSY: Duration = Duration::from_secs(1);
 
 /// Whether `path` is a SQLite store whose `table` exists and satisfies `sql`.
-/// `sql` must be a `SELECT count(*)` query; a missing table returns `Ok(false)`.
+/// `sql` must be a `SELECT count(*)` query. A missing table returns `Ok(false)`.
 /// A locked or otherwise unreadable store returns `Err`.
 ///
 /// Both `table` and `sql` are `&'static str` because they are always literals and
@@ -34,7 +34,7 @@ pub async fn probe(path: &Path, table: &'static str, sql: &'static str) -> Resul
     Ok(matched > 0)
 }
 
-/// Remove a SQLite file with its `-wal` and `-shm` sidecars; missing files are fine.
+/// Remove a SQLite file with its `-wal` and `-shm` sidecars. Missing files are fine.
 pub fn remove_with_sidecars(path: &Path) -> Result<()> {
     for file in sidecars(path) {
         match std::fs::remove_file(&file) {

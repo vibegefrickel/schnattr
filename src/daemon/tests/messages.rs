@@ -496,7 +496,8 @@ async fn our_network_ids_are_filed_under_me_in_new_and_stored_content() {
         ts,
     };
     // As stored before the ids were known: our reaction under ME (the send echo) and again
-    // under our id (the phone's sync), and a sync of our message as someone else's.
+    // under our id (the sync of the phone). Also a sync of our message as the message of
+    // someone else.
     let mut theirs = incoming("signal:+49:1", "signal:+49", 10, "hi");
     theirs.reactions = vec![
         react(ME, ME, 11),

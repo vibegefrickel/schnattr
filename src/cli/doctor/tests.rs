@@ -46,7 +46,7 @@ async fn a_broken_config_ends_the_report_with_the_error() {
 async fn the_report_checks_every_account_the_store_and_the_daemon() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::temp(dir.path());
-    // iMessage reads the user's own chat.db; `imessage_line` is tested on a stand-in.
+    // iMessage reads the real chat.db of the user. The tests run `imessage_line` on a stand-in.
     write_config(
         &paths,
         "[accounts.signal]\n[accounts.whatsapp]\nacknowledge_unofficial = true\n\

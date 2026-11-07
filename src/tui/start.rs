@@ -9,16 +9,16 @@ use crate::{
     paths::Paths,
 };
 
-/// Connect to the daemon, starting it when needed. A daemon from an older build of this binary
-/// is asked to shut down first, so a rebuild never leaves TUI and daemon speaking different
-/// protocols.
+/// Connect to the daemon. If needed, start it. The TUI first asks a daemon from an older build
+/// of this binary to shut down. Then, after a rebuild, the TUI and the daemon never speak
+/// different protocols.
 pub(super) async fn ensure_daemon(paths: &Paths) -> Result<Client> {
     ensure_daemon_with(paths, spawn_daemon).await
 }
 
-/// `ensure_daemon` with the daemon start injectable. A daemon that does not come up is waited
-/// for once more before giving up; it is not spawned again, because the first can be slow
-/// (waiting for the old lock, migrating the store) and a second competes with it.
+/// `ensure_daemon` with an injectable daemon start. If a daemon does not come up, the TUI waits
+/// for it once more before it gives up. The TUI does not spawn it again. The first can be slow
+/// (it waits for the old lock or migrates the store), and a second competes with it.
 async fn ensure_daemon_with(paths: &Paths, spawn: impl Fn(&Paths) -> Result<()>) -> Result<Client> {
     if let Some(c) = start_daemon(paths, &spawn).await? {
         return Ok(c);
@@ -78,8 +78,8 @@ enum Holder {
     Gone,
 }
 
-/// Wait while a process holds the lock: `Some` for a daemon of this build that greets, `None`
-/// when the lock comes free. A daemon of an older build that greets is stopped once (an older
+/// Wait while a process holds the lock: `Some` for a daemon of this build that greets. When the
+/// lock comes free, `None`. The TUI stops a greeting daemon of an older build once (an older
 /// TUI can start one while this one waits).
 async fn wait_while_locked(paths: &Paths) -> Result<Option<Client>> {
     let mut stopped = false;
@@ -127,7 +127,7 @@ async fn wait_for_lock_holder(paths: &Paths) -> Result<Holder> {
 }
 
 /// The pid in `daemon.lock` while a process holds the lock. A daemon of a build before the pid
-/// in the lock writes nothing, so the file can name an older daemon that has exited.
+/// in the lock writes nothing, so the file can name an older daemon that exited.
 fn locked_pid(paths: &Paths) -> Option<u32> {
     crate::daemon::lock_is_held(paths)
         .unwrap_or(false)
@@ -140,22 +140,22 @@ fn is_newer(build: &str) -> bool {
     crate::ipc::is_newer_build(build, &crate::ipc::build_id())
 }
 
-/// How long the second hello waits when the first got no answer: a busy daemon greets late, and a
-/// new daemon next to it only refuses to start, because the old one holds the lock.
+/// When the first hello got no answer, the second hello waits this long. A busy daemon greets
+/// late, and a new daemon next to it only refuses to start, because the old one holds the lock.
 const LATE_HELLO: Duration = Duration::from_secs(10);
 
 /// How long the first hello waits for its answer.
 const HELLO: Duration = Duration::from_secs(2);
 
-/// The `(build, pid)` a daemon greets with; `None` when it does not answer a hello in time.
+/// The `(build, pid)` that a daemon greets with. If it does not answer a hello in time, `None`.
 async fn hello(c: &Client) -> Option<(String, u32)> {
     hello_within(c, HELLO).await.ok().flatten()
 }
 
-/// A connection to the socket and the greeting on it, asked twice when the first hello runs out:
-/// a daemon that is taken for a stranger is never stopped. Another answer or a close counts at
-/// once. The second hello goes on a new connection, so no part of the first request stays on the
-/// stream. `None` when nothing listens.
+/// A connection to the socket and the greeting on it. When the first hello runs out, the TUI
+/// asks a second time: it never stops a daemon that it takes for a stranger. Another answer or a
+/// close counts at once. The second hello goes on a new connection, so no part of the first
+/// request stays on the stream. When nothing listens, `None`.
 async fn greeted_connection(paths: &Paths) -> Option<(Client, Option<(String, u32)>)> {
     let c = Client::connect(&paths.socket()).await.ok()?;
     if let Ok(greeting) = hello_within(&c, HELLO).await {
@@ -212,11 +212,11 @@ async fn answering_daemon(paths: &Paths) -> Result<Option<Holder>> {
     }
 }
 
-/// Start `schnattr daemon` detached, in its own session, logging to the daemon log. The shell's
-/// `RUST_LOG` stays with the TUI: the daemon runs for days, and only a `RUST_LOG` on the command
-/// line of `schnattr daemon` sets its filter.
+/// Start `schnattr daemon` detached, in its own session, with its log in the daemon log. The
+/// `RUST_LOG` of the shell stays with the TUI. The daemon runs for days, and only a `RUST_LOG`
+/// on the command line of `schnattr daemon` sets its filter.
 fn spawn_daemon(paths: &Paths) -> Result<()> {
-    // Under test the current executable is the test binary: never start that as a daemon.
+    // Under test, the current executable is the test binary. Never start that as a daemon.
     if cfg!(test) {
         anyhow::bail!("no daemon is started from tests");
     }
@@ -235,7 +235,7 @@ fn spawn_daemon(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
-/// Start `command` in a session of its own: the daemon has no controlling terminal, so the
+/// Start `command` in a session of its own. The daemon has no controlling terminal, so the
 /// hangup of the terminal of the TUI does not stop it.
 #[expect(unsafe_code, reason = "pre_exec runs in the forked child")]
 fn detach(command: &mut std::process::Command) {
@@ -271,10 +271,11 @@ pub(super) fn reap(mut child: std::process::Child, what: &str) -> Option<JoinHan
 /// SIGTERM stops it as cleanly.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// Ask a daemon from an older build to exit and wait (thirty seconds at most) until it is
-/// really gone: its process has exited and no daemon of another build answers on the socket. It
-/// holds the data directory's lock until its adapters have stopped (five seconds each, plus the
-/// network disconnects), and the new daemon only waits so long for that lock.
+/// Ask a daemon from an older build to exit, and wait (thirty seconds at most) until it is
+/// really gone. Gone means that its process exited and no daemon of another build answers on
+/// the socket. It holds the lock of the data directory until its adapters stop (five seconds
+/// each, plus the network disconnects). The new daemon waits for that lock only for a limited
+/// time.
 async fn stop_old_daemon(paths: &Paths, c: &Client, greeted: u32) {
     let pid = pid_to_stop(greeted, locked_pid(paths));
     let asked = tokio::time::Instant::now();
@@ -286,9 +287,10 @@ async fn stop_old_daemon(paths: &Paths, c: &Client, greeted: u32) {
     wait_for_exit(paths, pid, asked + Duration::from_secs(30)).await;
 }
 
-/// Send `Request::Shutdown`. The daemon can close the connection before the reply is written,
-/// and it stops either way. A daemon that does not answer, or that refuses a binary at another
-/// path (`ipc::peer`), gets SIGTERM at `grace`, not after the 60 s of a request.
+/// Send `Request::Shutdown`. The daemon can close the connection before it writes the reply,
+/// and it stops either way. A daemon that does not answer gets SIGTERM at `grace`, not after
+/// the 60 s of a request. A daemon that refuses a binary at another path (`ipc::peer`) gets it
+/// too.
 async fn ask_to_shut_down(c: &Client, grace: tokio::time::Instant) {
     match tokio::time::timeout_at(grace, c.request(Request::Shutdown)).await {
         Ok(Err(e)) => tracing::debug!("the shutdown request failed: {e:#}"),
@@ -297,8 +299,8 @@ async fn ask_to_shut_down(c: &Client, grace: tokio::time::Instant) {
     }
 }
 
-/// Send SIGTERM to `pid` when it still runs at `grace`, [`SHUTDOWN_GRACE`] after the shutdown
-/// request.
+/// If `pid` still runs at `grace` ([`SHUTDOWN_GRACE`] after the shutdown request), send it
+/// SIGTERM.
 async fn terminate_after_grace(pid: u32, grace: tokio::time::Instant) {
     if exited_by(pid, grace).await {
         return;
@@ -316,7 +318,7 @@ fn pid_to_stop(greeted: u32, locked: Option<u32>) -> Option<u32> {
         .filter(|&pid| pid > 1 && pid != std::process::id())
 }
 
-/// Whether process `pid` has exited by `deadline`.
+/// Whether process `pid` exited by `deadline`.
 async fn exited_by(pid: u32, deadline: tokio::time::Instant) -> bool {
     loop {
         if !process_alive(pid) {
@@ -330,8 +332,8 @@ async fn exited_by(pid: u32, deadline: tokio::time::Instant) -> bool {
     }
 }
 
-/// Poll until process `pid` is gone and the socket answers no stale daemon, until `deadline`;
-/// past that only the log can tell why.
+/// Poll until process `pid` is gone and the socket answers no stale daemon, until `deadline`.
+/// After that, only the log can tell why.
 async fn wait_for_exit(paths: &Paths, pid: Option<u32>, deadline: tokio::time::Instant) {
     while tokio::time::Instant::now() < deadline {
         if !pid.is_some_and(process_alive) && !stale_daemon_answers(paths).await {
@@ -346,8 +348,8 @@ async fn wait_for_exit(paths: &Paths, pid: Option<u32>, deadline: tokio::time::I
     );
 }
 
-/// Whether a daemon of an older build still greets on the socket: the new daemon's
-/// single-instance check takes it for a running one, whatever the state of the process we knew.
+/// Whether a daemon of an older build still greets on the socket. The single-instance check of
+/// the new daemon takes it for a running one, whatever the state of the process that we knew.
 /// A newer daemon is no reason to wait: the next hello finds it.
 async fn stale_daemon_answers(paths: &Paths) -> bool {
     let Ok(c) = Client::connect(&paths.socket()).await else {
@@ -358,7 +360,7 @@ async fn stale_daemon_answers(paths: &Paths) -> bool {
         .is_some_and(|(build, _)| build != crate::ipc::build_id() && !is_newer(&build))
 }
 
-/// Whether a process with `pid` exists; signal 0 delivers nothing.
+/// Whether a process with `pid` exists. Signal 0 delivers nothing.
 fn process_alive(pid: u32) -> bool {
     signal(pid, 0)
 }
@@ -373,8 +375,8 @@ fn terminate(pid: u32) {
     }
 }
 
-/// Send `signal` to the one process `pid`; `false` when that fails. Pid 0 is refused, because
-/// `kill(2)` takes it for the process group of the caller.
+/// Send `signal` to the one process `pid`. If that fails, `false`. The function refuses pid 0,
+/// because `kill(2)` takes it for the process group of the caller.
 #[expect(unsafe_code, reason = "kill(2) has no safe std wrapper")]
 pub(super) fn signal(pid: u32, signal: libc::c_int) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
@@ -470,7 +472,7 @@ mod tests {
     impl Stale {
         /// Acknowledge the shutdown request and stop the server `linger` later.
         fn stop_after_linger(&self) -> Response {
-            // Acknowledged at once; the server keeps greeting for `linger`.
+            // Acknowledged at once. The server keeps greeting for `linger`.
             let (shutdown, linger) = (Arc::clone(&self.shutdown), self.linger);
             tokio::spawn(async move {
                 tokio::time::sleep(linger).await;
@@ -480,7 +482,7 @@ mod tests {
         }
     }
 
-    /// The pid of a process that has exited (and was reaped).
+    /// The pid of a process that exited (the test reaped it).
     fn gone_pid() -> u32 {
         let mut child = std::process::Command::new("true").spawn().unwrap();
         let pid = child.id();
@@ -488,7 +490,7 @@ mod tests {
         pid
     }
 
-    /// The pid of a process that lives for `linger` and is reaped then.
+    /// The pid of a process that lives for `linger`. The test reaps it then.
     fn dying_pid(linger: Duration) -> u32 {
         if linger.is_zero() {
             return gone_pid();
@@ -502,12 +504,14 @@ mod tests {
         pid
     }
 
-    /// A stale daemon on `paths`' socket; the task ends once it was asked to shut down.
+    /// A stale daemon on the socket of `paths`. When a request asks it to shut down, the task
+    /// ends.
     fn stale_daemon(paths: &Paths) -> tokio::task::JoinHandle<Result<()>> {
         daemon(paths, "stale".into(), Duration::ZERO)
     }
 
-    /// A daemon of `build` on `paths`' socket, taking `linger` to stop once asked to.
+    /// A daemon of `build` on the socket of `paths`. After a shutdown request, it takes `linger`
+    /// to stop.
     fn daemon(
         paths: &Paths,
         build: String,
@@ -516,7 +520,7 @@ mod tests {
         late_daemon(paths, build, linger, Duration::ZERO)
     }
 
-    /// `daemon`, with its first greeting `late`: it is busy when the TUI asks.
+    /// `daemon`, with its first greeting `late`: the TUI asks while it is busy.
     fn late_daemon(
         paths: &Paths,
         build: String,
@@ -541,7 +545,7 @@ mod tests {
     }
 
     /// An old daemon that ignores the shutdown request (`on_shutdown`) and stops on SIGTERM. Its
-    /// pid is a `sleep`, and its server stops when that process is gone.
+    /// pid is a `sleep`. When that process is gone, its server stops.
     fn deaf_daemon(paths: &Paths, on_shutdown: OnShutdown) -> tokio::task::JoinHandle<Result<()>> {
         let mut child = std::process::Command::new("sleep")
             .arg("60")
@@ -571,7 +575,7 @@ mod tests {
         )
     }
 
-    /// `stale` on `paths`' socket until `stop` turns true.
+    /// `stale` on the socket of `paths` until `stop` turns true.
     fn serve_stale(
         paths: &Paths,
         stale: Stale,
@@ -616,8 +620,9 @@ mod tests {
         sigterm_after_the_grace(OnShutdown::Silent).await;
     }
 
-    /// An old daemon that does `on_shutdown` gets SIGTERM [`SHUTDOWN_GRACE`] after the request,
-    /// also when the request waits for its answer until then. A new daemon replaces it.
+    /// An old daemon that does `on_shutdown` gets SIGTERM [`SHUTDOWN_GRACE`] after the
+    /// request. This happens also while the request waits for its answer until then. A new
+    /// daemon replaces it.
     async fn sigterm_after_the_grace(on_shutdown: OnShutdown) {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::temp(dir.path());
@@ -718,7 +723,8 @@ mod tests {
         paths.ensure_dirs().unwrap();
         let held = hold_lock(&paths, gone_pid());
         tokio::spawn(async move {
-            // `schnattr daemon stop`: the socket is gone, the adapters stop for two seconds more.
+            // `schnattr daemon stop`: the socket is gone, and the adapters stop for two seconds
+            // more.
             tokio::time::sleep(Duration::from_secs(2)).await;
             drop(held);
         });
@@ -940,7 +946,7 @@ mod tests {
         let client = ensure_daemon_with(&paths, |_| panic!("not started"))
             .await
             .unwrap();
-        // The first hello runs out, the second one gets the answer.
+        // The first hello runs out, and the second one gets the answer.
         let waited = started.elapsed();
         assert!(
             waited >= HELLO && waited < HELLO + LATE_HELLO,

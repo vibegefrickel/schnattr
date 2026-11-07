@@ -1,15 +1,16 @@
-//! Pairing runs inside the daemon's adapter: `WhatsApp` sends the initial sync and the history
-//! once, to the first connection after pairing, so that connection must be the one that keeps
-//! running. `schnattr login whatsapp` only shows the codes the adapter emits.
+//! The pairing runs inside the adapter of the daemon. `WhatsApp` sends the initial sync and the
+//! history once, to the first connection after the pairing. So that connection must be the one
+//! that keeps running. `schnattr login whatsapp` only shows the codes that the adapter emits.
 
 use whatsapp_rust::prelude::Event as WaEvent;
 
-/// Why a running client has to stop: the adapter is restarted (and waits for a login) after.
+/// Why a running client must stop. After it, the daemon starts the adapter again, and the
+/// adapter waits for a login.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Stop {
-    /// Codes ran out or the phone refused; the store is still unpaired.
+    /// Codes ran out or the phone refused. The store is still unpaired.
     PairingFailed,
-    /// The phone removed this device; the stored keys are dead.
+    /// The phone removed this device. The stored keys are dead.
     LoggedOut,
 }
 

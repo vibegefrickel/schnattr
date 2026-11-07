@@ -1,6 +1,6 @@
-//! The persistent part of a Slack account (the layout's name; there is no browser session): the
-//! Web API client with its error mapping (rate limits in `limiter.rs`), and the account file
-//! `slack.json`.
+//! The persistent part of a Slack account. The name comes from the layout, and Slack has no
+//! browser session. The file holds the Web API client with its error mapping (the rate limits
+//! are in `limiter.rs`) and the account file `slack.json`.
 
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
@@ -18,38 +18,40 @@ use crate::{
     adapters::common,
 };
 
-/// Slack's Web API; tests point [`Api`] at a local server instead.
+/// The Web API of Slack. Tests point [`Api`] at a local server instead.
 pub const API_BASE: &str = "https://slack.com/api/";
-/// How often one call is repeated after HTTP 429 before it counts as a transient failure.
+/// How often the client repeats one call after HTTP 429 before the call counts as transient.
 const RATE_LIMIT_RETRIES: u32 = 5;
-/// The wait after a 429 that names none (Slack always does, proxies can omit it).
+/// The wait after a 429 that names no wait. Slack always names one, but a proxy can omit it.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(30);
-/// A longer `Retry-After` is cut to this, so a broken header cannot park the adapter for hours.
+/// The client cuts a longer `Retry-After` to this value, so a broken header cannot park the
+/// adapter for hours.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(300);
-/// The most a user action waits out 429s before it fails as transient: the outbox gives a send
-/// 180 s, and a send it gave up on must not go out later anyway.
+/// The longest time that a user action waits out 429s before it fails as transient. The outbox
+/// gives a send 180 s, and a send that the outbox gave up must not go out later anyway.
 const USER_RATE_WAIT: Duration = Duration::from_secs(45);
-/// Bytes read from disk per upload chunk.
+/// The bytes that the client reads from disk per upload chunk.
 const UPLOAD_CHUNK: usize = 256 * 1024;
 
 /// How the adapter treats a Slack `error` code (docs/slack.md, section 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    /// Retrying cannot help: wrong input, missing rights, a gone channel.
+    /// A retry cannot help: wrong input, missing rights, a gone channel.
     Permanent,
-    /// The token is dead; the adapter asks for `schnattr login`.
+    /// The token is dead. The adapter asks for `schnattr login`.
     Auth,
-    /// Everything else, including `ratelimited`: retried by the outbox or the supervisor.
+    /// Every other code, `ratelimited` included. The outbox or the supervisor retries it.
     Transient,
 }
 
-/// A Slack API error code. The code is documented and machine-readable, so it is matched
-/// exactly, never the text around it. A refused token names the account to log in again.
+/// A Slack API error code. Slack documents the code, and a machine can read it, so the adapter
+/// matches the code exactly and never the text around it. A refused token names the account
+/// that must log in again.
 #[derive(Debug)]
 pub struct SlackError {
     pub code: String,
     pub kind: ErrorKind,
-    /// The account id `schnattr login` takes.
+    /// The account id that `schnattr login` takes.
     pub account: String,
 }
 
@@ -131,7 +133,7 @@ pub fn kind_of(code: &str) -> ErrorKind {
     }
 }
 
-/// The error for a Slack code of `account`, marked permanent unless a retry can help.
+/// The error for a Slack code of `account`. The error is permanent unless a retry can help.
 pub fn error_of(code: &str, account: &str) -> anyhow::Error {
     let err = SlackError {
         code: code.to_owned(),
@@ -204,8 +206,8 @@ impl Api {
         })
     }
 
-    /// Call a Web API method with form parameters, paced as `priority` asks; `T` is the answer
-    /// beside `ok`.
+    /// Call a Web API method with form parameters, at the pace that `priority` asks for. `T` is
+    /// the answer beside `ok`.
     pub async fn request<T: DeserializeOwned>(
         &self,
         token: Token,
@@ -217,7 +219,7 @@ impl Api {
         parse(&body).with_context(|| format!("Slack {method}"))
     }
 
-    /// Who the user token belongs to, with the scopes it was granted.
+    /// Who owns the user token, with the scopes that Slack granted to it.
     pub async fn auth_test(&self) -> Result<AuthTest> {
         let (headers, body) = self
             .post(Token::User, Some(Priority::User), "auth.test", &[])
@@ -227,8 +229,8 @@ impl Api {
         Ok(auth)
     }
 
-    /// `auth.revoke` for the user token; Slack takes no app-level token there, that one goes
-    /// with the app when it is removed from the workspace.
+    /// `auth.revoke` for the user token. Slack takes no app-level token there. If the user
+    /// removes the app from the workspace, the app-level token goes away with it.
     pub async fn revoke(&self) -> Result<bool> {
         #[derive(Deserialize)]
         struct Revoked {
@@ -240,17 +242,17 @@ impl Api {
         Ok(revoked.revoked)
     }
 
-    /// Wait until the next Socket Mode ticket can be asked for: `apps.connections.open` is
-    /// Tier 1 (about one call a minute), and a wait of that length must not count against the
-    /// connection's own timeout, so the live loop paces here before [`Api::open_connection`].
+    /// Wait until the adapter can ask for the next Socket Mode ticket. `apps.connections.open`
+    /// is Tier 1 (about one call a minute). A wait of that length must not count against the
+    /// timeout of the connection, so the live loop paces here before [`Api::open_connection`].
     pub async fn pace_connection(&self) {
         self.limiter
             .acquire_as(CONNECTIONS_OPEN, Priority::User)
             .await;
     }
 
-    /// A single-use Socket Mode websocket URL, paced by [`Api::pace_connection`] first; also
-    /// the check that the app token works.
+    /// A single-use Socket Mode websocket URL. [`Api::pace_connection`] paces the call first.
+    /// The call also makes sure that the app token works.
     pub async fn open_connection(&self) -> Result<String> {
         #[derive(Deserialize)]
         struct Opened {
@@ -261,9 +263,9 @@ impl Api {
         Ok(opened.url)
     }
 
-    /// POST `method` within its rate limit (`None`: the caller paced it already), waiting out
-    /// 429s (a user action at most [`USER_RATE_WAIT`]); the headers and the body of an `ok`
-    /// answer, the mapped error code otherwise.
+    /// POST `method` within its rate limit (`None`: the caller paced it already), and wait out
+    /// 429s (a user action waits at most [`USER_RATE_WAIT`]). The result is the headers and the
+    /// body of an `ok` answer, else the mapped error code.
     async fn post(
         &self,
         token: Token,
@@ -317,9 +319,9 @@ impl Api {
         Err(error_of("ratelimited", &self.account)).with_context(|| format!("Slack {method}"))
     }
 
-    /// Fetch a private file (`url_private_download`) with the user token into `path`, given
-    /// `timeout` in all. The token only goes to Slack; a login page or a redirect away from
-    /// Slack instead of the file means the token cannot read it.
+    /// Fetch a private file (`url_private_download`) with the user token into `path`, within
+    /// `timeout` in all. The token goes only to Slack. A login page or a redirect away from
+    /// Slack instead of the file means that the token cannot read the file.
     pub async fn download(&self, url: &str, path: &Path, timeout: Duration) -> Result<()> {
         let url = reqwest::Url::parse(url).context("Slack file URL")?;
         if !self.trusted(&url) {
@@ -340,7 +342,7 @@ impl Api {
         stream_to(resp, path).await
     }
 
-    /// A picture without the token: avatars live on Slack's public CDN.
+    /// A picture without the token. The avatars are on the public CDN of Slack.
     pub async fn picture(&self, url: &str) -> Result<Option<Vec<u8>>> {
         let mut resp = self.http.get(url).send().await?.error_for_status()?;
         if resp.content_length().is_some_and(|len| len > PICTURE_LIMIT) {
@@ -357,10 +359,10 @@ impl Api {
         Ok(Some(bytes))
     }
 
-    /// POST the `length` bytes of `path` to an upload URL of `files.getUploadURLExternal`,
-    /// streamed from disk within `window`; the URL is signed, the token goes along only to
-    /// Slack's own hosts. A file that does not make it in time is tried again: a stall after a
-    /// lost network goes away when the network is back.
+    /// POST the `length` bytes of `path` to an upload URL of `files.getUploadURLExternal`, as
+    /// a stream from disk within `window`. The URL is signed, and the token goes only to the
+    /// hosts of Slack. When a file does not arrive in time, the client tries it again. When the
+    /// network is back, a stall after a lost network goes away.
     pub async fn upload(
         &self,
         url: &str,
@@ -399,8 +401,8 @@ impl Api {
         Ok(())
     }
 
-    /// Slack's own hosts over https, and the API's origin (a local server in tests): the only
-    /// places the token is sent to.
+    /// The hosts of Slack over https, and the origin of the API (a local server in tests). The
+    /// client sends the token only to these places.
     fn trusted(&self, url: &reqwest::Url) -> bool {
         let slack = url.scheme() == "https"
             && url
@@ -410,8 +412,9 @@ impl Api {
     }
 }
 
-/// A file download's answer, unless it is an error, a redirect away from Slack (reqwest drops
-/// the token there) or the HTML login page Slack serves to a token without access.
+/// The answer of a file download. The function refuses an error, a redirect away from Slack and
+/// the HTML login page that Slack serves to a token without access. On a redirect away from
+/// Slack, reqwest removes the token.
 fn file_answer(resp: &reqwest::Response, trusted: bool) -> Result<()> {
     let status = resp.status();
     if !trusted || status.is_redirection() {
@@ -446,14 +449,14 @@ fn chunks_of(
     })
 }
 
-/// A profile picture above this size is not worth caching.
+/// The adapter does not cache a profile picture above this size.
 pub(super) const PICTURE_LIMIT: u64 = 4 * 1024 * 1024;
 
-/// Streamed downloads stop here: nothing in a chat is worth more disk than this, and a wrong
-/// `Content-Length` must not fill the cache directory.
+/// A streamed download stops at this size. Nothing in a chat is worth more disk than this, and
+/// a wrong `Content-Length` must not fill the cache directory.
 const DOWNLOAD_LIMIT: u64 = common::EXPLICIT_DOWNLOAD_LIMIT;
 
-/// Write the body to `path` as it arrives, through a [`common::PartFile`] so a broken
+/// Write the body to `path` as it arrives, through a [`common::PartFile`], so that a broken
 /// download never looks complete.
 async fn stream_to(mut resp: reqwest::Response, path: &Path) -> Result<()> {
     if resp
@@ -490,8 +493,8 @@ struct Envelope {
     error: Option<String>,
 }
 
-/// An answer with `ok: false` as its mapped error (for `account`); anything but JSON is
-/// transient.
+/// An answer with `ok: false` as its mapped error (for `account`). An answer that is not JSON
+/// is transient.
 fn check(body: &[u8], account: &str) -> Result<()> {
     let envelope: Envelope = serde_json::from_slice(body).context("not a Slack API answer")?;
     if envelope.ok {
@@ -508,9 +511,9 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body).context("unexpected Slack answer")
 }
 
-/// A list whose unreadable items are dropped with a warning instead of failing the whole
-/// page: one message or member with an unexpected field must not make a conversation
-/// unimportable for good.
+/// A list that skips its unreadable items with a warning and does not fail the whole page.
+/// One message or member with an unexpected field must not make a conversation unimportable
+/// for good.
 pub(super) fn lenient<'de, D, T>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -548,7 +551,7 @@ pub(super) fn short_type<T>() -> &'static str {
         .unwrap_or("item")
 }
 
-/// How long a 429 asks us to wait: `Retry-After` in seconds, capped.
+/// How long a 429 asks us to wait: `Retry-After` in seconds, with a cap.
 pub fn retry_after(headers: &HeaderMap) -> Duration {
     headers
         .get(reqwest::header::RETRY_AFTER)
@@ -558,7 +561,7 @@ pub fn retry_after(headers: &HeaderMap) -> Duration {
         })
 }
 
-/// The scopes in `x-oauth-scopes`, the token's granted set.
+/// The scopes in `x-oauth-scopes`: the set that Slack granted to the token.
 fn scopes_of(headers: &HeaderMap) -> Vec<String> {
     headers
         .get("x-oauth-scopes")
@@ -571,21 +574,21 @@ fn scopes_of(headers: &HeaderMap) -> Vec<String> {
         .collect()
 }
 
-/// `application/x-www-form-urlencoded` for `params`; Slack takes every argument this way.
+/// `application/x-www-form-urlencoded` for `params`. Slack takes every argument this way.
 pub fn form_body(params: &[(&str, &str)]) -> String {
     form_urlencoded::Serializer::new(String::new())
         .extend_pairs(params)
         .finish()
 }
 
-/// Where the next page of a listing starts (`response_metadata`); empty on the last page.
+/// Where the next page of a listing starts (`response_metadata`). It is empty on the last page.
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(default)]
 pub(super) struct Cursor {
     pub(super) next_cursor: String,
 }
 
-/// `auth.test`: who the user token belongs to.
+/// `auth.test`: who owns the user token.
 #[derive(Debug, Clone, Deserialize)]
 pub struct AuthTest {
     pub user_id: String,
@@ -612,9 +615,9 @@ impl AuthTest {
     }
 }
 
-/// `slack.json` beside the account's other data: who we are in the workspace, what the token
-/// can do and how far the import got per conversation. Missing fields use their default value,
-/// so older files keep loading.
+/// `slack.json` beside the other data of the account. It holds who we are in the workspace,
+/// what the token can do and how far the import got per conversation. A missing field takes
+/// its default value, so older files still load.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccountFile {
@@ -624,35 +627,37 @@ pub struct AccountFile {
     pub user_id: String,
     pub user: String,
     pub scopes: Vec<String>,
-    /// The DM channel (`D…`) with each person, by their user id. DMs are filed under the
-    /// person, so a chat keeps its id when its first message opens the channel; kept here so a
-    /// restart knows the channels opened since the last listing.
+    /// The DM channel (`D…`) with each person, by their user id. The adapter files a DM under
+    /// the person. Then the first message of a chat can open the channel, and the chat keeps
+    /// its id. The map is here, so that a restart knows the channels that opened since the last
+    /// listing.
     pub ims: BTreeMap<String, String>,
     /// Import and backfill progress by channel id.
     pub conversations: BTreeMap<String, Progress>,
 }
 
-/// How much of one conversation's history is here; every `ts` is Slack's exact string.
+/// How much of the history of one conversation is here. Every `ts` is the exact string of Slack.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {
-    /// The newest message seen: the next start-up asks only for what came after it.
+    /// The newest message that the adapter saw. The next start-up asks only for what came
+    /// after it.
     pub newest: String,
-    /// The oldest message the backfill reached; empty before the first page.
+    /// The oldest message that the backfill reached. It is empty before the first page.
     pub oldest: String,
-    /// The history is walked back to the first message (threads and gaps can remain).
+    /// The backfill walked the history back to the first message (threads and gaps can remain).
     pub complete: bool,
     /// Stretches between two known messages that are still to fetch (a long time offline).
     pub gaps: Vec<Gap>,
     /// Thread parents whose replies are still to fetch.
     pub threads: Vec<String>,
-    /// Active threads to ask again after time away: parent ts -> the newest reply seen, the
-    /// point the replies are asked from.
+    /// Active threads to ask again after time away: parent ts -> the newest reply seen. The
+    /// adapter asks for the replies from that point.
     pub rechecks: BTreeMap<String, String>,
-    /// The newest message in unix milliseconds: recent conversations are walked first.
+    /// The newest message in unix milliseconds. The backfill walks recent conversations first.
     pub last_activity: i64,
-    /// The most recently active threads, parent ts -> newest reply ts seen: replies to older
-    /// threads show up in no history page, so these are asked again after time away.
+    /// The most recently active threads, parent ts -> newest reply ts seen. Replies to older
+    /// threads show up in no history page, so the adapter asks for these again after time away.
     pub active: BTreeMap<String, String>,
     /// A history request answered `channel_not_found`. The backfill and the catch-up do not ask
     /// until a page or a live message arrives. The start-up import asks one time on each start.
@@ -668,12 +673,13 @@ pub struct Gap {
 }
 
 impl AccountFile {
-    /// The file at `path`; `None` before the first login.
+    /// The file at `path`. It is `None` before the first login.
     pub fn load(path: &Path) -> Result<Option<Self>> {
         common::read_json(path)
     }
 
-    /// Write it owner-only and atomically (it names the account; tokens stay in the Keychain).
+    /// Write it owner-only and atomically. It names the account, and the tokens stay in the
+    /// Keychain.
     pub fn save(&self, path: &Path) -> Result<()> {
         common::write_private(path, &serde_json::to_vec_pretty(self)?)
             .with_context(|| format!("write {}", path.display()))
@@ -684,7 +690,7 @@ impl AccountFile {
         self.ims.get(user).map(String::as_str)
     }
 
-    /// The person a DM `channel` is with; `None` for every other channel.
+    /// The person that a DM `channel` is with. It is `None` for every other channel.
     pub(super) fn im_peer(&self, channel: &str) -> Option<&str> {
         self.ims
             .iter()
@@ -692,8 +698,9 @@ impl AccountFile {
             .map(|(user, _)| user.as_str())
     }
 
-    /// Take over who we are from `auth.test`; whether anything changed. Another user or
-    /// workspace starts from nothing: the DM channels and the progress were the old one's.
+    /// Take over who we are from `auth.test`, and tell whether anything changed. Another user
+    /// or workspace starts from nothing, because the DM channels and the progress belong to the
+    /// old one.
     pub fn adopt(&mut self, auth: &AuthTest) -> bool {
         let before = self.clone();
         if self.user_id != auth.user_id || self.team_id != auth.team_id {

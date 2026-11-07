@@ -1,6 +1,7 @@
-//! `Request::Logout`: revoke on the network through the adapter, hold the adapter stopped and
-//! delete what the account left in the store, the data directory and the media cache. The
-//! Keychain items and the config section stay with the CLI, which runs where the user is.
+//! `Request::Logout`. The daemon revokes on the network through the adapter and holds the
+//! adapter stopped. Then it deletes what the account left in the store, the data directory and
+//! the media cache. The Keychain items and the config section stay with the CLI, which runs
+//! where the user is.
 
 use anyhow::{Context as _, Result, anyhow};
 
@@ -13,7 +14,8 @@ use crate::{
 };
 
 impl Daemon {
-    /// What `schnattr logout` removes; unknown accounts are refused like everywhere else.
+    /// What `schnattr logout` removes. The daemon refuses unknown accounts, as it does
+    /// everywhere else.
     pub(super) async fn account_counts(&self, account: &str) -> Result<Response> {
         self.known_account(account).await?;
         let (conversations, messages) = self.store.account_counts(account).await?;
@@ -23,10 +25,10 @@ impl Daemon {
         })
     }
 
-    /// Revoke first (the adapter needs its session for that), then hold the adapter stopped so
-    /// nothing reopens the files being deleted. The rows go last, and every client resyncs. A
-    /// fresh store copy replaces the older copies in the background. A failed revoke does not
-    /// stop the removal: the user is told to unlink by hand.
+    /// Revoke first (the adapter needs its session for that). Then hold the adapter stopped, so
+    /// nothing reopens the files that this function deletes. The rows go last, and every client
+    /// resyncs. A fresh store copy replaces the older copies in the background. A failed revoke
+    /// does not stop the removal. The daemon then tells the user to unlink by hand.
     pub(super) async fn logout(&self, account: &str) -> Result<Response> {
         self.known_account(account).await?;
         let network = self.revoke(account).await;
@@ -40,7 +42,7 @@ impl Daemon {
             .await
             .context("remove task")??;
         // The copy takes long on a large store, and the client waits for the answer. The older
-        // copies hold the account's history and go only once the new one exists.
+        // copies hold the account's history and go only after the new one exists.
         let (store, paths) = (self.store.clone(), self.paths.clone());
         tokio::spawn(async move { replace_backups(&store, &paths).await });
 
@@ -50,7 +52,8 @@ impl Daemon {
         Ok(Response::LoggedOut { network })
     }
 
-    /// The adapter's word on the network side, logged; the error text travels to the CLI.
+    /// The adapter's word on the network side. This function logs it, and the error text
+    /// travels to the CLI.
     async fn revoke(&self, account: &str) -> Result<String, String> {
         let network = self
             .adapter_action(account, |reply| Command::Logout { reply })
@@ -63,9 +66,9 @@ impl Daemon {
         network
     }
 
-    /// Hold the adapter stopped so nothing reopens the files being deleted. An adapter whose
-    /// supervisor ended stopped for good already (`WhatsApp` does so once logged out), and an
-    /// account that never got an adapter has nothing to hold.
+    /// Hold the adapter stopped, so nothing reopens the files that the logout deletes. An
+    /// adapter whose supervisor ended stopped for good already (`WhatsApp` does so after a
+    /// logout). An account that never got an adapter has nothing to hold.
     async fn hold_stopped(&self, account: &str) -> Result<()> {
         match self.adapters.get(account) {
             Some(handle) if !handle.control.is_closed() => {
@@ -87,7 +90,8 @@ impl Daemon {
     }
 
     /// Drop what the daemon remembers of the account beside the store: pending pushes, blocked
-    /// and deleted chats, own ids. The account stays listed as logged out until the config changes.
+    /// and deleted chats, own ids. The account stays in the list as logged out until the config
+    /// changes.
     async fn forget_account(&self, account: &str) {
         self.touched
             .lock()
@@ -112,8 +116,9 @@ impl Daemon {
     }
 }
 
-/// Delete the account's data directory (its link or session) and its media cache; whatever is
-/// not there is fine. The store copies are `replace_backups`', which writes a new one first.
+/// Delete the account's data directory (its link or session) and its media cache. A missing
+/// directory is fine. The store copies belong to `replace_backups`, which writes a new one
+/// first.
 pub fn remove_account_dirs(paths: &Paths, account: &str) -> Result<()> {
     for dir in [paths.account_dir(account), paths.media_dir(account)] {
         match std::fs::remove_dir_all(&dir) {

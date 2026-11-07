@@ -14,8 +14,8 @@ use anyhow::{Context as _, Result, anyhow};
 use super::{fnv1a, lock, remove_stale_temporaries, temporary_path};
 use crate::{adapter::permanent, model::Attachment};
 
-/// Attach a fetched file to `att`, or log why the fetch failed: the attachment stays listed
-/// and can still be downloaded on demand.
+/// Attach a fetched file to `att`, or log why the fetch failed. The attachment stays in the
+/// list, and the user can still download it on demand.
 pub fn attach_fetched(att: &mut Attachment, network: &str, res: Result<PathBuf>) {
     match res {
         Ok(path) => att.local_path = Some(path),
@@ -23,7 +23,7 @@ pub fn attach_fetched(att: &mut Attachment, network: &str, res: Result<PathBuf>)
     }
 }
 
-/// Mime type for an outgoing file, by extension.
+/// The mime type for an outgoing file, by extension.
 pub fn mime_of_path(path: &Path) -> String {
     mime_guess::from_path(path)
         .first_or_octet_stream()
@@ -31,7 +31,7 @@ pub fn mime_of_path(path: &Path) -> String {
 }
 
 /// A picture cached on disk: the existing file, else what `fetch` returns (written once).
-/// `fetch` yielding `Ok(None)` or empty bytes means the peer has no picture.
+/// If `fetch` gives `Ok(None)` or empty bytes, the peer has no picture.
 pub async fn cached_file<Fut>(path: PathBuf, fetch: impl FnOnce() -> Fut) -> Option<PathBuf>
 where
     Fut: Future<Output = Result<Option<Vec<u8>>>>,
@@ -64,11 +64,11 @@ fn safe_filename(name: &str) -> String {
     shorten(&safe, FILENAME_CHARS)
 }
 
-/// Characters a cached file name can have (the file system allows 255 bytes; ids and the
-/// index come in front of the sender's name).
+/// The characters that a cached file name can have. The file system allows 255 bytes, and the
+/// ids and the index come in front of the name of the sender.
 const FILENAME_CHARS: usize = 96;
 
-/// `name` cut to `max` characters, keeping its extension when it has a short one.
+/// `name` cut to `max` characters. If `name` has a short extension, the extension stays.
 fn shorten(name: &str, max: usize) -> String {
     if name.chars().count() <= max {
         return name.to_owned();
@@ -86,15 +86,16 @@ fn shorten(name: &str, max: usize) -> String {
     }
 }
 
-/// Live attachments above this size are left for an explicit download; the whole file goes
-/// through memory on every network, so a peer must not be able to pick the size.
+/// Live attachments above this size wait for an explicit download. The whole file goes through
+/// memory on every network, so a peer must not be able to pick the size.
 const LIVE_ATTACHMENT_LIMIT: u64 = 25 * 1024 * 1024;
 
-/// An explicit download (`o` on an attachment) above this declared size is refused: Signal and
-/// `WhatsApp` hand the whole file over in memory, and nothing in a chat is worth a gigabyte of it.
+/// The adapter refuses an explicit download (`o` on an attachment) above this declared size.
+/// Signal and `WhatsApp` hand the whole file over in memory, and nothing in a chat is worth a
+/// gigabyte of it.
 pub const EXPLICIT_DOWNLOAD_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// Refuse an explicit download whose declared size is above [`EXPLICIT_DOWNLOAD_LIMIT`]; a
+/// Refuse an explicit download whose declared size is above [`EXPLICIT_DOWNLOAD_LIMIT`]. A
 /// retry cannot help, so the error is permanent.
 pub fn check_explicit(att: &Attachment) -> Result<()> {
     match att.size {
@@ -107,7 +108,8 @@ pub fn check_explicit(att: &Attachment) -> Result<()> {
     }
 }
 
-/// The size an automatic fetch can have: the live cap, or the adapter's cap for imports.
+/// The size that an automatic fetch can have: the live cap, or the cap of the adapter for
+/// imports.
 pub fn fetch_limit(live: bool, import_limit: u64) -> u64 {
     if live {
         LIVE_ATTACHMENT_LIMIT
@@ -121,8 +123,8 @@ pub fn should_fetch(live: bool, size: Option<u64>, import_limit: u64) -> bool {
     size.is_some_and(|s| s <= fetch_limit(live, import_limit))
 }
 
-/// The declared size passed the policy; the bytes that arrived must stay under the same cap,
-/// as the peer picks the declared size, not the real one. `None` is an explicit download.
+/// The declared size passed the policy. The bytes that arrived must stay under the same cap,
+/// because the peer picks the declared size, not the real one. `None` is an explicit download.
 pub fn check_fetched(len: usize, limit: Option<u64>) -> Result<()> {
     let len = u64::try_from(len).unwrap_or(u64::MAX);
     match limit {
@@ -131,9 +133,10 @@ pub fn check_fetched(len: usize, limit: Option<u64>) -> Result<()> {
     }
 }
 
-/// File extension for a download. `open` picks the app by extension, so the mime type names it
-/// when it is known, and the sender's extension counts only for an unknown or generic type.
-/// Neither may name a file that runs code or follows a link: such an extension becomes `bin`.
+/// The file extension for a download. `open` picks the app by extension. When the mime type is
+/// known, the mime type names the extension. The extension of the sender counts only for an
+/// unknown or generic type. Neither must name a file that runs code or follows a link: such an
+/// extension becomes `bin`.
 fn extension_for(mime: &str, sender_extension: Option<&str>) -> String {
     mime_extension(mime, sender_extension)
         .or_else(|| sender_extension.map(str::to_owned))
@@ -141,9 +144,9 @@ fn extension_for(mime: &str, sender_extension: Option<&str>) -> String {
         .unwrap_or_else(|| "bin".into())
 }
 
-/// The extension of a known mime type, or `None` for an unknown or generic one, as those say
-/// nothing about the content. `mime_guess` lists the extensions of a type alphabetically, so
-/// the sender's extension stays when the type lists it (`xls`, not `slk`).
+/// The extension of a known mime type, or `None` for an unknown or generic one, because those
+/// say nothing about the content. `mime_guess` lists the extensions of a type alphabetically.
+/// When the type lists the extension of the sender, that extension stays (`xls`, not `slk`).
 fn mime_extension(mime: &str, sender_extension: Option<&str>) -> Option<String> {
     let essence = mime_essence(mime);
     if essence == "application/octet-stream" {
@@ -163,8 +166,8 @@ fn mime_extension(mime: &str, sender_extension: Option<&str>) -> Option<String> 
         .map(str::to_owned)
 }
 
-/// The type and subtype of a mime type in lower case, without parameters, as senders write
-/// `text/plain; charset=utf-8` or capitals and the exact matches must still apply.
+/// The type and subtype of a mime type in lower case, without parameters. Senders write
+/// `text/plain; charset=utf-8` or capitals, and the exact matches must still apply.
 fn mime_essence(mime: &str) -> String {
     mime.split(';')
         .next()
@@ -207,7 +210,8 @@ const DENIED_EXTENSIONS: &[&str] = &[
     "kext",
 ];
 
-/// Whether an extension is on [`DENIED_EXTENSIONS`], in any case, as macOS ignores the case.
+/// Whether an extension is on [`DENIED_EXTENSIONS`], in any letter case, because macOS ignores
+/// the case.
 fn is_denied(extension: &str) -> bool {
     DENIED_EXTENSIONS
         .iter()
@@ -230,8 +234,9 @@ fn split_extension(name: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The extension macOS knows a type under. `mime_guess` lists alternatives alphabetically, and
-/// its first pick for JPEG is `jfif`, which has no registered type: `open` refuses the file.
+/// The extension that macOS knows a type under. `mime_guess` lists alternatives alphabetically,
+/// and its first pick for JPEG is `jfif`. `jfif` has no registered type, so `open` refuses the
+/// file.
 fn usual_extension(mime: &str) -> Option<&'static str> {
     Some(match mime {
         "image/jpeg" | "image/jpg" => "jpg",
@@ -266,12 +271,13 @@ fn usual_extension(mime: &str) -> Option<&'static str> {
     })
 }
 
-/// Where an attachment is cached: `<media_dir>/<network id>-<hash>-<index>-<stem>.<extension>`.
-/// The hash is of the whole message id, so equal network ids of two chats (Telegram counts them
-/// from 1 in each channel) get two files. The stem is the sender's, the extension comes from
-/// [`extension_for`]. Without a name, the stem is `attachment`. The path
-/// is the same on each call. Every part that comes from the network is sanitised, so the path
-/// cannot leave `media_dir`.
+/// Where the cache holds an attachment:
+/// `<media_dir>/<network id>-<hash>-<index>-<stem>.<extension>`. The hash covers the whole
+/// message id, so equal network ids of two chats (Telegram counts them from 1 in each channel)
+/// get two files. The stem comes from the sender, and the extension comes from
+/// [`extension_for`]. Without a name, the stem is `attachment`. The path is the same on each
+/// call. The function sanitises every part that comes from the network, so the path cannot
+/// leave `media_dir`.
 pub fn media_path(
     media_dir: &Path,
     message_id: &str,
@@ -293,7 +299,8 @@ pub fn media_path(
     media_dir.join(format!("{stamp}-{index}-{stem}.{extension}"))
 }
 
-/// Write fetched attachment bytes to the media cache under the name `media_path` gives them.
+/// Write fetched attachment bytes to the media cache under the name that `media_path` gives
+/// them.
 /// The quarantine attribute goes on before the rename, so the final name never lacks it.
 pub async fn save_attachment(
     media_dir: &Path,
@@ -316,8 +323,8 @@ pub async fn save_attachment(
     Ok(path)
 }
 
-/// Mark a downloaded attachment as a browser marks its downloads, so Gatekeeper checks an
-/// executable before it runs. The value is `<flags>;<seconds since the epoch, hex>;<agent>;`.
+/// Mark a downloaded attachment as a browser marks its downloads, so that Gatekeeper examines
+/// an executable before it runs. The value is `<flags>;<seconds since the epoch, hex>;<agent>;`.
 #[expect(unsafe_code, reason = "setxattr has no safe std wrapper")]
 fn quarantine(path: &Path) -> std::io::Result<()> {
     let seconds = SystemTime::now()
@@ -325,7 +332,7 @@ fn quarantine(path: &Path) -> std::io::Result<()> {
         .map_or(0, |since| since.as_secs());
     let value = format!("0081;{seconds:x};schnattr;");
     let path = CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: the path and the name are NUL-terminated C strings, and the value pointer and its
+    // SAFETY: the path and the name are NUL-terminated C strings. The value pointer and its
     // length come from one live `String`. setxattr only reads them during the call.
     let result = unsafe {
         libc::setxattr(
@@ -357,15 +364,15 @@ pub fn quarantine_of(path: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// Where a profile or group picture is cached: `<media>/avatars/<name>`, the name sanitised
-/// like an attachment's.
+/// Where the cache holds a profile or group picture: `<media>/avatars/<name>`. The name is
+/// sanitised like the name of an attachment.
 pub fn avatar_path(media_dir: &Path, name: &str) -> PathBuf {
     media_dir.join("avatars").join(safe_filename(name))
 }
 
 /// Cache a picture once under `<media>/avatars/<prefix>-<hash of the bytes>.img` and return its
-/// path. The write goes to a [`temporary_path`] and then a rename, so a crash cannot leave a
-/// truncated picture and two writers of the same picture cannot clash. The hash is a fixed one,
+/// path. The write goes to a [`temporary_path`] and then a rename. A crash then cannot leave a
+/// truncated picture, and two writers of the same picture cannot clash. The hash is a fixed one,
 /// so a toolchain update does not orphan the cache. This does one small plain write for each
 /// new picture, so async callers accept the short block.
 pub fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<PathBuf> {
@@ -399,10 +406,10 @@ pub async fn write_media(path: &Path, bytes: &[u8]) -> Result<()> {
         .with_context(|| format!("write {}", path.display()))
 }
 
-/// A download under a [`temporary_path`] beside its place in the media cache: two fetches of
-/// one file never write into each other, and each one renames a whole file into place. Unless
-/// it is finished, the temporary file goes when this is dropped: after an error, and also when
-/// the task of the fetch is aborted.
+/// A download under a [`temporary_path`] beside its place in the media cache. Two fetches of
+/// one file never write into each other, and each one renames a whole file into place. If this
+/// guard drops before `finish`, the temporary file goes: after an error, and also after an
+/// abort of the task of the fetch.
 pub struct PartFile {
     path: PathBuf,
     temporary: PathBuf,
@@ -410,7 +417,7 @@ pub struct PartFile {
 }
 
 impl PartFile {
-    /// Make the directory of `path` and reserve a temporary name beside it; the stale temporary
+    /// Make the directory of `path` and reserve a temporary name beside it. The stale temporary
     /// files of an earlier run in that directory go first.
     pub async fn beside(path: &Path) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
@@ -432,7 +439,8 @@ impl PartFile {
         &self.temporary
     }
 
-    /// Open the temporary file for a stream; it must not exist yet, so no other writer shares it.
+    /// Open the temporary file for a stream. It must not exist yet, so that no other writer
+    /// shares it.
     pub async fn create(&self) -> std::io::Result<tokio::fs::File> {
         tokio::fs::OpenOptions::new()
             .write(true)
@@ -473,7 +481,7 @@ impl Drop for PartFile {
     }
 }
 
-/// Whether `dir` gets its first sweep in this run: only a crash of an earlier run leaves stale
+/// Whether `dir` gets its first sweep in this run. Only a crash of an earlier run leaves stale
 /// temporary files, because each [`PartFile`] of this run removes its own. A media directory
 /// holds thousands of files, so one scan per write is too much.
 fn first_in_run(dir: &Path) -> bool {
@@ -486,8 +494,8 @@ fn sweep(dir: &Path) {
     remove_stale_temporaries(dir, |_| true);
 }
 
-/// Sweep `dir` on the blocking pool, so a sync caller on the runtime does not wait for the scan;
-/// outside a runtime the sweep runs at once.
+/// Sweep `dir` on the blocking pool, so that a sync caller on the runtime does not wait for the
+/// scan. Outside a runtime, the sweep runs at once.
 fn sweep_in_background(dir: PathBuf) {
     match tokio::runtime::Handle::try_current() {
         Ok(runtime) => drop(runtime.spawn_blocking(move || sweep(&dir))),
@@ -528,7 +536,7 @@ mod tests {
             None,
             "a picture is no download to check"
         );
-        // The rename onto a directory fails after the bytes are written.
+        // The rename onto a directory fails after the write of the bytes.
         let err = write_media(&dir.path().join("media"), b"x")
             .await
             .unwrap_err();
@@ -906,7 +914,7 @@ mod tests {
         assert!(safe.ends_with("a.pdf"), "{safe}");
         let no_extension = safe_filename(&"b".repeat(200));
         assert_eq!(no_extension, "b".repeat(FILENAME_CHARS));
-        // A long "extension" is part of the name, so it is cut with the rest.
+        // A long "extension" is part of the name, so the function cuts it with the rest.
         let long_tail = safe_filename(&format!("{}.{}", "c".repeat(100), "d".repeat(20)));
         assert_eq!(long_tail.chars().count(), FILENAME_CHARS);
         assert!(long_tail.starts_with("cccc"), "{long_tail}");

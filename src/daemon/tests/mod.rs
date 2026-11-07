@@ -54,7 +54,7 @@ struct Harness {
     dir: tempfile::TempDir,
     daemon: Arc<Daemon>,
     pushes: broadcast::Receiver<Pushed>,
-    /// The fake Signal adapter's command inbox; other accounts' inboxes are dropped.
+    /// The command inbox of the fake Signal adapter. The inboxes of other accounts are dropped.
     commands: mpsc::Receiver<Command>,
     /// The fake Signal supervisor's inbox: a test that pauses answers it from here.
     control: mpsc::Receiver<Control>,
@@ -140,7 +140,7 @@ fn from(account: &str, event: Event) -> AdapterEvent {
     }
 }
 
-/// Short forms of what nearly every test does; a failure fails the test.
+/// Short forms of what nearly every test does. A failure fails the test.
 impl Daemon {
     /// The adapter of `account` emitted `event`.
     async fn event(&self, account: &str, event: Event) {
@@ -245,8 +245,8 @@ fn no_command(rx: &mut mpsc::Receiver<Command>) {
     );
 }
 
-/// Answer the fake adapter's next React/Vote/Edit/Delete with `result`; returns what it carried as
-/// (conversation, message id, one-line description).
+/// Answer the next React/Vote/Edit/Delete of the fake adapter with `result`. Returns what it
+/// carried as (conversation, message id, one-line description).
 fn answer_action(
     mut commands: mpsc::Receiver<Command>,
     result: anyhow::Result<()>,
@@ -466,8 +466,8 @@ fn drain_pushes(rx: &mut broadcast::Receiver<Pushed>) -> Vec<Push> {
         .collect()
 }
 
-/// Answer the fake adapter's next chat delete with `result`; returns the conversation and the
-/// ids of the newest messages it named.
+/// Answer the next chat delete of the fake adapter with `result`. Returns the conversation and
+/// the ids of the newest messages that it named.
 fn answer_delete_conversation(
     mut commands: mpsc::Receiver<Command>,
     result: anyhow::Result<bool>,
@@ -486,7 +486,8 @@ fn answer_delete_conversation(
     })
 }
 
-/// The seeded thread `signal:+49`, deleted with the network agreeing; pushes so far drained.
+/// The seeded thread `signal:+49`, deleted with the network agreeing. The pushes so far are
+/// drained.
 async fn deleted_thread(h: &mut Harness) -> ConvId {
     seed_thread_on(&h.daemon).await;
     let id: ConvId = "signal:+49".parse().unwrap();

@@ -1,6 +1,6 @@
-//! Outgoing text and files, reactions, edits, deletes and read marks. Every command but the file
-//! upload emits its own result under the id the socket echo carries, so the echo only upserts it;
-//! a shared file arrives as a message event.
+//! Outgoing text and files, reactions, edits, deletes and read marks. Every command except the
+//! file upload emits its own result under the id that the socket echo carries, so the echo only
+//! upserts it. A shared file arrives as a message event.
 
 use std::{num::NonZeroUsize, path::Path, time::Duration};
 
@@ -25,16 +25,17 @@ use crate::{
 
 /// Slack refuses longer texts (`msg_too_long`).
 const MAX_TEXT: usize = 40_000;
-/// Slack's cap per file; workspace admins can set a lower one.
+/// The cap of Slack per file. Workspace admins can set a lower one.
 const MAX_UPLOAD: u64 = 1 << 30;
-/// Thread roots remembered for replies; older messages are looked up again.
+/// The thread roots that the adapter remembers for replies. For older messages, the adapter
+/// asks again.
 const THREAD_CACHE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
-/// A file send ends within this, before the outbox stops waiting for it (180 s): one it gave
-/// up on must not be shared later and then sent again.
+/// A file send ends within this time, before the outbox stops waiting for it (180 s). The
+/// adapter must not share a file send that the outbox gave up, and then send it again.
 const SEND_FILE_BUDGET: Duration = Duration::from_secs(170);
-/// The part of [`SEND_FILE_BUDGET`] kept for `files.completeUploadExternal`.
+/// The part of [`SEND_FILE_BUDGET`] that a send keeps for `files.completeUploadExternal`.
 const COMPLETE_RESERVE: Duration = Duration::from_secs(30);
-/// Less time than this left for the bytes: the send is tried again later instead.
+/// If less time than this is left for the bytes, the send gets another try later instead.
 const MIN_UPLOAD_WINDOW: Duration = Duration::from_secs(20);
 
 /// The thread root of recent messages: a reply must name the root, never another reply.
@@ -49,7 +50,7 @@ impl Default for Threads {
 
 impl Threads {
     /// `ts` in `channel` belongs to the thread under `thread_ts` (empty or `ts`: its own root).
-    /// The stored root is updated if the key is already cached.
+    /// If the key is in the cache already, the function updates the stored root.
     pub(super) fn remember(&mut self, channel: &str, ts: &str, thread_ts: &str) {
         let root = thread_parent(ts, thread_ts).unwrap_or(ts).to_owned();
         let key = (channel.to_owned(), ts.to_owned());
@@ -68,13 +69,13 @@ impl Threads {
     }
 }
 
-/// `chat.postMessage`: the `ts` the message got.
+/// `chat.postMessage`: the `ts` that the message got.
 #[derive(Deserialize)]
 struct Posted {
     ts: String,
 }
 
-/// `conversations.replies`: the thread's root first.
+/// `conversations.replies`: the root of the thread first.
 #[derive(Deserialize)]
 struct Replies {
     #[serde(default)]
@@ -99,7 +100,7 @@ pub(super) fn target<'a>(conv: &ConvId, message_id: &'a str) -> Result<&'a str> 
     Ok(ts)
 }
 
-/// `body` escaped for Slack; refused for good when Slack refuses it as too long.
+/// `body` escaped for Slack. When Slack refuses it as too long, the refusal is permanent.
 pub(super) fn outgoing(body: &str) -> Result<String> {
     if body.chars().count() > MAX_TEXT {
         return Err(permanent(anyhow!(
@@ -117,7 +118,8 @@ pub(super) fn newest_read<'a>(conv: &ConvId, receipts: &'a [Receipt]) -> Option<
         .max_by_key(|ts| ts_key(ts))
 }
 
-/// A call whose Slack error `codes` mean the wish already holds (reacted, gone) as success.
+/// A call with Slack error `codes` that mean that the wish holds already (reacted, gone).
+/// These codes count as success.
 fn done_unless<T>(res: Result<T>, codes: &[&str]) -> Result<()> {
     match res {
         Err(e) if slack_error(&e).is_some_and(|s| codes.contains(&s.code.as_str())) => Ok(()),
@@ -136,7 +138,7 @@ fn gone_for_good(e: anyhow::Error) -> anyhow::Error {
     }
 }
 
-/// `step` of a file send, failed as transient once the send's `deadline` passed.
+/// `step` of a file send. After the `deadline` of the send, the step fails as transient.
 pub(super) async fn within<T>(
     deadline: Instant,
     step: impl Future<Output = Result<T>>,
@@ -148,7 +150,8 @@ pub(super) async fn within<T>(
         })?
 }
 
-/// The size of a file to upload; empty files and those above Slack's cap are refused for good.
+/// The size of a file to upload. The adapter refuses empty files and files above the cap of
+/// Slack for good.
 async fn upload_size(path: &Path) -> Result<u64> {
     let meta = tokio::fs::metadata(path)
         .await
@@ -167,7 +170,7 @@ async fn upload_size(path: &Path) -> Result<u64> {
 }
 
 impl State {
-    /// Post `body`, under the thread of `reply_to` when given, and emit it as ours.
+    /// Post `body` and emit it as ours. If `reply_to` is given, the post goes under its thread.
     pub(super) async fn send_text(
         &self,
         conv: &ConvId,
@@ -197,8 +200,8 @@ impl State {
         Ok(())
     }
 
-    /// The root of the thread `message_id` is in (itself when it is in none): remembered, or
-    /// asked of Slack, which lists a thread's root first.
+    /// The root of the thread that `message_id` is in (a message in no thread is its own root).
+    /// The adapter remembers the root, or it asks Slack, and Slack lists the root first.
     pub(super) async fn thread_root(&self, conv: &ConvId, message_id: &str) -> Result<String> {
         let ts = target(conv, message_id)?;
         let channel = self.existing_channel(&conv.remote)?;
@@ -223,8 +226,8 @@ impl State {
         Ok(root)
     }
 
-    /// Share `path` in `conv` with an optional caption; the message arrives as an event.
-    /// A file, into the thread of `reply_to` when given.
+    /// Share `path` in `conv` with an optional caption. The message arrives as an event.
+    /// If `reply_to` is given, the file goes into its thread.
     pub(super) async fn send_file(
         &self,
         conv: &ConvId,
@@ -241,9 +244,9 @@ impl State {
             .await
     }
 
-    /// Slack's external upload: ask for an upload URL, stream the bytes there, then share the
-    /// file in `channel` (in the thread under `thread_ts` when given); all within
-    /// [`SEND_FILE_BUDGET`].
+    /// The external upload of Slack: ask for an upload URL, stream the bytes there, then share
+    /// the file in `channel`. If `thread_ts` is given, the file goes into the thread under it.
+    /// All steps run within [`SEND_FILE_BUDGET`].
     pub(super) async fn upload(
         &self,
         channel: &str,
@@ -295,8 +298,8 @@ impl State {
         Ok(())
     }
 
-    /// Add or (with `remove`) take back our reaction; one we already have, or no longer have,
-    /// counts as done.
+    /// Add our reaction, or take it back with `remove`. A reaction that we have already, or do
+    /// not have any more, counts as done.
     pub(super) async fn react(
         &self,
         conv: &ConvId,
@@ -327,7 +330,7 @@ impl State {
         Ok(())
     }
 
-    /// Replace the text of our message and emit it edited; the daemon keeps its time, reply and
+    /// Replace the text of our message and emit it edited. The daemon keeps its time, reply and
     /// attachments.
     pub(super) async fn edit(&self, conv: &ConvId, message_id: String, body: String) -> Result<()> {
         let ts = target(conv, &message_id)?;
@@ -366,9 +369,9 @@ impl State {
         Ok(())
     }
 
-    /// Move Slack's read cursor to the newest of `receipts`. Slack shows read state to no one
-    /// else, so it is synced whatever the read-receipt setting says; the read poll learns the
-    /// new position, so it does not report it back.
+    /// Move the read cursor of Slack to the newest of `receipts`. Slack shows the read state to
+    /// no one else, so the adapter syncs it whatever the read-receipt setting says. The read
+    /// poll learns the new position, so it does not report it back.
     pub(super) async fn mark_read(&self, conv: &ConvId, receipts: &[Receipt]) -> Result<()> {
         let Some(ts) = newest_read(conv, receipts) else {
             return Ok(());

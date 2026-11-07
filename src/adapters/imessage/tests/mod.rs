@@ -1,5 +1,6 @@
 //! Tests of the iMessage adapter: the pure chat.db helpers, and the adapter against a fixture
-//! chat.db (a temporary SQLite file with the part of Apple's schema that the adapter reads).
+//! chat.db. The fixture is a temporary SQLite file with the part of the Apple schema that the
+//! adapter reads.
 
 mod commands;
 mod convert;
@@ -37,7 +38,7 @@ const BOB: &str = "+4917000000002";
 const OWN_MAIL: &str = "me@example.org";
 const HOUR: i64 = 3_600_000;
 
-/// A temporary chat.db with a writer pool, plus the fake adapter context reading from it.
+/// A temporary chat.db with a writer pool, plus the fake adapter context that reads from it.
 struct Fixture {
     dir: tempfile::TempDir,
     path: std::path::PathBuf,
@@ -65,7 +66,8 @@ const SCHEMA: &str = "
     CREATE TABLE message_attachment_join (message_id INTEGER NOT NULL, attachment_id INTEGER NOT NULL);
 ";
 
-/// One `message` row as the tests describe it; dates are unix milliseconds, 0 means NULL-ish.
+/// One `message` row as the tests describe it. Dates are unix milliseconds, and 0 means
+/// NULL-ish.
 #[derive(Default)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -117,7 +119,7 @@ impl Row {
     }
 }
 
-/// Unix milliseconds as chat.db stores them; zero stays zero (an unset column).
+/// Unix milliseconds as chat.db stores them. Zero stays zero (an unset column).
 fn apple(ms: i64) -> i64 {
     if ms == 0 { 0 } else { unix_ms_to_apple(ms) }
 }
@@ -261,7 +263,7 @@ impl Fixture {
     }
 
     /// Alice's DM (chat 1), the group with Alice and Bob (chat 2), the note-to-self thread
-    /// (chat 3) and an empty chat (chat 4); every one but the empty chat has a message.
+    /// (chat 3) and an empty chat (chat 4). Every chat except the empty chat has a message.
     async fn seed(&self, now: i64) {
         self.chat(1, ALICE, None, 45).await;
         self.chat(2, "chat123", Some("Team"), 43).await;

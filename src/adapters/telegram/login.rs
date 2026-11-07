@@ -114,7 +114,7 @@ pub(super) async fn sign_in_qr(
     }
 }
 
-/// The `tg://login` link the phone scans, shown as a QR code.
+/// The `tg://login` link that the phone scans, shown as a QR code.
 pub(super) fn login_url(token: &[u8]) -> String {
     use base64::Engine as _;
     format!(
@@ -123,7 +123,7 @@ pub(super) fn login_url(token: &[u8]) -> String {
     )
 }
 
-/// The authorization of an accepted login token; a phone without an account cannot sign in.
+/// The authorization of an accepted login token. A phone without an account cannot sign in.
 pub(super) fn signed_in(
     s: tl::types::auth::LoginTokenSuccess,
 ) -> Result<tl::types::auth::Authorization> {
@@ -135,8 +135,8 @@ pub(super) fn signed_in(
     }
 }
 
-/// Two-step verification (SRP), the same arithmetic grammers' `check_password` does, kept here
-/// because grammers' password token cannot be built from a raw sign-in.
+/// Two-step verification (SRP), the same arithmetic that grammers' `check_password` does. The
+/// code stays here because it cannot build grammers' password token from a raw sign-in.
 pub(super) async fn check_password(client: &Client) -> Result<tl::types::auth::Authorization> {
     use grammers_crypto::two_factor_auth::{calculate_2fa, check_p_and_g};
     use tl::enums::auth::Authorization as A;

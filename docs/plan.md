@@ -1,8 +1,8 @@
 # schnattr - Design Plan
 
-Direction: a simple local tool. The stack mirrors herdr.
-Not legal advice: the section "Legal feasibility per network" is a reading of vendor terms,
-licences and enforcement history.
+The direction is a simple local tool. The stack mirrors herdr.
+This plan is not legal advice. The section "Legal feasibility per network" is a reading of vendor
+terms, licences and enforcement history.
 
 ## 1. Goal and scope
 
@@ -14,8 +14,8 @@ AGPL-3.0-only. The maintainer builds and publishes it from their own Mac. There 
 AGPL-3.0-only is the licence of presage and libsignal-service-rs, which schnattr links in
 process. Each release ships with its source (the tag on Codeberg).
 
-Networks, in the order of priority. The section "Legal feasibility per network" gives the legal
-basis of each network.
+The table lists the networks in the order of priority. The section "Legal feasibility per network"
+gives the legal basis of each network.
 
 | Network  | Library                                           | State                         |
 |----------|---------------------------------------------------|-------------------------------|
@@ -44,8 +44,8 @@ Out of scope:
 - Matrix, Discord, Beeper.
 - Access from other machines, hosted components of our own, CI.
 
-Target environment: macOS Tahoe 26.x, Ghostty with herdr as the multiplexer. Only Ghostty is
-tested. The section "Images" describes how the TUI selects a picture protocol.
+The target environment is macOS Tahoe 26.x and Ghostty with herdr as the multiplexer. The maintainer
+tests only Ghostty. The section "Images" describes how the TUI selects a picture protocol.
 
 ## 2. Legal feasibility per network
 
@@ -58,11 +58,11 @@ Tiers:
 
 | Network   | Tier | Basis | Realistic consequence of use | Decision |
 |-----------|------|-------|------------------------------|----------|
-| Signal    | C    | The terms have no third-party-client clause. They only forbid "unauthorized manners". libsignal says "use outside of Signal is unsupported". That is a support statement, not a ban. Linked devices are a documented protocol. presage and libsignal-service-rs are AGPL-3.0. schnattr does not use the Signal name or logo. | The client breaks when Signal changes provisioning (2 or 3 times a year). Account termination is possible in theory. It is not seen for personal linked-device clients. | **In** |
-| iMessage  | B    | schnattr reads `~/Library/Messages/chat.db` on your own Mac (your data, Full Disk Access). It sends through the public AppleScript interface of Messages.app, which Apple ships for this use. There is no protocol re-implementation, no SIP change and no private API. | The client breaks on macOS releases (Tahoe changed chat GUIDs). There is no terms issue. Apple shut down the reverse-engineered route (rustpush, pypush, Beeper Mini style) in 2023. schnattr does not use it. | **In** |
-| WhatsApp  | D    | The "Legal and Acceptable Use" terms forbid access to the Services "through unauthorized or automated means". They also forbid reverse engineering and derivative clients. The FAQ says that linking unofficial apps "may result in a temporary or permanent account ban". whatsapp-rust and whatsmeow are unofficial clients. | Account ban (a 2025 wave hit personal users with low volume). A civil action against a personal user has no precedent. Meta sued the makers of mods with malware, not users. Under German law, a breach of the terms is a contract matter, not an offence. | **In, behind an opt-in gate** |
-| Telegram  | A    | Third-party clients are welcome. The conditions: an own api_id and api_hash, no spam and no official branding. | None if the conditions hold. Flood or spam leads to a permanent ban. | **In** |
-| Slack     | A    | schnattr uses an own Slack app with user-token scopes in each workspace and Socket Mode for events. The app is internal, so the normal rate limits apply. Guests cannot authorize apps. A workspace that needs app approval needs an admin. The browser-session token route (`xoxc` and cookie, as wee-slack, slackdump and mautrix-slack use) covers guest workspaces, but it breaks the wording of the Developer Policy. | None for the official route. schnattr does not use the session route. | **In, official app mode only** |
+| Signal    | C    | The terms have no third-party-client clause. They only forbid "unauthorized manners". libsignal says "use outside of Signal is unsupported". That is a support statement, not a ban. Linked devices are a documented protocol. presage and libsignal-service-rs are AGPL-3.0. schnattr does not use the Signal name or logo. | If Signal changes provisioning (2 or 3 times a year), the client breaks. Account termination is possible in theory. No case is known for personal linked-device clients. | **In** |
+| iMessage  | B    | schnattr reads `~/Library/Messages/chat.db` on your own Mac (your data, Full Disk Access). It sends through the public AppleScript interface of Messages.app, which Apple ships for this use. There is no protocol re-implementation, no SIP change and no private API. | The client breaks on macOS releases (Tahoe changed chat GUIDs). There is no problem with the terms. Apple shut down the reverse-engineered route (rustpush, pypush, Beeper Mini style) in 2023. schnattr does not use it. | **In** |
+| WhatsApp  | D    | The "Legal and Acceptable Use" terms forbid access to the Services "through unauthorized or automated means". They also forbid reverse engineering and derivative clients. The FAQ says that linking unofficial apps "may result in a temporary or permanent account ban". whatsapp-rust and whatsmeow are unofficial clients. | The account can get a ban (a 2025 wave hit personal users with low volume). A civil action against a personal user has no precedent. Meta sued the makers of mods with malware, not users. Under German law, a breach of the terms is a contract matter, not an offence. | **In, behind an opt-in gate** |
+| Telegram  | A    | Third-party clients are welcome. The conditions are an own api_id and api_hash, no spam and no official branding. | If the conditions hold, there is none. Flood or spam leads to a permanent ban. | **In** |
+| Slack     | A    | schnattr uses an own Slack app with user-token scopes in each workspace and Socket Mode for events. The app is internal, so the normal rate limits apply. Guests cannot authorize apps. A workspace that needs app approval needs an admin. The browser-session token route (`xoxc` and cookie, as wee-slack, slackdump and mautrix-slack use) covers guest workspaces, but it breaks the wording of the Developer Policy. | The official route has none. schnattr does not use the session route. | **In, official app mode only** |
 
 EU angle: the EU Software Directive 2009/24/EC, Art. 6, permits decompilation for
 interoperability. That protects the work of the library authors, not your WhatsApp account. A
@@ -110,7 +110,7 @@ file, and the file set of each network directory. This plan keeps no second copy
 
 ### 4.2 Core model (network-agnostic)
 
-`src/model.rs` has the shared types. No type in it depends on a network.
+`src/model/` has the shared types. No type in it depends on a network.
 
 - `Network` names the five networks. `Account` holds the id, the network, the label and the
   connection state (`ConnState`).
@@ -185,10 +185,10 @@ Process model:
 
 IPC (same Mac only):
 
-- An `interprocess` local socket at `~/Library/Application Support/schnattr/sock`. Frames are
-  postcard with a u32 length prefix. All files are owner-only. The daemon refuses a logout, a
-  shutdown and a file send from a peer that is not the schnattr binary (`ipc::peer`). Every
-  other request is open to each process of the user.
+- The transport is an `interprocess` local socket at `~/Library/Application Support/schnattr/sock`.
+  Frames are postcard with a u32 length prefix. All files are owner-only. The daemon refuses a
+  logout, a shutdown and a file send from a peer that is not the schnattr binary (`ipc::peer`).
+  Every other request is open to each process of the user.
 - `ipc::Request` and `ipc::Response` are in `src/ipc/mod.rs`. The answer to `Hello` carries
   the build id, the only compatibility gate, and a reserved `protocol` field.
 - After `Request::Subscribe`, the daemon pushes `ipc::Pushed` values: `Account(AccountPush)` or
@@ -204,11 +204,11 @@ Event flow:
 
 Store (`~/Library/Application Support/schnattr/schnattr.db`, sqlx and SQLite in WAL mode):
 
-- Tables: `conversations`, `messages` (with the FTS5 table `messages_fts`), `read_markers`,
+- The tables are `conversations`, `messages` (with the FTS5 table `messages_fts`), `read_markers`,
   `outbox`, `drafts`, `blocked`, `deleted_chats`, `own_ids`.
-- `store/schema.rs` makes the final shape and stamps `USER_VERSION` 7. Do not add migrations:
-  there is no older release. The store refuses a store with another version, and it prints a
-  hint.
+- `store/schema.rs` makes the final shape and stamps `USER_VERSION` 10. `schema::migrate` lifts
+  a store from version 7 one step at a time, after a copy to `backups/before-v<N>.db`. The store
+  refuses a store below version 7 or newer than the build, and it prints a hint.
 - The daily housekeeping (`daemon/prune.rs`) copies the store into `backups/` (three copies
   kept) and optimizes it.
 - The store never limits history by age or count and never removes messages. Telegram and Slack
@@ -221,30 +221,31 @@ Store (`~/Library/Application Support/schnattr/schnattr.db`, sqlx and SQLite in 
 Sends and read receipts:
 
 - Sends go through the outbox (section "Offline-first sending", `daemon/outbox.rs`).
-- `read_receipts = "on_open"` (the default) tells the sender when you open the chat.
-  `read_receipts = "never"` sends none. Read receipts that an adapter did not confirm go out
+- When you open the chat, `read_receipts = "on_open"` (the default) tells the sender.
+  `read_receipts = "never"` sends none. Read receipts without an answer from the adapter go out
   again after the next connection (`daemon/receipts.rs`).
 - `AGENTS.md`, section "Chat actions", has the rules for read receipts, block, delete and mute.
 
 Files:
 
-- Media cache: `~/Library/Caches/schnattr/media/<account>/`. `common::media_path` names
-  attachments, `common::avatar_path` names pictures under `avatars/`.
+- The media cache is `~/Library/Caches/schnattr/media/<account>/`. `common::media_path` names
+  attachments. `common::avatar_path` names pictures under `avatars/`.
 - The housekeeping holds the cache to `media_cache_mb` and removes the oldest files first. An
   attachment that lost its file becomes pointer-only, and the TUI downloads it again.
-- iMessage attachments stay in place under `~/Library/Messages/Attachments`.
+- iMessage attachments stay under `~/Library/Messages/Attachments`. schnattr opens a copy in the
+  media cache, never the original.
 - The adapter state of each account is under
   `~/Library/Application Support/schnattr/accounts/<account>/`. It holds the presage store, the
   WhatsApp store, the Telegram session file and `slack.json`.
 
-Secrets: the macOS Keychain through `/usr/bin/security` (`secrets.rs`). The service is
+Secrets go to the macOS Keychain through `/usr/bin/security` (`secrets.rs`). The service is
 `schnattr`. The account is `<account>.<name>`, for example `telegram.api_hash` or
 `slack.acme.user_token`. Secrets are never in the config file. schnattr does not use the
 `keyring` crate. Items that the system tool creates stay readable after each rebuild, with no
 code-signing prompts.
 
-Config: `~/.config/schnattr/config.toml`. `README.md`, section "Config", has the example and
-each key.
+The config file is `~/.config/schnattr/config.toml`. `README.md`, section "Config", has the example
+and each key.
 
 The account id is the network name: `signal`, `imessage`, `whatsapp`, `telegram`. Slack has one
 account for each workspace: `[accounts.slack.<workspace>]` is the account `slack.<workspace>`.
@@ -264,15 +265,15 @@ Naming: user-facing text says "chat". Code says "conversation".
   the left column. `ctrl+b` hides the list. The chat and the composer then take the width.
 - The first tab is All (a globe). Then one tab follows for each network, in the order of the
   config file.
-- A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. The tab
-  state is not saved.
+- A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. The TUI does
+  not save the tab state.
 - Each tab remembers its selected chat (`App::tab_selection`).
 - The color of a tab shows the connection state of its network. All is always green. The
   current tab is bold on the dark gray ground of a selected row.
-- Each chat in the list has two rows on every tab: its picture (or a generated stand-in) at
-  the left, the name and the unread count on the first row, bold while unread, and on the
-  second row the network and the age of its newest activity in words, with the
-  markers for draft, pin and mute at the right edge. The chat header starts with the same two
+- Each chat in the list has two rows on every tab. Its picture (or a generated stand-in) is at
+  the left. The first row has the name and the unread count, bold while unread. The second row
+  has the network and the age of its newest activity in words. The markers for draft, pin and
+  mute are at its right edge. The chat header starts with the same two
   rows and lists the members of a group over two rows. The list takes three tenths of the
   width, at least 36 columns and at most half. The finder keeps one row per chat. The
   timeline marks each day of the last week with a rule, and each hour in a busy chat.
@@ -285,15 +286,15 @@ The right column has three parts:
    message and the status bar, and one under the chat list.
 3. The status bar, directly under the chat and the list, over the full width.
 
-The bottom of the screen follows vim. The status bar has the mode block at its left edge, the
-tabs after it, the hint of the mode in the middle, the chat, the unread total and the date and
-time at the right, and the bell and the daemon link at its right edge. No dividers: two spaces
-set the parts apart. Under it, the omnibox holds every input: the draft, which grows with its
-text, the input of `:`, `/` and `f`, and the status text (`StatusLine`) while nothing is
-typed.
+The bottom of the screen follows vim. The status bar has the mode block at its left edge and the
+tabs after it. The hint of the mode is in the middle. The chat, the unread total and the date
+and time are at the right. The bell and the daemon link are at its right edge. The bar has no
+dividers: two spaces set the parts apart. Under it, the omnibox holds every input: the draft,
+which grows with its text, and the input of `:`, `/` and `f`. While the user types nothing, the
+omnibox holds the status text (`StatusLine`).
 
 The parts share one line instead of boxes: the divider between the list and the chat. There
-is no outer frame and no top row. The pane without the focus is dimmed.
+is no outer frame and no top row. The TUI dims the pane without the focus.
 
 ### 5.2 Keymap (modal, no prefix key)
 
@@ -301,8 +302,9 @@ schnattr runs inside herdr, so it uses no prefix key. herdr owns `meh+h` and `me
 `L` switch the tabs. The keys are modal, in the style of vim. The focus is the chat list, the
 timeline or the composer.
 
-Search (`/`), find (`f`) and the command line (`:`) type in the omnibox. `?` shows the help
-overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", explains them.
+The user types the search (`/`), the find (`f`) and the command line (`:`) in the omnibox. `?` shows
+the help overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", explains
+them.
 
 | Focus             | Keys                                                                      |
 |-------------------|---------------------------------------------------------------------------|
@@ -311,8 +313,8 @@ overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", 
 | Timeline          | `j` / `k`, `ctrl+d` / `ctrl+u`, `g` / `G` move, `i` write, `r` reply, `x` react, `e` edit, `a` attach, `o` / enter open, `y` copy the text, `s` send again, `h` / esc back |
 | Composer          | enter send, `shift+enter` or `alt+enter` new line, `ctrl+w` delete a word, `ctrl+u` clear, esc leave |
 
-The commands are `:delete`, `:block`, `:mute`, `:pin`, `:read-all`, `:reload`, `:logout` and
-`:help`. A command that needs a decision asks `y/n`. The answer `!` skips the question.
+The commands are `:delete`, `:block`, `:mute`, `:notify`, `:pin`, `:read-all`, `:reload`,
+`:logout` and `:help`. A command that needs a decision asks `y/n`. The answer `!` skips the question.
 
 The mouse selects tabs, chats, messages and search results. The wheel scrolls under the pointer
 (`keys::handle_mouse`).
@@ -321,10 +323,10 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 
 - `ratatui-image` has its default features off (no chafa). At start, the TUI queries the
   terminal (`Picker::from_query_stdio`), and the answer selects the protocol: Kitty, sixel or
-  iTerm2. If the query fails, pictures are made of half blocks.
-- Only the Kitty graphics protocol in Ghostty is tested. The code does not pin Kitty.
+  iTerm2. If the query fails, the TUI draws pictures with half blocks.
+- The maintainer tests only the Kitty graphics protocol in Ghostty. The code does not pin Kitty.
 - If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The
-  height of a picture is limited, so a message always fits the viewport.
+  TUI limits the height of a picture, so a message always fits the viewport.
 - Decoding (`tui/images/decode.rs`) applies the EXIF orientation. HEIC goes through QuickLook
   (`qlmanage`), with `sips` as the fallback.
 - Decodes run in the background. Each decode has a number, so a late decode never replaces a
@@ -334,10 +336,11 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 
 - There is no inline video or audio. Each attachment that is not a picture shows as a card with
   its name, type and size.
-- `o` downloads missing files first. Then it opens all pictures of the message together with the
-  `[open]` opener for their mime type (the default is `open`). If the message has no pictures,
-  `o` opens the first other attachment or link.
-- iMessage files open in place.
+- `o` downloads missing files first. Then it opens all pictures of the message together: several
+  pictures with the `gallery` command when the config names one, else with the `[open]` opener
+  for their mime type. Without an opener, pictures and PDFs show in Quick Look, and the rest goes
+  to `open`. If the message has no pictures, `o` opens the first other attachment or link.
+- iMessage files open from their copy in the media cache.
 - Telegram static stickers show as pictures. Animated stickers show as "<emoji> (sticker)".
 - `y` copies the message text to the clipboard (`pbcopy`).
 - `a` attaches files. It gives the terminal to an external picker (`attach_picker`, yazi by
@@ -346,7 +349,7 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 ### 5.5 Notifications
 
 - The TUI sends the notifications (`tui/notify.rs`). While no TUI runs, there are none.
-- `notifications = "auto"` (the default) uses terminal-notifier if it is installed. Otherwise,
+- If terminal-notifier is installed, `notifications = "auto"` (the default) uses it. Otherwise,
   it uses osascript. `"osascript"` always uses osascript. `"off"` shows none.
 - A click on a terminal-notifier notification brings the terminal to the front (`-activate`)
   and runs `schnattr open <id>` (`-execute`).
@@ -392,18 +395,18 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
   The key gives the name and the picture.
 - A live change of a group (title, picture, members) describes the group again at once. This
   includes a change that the phone made. Replayed history at start does not do this.
-- Group pictures are cached for each version. A changed group picture is fetched at the next
-  start or contact sync. Contact profile pictures stay as presage stored them.
-- No signal-cli fallback exists. When presage breaks, pin the last rev that works, patch it
-  locally, and report the fix upstream.
+- The adapter caches group pictures for each version. It fetches a changed group picture at the
+  next start or contact sync. Contact profile pictures stay as presage stored them.
+- No signal-cli fallback exists. If presage breaks, pin the last rev that works. Patch it
+  locally. Report the fix upstream.
 
 ### 6.2 iMessage (chat.db + AppleScript)
 
 - schnattr reads `~/Library/Messages/chat.db` through sqlx, read-only and never `immutable=1`
   (that flag hides the WAL with the newest rows). It uses its own SQL over the message, chat,
   handle and attachment tables.
-- `crabstep` decodes the `attributedBody` typedstream. `imessage-database` is not used: its
-  rusqlite cannot link next to the sqlx of presage.
+- `crabstep` decodes the `attributedBody` typedstream. schnattr does not use
+  `imessage-database`, because its rusqlite cannot link next to the sqlx of presage.
 - The adapter polls `chat.db` every 2 s for new rows. The poll also sees edits and unsends
   (`date_retracted`). Tapbacks become reactions.
 - The chat list holds only chats with live messages. A deleted chat keeps a `chat` row while its
@@ -416,7 +419,7 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
   and the JPEG, or `0x02` and the id of a file in `.AddressBook-v22_SUPPORT/_EXTERNAL_DATA/`.
   schnattr removes the marker and reads the external file. A picture that only iCloud holds is
   not available.
-- Requirements: Full Disk Access and, to send, the Automation permission for Messages.app.
+- The adapter needs Full Disk Access and, to send, the Automation permission for Messages.app.
   macOS gives both to the terminal app and the multiplexer that run schnattr, not to schnattr
   (`README.md`, section "Permissions").
 - `schnattr doctor` makes sure that `chat.db` and Contacts are readable. It names the programs
@@ -428,7 +431,7 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 
 - whatsapp-rust and `whatsapp-rust-sqlite-storage` have their default features off (one
   libsqlite3-sys for the whole crate).
-- The account stays disabled until `acknowledge_unofficial = true`.
+- The account stays disabled until the config sets `acknowledge_unofficial = true`.
 - The pairing runs in the daemon (`Command::Login`, QR codes as `Event::LoginCode`), because
   WhatsApp sends the history only once, to the first connection after the pairing.
 - The history sync sets the read marker of each chat from `unreadCount` and `markedAsUnread`. It
@@ -443,7 +446,7 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 - The adapter keeps push names in memory only. The daemon never replaces a stored chat title with
   a bare phone number (`common::is_phone_number`).
 - Pictures come from `get_profile_picture`, one fetch every 2 s while connected. The adapter
-  checks a picture again after 7 days or on `PictureUpdate`. `pictures.json` keeps the index.
+  asks for a picture again after 7 days or on `PictureUpdate`. `pictures.json` keeps the index.
 - Media from before the link is not available. The adapter does not ask the phone to upload an
   expired file again.
 - Mute uses `mute_chat` / `unmute_chat` (app state). Delete a chat uses `delete_chat`.
@@ -453,7 +456,7 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 
 ### 6.4 Telegram (grammers)
 
-- grammers 0.11 (`grammers-client`, `grammers-session`, `grammers-crypto`).
+- The adapter uses grammers 0.11 (`grammers-client`, `grammers-session`, `grammers-crypto`).
 - Login is by QR code only, plus the two-step verification password (SRP through
   `grammers-crypto`). Telegram does not send login codes to third-party apps.
 - The user registers an app of their own at my.telegram.org. `schnattr login telegram` keeps
@@ -461,9 +464,10 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 - The session is a JSON file of our own (`telegram.json`), not the SQLite session of grammers.
 - The import loads the newest 60 messages of each chat. A background backfill then pages to the
   first message of each chat, 100 messages every 1.5 s. It honours `FLOOD_WAIT`.
-  `telegram-backfill.json` keeps the progress. Backfilled media downloads on demand only.
+  `telegram-backfill.json` keeps the progress. The adapter downloads backfilled media only on
+  request.
 - Telegram reports reactions as a full list (`Event::Reactions`), not as single changes.
-- Broadcast channels are read-only unless you are the creator or an admin.
+- If you are not the creator or an admin, broadcast channels are read-only.
 - Static stickers (`.webp`) show as pictures. Animated and video stickers stay text.
 - A live group message whose update carries no user (short updates of basic groups) takes a
   name that schnattr saw before. Otherwise, the sender is "Telegram user". Only a message
@@ -485,21 +489,21 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
   the Marketplace (1 request a minute on history) does not apply.
 - A guest cannot install or authorize apps. A workspace with "Require approved apps" needs an
   admin to approve the app once. Each workspace has its own app.
-- The browser-session token route (`xoxc` and a `d` cookie) is not built. The user is a member
-  of every workspace. The route breaks the App Developer Policy ("unpublished APIs",
+- schnattr does not build the browser-session token route (`xoxc` and a `d` cookie). The user is a
+  member of every workspace. The route breaks the App Developer Policy ("unpublished APIs",
   "circumventing access controls").
 - The API Terms restrict distribution, bulk export and persistent copies for apps that are
   offered to third parties. A client for one user is exempt.
 - The client is a thin Web API client on `reqwest`, plus Socket Mode on `reqwest-websocket`.
   There is no Slack SDK.
-- One account for each workspace: `[accounts.slack.<workspace>]` is the account
+- Each workspace has one account: `[accounts.slack.<workspace>]` is the account
   `slack.<workspace>`.
 - `schnattr login slack.<workspace>` prints the app manifest. The user installs the app and
   pastes the user token and the app token. The Keychain keeps both (`user_token`, `app_token`).
 - schnattr lists each conversation that we are a member of, and each person as a direct chat.
-  The remote of a direct chat is the user id of the person, not its channel. Closed DMs are
-  listed, and their history imports.
-- Archived channels are hidden. A channel that archives live leaves the list. If it unarchives,
+  The remote of a direct chat is the user id of the person, not its channel. schnattr lists
+  closed DMs, and their history imports.
+- schnattr hides archived channels. A channel that archives live leaves the list. If it unarchives,
   it comes back.
 - An event of a public channel that we are not a member of announces no chat.
 - A Slack Connect user from another workspace gets no DM chat. Home workspaces on Enterprise
@@ -511,7 +515,7 @@ The mouse selects tabs, chats, messages and search results. The wheel scrolls un
 
 ## 7. Offline-first sending
 
-A send does not wait for the network. The way of the phone apps is the design: an outbox.
+A send does not wait for the network. The design follows the phone apps: an outbox.
 
 - The `outbox` table in the store holds these columns:
   - the local id and the conversation
@@ -520,8 +524,8 @@ A send does not wait for the network. The way of the phone apps is the design: a
   - the attempts, the last error and the state
 - `SendText` and `SendFile` write the outbox row. They also emit an optimistic message with
   the delivery state `Pending` (local id `<account>:local:<n>`), so the timeline shows it at once.
-- One worker for each account drains the outbox. It runs when the adapter reports `Connected`
-  and every 15 s. After an error, it waits with backoff (10 s up to 5 min).
+- One worker for each account drains the outbox. When the adapter reports `Connected`, the
+  worker runs. It also runs every 15 s. After an error, it waits with backoff (10 s up to 5 min).
 - On success, the worker replaces the optimistic message with the real one and marks the outbox
   row done.
 - A send times out after 180 s. After 30 attempts, the worker gives up.
@@ -539,11 +543,11 @@ A send does not wait for the network. The way of the phone apps is the design: a
 
 | Risk                                                        | Mitigation                                                                                           |
 |-------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
-| A server-side change of Signal or WhatsApp breaks an adapter | Git-pinned revs. The adapters are isolated, so one failure does not stop the daemon. Fix on breakage. |
-| WhatsApp account ban                                        | The opt-in gate. Use a secondary number for tests.                                                   |
-| A macOS release changes the `chat.db` schema or AppleScript | schnattr uses its own SQL. Fix on breakage. Group sends are limited to iMessage groups.              |
-| Full Disk Access and Automation prompts                     | `schnattr doctor` checks the permissions, the readability of `chat.db` and the Automation of Messages.app. |
-| Build complexity                                            | grammers instead of TDLib, ratatui-image with the kitty backend only, one libsqlite3-sys.            |
+| A server-side change of Signal or WhatsApp breaks an adapter | The dependencies use git-pinned revs. The adapters are isolated, so one failure does not stop the daemon. If an adapter breaks, fix it. |
+| WhatsApp account ban                                        | schnattr has an opt-in gate. Use a secondary number for tests.                                                   |
+| A macOS release changes the `chat.db` schema or AppleScript | schnattr uses its own SQL. If the change breaks the adapter, fix it. Of the groups, schnattr sends only to iMessage groups. |
+| Full Disk Access and Automation prompts                     | `schnattr doctor` reports the permissions, the readability of `chat.db` and the Automation of Messages.app. |
+| Build complexity                                            | schnattr uses grammers instead of TDLib, ratatui-image with the kitty backend only, one libsqlite3-sys.            |
 | Device slot exhaustion (WhatsApp 4, Signal 5)               | `schnattr logout` frees the slot.                                                                    |
 | A large history import (busy iMessage groups)               | The import runs per conversation in the background. The UI is usable at once.                        |
 | Upstream drift (no CI)                                      | Before each release, run the upstream checks of `docs/todo.md` by hand.                              |
@@ -563,8 +567,8 @@ A send does not wait for the network. The way of the phone apps is the design: a
 ## 10. Status
 
 One binary runs as the daemon and as the TUI. The table in the section "Goal and scope" shows
-the state of each network. No version is published. The release of 0.1.0 is postponed to Q1
-2027 at the earliest. `docs/todo.md` lists the steps for 0.1.0.
+the state of each network. No version is published. The maintainer postponed the release of 0.1.0 to
+Q1 2027 at the earliest. `docs/todo.md` lists the steps for 0.1.0.
 
 Daemon:
 
@@ -573,14 +577,15 @@ Daemon:
 - The SQLite store keeps the full history. It also holds the FTS5 search, the read markers, the
   outbox, the drafts, the blocks, the delete markers and our own network ids.
 - The daily backup uses the wall clock, also on a laptop that sleeps.
-- Sends are offline-first. Read receipts stay owed until the adapter confirms them.
-- Chat actions: react, edit, delete a message, vote on a Signal poll, block, unblock, delete a
-  chat, mute on the network, local pins.
+- Sends are offline-first. Read receipts stay owed until the adapter reports success.
+- The chat actions are react, edit, delete a message, vote on a Signal poll, block, unblock, delete
+  a chat, mute on the network, local pins.
 - The daemon files our own content under `ME` on each network. WhatsApp LID chats merge into
   the phone-number chat.
 - Clients get `ipc::Push` values and a `Resync` on lag. The TUI replaces a daemon from an
   older build, by request and then by SIGTERM. All files on disk are owner-only (umask
-  0077). A logout, a stop and a file send are refused from a program that is not schnattr.
+  0077). The daemon refuses a logout, a stop and a file send from a program that is not
+  schnattr.
 
 TUI:
 

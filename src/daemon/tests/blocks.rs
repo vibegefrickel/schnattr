@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Answer the next unblock command with `result`; returns the conversation it named.
+/// Answer the next unblock command with `result`. Returns the conversation that it named.
 fn answer_unblock(
     mut commands: mpsc::Receiver<Command>,
     result: anyhow::Result<bool>,
@@ -258,7 +258,7 @@ async fn a_block_waits_for_an_event_in_flight_and_drops_what_arrives_meanwhile()
     daemon.event("signal", Event::Message(fresh)).await;
     assert!(daemon.touched.lock().await.contains(&id));
 
-    // An event being stored holds the guard; the block starts only once it is through.
+    // An event that the daemon stores holds the guard. The block starts only after that event.
     let in_flight = daemon.blocked.read().await;
     let request = block_request(&daemon, &id);
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -331,8 +331,8 @@ async fn a_block_that_cannot_be_stored_is_taken_back() {
     );
 }
 
-/// A Block the fake adapter received but has not answered when the action timeout runs out;
-/// returns its reply channel once the daemon answered the client.
+/// A Block that the fake adapter received and did not answer before the action timeout ran
+/// out. Returns its reply channel once the daemon answered the client.
 async fn slow_block(
     daemon: &Arc<Daemon>,
     commands: &mut mpsc::Receiver<Command>,

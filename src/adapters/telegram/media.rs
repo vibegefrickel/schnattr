@@ -1,4 +1,4 @@
-//! Attachments: fetched during import when small, otherwise on demand.
+//! Attachments: the adapter fetches a small one during the import, and any other one on demand.
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
@@ -24,8 +24,9 @@ pub(super) fn message_parts(attachment_id: &str) -> Result<(&str, i32)> {
     Ok((chat, msg_id))
 }
 
-/// Photos and static stickers are fetched live and on import up to `IMPORT_PHOTO_LIMIT`,
-/// documents only live and up to `LIVE_DOCUMENT_LIMIT`; an unknown size counts as too large.
+/// The adapter fetches photos and static stickers live and on import, up to
+/// `IMPORT_PHOTO_LIMIT`. It fetches documents only live, up to `LIVE_DOCUMENT_LIMIT`. An
+/// unknown size counts as too large.
 pub(super) fn fetch_now(att: &Attachment, live: bool) -> bool {
     let size = att.size.unwrap_or(u64::MAX);
     let is_picture = att.filename.is_none() && [PHOTO, STATIC_STICKER].contains(&att.mime.as_str());
@@ -37,7 +38,7 @@ pub(super) fn fetch_now(att: &Attachment, live: bool) -> bool {
 }
 
 impl State {
-    /// Fetch the attachment now when it is small enough (photos on import, documents when live).
+    /// When the attachment is small enough, fetch it now (photos on import, live documents).
     pub(super) async fn with_media(
         &self,
         client: &Client,
@@ -87,8 +88,8 @@ impl State {
     }
 }
 
-/// Run the download into the temporary file of `part`, mark it for Gatekeeper as a browser
-/// does, then rename it into place. A failed or cut download drops `part` and its file.
+/// Run the download into the temporary file of `part`. Mark the file for Gatekeeper as a
+/// browser does. Then rename it into place. A failed or cut download drops `part` and its file.
 pub(super) async fn quarantined(
     part: common::PartFile,
     download: impl Future<Output = Result<(), InvocationError>>,
@@ -98,7 +99,8 @@ pub(super) async fn quarantined(
     Ok(part.finish().await?)
 }
 
-/// The media of the re-fetched message; it can be deleted or edited to plain text.
+/// The media of the message that the adapter fetches again. Meanwhile, its sender can delete
+/// the message or edit it to plain text.
 pub(super) fn media_of(found: Vec<Option<GrammersMessage>>, msg_id: i32) -> Result<Media> {
     found
         .into_iter()

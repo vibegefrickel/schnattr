@@ -1,7 +1,8 @@
-//! Daily housekeeping: the media cache is held to its size cap, oldest files first, and
-//! attachments that pointed at an evicted file become pointer-only again so the TUI downloads
-//! instead of opening a missing path. Messages are never deleted; files are re-downloadable.
-//! Then the store is copied (`BACKUPS_KEPT` daily copies) and optimized.
+//! Daily housekeeping. The daemon holds the media cache to its size cap, oldest files first.
+//! Attachments that pointed at an evicted file become pointer-only again, so the TUI downloads
+//! them and does not open a missing path. The daemon never deletes messages, and the files can
+//! be downloaded again. Then the daemon copies the store (`BACKUPS_KEPT` daily copies) and
+//! optimizes it.
 
 use std::{
     collections::HashSet,
@@ -29,13 +30,13 @@ const EVERY: Duration = Duration::from_hours(24);
 const TICK: Duration = Duration::from_mins(10);
 /// The subdirectory of the cache directory where the TUI keeps converted pictures.
 const THUMBS: &str = "thumbs";
-/// The recordings of the TUI under the cache directory: a sent voice message stays as the file
+/// The recordings of the TUI under the cache directory. A sent voice message stays as the file
 /// of our own echo until the cap takes it, and `o` then downloads it again.
 const VOICE: &str = "voice";
-/// Daily copies of the store kept in `store::backup_dir`.
+/// The count of daily store copies that `store::backup_dir` keeps.
 pub(super) const BACKUPS_KEPT: usize = 3;
 
-/// Held while a store copy is made, by the daily run and by every logout.
+/// The daily run and every logout hold this while they make a store copy.
 static BACKUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What one run removed, for the log line.
@@ -64,19 +65,19 @@ struct MediaFile {
     size: u64,
 }
 
-/// Files deleted by [`evict_media`] and what is left.
+/// The files that [`evict_media`] deleted, and what is left.
 #[derive(Debug, Default)]
 pub(super) struct Eviction {
     pub evicted: Vec<PathBuf>,
     pub remaining_bytes: u64,
 }
 
-/// A temporary file of a download older than this is the leftover of a crash: the writer that
-/// made it is gone, so the daily scan removes it instead of counting it under the cap.
+/// A temporary file of a download older than this is the leftover of a crash. The writer that
+/// made it is gone, so the daily scan removes it and does not count it under the cap.
 const STALE_PART: Duration = Duration::from_secs(3600);
 
-/// Regular files directly inside `dir`; `avatars/` is a subdirectory and stays. A temporary
-/// file of a download is never counted, and a stale one goes.
+/// Regular files directly inside `dir`. `avatars/` is a subdirectory and stays. This function
+/// never counts a temporary file of a download, and a stale one goes.
 fn media_files(dir: &Path) -> Vec<MediaFile> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -105,7 +106,7 @@ fn media_files(dir: &Path) -> Vec<MediaFile> {
         .collect()
 }
 
-/// Delete the oldest files until what remains fits `cap_bytes`; age alone removes nothing.
+/// Delete the oldest files until what remains fits `cap_bytes`. Age alone removes nothing.
 pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64) -> Eviction {
     let mut files: Vec<MediaFile> = dirs.iter().flat_map(|d| media_files(d)).collect();
     files.sort_by_key(|f| f.mtime);
@@ -127,11 +128,11 @@ pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64) -> Eviction {
     out
 }
 
-/// The directories under the cap: the media of each account, the pictures the TUI converts
-/// for display (`thumbs/`), which it makes again when one is gone, and the voice recordings
-/// (`voice/`). Avatars are not counted.
+/// The directories under the cap: the media of each account, the pictures that the TUI
+/// converts for display (`thumbs/`), and the voice recordings (`voice/`). The TUI makes a
+/// missing picture again. The cap does not count avatars.
 /// The iMessage media are APFS clones of files that Messages keeps, so they cost no space and
-/// stay outside the cap: an eviction would only make the next start clone them again.
+/// stay outside the cap. An eviction only makes the next start clone them again.
 fn cache_dirs<'a>(paths: &Paths, accounts: impl Iterator<Item = &'a String>) -> Vec<PathBuf> {
     accounts
         .filter(|account| account.as_str() != Network::Imessage.name())
@@ -140,7 +141,8 @@ fn cache_dirs<'a>(paths: &Paths, accounts: impl Iterator<Item = &'a String>) -> 
         .collect()
 }
 
-/// Whether a day passed since the last run; a clock set back also counts, so it never stalls.
+/// Whether a day passed since the last run. A clock that the user set back also counts, so
+/// the run never stalls.
 fn is_due(last: SystemTime, now: SystemTime) -> bool {
     now.duration_since(last)
         .map_or(true, |elapsed| elapsed >= EVERY)
@@ -162,7 +164,7 @@ impl Daemon {
         }
     }
 
-    /// The media cache held to its cap, the outcome logged.
+    /// Hold the media cache to its cap, and log the outcome.
     pub(super) async fn trim_and_report(&self) {
         match self.trim_media_cache(self.media_cache_mb).await {
             Ok(summary) => tracing::info!("{summary}"),
@@ -170,7 +172,7 @@ impl Daemon {
         }
     }
 
-    /// `Store::optimize`, a failure logged.
+    /// `Store::optimize`. This function logs a failure.
     pub(super) async fn upkeep(&self) {
         if let Err(e) = self.store.optimize().await {
             tracing::warn!("store upkeep failed: {e:#}");
@@ -182,7 +184,7 @@ impl Daemon {
         back_up_store(&self.store, &self.paths).await;
     }
 
-    /// One housekeeping pass with the cap passed in, so tests control it.
+    /// One housekeeping pass. The caller gives the cap, so tests control it.
     pub(super) async fn trim_media_cache(&self, media_cache_mb: u64) -> Result<CacheSummary> {
         let dirs = cache_dirs(&self.paths, self.adapters.keys());
         let cap_bytes = media_cache_mb.saturating_mul(1024 * 1024);
@@ -198,7 +200,7 @@ impl Daemon {
         })
     }
 
-    /// Attachments cached at `path` lose their `local_path`; clients get the message again.
+    /// Attachments cached at `path` lose their `local_path`. Clients get the message again.
     async fn detach_attachments(&self, paths: &HashSet<PathBuf>) -> Result<usize> {
         if paths.is_empty() {
             return Ok(0);
@@ -223,9 +225,9 @@ impl Daemon {
     }
 }
 
-/// `Store::backup` into the backup directory, the outcome logged.
+/// `Store::backup` into the backup directory. This function logs the outcome.
 pub(super) async fn back_up_store(store: &Store, paths: &Paths) {
-    // One copy at a time: two writers would share the same partial file.
+    // One copy at a time. Two writers share the same partial file.
     let _one_at_a_time = BACKUP.lock().await;
     match store
         .backup(&crate::store::backup_dir(&paths.store_db()), BACKUPS_KEPT)
@@ -237,8 +239,8 @@ pub(super) async fn back_up_store(store: &Store, paths: &Paths) {
     }
 }
 
-/// `Store::replace_backups` into the backup directory after a logout, the outcome logged and
-/// returned for the CLI, which has no log.
+/// `Store::replace_backups` into the backup directory after a logout. This function logs the
+/// outcome and returns it for the CLI, which has no log.
 pub async fn replace_backups(store: &Store, paths: &Paths) -> Backups {
     // The daily copy writes the same partial file, and it must not land in a cleared directory.
     let _one_at_a_time = BACKUP.lock().await;

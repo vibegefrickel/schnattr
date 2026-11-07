@@ -1,8 +1,8 @@
 # Slack adapter: design notes
 
-This file tells how the Slack adapter works and why. `docs/plan.md` holds the overview
-(sections "Legal feasibility per network" and "Per-network adapter notes"). The API facts come from docs.slack.dev. The sources are at the
-end (`[n]`).
+This file tells how the Slack adapter works and why. `docs/plan.md` holds the overview (sections
+"Legal feasibility per network" and "Per-network adapter notes"). The API facts come from
+docs.slack.dev. The sources are at the end (`[n]`).
 
 The code refers to sections 2.3, 5 and 6.1 of this file by number. Keep these numbers.
 
@@ -19,10 +19,10 @@ The code refers to sections 2.3, 5 and 6.1 of this file by number. Keep these nu
   does not use `slack-morphism` 2.30 [14], for these reasons:
   - It needs a second `tungstenite` (through `tokio-tungstenite` 0.30), a second `signal-hook`
     (0.4 beside 0.3), `ctrlc`, `hyper-util` with its server feature, and `rsb_derive`/`rvstruct`.
-  - It has no `conversations.mark`, so the read state goes around it anyway.
+  - It has no `conversations.mark`, so the read state needs a call outside of it anyway.
   - Its typed models and rate controller replace about 600 lines of serde structs in our own
     code.
-- **Emoji:** `convert.rs` has its own table of Slack short names for the emoji that people use
+- **Emoji:** `emoji.rs` has its own table of Slack short names for the emoji that people use
   most. There is no emoji crate.
 
 ## 2. Accounts, config, credentials
@@ -57,9 +57,9 @@ user ids to DM channels (`ims`). The first message to a person opens the channel
 
 Files:
 
-- Account file: `~/Library/Application Support/schnattr/accounts/slack.acme/slack.json`
+- The account file is `~/Library/Application Support/schnattr/accounts/slack.acme/slack.json`
   (`AccountFile` in `session.rs`).
-- Media: `paths.media_dir("slack.acme")`.
+- The media directory is `paths.media_dir("slack.acme")`.
 
 ### 2.2 Keychain items
 
@@ -94,7 +94,7 @@ with rotation the access tokens expire every 12 hours [9].
 5. It stores new tokens in the Keychain and writes `slack.json` (team id, name and domain, user
    id, granted scopes).
 
-As the other logins, it runs inside `with_account_paused` (`cli/login.rs`).
+Like the other logins, it runs inside `with_account_paused` (`cli/login.rs`).
 
 The manifest asks for user scopes only, with no bot user. `{name}` is `schnattr (<host name>)`,
 cut to 35 characters:
@@ -121,7 +121,7 @@ settings:
                   group_left, team_join, user_change, emoji_changed]
 ```
 
-Reasons for the scopes:
+The scopes have these reasons:
 
 - `*:history`: for `conversations.history`, `conversations.replies` and the `message.*`
   events [3].
@@ -135,7 +135,7 @@ with `groups:read`, and `team_join` and `user_change` with `users:read`.
 
 ### 2.4 Doctor
 
-The doctor lines for Slack work offline (`slack_lines` in `cli/doctor.rs`):
+The doctor lines for Slack work offline (`slack_lines` in `cli/doctor/accounts.rs`):
 
 ```
 account:  slack.acme (Slack)
@@ -164,9 +164,9 @@ app again and log in with `--reset`.
 - **Ownership:** the adapter emits `Event::Identity { ids: vec![user_id] }` right after
   `auth.test`. It builds messages and reactions with `Author::of(user == me, name, user)`. So the
   send echo and the import agree under `ME`.
-- **Threads show in the channel timeline** (`docs/plan.md`, section "Per-network adapter notes"). A reply
-  (`thread_ts != ts`) becomes a normal message at its own time, with
-  `reply_to = message_id(account, remote, thread_ts)`. The TUI shows it as a quoted reply.
+- **Threads show in the channel timeline** (`docs/plan.md`, section "Per-network adapter notes"). A
+  reply (`thread_ts != ts`) becomes a normal message at its own time, with `reply_to =
+  message_id(account, remote, thread_ts)`. The TUI shows it as a quoted reply.
 - `thread_broadcast` replies also appear in `conversations.history` with the same `ts`. They get
   the same id, so they do not show twice.
 - A reply to a reply must name the root of the thread, because Slack says "never use a reply's
@@ -204,7 +204,7 @@ Outside the directory:
 
 - `adapters/mod.rs`: the `build` arm and `slack_account_file`.
 - `config.rs`: section 2.1, `slack_credentials`, `SlackTokens`.
-- `cli/login.rs`, `cli/doctor.rs`, `cli/logout.rs`.
+- `cli/login.rs`, `cli/doctor/`, `cli/logout.rs`.
 - `Cargo.toml`: `reqwest` (features `json`, `multipart`, `stream`, `rustls-no-provider`) and
   `reqwest-websocket`.
 
@@ -217,17 +217,17 @@ With `rustls-no-provider`, the ring provider must be the process default. `main`
 
 | Command | Slack call | Notes |
 |---------|------------|-------|
-| `send_text` | `chat.postMessage(channel, text, thread_ts?)` (special tier, about 1 per second per channel [2]) | The text is escaped. `reply_to` becomes `thread_ts` (root resolved, section 3). The adapter emits the `Message` from the answer (`Author::Me`). The socket echo updates the same id. More than 40 000 characters: permanent `msg_too_long` [5]. |
+| `send_text` | `chat.postMessage(channel, text, thread_ts?)` (special tier, about 1 per second per channel [2]) | The adapter escapes the text. `reply_to` becomes `thread_ts` (root resolved, section 3). The adapter emits the `Message` from the answer (`Author::Me`). The socket echo updates the same id. If the text has more than 40 000 characters, the error is a permanent `msg_too_long` [5]. |
 | `send_file` | `files.getUploadURLExternal(filename, length)`, then POST the bytes to `upload_url`, then `files.completeUploadExternal(files=[{id,title}], channel_id, initial_comment=caption, thread_ts?)` [6][7] | Slack ended `files.upload` on 2025-11-12 [8]. The upload runs on a task beside the command loop, so reads, reactions and edits do not wait for it. The message arrives as an event, so the adapter emits nothing. Empty files and files above 1 GB are permanent errors. An upload that is not finished in time is a transient error, and the outbox tries it again. |
-| `download` | GET `url_private_download` with `Authorization: Bearer <token>` [10] | Into `common::media_path`. A `text/html` answer means an auth failure. |
+| `download` | GET `url_private_download` with `Authorization: Bearer <token>` [10] | The file goes into `common::media_path`. A `text/html` answer means an auth failure. |
 | `mark_read` | `conversations.mark(channel, ts)` (Tier 3 [4]) with the newest `ts` among `receipts` | Slack shows the read state to no one else. The call moves only our own read position, so the adapter sends it whatever `notify_senders` says. Without new receipts, there is no call. |
-| `react` | `reactions.add` / `reactions.remove(channel, timestamp, name)` | Unicode to shortcode, with the skin tone. An emoji without a Slack name is a permanent error. `already_reacted` and `no_reaction` count as `Ok`. Emits `Event::Reaction` with `Author::Me`. |
-| `edit` | `chat.update(channel, ts, text)` | Emits the edited `Message`. `cant_update_message` and `edit_window_closed` are permanent. |
-| `delete` | `chat.delete(channel, ts)` | Emits a tombstone. A message that is already gone counts as deleted. `cant_delete_message` is permanent. |
+| `react` | `reactions.add` / `reactions.remove(channel, timestamp, name)` | The adapter maps Unicode to the shortcode, with the skin tone. An emoji without a Slack name is a permanent error. `already_reacted` and `no_reaction` count as `Ok`. The adapter emits `Event::Reaction` with `Author::Me`. |
+| `edit` | `chat.update(channel, ts, text)` | The adapter emits the edited `Message`. `cant_update_message` and `edit_window_closed` are permanent. |
+| `delete` | `chat.delete(channel, ts)` | The adapter emits a tombstone. A message that is already gone counts as deleted. `cant_delete_message` is permanent. |
 | `logout` | `auth.revoke` (user token) | The app-level token has no revoke call. It stays valid until the user removes the app from the workspace. |
-| `block`, `unblock`, `delete_conversation` | none | The default `Ok(false)`: the daemon acts locally only. Slack has no block API for users. |
-| `set_muted` | none | `common::CANNOT_MUTE`. |
-| `login` | none | The default permanent error. The login is `schnattr login`. |
+| `block`, `unblock`, `delete_conversation` | none | The adapter gives the default `Ok(false)`: the daemon acts locally only. Slack has no block API for users. |
+| `set_muted` | none | The adapter answers `common::CANNOT_MUTE`. |
+| `login` | none | The adapter gives the default permanent error. The login is `schnattr login`. |
 | `tick` | read poll (section 6.3) | |
 
 ### Errors
@@ -251,7 +251,7 @@ The `error` field of a Slack answer is a documented, machine-readable code, not 
   the mark.
 - **Auth** (permanent, and the session ends with a login request): `invalid_auth`,
   `not_authed`, `token_revoked`, `token_expired`, `account_inactive`.
-- **Transient:** all other codes, including `ratelimited`, HTTP 429, 5xx and network errors.
+- **Transient:** all other codes, for example `ratelimited`, HTTP 429, 5xx and network errors.
 
 ### Events
 
@@ -275,7 +275,8 @@ The adapter emits `Conversation` for these causes:
 - `channel_unarchive` and `group_unarchive`, as a join.
 - `member_joined_channel` for ourselves.
 - `team_join`, with the new person as a DM chat.
-- `user_change` to deactivated or active again. The DM chat is read-only while deactivated.
+- `user_change` to deactivated or active again. The DM chat is read-only while the person is
+  deactivated.
 - Names and pictures.
 
 Slack has no typing events for apps (`user_typing` is RTM-only [13]) and no receipts for other
@@ -300,7 +301,7 @@ mentions for the name lookups.
   allows 1 request per minute and 15 objects for `conversations.history` and
   `conversations.replies`. Internal apps that the customer builds keep Tier 3 and a `limit` of up
   to 999 [1][3]. An app made from our manifest for one workspace is internal.
-- Tiers in `session::per_minute`:
+- `limiter::per_minute` sets these tiers:
   - Tier 1: `apps.connections.open`.
   - Tier 2: `conversations.list`, `users.list`, `emoji.list`, `reactions.remove`.
   - Tier 4: `users.info`, `conversations.members`, `files.getUploadURLExternal`,
@@ -329,10 +330,11 @@ mentions for the name lookups.
 4. It announces the list again, with the DM names and a DM chat for each person. If the member
    list came complete, it then emits `ConversationsComplete`. `emoji.list` loads the custom
    emoji.
-5. Newest page, in the order DMs, group DMs, private channels, public channels. Each kind starts
-   with the most recently active conversation. The adapter makes one call for each conversation:
-   `conversations.history(oldest = newest ts seen, limit = FIRST_PAGE)`. The newest `ts` of each
-   conversation goes into `slack.json`, so a restart continues and does not start over.
+5. The adapter loads the newest page, in the order DMs, group DMs, private channels, public
+   channels. Each kind starts with the most recently active conversation. The adapter makes one call
+   for each conversation: `conversations.history(oldest = newest ts seen, limit = FIRST_PAGE)`. The
+   newest `ts` of each conversation goes into `slack.json`, so a restart continues and does not
+   start over.
 6. **Full history, no limit by age or count** (the same for all networks). A paced background
    backfill walks each conversation back to its first message, the most recently active first:
    - `conversations.history(latest = oldest ts reached, limit = 200)` pages.
@@ -348,7 +350,7 @@ mentions for the name lookups.
 
    A busy channel with 100 000 messages needs about 500 history pages, plus its threads.
 7. Attachments: during the start-up import and the catch-up, the adapter fetches pictures up to
-   2 MB and thumbnails for the others. Backfilled media comes on demand
+   2 MB and thumbnails for the others. Backfilled media comes only on request
    (`common::should_fetch`). The media cache has only its size limit.
 
 ### 6.3 Live updates
@@ -359,8 +361,8 @@ Socket Mode [11][7]:
   with `reqwest-websocket`. Connecting and the `hello` of Slack must take less than 30 s.
 - `hello` means `Connected`.
 - `events_api`: the adapter sends the ack `{"envelope_id"}` at once. It keeps `payload.event`
-  in a waiting list that outlives the connection, and it moves the event into the queue of the
-  event worker when the queue has room. When the worker falls 2000 events behind, the adapter
+  in a waiting list that outlives the connection. When the queue of the event worker has room,
+  the adapter moves the event into it. When the worker falls 2000 events behind, the adapter
   pauses the reading of frames until the worker makes room. The pings continue, and each event
   that the worker takes counts as life for the 90 s watchdog. Retries carry `retry_attempt`
   under the same `event_id`. So the adapter remembers the last 2000 event ids and handles each
@@ -369,16 +371,17 @@ Socket Mode [11][7]:
   before the old one closes. Slack allows up to 10 connections.
 - `link_disabled`: Socket Mode is off for the app. The live side ends with an error that tells
   the user to turn it on again.
-- Watchdog: a websocket ping every 30 s. No frame for 90 s means that the connection is dead.
+- The watchdog sends a websocket ping every 30 s. No frame for 90 s means that the connection is
+  dead.
 
 The events go to the user who installed the app (section 2.3). Socket Mode also sends events of
 public channels that we are not in. The adapter asks `conversations.info` one time for a
-conversation that it does not know. A refused conversation (not a member, the self DM,
-`channel_not_found`) is not asked about again for one hour, and the adapter remembers at most
-1000 refused conversations. `member_joined_channel` for us or an unarchive removes the mark.
-This rule comes from the code and its test fixtures, not from recorded traffic of a real
-workspace. The adapter announces a conversation that it meets live for the first time (a DM
-under its person). The backfill brings its history.
+conversation that it does not know. The adapter does not ask about a refused conversation (not a
+member, the self DM, `channel_not_found`) again for one hour. It remembers at most 1000 refused
+conversations. `member_joined_channel` for us or an unarchive removes the mark. This rule comes from
+the code and its test fixtures, not from recorded traffic of a real workspace. The adapter announces
+a conversation that it meets live for the first time (a DM under its person). The backfill brings
+its history.
 
 `channel_marked`, `im_marked` and `user_typing` are RTM-only [13]. So the app mode gets no live
 read sync and no typing. Instead, `tick` polls the read position every 60 s, on a fixed
@@ -390,11 +393,11 @@ interval that commands do not restart:
   round.
 - If `last_read` moved forward, the adapter emits `Event::Read`. A read position never moves
   back.
-- `unread_count` is returned only for DMs [12], so `last_read` is the source.
+- Slack returns `unread_count` only for DMs [12], so `last_read` is the source.
 
 ### 6.4 Reconnect, sleep, offline
 
-- Backoff: 5 s, 15 s, 60 s. If a connection lived for 60 s, the backoff starts over. While the
+- The backoff is 5 s, 15 s, 60 s. If a connection lived for 60 s, the backoff starts over. While the
   backoff runs, commands continue, and the outbox retries transient send errors.
 - **Catch-up after each fresh connection.** Socket Mode does not replay a gap. Each fresh
   connection marks the conversations stale. The catch-up asks each stale conversation for
@@ -423,21 +426,22 @@ interval that commands do not restart:
     redirects to another host. A redirect away from Slack or an HTML body (the login page) is an
     auth failure.
   - The path always comes from `common::media_path`. Each fetch writes its own
-    `<path>.<pid>.<n>.part` file and renames it at the end, so a broken download never looks
-    complete, and two fetches of one file never write into each other. An aborted fetch removes
-    its part file. The live file fetches belong to the session and stop at shutdown and logout.
+    `.<name>.<pid>.<counter>.schnattr-part` file (`common::PartFile`) and renames it at the
+    end. So a broken download never looks complete, and two fetches of one file never write
+    into each other. An aborted fetch removes its part file. The live file fetches belong to
+    the session and stop at shutdown and logout.
   - A `download` gets one minute plus the time for the file at 64 KiB/s. If the size is
     unknown, it gets 10 minutes. Downloads stop at 1 GB.
 - **Preview:** `thumb_720` (fallback `thumb_480`, for videos `thumb_video`) is the
   `Attachment.thumbnail`. Width and height come from `original_w` and `original_h`.
-- **Upload:** the external flow (section 5). The body streams from disk in chunks of 256 KiB.
-  The MIME type comes from `common::mime_of_path`. The limit of Slack per file is 1 GB, and
-  workspace administrators can set a lower one. The adapter refuses larger files at once.
+- **Upload:** the adapter uses the external flow (section 5). The body streams from disk in chunks
+  of 256 KiB. The MIME type comes from `common::mime_of_path`. The limit of Slack per file is 1 GB,
+  and workspace administrators can set a lower one. The adapter refuses larger files at once.
 - **Upload time:** a file send must end within 170 s, below the 180 s of the outbox. The adapter
-  keeps 30 s of that for `files.completeUploadExternal`. With less than 20 s left for the bytes,
-  the send fails as transient and the outbox tries again later.
+  keeps 30 s of that for `files.completeUploadExternal`. If less than 20 s are left for the bytes,
+  the send fails as transient. The outbox tries again later.
 - **Special files:** Slack Connect files with `file_access = "check_file_info"` need
-  `files.info` first. Canvases, posts and lists live in Slack only, so a line with the link
+  `files.info` first. Canvases, posts and lists exist in Slack only, so a line with the link
   replaces them. Deleted files and files that the plan of the workspace hides show nothing.
 - **Custom emoji:** an alias of a standard emoji shows as that emoji. All others show as
   `:name:` text. `emoji_changed` updates the table.
@@ -445,9 +449,9 @@ interval that commands do not restart:
 ## 8. Legal
 
 - The mode is an internal app of one user. The API Terms (2025-10) restrict distribution, bulk
-  export and persistent copies for apps that are offered to third parties. A private internal
-  client for one user is not affected. `docs/plan.md` has the legal assessment (sections "Legal feasibility per network"
-  and "Per-network adapter notes").
+  export and persistent copies for apps that are offered to third parties. The terms do not affect a
+  private internal client for one user. `docs/plan.md` has the legal assessment (sections "Legal
+  feasibility per network" and "Per-network adapter notes").
 - Slack paused the retirement of classic apps and RTM in 2025-12 [15]. This does not affect the
   adapter, because it uses Socket Mode only.
 - wee-slack, slackdump and mautrix-slack use the browser-session route (`xoxc-` + `d` cookie).
@@ -471,14 +475,14 @@ directory. The tests cover:
   event-id dedup. updates: conversations met live.
 - names, import progress, the read poll, sends and uploads.
 
-`Api` takes a base URL. So a test can start a `tokio::net::TcpListener` that answers with canned
-HTTP/1.1 answers. This needs no extra dev-dependency. `config.rs` and `cli/doctor.rs` have their
-own Slack tests. `model.rs` tests that a dotted account id (`slack.acme`) survives `ConvId`
+`Api` takes a base URL. So a test can start a `tokio::net::TcpListener` that answers with prepared
+HTTP/1.1 answers. This needs no extra dev-dependency. `config.rs` and `cli/doctor/` have their
+own Slack tests. `model/` tests that a dotted account id (`slack.acme`) survives `ConvId`
 parsing.
 
 Live checklist, for a test workspace:
 
-1. Make the app from the manifest and install it. Run `schnattr login slack.<workspace>` and
+1. Make the app from the manifest. Install it. Run `schnattr login slack.<workspace>`. Then run
    `schnattr doctor`.
 2. Make sure that the TUI shows each DM, group DM and channel that you are a member of, with
    correct titles and pictures. It must show each person of the workspace, at the bottom until
@@ -506,7 +510,7 @@ Known limits:
   so a workspace with thousands of people lists thousands of empty chats.
 - Workspaces that require approved apps need an administrator. Guests cannot install apps.
   Both are out of scope.
-- No live read sync and no typing. The read sync is a poll.
+- The adapter has no live read sync and no typing. The read sync is a poll.
 - Block Kit, canvases and huddles become text or a link.
 - Edits and deletes of older messages while the adapter was away do not show. Socket Mode
   replays nothing, and no history page after the newest message seen lists them.
@@ -516,18 +520,18 @@ Known limits:
 
 Design rules:
 
-1. Config: one sub-section per workspace, `[accounts.slack.<workspace>]`, id
+1. Each workspace has one sub-section in the config, `[accounts.slack.<workspace>]`, with the id
    `slack.<workspace>`.
-2. The official app mode only.
+2. The adapter uses the official app mode only.
 3. Threads show in the channel timeline as replies to their root.
 4. The adapter imports each conversation that we are a member of. It lists each person of the
    workspace as a DM chat.
 5. A read in schnattr moves only our own read position, because Slack has no read receipts for
    senders. So the adapter syncs whatever `read_receipts` says. This matches Signal and WhatsApp:
    `MarkRead.notify_senders` affects only receipts.
-6. Full history, no limit by age or count. The newest page comes at start-up. Then a paced
-   background backfill walks to the first message of each conversation, threads included. It
-   continues after a restart.
+6. The adapter keeps the full history, with no limit by age or count. The newest page comes at
+   start-up. Then a paced background backfill walks to the first message of each conversation,
+   threads included. It continues after a restart.
 7. Custom emoji show as `:name:` text. An alias of a standard emoji shows as that emoji.
 
 ## Sources

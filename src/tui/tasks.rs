@@ -1,5 +1,5 @@
-//! Background IPC requests. The UI thread never awaits the daemon: a request is spawned, and its
-//! result comes back as a `Msg` through one channel that the event loop drains.
+//! Background IPC requests. The UI thread never awaits the daemon. The TUI spawns a request, and
+//! its result comes back as a `Msg` through one channel that the event loop drains.
 
 use std::sync::{
     Arc,
@@ -20,30 +20,30 @@ use crate::{
 /// Results of background work, applied to the `App` by `events::handle_msg`.
 pub enum Msg {
     Status(String),
-    /// A failed request: stays on the status line until dismissed.
+    /// A failed request. It stays on the status line until the user dismisses it.
     Error(String),
     Conversations(Vec<Conversation>),
     /// The conversation list did not come: the alert text. The next reload can ask again.
     ConversationsFailed(String),
     /// Every account with its state, fetched again after a resync.
     Accounts(Vec<Account>),
-    /// The daemon queued a send or refused it; a refused one gives `unsent` back.
+    /// The daemon queued a send or refused it. A refused send gives `unsent` back.
     Sent {
         result: Result<()>,
         unsent: Unsent,
     },
     History {
         conv: ConvId,
-        /// `TimelineView::open_generation` when the page was requested; stale pages are dropped.
+        /// `TimelineView::open_generation` at the time of the request. The TUI drops stale pages.
         generation: u64,
         page: Page,
         messages: Vec<Message>,
         /// The daemon has rows beyond the page in its direction (older for `Older` and the
-        /// pages of a chat just opened, newer for `Newer`).
+        /// pages of a chat that just opened, newer for `Newer`).
         more: bool,
     },
     Search {
-        /// `App::search_generation` of the request; only `Search::asked` is applied.
+        /// `App::search_generation` of the request. The TUI applies only `Search::asked`.
         generation: u64,
         results: Vec<Message>,
     },
@@ -51,10 +51,11 @@ pub enum Msg {
     NewerFailed {
         generation: u64,
     },
-    /// A picture decoded off the render thread; `None` when the file cannot be read.
+    /// A picture decoded off the render thread. If the file cannot be read, `None`.
     ImageReady {
         key: String,
-        /// The decode's number (`ImageCache::ready` drops results nobody waits for any more).
+        /// The number of the decode (`ImageCache::ready` drops results that nobody waits for any
+        /// more).
         decode: u64,
         image: Option<DynamicImage>,
     },
@@ -71,7 +72,7 @@ pub enum Msg {
 /// What a send took out of the composer, kept until the daemon answers.
 pub struct Unsent {
     pub conv: ConvId,
-    /// The composer text right after the send; another text means that the user typed since.
+    /// The composer text right after the send. Another text means that the user typed since.
     pub left: String,
     /// The composer text that a refused send gives back.
     pub body: String,
@@ -81,31 +82,31 @@ pub struct Unsent {
 /// Which history page a `Msg::History` carries, which decides where it goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
-    /// The newest page of a chat just opened.
+    /// The newest page of a chat that just opened.
     Newest,
     /// The page before the oldest loaded message.
     Older,
     /// The page after the newest loaded message, while the view does not reach the newest.
     Newer,
-    /// The page ending at a search hit being jumped to.
+    /// The page that ends at the search hit of a jump.
     Around,
 }
 
-/// Answers a request; the daemon client in production, a closure in tests.
+/// Answers a request: the daemon client in production, a closure in tests.
 pub type Responder = Arc<dyn Fn(Request) -> BoxFuture<'static, Result<Response>> + Send + Sync>;
 
-/// The UI's handle for background work: where requests go and where their results come back.
+/// The handle of the UI for background work: where requests go and where their results come back.
 pub struct Tasks {
     tx: mpsc::UnboundedSender<Msg>,
-    /// `None` in headless renders and before the first connection: requests are dropped
-    /// instead of spawned.
+    /// `None` in headless renders and before the first connection: the TUI drops requests and
+    /// does not spawn them.
     responder: Option<Responder>,
     /// A newer daemon runs, so every request fails: each failure shows why again.
     newer_daemon: Arc<AtomicBool>,
 }
 
 impl Tasks {
-    /// A handle answering through `responder`; the receiver is what the event loop drains.
+    /// A handle that answers through `responder`. The event loop drains the receiver.
     #[cfg(test)]
     pub fn new(responder: Responder) -> (Self, mpsc::UnboundedReceiver<Msg>) {
         let (mut tasks, rx) = Self::unconnected();
@@ -113,8 +114,8 @@ impl Tasks {
         (tasks, rx)
     }
 
-    /// A handle without a daemon yet: the first frame draws before the connect, and the event
-    /// loop installs the responder when the connection comes (`set_responder`).
+    /// A handle without a daemon yet: the first frame draws before the connect. When the
+    /// connection comes, the event loop installs the responder (`set_responder`).
     pub fn unconnected() -> (Self, mpsc::UnboundedReceiver<Msg>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (
@@ -127,7 +128,7 @@ impl Tasks {
         )
     }
 
-    /// No daemon at all (headless renders): results have nowhere to go, requests are dropped.
+    /// No daemon at all (headless renders): results have nowhere to go, so the TUI drops requests.
     #[cfg(test)]
     pub fn detached() -> Self {
         let (tx, _) = mpsc::unbounded_channel();
@@ -158,7 +159,7 @@ impl Tasks {
         self.tx.clone()
     }
 
-    /// Send `req` to the daemon in the background; `then` turns the answer into zero or more
+    /// Send `req` to the daemon in the background. `then` turns the answer into zero or more
     /// messages for the UI (`None`, `Some(msg)` or an array all work).
     pub fn request<I>(
         &self,
@@ -181,7 +182,7 @@ impl Tasks {
             for msg in then(res) {
                 let _ = tx.send(msg);
             }
-            // Esc can remove the alert; without it, nothing says why the requests fail.
+            // Esc can remove the alert. Without it, nothing says why the requests fail.
             if failed && newer_daemon.load(Ordering::SeqCst) {
                 let _ = tx.send(Msg::Error(NewerDaemon.to_string()));
             }
@@ -189,14 +190,14 @@ impl Tasks {
     }
 
     /// Send `req` and wait for the answer, for the last request before the runtime ends
-    /// (quitting), when the runtime cancels a spawned one.
+    /// (quitting). At that time, the runtime cancels a spawned request.
     pub async fn call(&self, req: Request) -> Result<Response> {
         let responder = self.responder.as_ref().context("no daemon client")?;
         responder(req).await
     }
 
-    /// `request` for the usual case: a failed request becomes a status line, a reply of an
-    /// unexpected shape is dropped, and `then` only sees the expected one.
+    /// `request` for the usual case. A failed request becomes a status line, and the TUI drops a
+    /// reply of an unexpected shape. `then` only sees the expected one.
     pub fn request_or_report(
         &self,
         req: Request,

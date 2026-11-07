@@ -25,10 +25,10 @@ use crate::{
     },
 };
 
-/// Own messages are right-aligned and use at most this share of the width, like Signal's app.
+/// Own messages are right-aligned and use at most this share of the width, as the Signal app does.
 const OWN_WIDTH_PERCENT: u16 = 75;
 
-/// Pictures side by side in one row of a message's grid; further pictures wrap.
+/// Pictures side by side in one row of the grid of a message. Further pictures wrap.
 const GRID_COLUMNS: usize = 3;
 
 struct Item {
@@ -36,11 +36,12 @@ struct Item {
     kind: ItemKind,
 }
 
-/// One picture of a message's grid, measured once so drawing recomputes nothing: its place
-/// relative to the message's left edge and the top of the picture block, and its cells.
+/// One picture of the grid of a message, measured once, so the draw computes nothing again. It
+/// holds its place relative to the left edge of the message and the top of the picture block,
+/// and its cells.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Picture {
-    /// Index into the message's attachments.
+    /// Index into the attachments of the message.
     pub att: usize,
     pub x: u16,
     pub y: u16,
@@ -48,12 +49,12 @@ pub(crate) struct Picture {
     pub rows: u16,
 }
 
-/// A message's measured parts; heights are what the scroll math uses.
+/// The measured parts of a message. The scroll math uses the heights.
 struct Layout {
     /// Wrapped rows of header, reply quote and body together.
     text_lines: u16,
     pictures: Vec<Picture>,
-    /// Rows of the picture grid (the sum of its rows' heights).
+    /// Rows of the picture grid (the sum of the heights of its rows).
     grid_height: u16,
     reactions: Vec<String>,
 }
@@ -85,7 +86,7 @@ fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
     }
 }
 
-/// Width available for one message's text; own messages are narrower and right-aligned.
+/// Width available for the text of one message. Own messages are narrower and right-aligned.
 fn text_width_for(m: &Message, width: u16) -> u16 {
     if m.from_me {
         // In u32: `width * 75` overflows u16 on very wide terminals.
@@ -95,11 +96,11 @@ fn text_width_for(m: &Message, width: u16) -> u16 {
     }
 }
 
-/// The timeline's items in order, with where the cursor message is among them.
+/// The items of the timeline in order, with the place of the cursor message among them.
 struct Measured {
     items: Vec<Item>,
     cursor_item: usize,
-    /// The cursor message's first item: its "new" rule, if it has one.
+    /// The first item of the cursor message. If the message has a "new" rule, it is that rule.
     cursor_from: usize,
 }
 
@@ -195,9 +196,9 @@ fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
     }
 }
 
-/// Where each item starts and the first line shown: the cursor item stays visible, the
-/// bottom is the default. A cursor item taller than the view keeps the view inside it: from
-/// above it shows its start, from below its end, and `j` / `k` scroll through the rest.
+/// Where each item starts and the first line shown: the cursor item stays visible, and the
+/// bottom is the default. A cursor item taller than the view keeps the view inside it. From
+/// above, the view shows its start. From below, it shows its end. `j` / `k` scroll the rest.
 fn scroll(app: &mut App, measured: &Measured, view_h: usize) -> (Vec<usize>, usize) {
     let (items, cursor_item, cursor_from) =
         (&measured.items, measured.cursor_item, measured.cursor_from);
@@ -228,8 +229,8 @@ fn scroll(app: &mut App, measured: &Measured, view_h: usize) -> (Vec<usize>, usi
     (starts, top)
 }
 
-/// The first line shown, so that the cursor's rows `[start, end)` stay in view. Rows taller than
-/// the view keep the view inside them, wherever `top` was in them.
+/// The first line shown, so that the rows `[start, end)` of the cursor stay in view. Rows taller
+/// than the view keep the view inside them, wherever `top` was in them.
 fn keep_in_view(top: usize, span: Option<(usize, usize)>, view_h: usize) -> usize {
     let Some((start, end)) = span else {
         return top;
@@ -310,8 +311,9 @@ fn render(
     }
 }
 
-/// Rows each picture row of `m` can take: pictures are drawn only fully on screen, so the whole
-/// message must fit the viewport, and none takes over two thirds of it so neighbours stay in view.
+/// The rows that each picture row of `m` can take. The timeline draws pictures only fully on
+/// screen, so the whole message must fit the viewport. None takes over two thirds of it, so
+/// neighbours stay in view.
 fn picture_rows(m: &Message, viewport: u16, fixed: u16) -> u16 {
     let pictures = m
         .attachments
@@ -325,7 +327,7 @@ fn picture_rows(m: &Message, viewport: u16, fixed: u16) -> u16 {
 }
 
 /// The pictures of `m` in rows of up to `GRID_COLUMNS` cells, each fitted into its cell (never
-/// above its pixels), own rows packed right; returns them and the grid's height.
+/// above its pixels), own rows packed right. It returns them and the height of the grid.
 pub(crate) fn measure_grid(
     images: &mut ImageCache,
     m: &Message,
@@ -407,8 +409,8 @@ impl Rules {
         }
     }
 
-    /// The rule above message `idx`: the day when it is the first of its day, and in a busy
-    /// day also the hour when it is the first of its hour.
+    /// The rule above message `idx`. If the message is the first of its day, the rule has the
+    /// day. In a busy day, if the message is the first of its hour, the rule also has the hour.
     fn before(&self, idx: usize, messages: &[Message]) -> Option<String> {
         let day = self.days[idx]?;
         let busy = self.per_day.get(&day).is_some_and(|n| *n > BUSY_DAY);
@@ -436,8 +438,8 @@ fn text_line_count(lines: &[Line<'_>], text_width: u16) -> u16 {
     rows_of(lines)
 }
 
-/// Header, reply quote and body of `m`; measured and drawn from the same lines so a header
-/// that wraps in a narrow own-message column is accounted for.
+/// Header, reply quote and body of `m`. The measure and the draw use the same lines, so the
+/// measure counts a header that wraps in a narrow own-message column.
 fn text_lines<'a>(
     m: &'a Message,
     messages: &[Message],
@@ -507,10 +509,10 @@ fn poll_lines(m: &Message, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// Fewer cells than this left for the voters: the option shows only its count.
+/// If fewer cells than this are left for the voters, the option shows only its count.
 const MIN_VOTER_ROOM: usize = 6;
 
-/// `✓ 2. text (count) names`: our pick marked and bold. The names are cut to the width, so a
+/// `✓ 2. text (count) names`: our pick marked and bold. The code cuts the names to the width, so a
 /// narrow line wraps only for a long option text.
 fn option_line(
     number: u64,
@@ -628,8 +630,8 @@ fn draw_message(
     }
 }
 
-/// One row of the grid, its top at `top` (above `rect` when clipped). Kitty cannot clip, so a row
-/// partly scrolled out shows one full-width label naming its pictures.
+/// One row of the grid, its top at `top` (above `rect` for a clipped row). Kitty cannot clip, so a
+/// row that is partly scrolled out shows one full-width label that names its pictures.
 fn draw_picture_row(
     f: &mut Frame<'_>,
     images: &mut ImageCache,

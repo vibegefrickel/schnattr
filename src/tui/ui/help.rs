@@ -97,7 +97,7 @@ pub fn draw(f: &mut Frame<'_>, page: HelpPage) {
     }
 }
 
-/// The box of a page, centered in `area`, with its title; the area inside it.
+/// The box of a page, centered in `area`, with its title. It returns the area inside the box.
 fn page_box(f: &mut Frame<'_>, area: Rect, title: &str, (width, height): (u16, u16)) -> Rect {
     let rect = area.centered(
         Constraint::Length(width.min(area.width.saturating_sub(4))),
@@ -141,8 +141,8 @@ fn draw_commands(f: &mut Frame<'_>, area: Rect) {
 
 /// `?`: the keys in two columns of sections.
 fn draw_keys(f: &mut Frame<'_>, area: Rect) {
-    // Both columns, the gap, padding and border; every row plus the border, so a new key
-    // cannot push the last rows out unnoticed (the test checks them at 80x24).
+    // Both columns, the gap, padding and border. The height is every row plus the border, so a
+    // new key cannot push the last rows out unnoticed (a test reads them at 80x24).
     let column = KEY_WIDTH + TEXT_WIDTH;
     let width = 2 * column + GAP + 4;
     let height = COLUMNS.iter().map(|c| rows(c)).max().unwrap_or_default() + 2;
@@ -192,7 +192,7 @@ mod tests {
 
     use super::{COLUMNS, KEY_WIDTH, TEXT_WIDTH, rows};
 
-    /// The widths are fixed, so a longer key or description is cut without a sign.
+    /// The widths are fixed, so the code cuts a longer key or description without a sign.
     #[test]
     fn every_entry_fits_its_column_and_the_box_fits_80x24() {
         for (title, keys) in COLUMNS.iter().flat_map(|c| c.iter()) {

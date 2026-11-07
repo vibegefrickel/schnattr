@@ -21,7 +21,7 @@ pub(super) struct Incoming<'a> {
     pub(super) id: &'a str,
     pub(super) from_me: bool,
     pub(super) sender_key: &'a str,
-    /// In groups, the sender as the message arrived (LID or phone JID); `None` elsewhere.
+    /// In groups, the sender as the message arrived (LID or phone JID). Elsewhere `None`.
     pub(super) participant: Option<&'a str>,
     pub(super) sender_name: &'a str,
     pub(super) ts: i64,
@@ -59,8 +59,8 @@ pub(super) struct MediaFields<'a> {
     file_enc_sha256: Option<&'a [u8]>,
 }
 
-/// The media protos name their shared fields alike; only the type tag and the extras a proto
-/// has (dimensions, file name) differ.
+/// The media protos name their shared fields alike. Only the type tag and the extras that a
+/// proto has (dimensions, file name) differ.
 macro_rules! media_fields {
     ($proto:ty, $media_type:expr, |$m:ident| { $($extra:ident: $value:expr),* $(,)? }) => {
         impl<'a> From<&'a $proto> for MediaFields<'a> {
@@ -100,7 +100,7 @@ media_fields!(wa::message::AudioMessage, MediaType::Audio, |m| {
 });
 
 /// The mime type of audio as the network gives it. A push-to-talk note without one is Ogg Opus,
-/// the only format of voice notes on `WhatsApp`, so it does not read as an unknown file.
+/// the only format of voice notes on `WhatsApp`. So the note does not read as an unknown file.
 fn audio_mime(audio: &wa::message::AudioMessage) -> Option<&str> {
     audio
         .mimetype
@@ -162,7 +162,7 @@ impl State {
         }]
     }
 
-    /// Revokes and edits address an earlier message; without a key they fall back to their own id.
+    /// Revokes and edits address an earlier message. Without a key, they fall back to their own id.
     fn protocol(&self, incoming: &Incoming<'_>, p: &wa::message::ProtocolMessage) -> Vec<Event> {
         let target = p
             .key

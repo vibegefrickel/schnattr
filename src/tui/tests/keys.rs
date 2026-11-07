@@ -512,11 +512,15 @@ async fn open_attachment_downloads_then_opens_with_the_configured_command() {
 fn openers_match_exact_types_then_families() {
     use crate::tui::actions::opener;
     let mut cfg = Config::default();
-    assert_eq!(opener(&cfg, "image/png"), "open");
+    assert_eq!(opener(&cfg, "image/png"), "qlmanage -p");
+    assert_eq!(opener(&cfg, "application/pdf"), "qlmanage -p");
+    assert_eq!(opener(&cfg, "application/zip"), "open");
     cfg.open.insert("image/*".into(), "viewer".into());
     cfg.open.insert("image/gif".into(), "gifplayer".into());
+    cfg.open.insert("application/pdf".into(), "reader".into());
     assert_eq!(opener(&cfg, "image/png"), "viewer");
     assert_eq!(opener(&cfg, "image/gif"), "gifplayer");
+    assert_eq!(opener(&cfg, "application/pdf"), "reader");
     assert_eq!(opener(&cfg, "video/mp4"), "open");
     assert_eq!(opener(&cfg, ""), "open");
 }

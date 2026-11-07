@@ -1,4 +1,4 @@
-//! The command line (`:`): its commands, the parser and Tab completion. Pure; `keys` runs it
+//! The command line (`:`): its commands, the parser and Tab completion. It is pure. `keys` runs it
 //! and `actions::run_command` does what a parsed command says.
 
 /// What a command line can run: the rare and the dangerous actions. A command exists only where
@@ -36,7 +36,7 @@ impl Command {
     }
 }
 
-/// Every command by its name, in the order Tab lists them.
+/// Every command by its name, in the order that Tab lists them.
 pub const COMMANDS: [(&str, Command); 9] = [
     ("block", Command::Block),
     ("delete", Command::Delete),
@@ -57,7 +57,7 @@ pub struct Parsed {
     pub bang: bool,
 }
 
-/// Why a line did not run; the status line shows it.
+/// Why a line did not run. The status line shows it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ParseError {
     Unknown(String),
@@ -103,8 +103,8 @@ pub fn candidates(prefix: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// Tab on `text`: the text completed as far as the matching names agree, and the names when
-/// more than one matches. A text with a `!` or a space is past the name and stays.
+/// Tab on `text`: the text completed as far as the matching names agree. When more than one
+/// name matches, it also gives the names. A text with a `!` or a space is past the name and stays.
 pub fn complete(text: &str) -> (String, Vec<&'static str>) {
     if text.contains(['!', ' ']) {
         return (text.to_owned(), Vec::new());

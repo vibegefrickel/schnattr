@@ -19,8 +19,9 @@ fn messages_library() -> Option<PathBuf> {
     std::fs::canonicalize(messages).ok()
 }
 
-/// Only files Messages.app itself stores are chat attachments: chat.db is trusted, but a path
-/// pointing elsewhere is never one. `p` must exist and resolve under the canonical `library`.
+/// Only files that Messages.app itself stores are chat attachments. The adapter trusts chat.db,
+/// but a path that points elsewhere is never an attachment. `p` must exist and resolve under
+/// the canonical `library`.
 pub(super) fn is_inside(p: &Path, library: &Path) -> bool {
     std::fs::canonicalize(p).is_ok_and(|real| real.starts_with(library))
 }
@@ -103,7 +104,8 @@ pub(super) async fn download(media_dir: PathBuf, att: Attachment) -> Result<Path
 }
 
 /// Copy the Messages file of `att` into the media cache under the name of `media_path`, which
-/// takes the extension from the mime type. A file in the cache already is not copied again.
+/// takes the extension from the mime type. If the file is in the cache already, the function
+/// does not copy it again.
 pub(super) async fn cache_copy(
     library: &Path,
     media_dir: &Path,
@@ -131,8 +133,8 @@ pub(super) async fn cache_copy(
     Ok(path)
 }
 
-/// Copy through a [`common::PartFile`] that gets the quarantine attribute before the rename,
-/// so the cache never holds a cut copy or a copy without the attribute.
+/// Copy through a [`common::PartFile`] that gets the quarantine attribute before the rename.
+/// The cache then never holds a cut copy or a copy without the attribute.
 async fn copy_quarantined(source: &Path, path: &Path) -> Result<()> {
     let part = common::PartFile::beside(path).await?;
     tokio::fs::copy(source, part.temporary())

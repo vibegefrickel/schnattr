@@ -1,5 +1,6 @@
-//! Merging one conversation into another: a chat the network re-keyed (`WhatsApp`: a contact's
-//! LID chat once its phone number is known) joins the chat under its new key.
+//! Merging one conversation into another: a chat that the network re-keyed joins the chat
+//! under its new key. On `WhatsApp`, this is the LID chat of a contact once its phone number is
+//! known.
 
 use anyhow::Result;
 use sqlx::{Row as _, Sqlite, Transaction};
@@ -12,22 +13,23 @@ use super::{
 use crate::model::{ConvId, Message, MsgKind};
 
 impl Store {
-    /// Move everything of `from` into `into`, all or nothing: the row (pin, mute and activity
-    /// kept from either), messages with their ids re-keyed, the further read marker, the newer
-    /// draft and queued sends; `from` is gone afterwards. A message `into` already holds stays
-    /// one row, `merge(new, old)` as in `store_message`, with the roles chosen by
-    /// [`moved_is_new`]. Delete markers hold: nothing up to either chat's marker moves, and a
-    /// deleted `into` comes back only with something newer than its marker (else `from` is
-    /// forgotten and `into` stays deleted); `into` keeps the later marker. `false` when `from`
-    /// is not stored, and its marker still goes to `into`.
+    /// Move everything of `from` into `into`, all or nothing. The row moves with pin, mute and
+    /// activity kept from either, and the messages move with their ids re-keyed. The further
+    /// read marker, the newer draft and the queued sends move too. Afterwards, `from` is gone.
+    /// A message that `into` already holds stays one row: `merge(new, old)` joins the two as in
+    /// `store_message`, and [`moved_is_new`] chooses the roles. Delete markers hold: nothing up
+    /// to the marker of either chat moves. A deleted `into` comes back only with something newer
+    /// than its marker. Else the store forgets `from`, and `into` stays deleted. `into` keeps
+    /// the later marker. If `from` is not stored, returns `false`, and its marker still goes to
+    /// `into`.
     pub async fn merge_conversation(
         &self,
         from: &ConvId,
         into: &ConvId,
         merge: impl Fn(Message, Message) -> Message,
     ) -> Result<bool> {
-        // Most merges name a chat never stored (`WhatsApp` reports every pair it learns): a
-        // read answers those without taking the write lock.
+        // Most merges name a chat that the store never held (`WhatsApp` reports every pair
+        // that it learns). A read answers those without the write lock.
         if !self.conversation_exists(from).await? {
             self.carry_delete_marker(from, into).await?;
             return Ok(false);
@@ -54,8 +56,8 @@ impl Store {
         Ok(true)
     }
 
-    /// A deleted `from` that is not stored again hands its delete marker to `into`, so a
-    /// re-import under the new key stays out as it did under the old one.
+    /// A deleted `from` that is not stored again hands its delete marker to `into`. A re-import
+    /// under the new key then stays out, as it did under the old one.
     async fn carry_delete_marker(&self, from: &ConvId, into: &ConvId) -> Result<()> {
         let marker: Option<i64> =
             sqlx::query_scalar("SELECT upto_ts FROM deleted_chats WHERE conv = ?")
@@ -72,8 +74,8 @@ impl Store {
         Ok(())
     }
 
-    /// The network re-keyed a blocked chat: the block moves to `into`, which is forgotten like
-    /// any blocked chat, and `from` is no longer blocked (nothing reaches it any more).
+    /// The network re-keyed a blocked chat. The block moves to `into`, and the store forgets
+    /// `into` like any blocked chat. `from` is no longer blocked (nothing reaches it any more).
     pub async fn move_block(&self, from: &ConvId, into: &ConvId) -> Result<()> {
         let (from, into) = (from.to_string(), into.to_string());
         let mut tx = self.pool.begin().await?;
@@ -97,8 +99,8 @@ impl Store {
     }
 }
 
-/// `into` takes the delete marker of `from` where it is the later one: what the user deleted
-/// under the old key stays deleted under the new one.
+/// `into` takes the delete marker of `from` where it is the later one. What the user deleted
+/// under the old key then stays deleted under the new one.
 const CARRY_DELETE_MARKER: &str = "INSERT INTO deleted_chats (conv, upto_ts)
      SELECT ?2, upto_ts FROM deleted_chats WHERE conv = ?1
      ON CONFLICT(conv) DO UPDATE SET upto_ts = MAX(deleted_chats.upto_ts, excluded.upto_ts)";
@@ -114,7 +116,7 @@ async fn delete_marker(tx: &mut Transaction<'_, Sqlite>, rekey: &Rekey<'_>) -> R
     )
 }
 
-/// Whether `into` is a deleted chat not stored again that `from` brings nothing newer to.
+/// Whether `into` is a deleted chat that is not stored again, and `from` brings nothing newer.
 async fn stays_deleted(
     tx: &mut Transaction<'_, Sqlite>,
     rekey: &Rekey<'_>,
@@ -155,14 +157,14 @@ impl<'a> Rekey<'a> {
         }
     }
 
-    /// A message or attachment id under `from`, under `into`; any other id stays.
+    /// A message or attachment id under `from`, moved under `into`. Any other id stays.
     fn id(&self, id: &mut String) {
         if let Some(rest) = id.strip_prefix(&self.old_prefix) {
             *id = format!("{}{rest}", self.new_prefix);
         }
     }
 
-    /// In a direct chat the peer's id is the chat's remote, so it changes with it.
+    /// In a direct chat, the id of the peer is the remote of the chat, so it changes with it.
     fn sender(&self, sender_id: &mut String) {
         if *sender_id == self.from.remote {
             sender_id.clone_from(&self.into.remote);
@@ -185,8 +187,8 @@ impl<'a> Rekey<'a> {
     }
 }
 
-/// `into`'s row from `from`'s where there is none, else pin, mute, activity and picture
-/// joined. `false` when `from` has no row.
+/// The row of `into`: the row of `from` where `into` has none, else the two rows with pin,
+/// mute, activity and picture joined. If `from` has no row, returns `false`.
 async fn merge_row(tx: &mut Transaction<'_, Sqlite>, rekey: &Rekey<'_>) -> Result<bool> {
     let r = sqlx::query(
         "INSERT INTO conversations (id, account, network, kind, title, participants, last_activity, muted, can_send, participants_count, avatar, pinned)
@@ -205,8 +207,8 @@ async fn merge_row(tx: &mut Transaction<'_, Sqlite>, rekey: &Rekey<'_>) -> Resul
     Ok(r.rows_affected() > 0)
 }
 
-/// Every message of `from` newer than `upto` re-keyed into `into`, the others dropped; one
-/// `into` holds already stays a single row.
+/// Re-key every message of `from` newer than `upto` into `into`, and drop the others. A message
+/// that `into` already holds stays a single row.
 async fn move_messages(
     tx: &mut Transaction<'_, Sqlite>,
     rekey: &Rekey<'_>,
@@ -262,9 +264,9 @@ async fn move_messages(
     Ok(())
 }
 
-/// Whether the moved copy of a message stored under both keys plays "new" in `merge(new, old)`:
-/// a tombstone on either side wins, then the later edit; otherwise the copy under the new key,
-/// which is what the network sends now.
+/// Whether the moved copy of a message stored under both keys plays "new" in `merge(new, old)`.
+/// A tombstone on either side wins, then the later edit. Otherwise the copy under the new key
+/// wins, because that is what the network sends now.
 fn moved_is_new(moved: &Message, stored: &Message) -> bool {
     let (moved_gone, stored_gone) = (
         moved.kind == MsgKind::Deleted,
@@ -276,9 +278,10 @@ fn moved_is_new(moved: &Message, stored: &Message) -> bool {
     moved.edited_at > stored.edited_at
 }
 
-/// Read marker (each position the further one), draft (the newer one), delete marker (the later
-/// one) and queued sends move to `into`, replies re-keyed; `from`'s rows go. The delete marker of
-/// `from` stays too: a late event under the old key stays out.
+/// The read marker (each position the further one), the draft (the newer one) and the delete
+/// marker (the later one) move to `into`. The queued sends move too, with their replies
+/// re-keyed. The rows of `from` go. The delete marker of `from` stays too, so a late event under
+/// the old key stays out.
 async fn move_rest(tx: &mut Transaction<'_, Sqlite>, rekey: &Rekey<'_>) -> Result<()> {
     for sql in [
         CARRY_DELETE_MARKER,

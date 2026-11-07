@@ -23,7 +23,7 @@ use super::Pushed;
 use super::{Frame, Request, Response, read_frame, write_frame};
 use crate::adapters::common::AbortOnDrop;
 
-/// Pushes waiting for the UI thread; past that they are dropped for a `Resync`.
+/// Pushes that wait for the UI thread. Past that count, the reader drops them for a `Resync`.
 const PUSH_QUEUE: usize = 1024;
 /// How long a request waits for its answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -97,7 +97,8 @@ impl Client {
     }
 }
 
-/// The reader: responses to their waiters, pushes to the UI's queue, until the socket closes.
+/// The reader: responses to their waiters, pushes to the queue of the UI, until the socket
+/// closes.
 async fn read_frames<R: AsyncRead + Unpin>(
     mut recv: R,
     pending: Pending,
@@ -117,7 +118,7 @@ async fn read_frames<R: AsyncRead + Unpin>(
                 }
             }
             Ok(Some(frame)) => {
-                // Take the waiter out first so the lock is not held while answering.
+                // Take the waiter out first, so that the answer does not hold the lock.
                 let waiter = pending.lock().await.remove(&frame.id);
                 if let Some(tx) = waiter {
                     let _ = tx.send(frame.payload);
@@ -130,13 +131,14 @@ async fn read_frames<R: AsyncRead + Unpin>(
             }
         }
     }
-    // Dropping the map's senders wakes every waiting request with an error.
+    // The drop of the senders of the map wakes every waiting request with an error.
     pending.lock().await.clear();
 }
 
 /// Pushes never block the reader: a response must get through while the UI is busy (the first
 /// load waits for one without draining pushes). A full queue drops the push and owes the UI one
-/// `Resync`, delivered as soon as there is room; one at a time, however many were dropped.
+/// `Resync`. The reader delivers it as soon as there is room. It owes one at a time, for any
+/// count of dropped pushes.
 struct PushQueue {
     tx: mpsc::Sender<Pushed>,
     resync: Option<JoinHandle<()>>,

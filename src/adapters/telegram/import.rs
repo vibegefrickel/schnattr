@@ -1,6 +1,6 @@
 //! Start-up import: every dialog as a conversation with its newest page of messages. Then a
-//! paced background backfill walks every chat back to its first message, newest chats first,
-//! and keeps its progress next to the session so a restart resumes where it stopped.
+//! paced background backfill walks every chat back to its first message, newest chats first.
+//! It keeps its progress next to the session, so a restart resumes where it stopped.
 use std::{
     collections::{BTreeMap, HashSet},
     path::Path,
@@ -25,25 +25,25 @@ use crate::{
     model::{ConvId, Message},
 };
 
-/// A dialogs page is retried this often before the listing is given up.
+/// The import asks for a dialogs page this often before it gives up the listing.
 const DIALOG_RETRIES: u32 = 3;
 /// Messages per backfill request, Telegram's maximum for one history page.
 pub(super) const BACKFILL_PAGE: usize = 100;
-/// Pause between backfill pages: history requests are rate limited per account.
+/// Pause between backfill pages: Telegram rate-limits history requests per account.
 const BACKFILL_PAUSE: Duration = Duration::from_millis(1500);
 /// How often a finished backfill looks for chats that appeared since.
 const BACKFILL_IDLE: Duration = Duration::from_mins(5);
-/// Pause between the imports of two chats: history requests are rate limited per account.
+/// Pause between the imports of two chats: Telegram rate-limits history requests per account.
 const IMPORT_PAUSE: Duration = Duration::from_millis(150);
-/// Pause before a failed dialogs page is asked again.
+/// Pause before the import asks for a failed dialogs page again.
 const DIALOGS_RETRY_PAUSE: Duration = Duration::from_secs(2);
-/// Pause after a network failure before the same page is asked again.
+/// Pause after a network failure before the backfill asks for the same page again.
 pub(super) const NETWORK_PAUSE: Duration = Duration::from_secs(30);
-/// Network failures in a row before a chat is left for the next pass.
+/// Network failures in a row before the backfill leaves a chat for the next pass.
 const NETWORK_RETRIES: u32 = 3;
 
-/// A listing Telegram hands out page by page (dialogs, history); the import reads it item by
-/// item, so tests can stand in for the client here.
+/// A listing that Telegram hands out page by page (dialogs, history). The import reads it item
+/// by item, so tests can stand in for the client here.
 pub(super) trait Listing<T> {
     async fn next_item(&mut self) -> Result<Option<T>, InvocationError>;
 }
@@ -65,7 +65,7 @@ impl State {
         self.import_from(client, client.iter_dialogs()).await
     }
 
-    /// Import every dialog of the listing; only a complete listing prunes stored chats.
+    /// Import every dialog of the listing. Only a complete listing prunes stored chats.
     pub(super) async fn import_from(
         &self,
         client: &Client,
@@ -103,8 +103,8 @@ impl State {
         Ok(())
     }
 
-    /// Announce one dialog and import its newest page, however old; how many messages that
-    /// were. The backfill takes the chat from there.
+    /// Announce one dialog and import its newest page, however old. The result is the count of
+    /// those messages. The backfill takes the chat from there.
     pub(super) async fn import_dialog(&self, client: &Client, dialog: &Dialog) -> usize {
         let peer = dialog.peer();
         let peer_ref = dialog.peer_ref();
@@ -141,8 +141,8 @@ impl State {
         imported
     }
 
-    /// Emit the messages with small photos fetched, remember them for read state, and move our
-    /// read marker to the newest incoming one the phone had already read.
+    /// Emit the messages with small photos fetched. Remember them for read state. Move our read
+    /// marker to the newest incoming one that the phone already read.
     pub(super) async fn import_history(
         &self,
         client: &Client,
@@ -188,7 +188,7 @@ impl State {
         (converted, read_ts)
     }
 
-    /// Our read marker up to `read_ts`; the daemon never moves a marker backwards.
+    /// Our read marker up to `read_ts`. The daemon never moves a marker backwards.
     async fn emit_read(&self, conv: &ConvId, read_ts: Option<i64>) {
         if let Some(upto_ts) = read_ts {
             let conv = conv.clone();
@@ -197,7 +197,7 @@ impl State {
     }
 
     /// Walk every chat back to its first message, newest chats first, one paced page at a
-    /// time; runs until the adapter stops and picks up chats that appear later.
+    /// time. It runs until the adapter stops, and it picks up chats that appear later.
     #[expect(clippy::infinite_loop, reason = "aborted with the connection")]
     pub(super) async fn backfill(&self, client: &Client) {
         loop {
@@ -250,7 +250,7 @@ impl State {
         }
     }
 
-    /// Emit one older page of `chat` (oldest first) and record how far the chat got.
+    /// Emit one older page of `chat` (oldest first). Record how far the chat got.
     async fn backfilled(
         &self,
         pass: &mut Pass,
@@ -263,7 +263,8 @@ impl State {
             self.convert_history(messages, progress.read_in, progress.read_out);
         pass.pages += 1;
         pass.messages += converted.len();
-        // Attachments stay pointer-only: old media is fetched on demand, not into the cache.
+        // Attachments stay pointer-only: the adapter fetches old media on demand, not into the
+        // cache.
         for (m, msg) in converted {
             self.ctx.emit(Event::Message(msg)).await;
             self.emit_reactions(m, false).await;
@@ -278,7 +279,8 @@ impl State {
         }
     }
 
-    /// Write the backfill progress off the runtime threads; a failure costs refetched pages.
+    /// Write the backfill progress off the runtime threads. A failure costs pages that the
+    /// backfill fetches again.
     pub(super) async fn save_backfill(&self) {
         let snapshot = lock(&self.backfill).clone();
         let path = self.session.backfill_path();
@@ -289,7 +291,8 @@ impl State {
     }
 }
 
-/// The next dialog; a failed page is retried, `DIALOG_RETRIES` times over the whole listing.
+/// The next dialog. The function asks for a failed page again, `DIALOG_RETRIES` times over the
+/// whole listing.
 /// `Err` means the listing stays incomplete.
 pub(super) async fn next_dialog(
     dialogs: &mut impl Listing<Dialog>,
@@ -312,13 +315,13 @@ pub(super) async fn next_dialog(
 }
 
 /// Messages of one listing (the caller sets its limit), oldest first, and the error that cut
-/// it short; what was fetched before the error is kept.
+/// it short. The messages from before the error stay.
 pub(super) struct Page {
     pub(super) messages: Vec<GrammersMessage>,
     pub(super) error: Option<InvocationError>,
 }
 
-/// Read the listing to its end or first error.
+/// Read the listing to its end or to its first error.
 pub(super) async fn page(mut listing: impl Listing<GrammersMessage>) -> Page {
     let mut messages = Vec::new();
     let error = loop {
@@ -335,10 +338,11 @@ pub(super) async fn page(mut listing: impl Listing<GrammersMessage>) -> Page {
 /// Backfill progress of one chat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Progress {
-    /// Oldest message id reached; 0 before the first page, which Telegram reads as "newest".
+    /// The oldest message id that the backfill reached. It is 0 before the first page, which
+    /// Telegram reads as "newest".
     pub(super) oldest: i32,
     pub(super) complete: bool,
-    /// Last activity in unix milliseconds: recent chats are walked first.
+    /// Last activity in unix milliseconds: the backfill walks recent chats first.
     pub(super) last_activity: i64,
     /// The dialog's read positions, for delivery state and the read marker of older pages.
     pub(super) read_in: i32,
@@ -352,7 +356,8 @@ pub(super) struct Backfill {
 }
 
 impl Backfill {
-    /// The stored progress; a missing or unreadable file starts over (refetching is harmless).
+    /// The stored progress. A missing or unreadable file starts over (a second fetch does no
+    /// harm).
     pub(super) fn load(path: &Path) -> Self {
         common::read_json(path)
             .unwrap_or_else(|e| {
@@ -367,8 +372,8 @@ impl Backfill {
         common::write_json(path, self)
     }
 
-    /// What the start-up import saw of `chat`. Read positions and activity are refreshed;
-    /// progress from an earlier run is kept.
+    /// What the start-up import saw of `chat`. This call refreshes read positions and activity.
+    /// It keeps the progress from an earlier run.
     pub(super) fn imported(&mut self, chat: i64, seen: Progress) {
         let p = self.chats.entry(chat).or_insert(seen);
         p.last_activity = seen.last_activity;
@@ -380,7 +385,7 @@ impl Backfill {
         }
     }
 
-    /// A chat that announced itself through a live update; it is walked like the others.
+    /// A chat that announced itself through a live update. The backfill walks it like the others.
     pub(super) fn discovered(&mut self, chat: i64, last_activity: i64) {
         self.chats.entry(chat).or_insert(Progress {
             last_activity,
@@ -388,7 +393,7 @@ impl Backfill {
         });
     }
 
-    /// The incomplete chat to walk next, most recent activity first, leaving out `skipped`.
+    /// The incomplete chat to walk next, most recent activity first. `skipped` stays out.
     pub(super) fn next_chat(&self, skipped: &HashSet<i64>) -> Option<(i64, Progress)> {
         self.chats
             .iter()
@@ -397,8 +402,9 @@ impl Backfill {
             .map(|(chat, p)| (*chat, *p))
     }
 
-    /// Record a fetched page of `fetched` messages whose oldest id is `oldest`; whether the chat
-    /// is complete now. A short page, or one that brought nothing older, is the end.
+    /// Record a fetched page of `fetched` messages whose oldest id is `oldest`. The result tells
+    /// whether the chat is complete now. A short page, or one that brought nothing older, is the
+    /// end.
     pub(super) fn advanced(&mut self, chat: i64, oldest: Option<i32>, fetched: usize) -> bool {
         let Some(p) = self.chats.get_mut(&chat) else {
             return true;
@@ -413,7 +419,7 @@ impl Backfill {
         p.complete
     }
 
-    /// Chats not walked to their first message yet.
+    /// Chats that the backfill did not walk to their first message yet.
     pub(super) fn remaining(&self) -> usize {
         self.chats.values().filter(|p| !p.complete).count()
     }
@@ -430,8 +436,9 @@ pub(super) struct Pass {
 }
 
 impl Pass {
-    /// After a failed page of `chat`: how long to wait before asking again, or `None` when the
-    /// chat is left for the next pass. Flood waits are honoured, never counted.
+    /// After a failed page of `chat`: how long to wait before the next request. If the pass
+    /// leaves the chat for the next pass, the result is `None`. The pass honours flood waits and
+    /// never counts them.
     pub(super) fn failed(&mut self, chat: i64, e: &InvocationError) -> Option<Duration> {
         match e {
             InvocationError::Rpc(r) if r.code == 420 => Some(flood_wait(r.value)),
@@ -453,12 +460,12 @@ impl Pass {
     }
 }
 
-/// Telegram's `FLOOD_WAIT` seconds plus one of slack; without a value, a minute.
+/// Telegram's `FLOOD_WAIT` seconds plus one second of slack. Without a value, a minute.
 pub(super) fn flood_wait(seconds: Option<u32>) -> Duration {
     Duration::from_secs(seconds.map_or(60, |s| u64::from(s) + 1))
 }
 
-/// (`read_inbox_max_id`, `read_outbox_max_id`, muted); a folder has no mute of its own.
+/// (`read_inbox_max_id`, `read_outbox_max_id`, muted). A folder has no mute of its own.
 pub(super) fn dialog_info(raw: &tl::enums::Dialog) -> (i32, i32, Option<bool>) {
     match raw {
         tl::enums::Dialog::Dialog(d) => (
@@ -470,7 +477,8 @@ pub(super) fn dialog_info(raw: &tl::enums::Dialog) -> (i32, i32, Option<bool>) {
     }
 }
 
-/// A chat is muted while its `mute_until` lies ahead; a mute for a while counts until it ends.
+/// A chat is muted while its `mute_until` lies ahead. A mute for a limited time counts until
+/// it ends.
 pub(super) fn muted_now(settings: &tl::enums::PeerNotifySettings) -> bool {
     let now = (crate::model::now_ms() / 1000) as i32;
     let tl::enums::PeerNotifySettings::Settings(s) = settings;

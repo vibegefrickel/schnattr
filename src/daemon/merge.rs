@@ -1,4 +1,4 @@
-//! Merging: a chat re-keyed by the network joins its new key, and a re-emitted message joins
+//! Merges. A chat that the network re-keyed joins its new key, and a re-emitted message joins
 //! its stored row.
 
 use std::path::Path;
@@ -13,11 +13,11 @@ use crate::{
 };
 
 impl Daemon {
-    /// A chat re-keyed by the network joins its new key: clients get the merged row, then
-    /// follow `from` to it. Only within the account, and nothing but its delete marker when the
-    /// old chat is not stored; merged into a deleted chat with nothing newer, the old one is
-    /// forgotten too. A retry after a busy store finds nothing to merge, so `merges_due` keeps
-    /// the stored merge until its follow-up ran.
+    /// A chat that the network re-keyed joins its new key. Clients get the merged row, then
+    /// follow `from` to it. A merge stays within the account. When the store does not hold the
+    /// old chat, only its delete marker moves. When the old chat merges into a deleted chat
+    /// with nothing newer, the daemon forgets the old one too. A retry after a busy store finds
+    /// nothing to merge, so `merges_due` keeps the stored merge until its follow-up ran.
     pub(super) async fn on_merge(&self, account: &str, from: ConvId, into: ConvId) -> Result<()> {
         if !same_account(account, &from, &into) {
             return Ok(());
@@ -62,8 +62,9 @@ impl Daemon {
         Ok(())
     }
 
-    /// A merge brought a deleted chat back: named as it was announced last, not as the old
-    /// chat was. The parked row goes only once it is stored, so a retry still finds it.
+    /// A merge brought a deleted chat back, with the name of its last announcement and not the
+    /// name of the old chat. The parked row goes only after the store holds it, so a retry
+    /// still finds it.
     async fn revive_parked(&self, conv: &ConvId) -> Result<()> {
         let parked = self.parked.lock().await.get(conv).cloned();
         if let Some(c) = parked {
@@ -73,11 +74,12 @@ impl Daemon {
         Ok(())
     }
 
-    /// A merge that touches a block merges nothing: a blocked `from` moves its block to `into`,
-    /// a blocked `into` takes `from` with it (forgotten, clients drop it), so nothing of a
-    /// blocked contact stays reachable under either key. Whether either was blocked. A merge
-    /// without a block also hands the delete marker of `from` to `into` here: `dispatch` holds
-    /// the deleted set from its guard to the end of `on_merge`, so only this step can write it.
+    /// A merge that touches a block merges nothing. A blocked `from` moves its block to `into`.
+    /// A blocked `into` takes `from` with it (forgotten, clients drop it). So nothing of a
+    /// blocked contact stays reachable under either key. The result tells whether either was
+    /// blocked. A merge without a block also hands the delete marker of `from` to `into` here.
+    /// `dispatch` holds the deleted set from its guard to the end of `on_merge`, so only this
+    /// step can write it.
     pub(super) async fn carry_block(
         &self,
         account: &str,
@@ -95,8 +97,8 @@ impl Daemon {
     }
 
     /// `into` takes the later delete marker of the two chats, as `Store::merge_conversation`
-    /// does in the store: a re-import under the new key stays out. `from` keeps its own. The
-    /// parked row of `from` names `into` when a newer message brings it back.
+    /// does in the store. So a re-import under the new key stays out. `from` keeps its own.
+    /// When a newer message brings `from` back, its parked row names `into`.
     async fn carry_delete(&self, from: &ConvId, into: &ConvId) -> Result<()> {
         let mut deleted = self.deleted.write().await;
         let Some(&upto) = deleted.get(from) else {
@@ -116,7 +118,8 @@ impl Daemon {
         Ok(())
     }
 
-    /// The block part of [`Self::carry_block`]: whether either chat was blocked.
+    /// The block part of [`Self::carry_block`]. The result tells whether either chat was
+    /// blocked.
     async fn move_block(&self, from: &ConvId, into: &ConvId) -> Result<bool> {
         let (from_blocked, into_blocked) = {
             let blocked = self.blocked.read().await;
@@ -134,10 +137,10 @@ impl Daemon {
         Ok(true)
     }
 
-    /// `into` is blocked (and forgotten, clients drop it) instead of merged, `from` unblocked.
-    /// A block of `from` still waiting for the network (in the set, not stored yet) moves too;
-    /// when it settles it also stores `from`, and if it fails, `take_back` frees only `from`
-    /// and `into` stays blocked without a network block. Rare, and `unblock` undoes it.
+    /// Block `into` (and forget it, clients drop it) instead of a merge, and unblock `from`. A
+    /// block of `from` that still waits for the network (in the set, not stored yet) moves too.
+    /// When it settles, it also stores `from`. If it fails, `take_back` frees only `from`, and
+    /// `into` stays blocked without a network block. This case is rare, and `unblock` undoes it.
     async fn block_new_key(&self, from: &ConvId, into: &ConvId) -> Result<bool> {
         let mut blocked = self.blocked.write().await;
         if !blocked.contains(from) {
@@ -159,19 +162,19 @@ fn same_account(account: &str, from: &ConvId, into: &ConvId) -> bool {
 }
 
 /// Re-emitted messages (edits, delivery updates) must not lose what the store already knows.
-/// A tombstone is the exception: nothing of the deleted content can survive it, but the row
-/// keeps its author. An edit only brings new text, and only from the author of the message:
-/// adapters without a store (`WhatsApp`) stamp it with the edit time, which must not move the
+/// A tombstone is the exception. Nothing of the deleted content can survive it, but the row
+/// keeps its author. An edit only brings new text, and only from the author of the message.
+/// Adapters without a store (`WhatsApp`) stamp it with the edit time, which must not move the
 /// message in the timeline.
 pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
     if delivery_rank(&old.delivery) > delivery_rank(&m.delivery) {
         m.delivery = old.delivery.clone();
     }
     if m.kind == MsgKind::Deleted {
-        // Deleting does not move a message (WhatsApp stamps the revoke time), and an already
-        // read message must not become unread by its deletion. A delete names no author we
-        // trust (Telegram names none, a group member can send one for any message): the
-        // stored author stays, so our message never turns into an unread incoming one.
+        // A delete does not move a message (WhatsApp stamps the revoke time), and an already
+        // read message must not become unread by its delete. A delete names no author that we
+        // trust (Telegram names none, a group member can send one for any message). So the
+        // stored author stays, and our message never turns into an unread incoming one.
         m.ts = old.ts;
         m.sender = old.sender;
         m.sender_id = old.sender_id;
@@ -200,7 +203,7 @@ pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
     }
     if old.edited_at.is_some() {
         // The original of an edited message comes again (a re-import that lists the edit
-        // first, presage hands the history out newest first): the stored text is the newer one.
+        // first, presage hands the history out newest first). The stored text is the newer one.
         m.body = old.body;
         m.edited_at = old.edited_at;
         m.kind = old.kind;
@@ -208,7 +211,7 @@ pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
     if m.reactions.is_empty() {
         m.reactions = old.reactions;
     }
-    // A re-import of a poll brings its options, never its votes: the stored votes and the
+    // A re-import of a poll brings its options, never its votes. The stored votes and the
     // close stay.
     if let (Some(poll), Some(stored)) = (m.poll.as_mut(), old.poll) {
         poll.votes = stored.votes;
@@ -224,7 +227,7 @@ pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
 }
 
 /// A re-import that does not know the duration or the size of an attachment keeps the stored
-/// one: a Signal pointer has no duration, so our own voice note keeps the length of its echo.
+/// one. A Signal pointer has no duration, so our own voice note keeps the length of its echo.
 fn keep_measurements(new: &mut [Attachment], stored: &[Attachment]) {
     for (attachment, old) in new.iter_mut().zip(stored) {
         attachment.duration_ms = attachment.duration_ms.or(old.duration_ms);
@@ -233,8 +236,9 @@ fn keep_measurements(new: &mut [Attachment], stored: &[Attachment]) {
     }
 }
 
-/// The stored attachments keep their downloaded files, except where the adapter demoted one:
-/// the new attachment points at the stored path as its `remote_ref` and no longer at a file.
+/// The stored attachments keep their downloaded files, except where the adapter demoted one.
+/// Then the new attachment points at the stored path as its `remote_ref` and no longer at a
+/// file.
 fn keep_downloads(new: Vec<Attachment>, stored: Vec<Attachment>) -> Vec<Attachment> {
     let mut new = new.into_iter();
     stored
@@ -256,14 +260,14 @@ fn is_demoted(new: &Attachment, old: &Attachment) -> bool {
             .is_some_and(|(remote, path)| Path::new(remote) == path)
 }
 
-/// Whether `edit` comes from the author of `old`. Our own edits carry `ME`, or an empty id
-/// where Telegram rebuilds them from memory.
+/// Whether `edit` comes from the author of `old`. Our own edits carry `ME`. Where Telegram
+/// rebuilds them from memory, they carry an empty id.
 fn same_author(edit: &Message, old: &Message) -> bool {
     edit.from_me == old.from_me && (edit.from_me || edit.sender_id == old.sender_id)
 }
 
-/// A refused edit, redacted. `WhatsApp` logs it at `info`: its group senders go through a LID
-/// map that the run learns over time, so a real edit can come under the other id of its author.
+/// A refused edit, redacted. `WhatsApp` logs it at `info`. Its group senders go through a LID
+/// map that the run learns over time. So a real edit can come under the other id of its author.
 fn log_refused_edit(old: &Message) {
     let network_id = common::network_id(&old.id).unwrap_or_default();
     let what = format!("{} {}", old.conv.redacted(), redact(network_id));
@@ -274,9 +278,10 @@ fn log_refused_edit(old: &Message) {
     }
 }
 
-/// Replace a message's reactions with the network's complete list; with `keep_own` our stored
-/// one stays unless the list names ours, and the emoji's "+N more" stand-in (whose count
-/// includes us) is lowered by one. Whether anything changed.
+/// Replace a message's reactions with the network's complete list. With `keep_own` and a list
+/// that does not name ours, our stored one stays. This function then lowers the emoji's
+/// "+N more" stand-in (whose count includes us) by one. The result tells whether anything
+/// changed.
 pub(super) fn replace_reactions(
     m: &mut Message,
     mut reactions: Vec<Reaction>,
@@ -295,7 +300,7 @@ pub(super) fn replace_reactions(
     true
 }
 
-/// Delivery only moves forward. `Failed` outranks `Pending` alone: a later real receipt (or a
+/// Delivery only moves forward. `Failed` outranks `Pending` alone. A later real receipt (or a
 /// retry) must be able to replace it.
 pub(super) fn delivery_rank(d: &Delivery) -> u8 {
     match d {

@@ -7,9 +7,9 @@ use std::time::Instant;
 use super::{close_search, open_selected};
 use crate::tui::{App, Focus};
 
-/// Show `tab`'s conversations and select the chat it had when it was left; failing that the
-/// open chat when it is listed there, else the first. A selection that is not the open chat
-/// opens after the usual debounce.
+/// Show the conversations of `tab` and select the chat that it had when the user left it. Else,
+/// if the open chat is listed there, select the open chat. Else select the first. A selection
+/// that is not the open chat opens after the usual debounce.
 pub fn select_tab(app: &mut App, tab: Option<Network>) {
     if app.tab == tab {
         return;
@@ -36,8 +36,9 @@ pub fn select_tab(app: &mut App, tab: Option<Network>) {
     }
 }
 
-/// Select `conv` in the list; a network tab it is not on is left for All, which remembers
-/// the tab's selection for coming back. False when the chat is not listed.
+/// Select `conv` in the list. If the chat is not on the current network tab, the TUI leaves that
+/// tab for All. All remembers the selection of the tab for a later return. If the chat is not
+/// listed, it returns false.
 pub fn select_conv_anywhere(app: &mut App, conv: &ConvId) -> bool {
     let Some(network) = app.convs.iter().find(|c| &c.id == conv).map(|c| c.network) else {
         return false;
@@ -54,8 +55,8 @@ pub fn select_conv_anywhere(app: &mut App, conv: &ConvId) -> bool {
     true
 }
 
-/// `ctrl+b`: hide or show the chat list. Hiding needs an open chat to look at; the focus leaves
-/// the hidden list for it. A key that focuses the list again shows it (`keys::handle_key`).
+/// `ctrl+b`: hide or show the chat list. Hiding needs an open chat to look at. The focus leaves
+/// the hidden list for that chat. A key that focuses the list again shows it (`keys::handle_key`).
 pub fn toggle_list(app: &mut App) {
     if app.show_list && app.open.is_none() {
         return;
@@ -66,7 +67,7 @@ pub fn toggle_list(app: &mut App) {
     }
 }
 
-/// `H` / `L`: the previous or next tab, wrapping around.
+/// `H` / `L`: the previous or next tab, with a wrap-around.
 pub fn cycle_tab(app: &mut App, forward: bool) {
     let tabs = app.tabs();
     let n = tabs.len();
@@ -92,7 +93,7 @@ pub fn click_conversation(app: &mut App, index: usize) {
     open_selected(app);
 }
 
-/// `u`: open the next unread chat of this tab at once, like a click, and read it.
+/// `u`: open the next unread chat of this tab at once, as a click does, and read it.
 pub fn open_next_unread(app: &mut App) {
     let Some(index) = app.next_unread() else {
         let elsewhere = app.convs.iter().any(|c| app.wants_reading(c));

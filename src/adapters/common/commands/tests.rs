@@ -12,14 +12,14 @@ use crate::{
     model::Network,
 };
 
-/// Records what the loop asks of it; the default `download` is left in place.
+/// Records what the loop asks of it. The default `download` stays in place.
 #[derive(Default)]
 struct Recorder {
     calls: Vec<String>,
     ticks: u32,
     fail_tick_at: Option<u32>,
     every: Option<Duration>,
-    /// How long each tick takes; `None` only yields.
+    /// How long each tick takes. `None` only yields.
     tick_takes: Option<Duration>,
 }
 
@@ -348,7 +348,8 @@ async fn run_commands_ends_when_the_sender_is_dropped() {
     run_commands(rx, &mut Recorder::default()).await.unwrap();
 }
 
-/// Send a text every millisecond, `count` times, then `Shutdown` (if the loop still runs).
+/// Send a text every millisecond, `count` times. Then, while the loop still runs, send
+/// `Shutdown`.
 fn send_every_millisecond(count: u32) -> (mpsc::Receiver<Command>, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<Command>(1);
     let sender = tokio::spawn(async move {

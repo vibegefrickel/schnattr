@@ -1,5 +1,5 @@
 //! presage `Thread`s <-> schnattr conversation remotes, and message ids.
-//! Contacts use the ACI service id, groups `g:<master key hex>`.
+//! Contacts use the ACI service id, and groups use `g:<master key hex>`.
 
 use anyhow::{Result, anyhow};
 use presage::{libsignal_service::protocol::ServiceId, store::Thread};
@@ -29,7 +29,7 @@ pub(super) fn parse_remote(remote: &str) -> Result<Thread> {
     }
 }
 
-/// Signal messages are keyed by their sent timestamp.
+/// The sent timestamp is the key of a Signal message.
 pub(super) fn message_id(account: &str, remote: &str, ts: u64) -> String {
     common::message_id(account, remote, ts)
 }

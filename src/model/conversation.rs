@@ -46,36 +46,36 @@ pub struct Conversation {
     pub participants: Vec<String>,
     pub last_activity: i64,
     pub unread: u32,
-    /// Notifications off, as the network has it; networks without a mute leave it `false`.
+    /// Notifications off, as the network has it. Networks without a mute leave it `false`.
     pub muted: bool,
     pub can_send: bool,
     /// The full member count of a group, ourselves included. `participants` leaves us out,
     /// and a Telegram channel lists nobody.
     pub participants_count: Option<u32>,
-    /// Group or contact picture, cached on disk by the adapter.
+    /// The group or contact picture, which the adapter caches on disk.
     pub avatar: Option<PathBuf>,
-    /// Kept at the top of the chat list; set by the user only, never by an adapter.
+    /// The chat stays at the top of the chat list. Only the user sets it, never an adapter.
     pub pinned: bool,
-    /// What the user left in the composer here; the user's alone, like `pinned`.
+    /// What the user left in the composer here. Only the user sets it, like `pinned`.
     pub draft: Option<Draft>,
     /// The network no longer has this chat: two listings a day apart missed it, or the network
     /// removed it. It stays only because the user pinned or drafted it. A chat that only one
-    /// listing missed does not carry it. Set by the daemon only; a listing, a message or an
+    /// listing missed does not carry it. Only the daemon sets it. A listing, a message or an
     /// announce clears it.
     pub unlisted: bool,
-    /// The network's mute, adapter to daemon only: `Some` replaces the stored `muted`, `None`
-    /// (not known to this announce) keeps it. Clients see the result in `muted`.
+    /// The mute of the network, adapter to daemon only. `Some` replaces the stored `muted`.
+    /// `None` (not known to this announce) keeps it. Clients see the result in `muted`.
     #[serde(skip)]
     pub network_muted: Option<bool>,
-    /// The network says the picture is gone, adapter to daemon only: the stored `avatar` is
-    /// cleared. Otherwise a `None` avatar means "unknown" and keeps the stored one.
+    /// The network says that the picture is gone, adapter to daemon only. The daemon then
+    /// clears the stored `avatar`. Else a `None` avatar means "unknown" and keeps the stored one.
     #[serde(skip)]
     pub avatar_removed: bool,
 }
 
 impl Conversation {
-    /// A conversation as an adapter first announces it: writable, unread and activity come
-    /// from the store, no picture or member count yet.
+    /// A conversation as an adapter first announces it. Writable, unread and activity come
+    /// from the store, and it has no picture or member count yet.
     pub fn new(id: ConvId, network: Network, kind: ConvKind, title: impl Into<String>) -> Self {
         Self {
             id,
@@ -98,8 +98,8 @@ impl Conversation {
     }
 }
 
-/// The composer of plain writing as it was left in a chat: its text and the message it
-/// replies to. Kept by the daemon so it survives chat switches and restarts.
+/// The composer of plain writing as the user left it in a chat: its text and the message that
+/// it replies to. The daemon keeps it, so it survives chat switches and restarts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     pub body: String,

@@ -2,8 +2,8 @@
 
 use super::names::Directory;
 
-/// The emoji for a shortcode (`thumbsup`, `+1::skin-tone-3`); custom ones that alias a standard
-/// emoji resolve to it, any other stays `:name:`.
+/// The emoji for a shortcode (`thumbsup`, `+1::skin-tone-3`). A custom emoji that aliases a
+/// standard emoji resolves to it. Any other stays `:name:`.
 pub(super) fn emoji_of(names: &Directory, raw: &str) -> String {
     let (name, tone) = split_tone(raw);
     let unicode = standard(name).or_else(|| names.alias_of(name).and_then(|a| standard(&a)));
@@ -36,7 +36,7 @@ fn with_skin_tone(emoji: &str, tone: u32) -> String {
     }
 }
 
-/// Known `:shortcode:`s in text as emoji, with an optional `::skin-tone-N:`; anything else
+/// Known `:shortcode:`s in text as emoji, with an optional `::skin-tone-N:`. Anything else
 /// (custom emoji, `12:30:00`) stays as typed.
 pub(super) fn shortcodes(names: &Directory, text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -88,8 +88,9 @@ fn is_shortcode(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_+-'".contains(&b))
 }
 
-/// Slack's name for an emoji we react with: `+1::skin-tone-4` for a toned one, the name itself
-/// for a custom emoji shown as `:name:`; `None` when no Slack name is known.
+/// The Slack name for an emoji that we react with: `+1::skin-tone-4` for a toned one, the name
+/// itself for a custom emoji shown as `:name:`. When no Slack name is known, the result is
+/// `None`.
 pub(super) fn shortcode_of(emoji: &str) -> Option<String> {
     let emoji = emoji.trim();
     if let Some(name) = emoji.strip_prefix(':').and_then(|e| e.strip_suffix(':')) {

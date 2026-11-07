@@ -1,5 +1,5 @@
-//! Slack's read positions: `conversations.info` at start-up and in the `tick` poll, as Slack
-//! sends apps no read events.
+//! The read positions of Slack: `conversations.info` at start-up and in the `tick` poll,
+//! because Slack sends apps no read events.
 
 use std::collections::BTreeMap;
 
@@ -14,21 +14,22 @@ use crate::{
     model::ConvId,
 };
 
-/// Where Slack's read positions stand and which conversations can have moved.
+/// Where the read positions of Slack stand, and which conversations possibly moved.
 #[derive(Debug, Default)]
 pub(super) struct ReadState {
-    /// Slack's `last_read` per channel, as last reported to the daemon.
+    /// The `last_read` of Slack per channel, as the adapter last reported it to the daemon.
     read: BTreeMap<String, String>,
     /// The newest incoming message per channel.
     incoming: BTreeMap<String, String>,
-    /// The poll round each channel was last asked in, so every candidate gets its turn.
+    /// The poll round in which the poll last asked each channel, so that every candidate gets
+    /// its turn.
     polled: BTreeMap<String, u64>,
     round: u64,
 }
 
-/// A channel nobody ever opened in Slack (zero `last_read`) is asked again only every this
-/// many rounds: there can be hundreds, and a read there is rare, while a channel with a real
-/// read position keeps the one-minute cadence.
+/// The poll asks a channel that nobody ever opened in Slack (zero `last_read`) again only every
+/// this many rounds. There can be hundreds of them, and a read there is rare. A channel with a
+/// real read position keeps the one-minute cadence.
 const NEVER_OPENED_EVERY: u64 = 10;
 
 impl ReadState {
@@ -72,24 +73,24 @@ impl ReadState {
         due.into_iter().map(|(_, channel)| channel).collect()
     }
 
-    /// Take Slack's `last_read` of `channel`; the new marker in milliseconds when it moved
-    /// forward. A marker never moves back.
+    /// Take the `last_read` of Slack for `channel`. When the marker moved forward, the result is
+    /// the new marker in milliseconds. A marker never moves back.
     pub(super) fn read(&mut self, channel: &str, last_read: &str) -> Option<i64> {
         let ms = ts_to_ms(last_read)?;
         let known = self.read.get(channel).map_or("", String::as_str);
         if !is_newer(last_read, known) {
             return None;
         }
-        // The zero marker of a never-opened channel is recorded too, so the poll does not
-        // ask about it every round.
+        // This also records the zero marker of a never-opened channel, so that the poll does
+        // not ask about it every round.
         self.read.insert(channel.to_owned(), last_read.to_owned());
         (ms > 0).then_some(ms)
     }
 }
 
 impl State {
-    /// Take Slack's `last_read` of `channel`; a marker that moved forward goes to the daemon,
-    /// which never moves one back either.
+    /// Take the `last_read` of Slack for `channel`. A marker that moved forward goes to the
+    /// daemon, and the daemon never moves a marker back either.
     pub(super) async fn observe_read(&self, channel: &str, last_read: &str) {
         let moved = lock(&self.read).read(channel, last_read);
         if let Some(upto_ts) = moved {
@@ -98,8 +99,8 @@ impl State {
         }
     }
 
-    /// The `tick`: the conversations with incoming messages past their read position are asked
-    /// for it, a few per round.
+    /// The `tick`: the poll asks the conversations with incoming messages past their read
+    /// position for that position, a few per round.
     pub(super) async fn poll_read(&self) {
         let due = lock(&self.read).due(READ_POLL_MAX);
         for channel in due {

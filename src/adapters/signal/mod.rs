@@ -89,7 +89,7 @@ impl Adapter for SignalAdapter {
                 let _ = tx.send(run_on_this_thread(*self, ctx, cmds));
             });
         if let Err(e) = spawned {
-            // The closure (and with it `tx`) is dropped: the daemon sees a stopped adapter.
+            // Rust drops the closure (and with it `tx`): the daemon sees a stopped adapter.
             tracing::error!("spawn signal thread: {e}");
         }
         rx
@@ -151,7 +151,8 @@ async fn run(
     }
     let receiving = common::AbortOnDrop(start_receiving(manager.clone(), ctx.clone(), me).await);
     let mut handler = Handler::new(manager, ctx.clone(), me);
-    // Connected only when the loop serves commands. See AGENTS.md, "`Connected` means serving".
+    // Emit Connected only once the loop serves commands. See AGENTS.md, "`Connected` means
+    // serving".
     ctx.emit(Event::State(ConnState::Connected)).await;
     common::run_commands(cmds, &mut handler).await?;
 
@@ -178,7 +179,7 @@ pub async fn is_linked(store_path: &Path) -> Result<bool> {
     session::is_linked(store_path).await
 }
 
-/// `None` when the account was never linked: no store, or a store without a registration.
+/// If the account has no link, the result is `None`: no store, or a store without a registration.
 pub(super) async fn load_manager(store_path: &Path) -> Result<Option<Mgr>> {
     if !store_path.exists() {
         return Ok(None);
@@ -205,9 +206,9 @@ async fn start_receiving(manager: Mgr, ctx: AdapterContext, me: Uuid) -> JoinHan
     })
 }
 
-/// Reconnect after each stream failure or close. The task ends when it is aborted or when the
-/// `LocalSet` is dropped on shutdown. Names and announced threads stay, so nothing needs a new
-/// description.
+/// Reconnect after each stream failure or close. When the caller aborts the task, or when the
+/// shutdown drops the `LocalSet`, the task ends. Names and announced threads stay, so nothing
+/// needs a new description.
 async fn receive_until_shutdown(manager: Mgr, ctx: AdapterContext, names: Names, me: Uuid) -> ! {
     reconnect_forever(&ctx, || {
         updates::receive_loop(manager.clone(), &ctx, &names, me)
@@ -215,10 +216,10 @@ async fn receive_until_shutdown(manager: Mgr, ctx: AdapterContext, names: Names,
     .await
 }
 
-/// Run `session` again after each failure with `common::reconnect_backoff`, and tell the
-/// daemon that the connection is gone. A panic counts as a failure: presage `expect`s on
-/// untrusted content (a group master key of the wrong length). A receive task that dies
-/// without a sound looks connected but receives nothing.
+/// Run `session` again after each failure with `common::reconnect_backoff`. Tell the daemon
+/// that the connection is gone. A panic counts as a failure: presage `expect`s on untrusted
+/// content (a group master key of the wrong length). A receive task that ends in silence looks
+/// connected but receives nothing.
 async fn reconnect_forever<F, Fut>(ctx: &AdapterContext, mut session: F) -> !
 where
     F: FnMut() -> Fut,
@@ -269,11 +270,11 @@ struct Handler<M = Mgr> {
 }
 
 /// How long a stop waits for the transfers that still run, below the four seconds that the
-/// supervisor gives the whole stop. Then they are cut, and the outbox sends again with the
-/// same key.
+/// supervisor gives the whole stop. Then the stop cuts them, and the outbox sends again with
+/// the same key.
 const TRANSFERS_GRACE: Duration = Duration::from_secs(2);
 
-/// The answer to a second download of an attachment while the first runs: both write the same
+/// The answer to a second download of an attachment while the first runs. Both write the same
 /// cache path, and the first answer can open a file that the second cut short.
 const STILL_DOWNLOADING: &str = "This attachment is still downloading.";
 
@@ -304,7 +305,7 @@ impl<M: Transport + Clone + 'static> Handler<M> {
         Reply::Later(rx)
     }
 
-    /// Give the transfers that still run `TRANSFERS_GRACE` to end, then cut the rest, so the
+    /// Give the transfers that still run `TRANSFERS_GRACE` to end. Then cut the rest, so the
     /// store closes after the last of them.
     async fn finish_transfers(&mut self) {
         let all_done = async { while self.transfers.join_next().await.is_some() {} };
@@ -325,7 +326,7 @@ struct Downloading {
 }
 
 impl Downloading {
-    /// The hold on `id`; `None` while another download of it runs.
+    /// The hold on `id`, or `None` while another download of it runs.
     fn start(ids: &Rc<RefCell<HashSet<String>>>, id: &str) -> Option<Self> {
         ids.borrow_mut().insert(id.to_owned()).then(|| Self {
             ids: Rc::clone(ids),
@@ -374,9 +375,9 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
         res
     }
 
-    /// Blocked through a message-request sync: the primary device blocks the contact or
-    /// group for the whole account. Nothing is deleted on the network. The daemon forgets
-    /// the chat here.
+    /// Block through a message-request sync: the primary device blocks the contact or
+    /// group for the whole account. The adapter deletes nothing on the network. The daemon
+    /// forgets the chat here.
     async fn block(&mut self, conv: ConvId, _messages: BlockMessages) -> Result<bool> {
         use presage::libsignal_service::proto::sync_message::message_request_response::Type;
         send::message_request(&mut self.manager, self.me, &conv, Type::Block)

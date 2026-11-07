@@ -1,4 +1,4 @@
-//! Drawing. `draw` lays out the screen; each widget has its own file. Nothing here mutates
+//! Drawing. `draw` lays out the screen. Each widget has its own file. Nothing here mutates
 //! state except the image cache (decoded pictures).
 
 mod chat_row;
@@ -41,11 +41,11 @@ enum Split {
     Above(Rect),
 }
 
-/// The chat list and the chat from the top of the screen, with one line between them: side by
-/// side, or the list above the chat when the screen is narrower than `NARROW_BELOW`. The status
-/// bar sits right under them, as in vim, with the network tabs at its left edge, and the omnibox
-/// is the last row. The omnibox grows with its text, up to eight rows, without starving the
-/// chat above. The pane without the focus is dimmed.
+/// The chat list and the chat from the top of the screen, with one line between them, side by
+/// side. When the screen is narrower than `NARROW_BELOW`, the list sits above the chat. The
+/// status bar sits right under them, as in vim, with the network tabs at its left edge. The
+/// omnibox is the last row. The omnibox grows with its text, up to eight rows, and leaves rows
+/// for the chat above. The pane without the focus is dimmed.
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     app.images.begin_frame();
     let body = f.area();
@@ -62,7 +62,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     app.hits.main = main;
     app.hits.composer = input;
     if let Some(search) = &app.search {
-        // The chat header stays over a search in that chat; the results take the place of the
+        // The chat header stays over a search in that chat. The results take the place of the
         // timeline. A search over a network or all chats has nothing to do with the open chat.
         let below = if matches!(search.scope, SearchScope::Conversation(_)) && app.open.is_some() {
             header::draw_top(f, app, main).unwrap_or(main)
@@ -146,7 +146,7 @@ fn dim_pane(buf: &mut Buffer, app: &App, list: Rect, main: Rect) {
 }
 
 /// Three tenths of the width, at least 36 columns (room for every network tab and the two rows
-/// of a chat), but never wider than the chat: below 72 columns both get half.
+/// of a chat). The list is never wider than the chat: below 72 columns, both get half.
 fn sidebar_width(total: u16) -> u16 {
     let share = u16::try_from(u32::from(total) * 3 / 10).unwrap_or(u16::MAX);
     share.max(36).min(total / 2)
@@ -185,9 +185,10 @@ fn dim() -> Style {
     Style::default().fg(Color::DarkGray)
 }
 
-/// The selected row in a focused pane: the dark of the palette on its gray (slot 7), as a
-/// terminal multiplexer such as herdr draws its active tab. Not reverse video: that takes the
-/// bright text color as the ground, which is louder than the rest of the screen.
+/// The selected row in a focused pane: the dark of the palette on its gray (slot 7). A terminal
+/// multiplexer such as herdr draws its active tab in the same way. It is not reverse video.
+/// Reverse video takes the bright text color as the ground, which is brighter than the rest of
+/// the screen.
 fn selection() -> Style {
     Style::default().fg(Color::Black).bg(Color::Gray)
 }

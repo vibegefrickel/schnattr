@@ -1,6 +1,7 @@
-//! `schnattr login slack.<workspace>`: the user creates an internal app of their own from the
-//! manifest printed here, installs it and pastes two tokens. Both are checked against Slack and
-//! kept in the Keychain; `slack.json` records who we are in the workspace.
+//! `schnattr login slack.<workspace>`. The user creates an internal app of their own from the
+//! manifest that this flow prints, installs it and pastes two tokens. The flow makes sure that
+//! Slack accepts both tokens and keeps them in the Keychain. `slack.json` records who we are in
+//! the workspace.
 
 #![expect(clippy::print_stdout, reason = "interactive login flow")]
 
@@ -15,7 +16,8 @@ use crate::{
     secrets,
 };
 
-/// The user scopes the manifest asks for and `doctor` checks (docs/slack.md, section 2.3).
+/// The user scopes that the manifest asks for and that `doctor` looks for (docs/slack.md,
+/// section 2.3).
 pub const USER_SCOPES: [&str; 21] = [
     "channels:history",
     "groups:history",
@@ -40,7 +42,7 @@ pub const USER_SCOPES: [&str; 21] = [
     "emoji:read",
 ];
 
-/// The events Socket Mode delivers to the user (docs/slack.md, section 2.3).
+/// The events that Socket Mode delivers to the user (docs/slack.md, section 2.3).
 const USER_EVENTS: [&str; 20] = [
     "message.channels",
     "message.groups",
@@ -68,7 +70,7 @@ const USER_EVENTS: [&str; 20] = [
 const APP_NAME_MAX: usize = 35;
 const USER_PREFIX: &str = "xoxp-";
 const APP_PREFIX: &str = "xapp-";
-/// Pasting a token is tried this often before the login gives up.
+/// How often the login asks for a pasted token before it gives up.
 const ATTEMPTS: usize = 3;
 
 /// The app manifest (YAML): user scopes only, no bot user, Socket Mode on, token rotation off
@@ -84,7 +86,7 @@ pub fn manifest(app_name: &str) -> String {
     )
 }
 
-/// The manifest's scopes the token was not granted, in manifest order.
+/// The scopes of the manifest that Slack did not grant to the token, in manifest order.
 pub fn missing_scopes(granted: &[String]) -> Vec<&'static str> {
     USER_SCOPES
         .into_iter()
@@ -92,16 +94,17 @@ pub fn missing_scopes(granted: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
-/// What the flow needs from outside, so that the tests give fakes: the tokens in the Keychain,
-/// how to ask for a token, and where the Web API is.
+/// What the flow needs from outside: the tokens in the Keychain, how to ask for a token, and
+/// where the Web API is. The tests give fakes for these.
 pub(super) struct Flow<'a> {
     pub stored: Option<(String, String)>,
     pub ask: &'a mut dyn FnMut(&str) -> Result<String>,
     pub api_base: &'a str,
 }
 
-/// Sign `account` in: the tokens from the Keychain if both are there (`--reset` forgets them),
-/// else pasted ones; either way checked against Slack before anything is stored.
+/// Sign `account` in. If both tokens are in the Keychain, the flow uses them (`--reset` forgets
+/// them), else it asks for pasted ones. In both cases, the flow makes sure that Slack accepts
+/// the tokens before it stores anything.
 pub async fn login(account_file: &Path, account: &str, app_name: &str) -> Result<()> {
     let stored = config::slack_credentials(account, secrets::get)?.both();
     let mut ask = |label: &str| prompt_hidden(label);
@@ -128,8 +131,8 @@ pub async fn login(account_file: &Path, account: &str, app_name: &str) -> Result
     Ok(())
 }
 
-/// The stored tokens, else pasted ones, checked against Slack, and the account file written.
-/// Returns the pasted tokens, so that `login` stores them, and who we are.
+/// The stored tokens, else pasted ones. The flow makes sure that Slack accepts them and writes
+/// the account file. Returns the pasted tokens, so that `login` stores them, and who we are.
 pub(super) async fn sign_in(
     account_file: &Path,
     account: &str,
@@ -168,7 +171,8 @@ pub(super) async fn sign_in(
     Ok((pasted, auth))
 }
 
-/// Both tokens work and the user token has every scope the manifest asks for.
+/// Make sure that both tokens work and that the user token has every scope that the manifest
+/// asks for.
 pub(super) async fn validate(api: &Api) -> Result<AuthTest> {
     let auth = api
         .auth_test()
@@ -208,7 +212,7 @@ fn print_setup(app_name: &str) {
     println!("The tokens go into the macOS Keychain (service \"schnattr\"), never into a file.");
 }
 
-/// Ask for a token until one with `prefix` is pasted.
+/// Ask for a token until the user pastes one with `prefix`.
 fn ask_token(
     ask: &mut dyn FnMut(&str) -> Result<String>,
     label: &str,
@@ -223,7 +227,8 @@ fn ask_token(
     bail!("no {prefix}… token given")
 }
 
-/// The pasted token, if it has the expected prefix and nothing that cannot be part of one.
+/// The pasted token. It is `None` unless it has the expected prefix and nothing that cannot be
+/// part of a token.
 pub(super) fn token_with_prefix(input: &str, prefix: &str) -> Option<String> {
     let token = input.trim();
     (token.len() > prefix.len()

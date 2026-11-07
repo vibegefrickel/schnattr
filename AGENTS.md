@@ -25,9 +25,10 @@ MS Teams is out of scope.
 schnattr is not published. The maintainer is the only user, on one Mac. The maintainer tests
 schnattr until the end of 2026. Version 0.1.0 will be the first release, in Q1 2027 at the
 earliest. Until then, the Codeberg repository holds only the source. The dotfiles install clones
-it and runs `just install`. The release will be a universal macOS binary on Codeberg under AGPL-3.0-only, with a curl
-installer and a Homebrew tap (`just release`, no CI). Write the first-run, permission and error
-texts for other people. They will read these texts after the release.
+it and runs `just install`. The release will be a universal macOS binary on Codeberg under
+AGPL-3.0-only, with a curl installer and a Homebrew tap (`just release`, no CI). Write the
+first-run, permission and error texts for other people. They will read these texts after the
+release.
 
 The stack follows herdr: ratatui 0.30, crossterm 0.29, tokio, serde/toml, clap, tracing,
 interprocess and postcard for IPC. schnattr adds ratatui-image, sqlx and the protocol crates.
@@ -60,7 +61,7 @@ The repository sets the toolchain channel, the formatter and the lints:
 
 - `rust-toolchain.toml`: the current stable, not a pinned version, with rustfmt, clippy and
   rust-analyzer. A new stable can bring new clippy lints that fail `just check` on an unchanged
-  tree. Then run `just fix` and read the rest. Edition 2024.
+  tree. Then run `just fix` and read the rest. The edition is 2024.
 - `rustfmt.toml`: 2024 style, stable options only.
 - `Cargo.toml`, the `[lints]` tables: clippy `pedantic` plus some restriction lints. In
   `just check`, every warning is an error.
@@ -85,10 +86,10 @@ Files at run time:
 
 CAUTION: Do not run `just release` unless the maintainer asks for it. It publishes to Codeberg.
 
-The release is postponed to Q1 2027 at the earliest. Until then, there is no Codeberg release,
-no Homebrew tap, no curl installer and no Codeberg Pages site. Do not prepare or change release
-steps unless the maintainer asks for it. Keep the recipes and the templates in `packaging/` as
-they are.
+The maintainer postponed the release to Q1 2027 at the earliest. Until then, there is no Codeberg
+release, no Homebrew tap, no curl installer and no Codeberg Pages site. Do not prepare or change
+release steps unless the maintainer asks for it. Keep the recipes and the templates in `packaging/`
+as they are.
 
 There is no CI. The maintainer builds and publishes each release from their own machine.
 
@@ -109,10 +110,10 @@ For each release:
 
    When a step fails, run `just release` again. Each step looks first and continues. The
    tarball is reproducible per commit, so a re-run on the same commit gives the same checksum.
-   `just publish` never replaces a published asset: if the asset on Codeberg differs from the
-   build, the recipe stops, and you delete the asset by hand if that is intended. `just tap` and
-   `just pages` build `dist` first, commit only their file, and refuse a checkout with other
-   changes or unpushed commits.
+   `just publish` never replaces a published asset. If the asset on Codeberg differs from the
+   build, the recipe stops. If you intend to replace the asset, delete it on Codeberg by hand.
+   `just tap` and `just pages` build `dist` first, commit only their file, and refuse a checkout
+   with other changes or unpushed commits.
 
 `just dist` and `just render` build and fill the templates in `dist/` and publish nothing.
 `docs/todo.md` lists the steps before each release.
@@ -134,12 +135,12 @@ For each release:
   a setting, delete it. An unknown key then fails to parse. The one exception is the store:
   a schema change is a step in `schema::migrate` (see "Store schema"), so the maintainer's
   store survives a rebuild.
-- **Network text is sanitized once, in the daemon.** `events::sanitize_event` strips control
+- **The daemon sanitizes network text once.** `events::sanitize_event` strips control
   characters (except `\n` and `\t`) and the bidi overrides U+202D (LRO) and U+202E (RLO) from
   every text field of an event. Balanced embeddings (U+202A, U+202B with U+202C) and isolates
-  (U+2066 to U+2068 with U+2069) stay, because Arabic and Hebrew text uses them. An opener
-  without its closer after it, and a closer without an opener, are removed, so a mark cannot
-  reorder the rest of a line. The fields are titles, participants, bodies, senders, attachment
+  (U+2066 to U+2068 with U+2069) stay, because Arabic and Hebrew text uses them. It removes an
+  opener without its closer after it, and a closer without an opener, so a mark cannot reorder
+  the rest of a line. The fields are titles, participants, bodies, senders, attachment
   names, reaction emoji, poll options and votes, and `Log` lines. `dispatch` calls it before
   the delete guard parks a row. Ids stay as the network sends them. The daemon also redacts
   adapter `Event::Log` lines before it logs them (`events::redact_ids`). Clients get the full
@@ -152,7 +153,7 @@ For each release:
   undoes a stored edit: a re-import of the original keeps the edited text. The Signal import
   walks each thread oldest first for the same reason (presage lists newest first).
   A re-emit without a downloaded file keeps the stored attachments. A demoted file is the
-  exception: when a new attachment has no `local_path` and its `remote_ref` equals the stored
+  exception. When a new attachment has no `local_path` and its `remote_ref` equals the stored
   `local_path` at the same index, the new attachment wins (`merge::is_demoted`). The iMessage
   adapter does this for documents that now go through the media cache. A re-emit that does not
   know the `duration_ms`, `width` or `height` of an attachment keeps the stored value at the
@@ -170,10 +171,11 @@ For each release:
     so a reconnect does not count as a second day.
   - A listing that misses the chat 24 hours or more after the first miss deletes the chat
     with its messages (`Unlisted::Removed`). On a Slack free plan, the local copy is the only
-    copy of messages older than 90 days, so one short listing must not delete them.
+    copy of messages older than 90 days. For this reason, one short listing must not delete
+    them.
   - A removal from the network (`Event::ConversationRemoved`) deletes the chat at once.
   - A pinned chat or a chat with a draft stays in each case (`Unlisted::Kept`). When a
-    second miss or a removal confirms that the chat is gone, the chat gets the value 2 and
+    second miss or a removal shows that the chat is gone, the chat gets the value 2 and
     the mark `Conversation::unlisted`. The daemon pushes the row and logs it at `info` once
     per run (`Daemon::kept_logged`).
   - A chat with activity or a message after the snapshot of the listing stays unchanged.
@@ -195,15 +197,15 @@ For each release:
   returns, so a fast delivery receipt can come first. `on_receipt` keeps a receipt for an
   unknown message id in `Daemon::early_receipts`: the best `Delivery` per message id, at most
   1 000 entries (`events::EARLY_RECEIPTS`), oldest out. `on_message` applies it before the
-  merge and removes it by both ids after the store. A receipt for a message that never
-  arrives leaves when the map is full.
+  merge and removes it by both ids after the store. When the map is full, a receipt for a
+  message that never arrives leaves it.
 - **Send order:** `outbox_due` gives out no item of a chat while an older pending item of that
   chat waits for its backoff. `outbox_finish` deletes the outbox row and the optimistic message
   in one transaction.
-- **A group announce without members keeps the stored names.** `Store::write_conversation`
-  keeps `participants` when a group announce carries an empty list. An adapter sends an empty
-  list when it did not read the member list in this run (a failed fetch, a live announce
-  before the import). A direct chat and a non-empty list replace the stored list.
+- **A group announce without members keeps the stored names.** When a group announce carries an
+  empty list, `Store::write_conversation` keeps `participants`. An adapter can fail to read the
+  member list in this run (a failed fetch, a live announce before the import). In that case, it
+  sends an empty list. A direct chat and a non-empty list replace the stored list.
 
 ### Adapters
 
@@ -212,7 +214,7 @@ For each release:
 - **The supervisor answers a command that it cannot forward at once.** A full queue gets
   `supervisor::BUSY`. A stopped adapter (closed queue, restart backoff, pause) gets
   `supervisor::NOT_RUNNING`. Both are transient, so the outbox retries.
-- **`start` returns a channel.** The channel resolves when the adapter stops. The daemon then
+- **`start` returns a channel.** When the adapter stops, the channel resolves. The daemon then
   starts the adapter again with backoff. So an adapter can return `Err` to say "open me again",
   instead of a loop that never ends.
 - **Adapters on the shared runtime implement `common::Run`.** Its blanket impl is their
@@ -223,41 +225,41 @@ For each release:
   - The methods are `send_text`, `send_file`, `download`, `mark_read` and others, plus an
     optional `tick`. `run_commands` reads `tick_every` once and keeps one interval across the
     commands (`MissedTickBehavior::Delay`). When a tick and a command are both ready, the loop
-    picks one at random, so a busy adapter ticks on time, and a slow tick does not hold the
-    commands back. An `Err` from `tick` stops the adapter. The larger commands carry a payload struct from `src/adapter.rs`
-    (`SendText`, `SendFile`, `MarkRead`, `React`), and the method gets that one value.
+    picks one at random. So a busy adapter ticks on time, and a slow tick does not hold the
+    commands back. An `Err` from `tick` stops the adapter. The larger commands carry a payload
+    struct from `src/adapter.rs` (`SendText`, `SendFile`, `MarkRead`, `React`), and the method
+    gets that one value.
   - Implement `logout` where the network can revoke a device or token: Signal `unlink_self`,
     Telegram `sign_out`, WhatsApp `logout`, Slack `auth.revoke`.
   - Each method returns its answer (`Result<T>`), and `run_commands` sends the replies.
     `send_file` and `download` return a `common::Reply`. If a task of the adapter gives the
     answer, use `Reply::Later` (for example through `Reply::spawn`). Signal cannot use
-    `Reply::spawn`, because its futures are `!Send`: `signal::Handler::later` runs a transfer
-    with `spawn_local` on the `LocalSet` of the Signal thread, and a stop waits up to 2 s for
-    these transfers (`TRANSFERS_GRACE`) and then cuts them. Signal uploads and downloads,
-    Telegram downloads, iMessage downloads and iMessage file sends answer later. Signal and Telegram refuse a
-    second download of an attachment while the first one runs (`STILL_DOWNLOADING`).
+    `Reply::spawn`, because its futures are `!Send`. `signal::Handler::later` runs a transfer
+    with `spawn_local` on the `LocalSet` of the Signal thread. A stop waits up to 2 s for these
+    transfers (`TRANSFERS_GRACE`) and then cuts them. Signal uploads and downloads, Telegram
+    downloads, iMessage downloads and iMessage file sends answer later. Signal and Telegram
+    refuse a second download of an attachment while the first one runs (`STILL_DOWNLOADING`).
 - **Voice sends.** `SendFile::voice` asks for a voice message. `common::voice_send` reads the
-  container from the first bytes of the file. At send time, it measures the duration
-  (`ffprobe`) and the samples (`ffmpeg`, 8 kHz mono), so a retry gives the same values and the
-  outbox stores nothing more. A recording in the wrong container for the network, or a file
-  that cannot be read, goes out as a plain file and logs at `info`. Without `ffprobe` or
-  `ffmpeg`, the voice message goes out without duration and waveform, and the daemon logs at
-  `warn` once per run. Signal plays M4A, and `WhatsApp` and Telegram play Ogg Opus. Slack and
-  iMessage send the file as it is. The echo of our own voice message carries
-  `Attachment::duration_ms`.
+  container from the first bytes of the file. At send time, it measures the duration (`ffprobe`) and
+  the samples (`ffmpeg`, 8 kHz mono). So a retry gives the same values, and the outbox stores
+  nothing more. A recording in the wrong container for the network goes out as a plain file and logs
+  at `info`. A file that it cannot read does the same. Without `ffprobe` or `ffmpeg`, the voice
+  message goes out without duration and waveform, and the daemon logs at `warn` once per run. Signal
+  plays M4A, and `WhatsApp` and Telegram play Ogg Opus. Slack and iMessage send the file as it is.
+  The echo of our own voice message carries `Attachment::duration_ms`.
 - **Sends carry a key.** `SendText::key` and `SendFile::key` hold the enqueue
   time of the outbox row, the same on each retry. If the network lets the client name the
   message, the adapter uses the key (Signal: the sent timestamp. WhatsApp: a stable stanza id.
   Telegram: the `random_id` of `messages.sendMessage` / `sendMedia`, from the chat, the key and
-  the payload, `telegram::send::random_id_of`). Then a send that is repeated after a timeout
-  cannot arrive twice. Slack and iMessage have no client id, so a send there can arrive twice
+  the payload, `telegram::send::random_id_of`). Then a send that the outbox repeats after a
+  timeout cannot arrive twice. Slack and iMessage have no client id, so a send there can arrive twice
   after a timeout.
-- **`Connected` means serving.** An adapter emits `ConnState::Connected` only when
-  `run_commands` serves. Signal and iMessage import first. If an adapter emits it earlier, the
-  outbox gives sends to a loop that cannot run.
-- **Send errors are transient unless marked.** Wrap errors that a retry cannot fix (bad input,
-  unsupported, not linked) in `adapter::permanent(..)`. The outbox retries all other errors with
-  backoff. Do not match on error text.
+- **`Connected` means serving.** An adapter emits `ConnState::Connected` only after `run_commands`
+  starts to serve. Signal and iMessage import first. If an adapter emits it earlier, the outbox
+  gives sends to a loop that cannot run.
+- **A send error is transient unless the adapter marks it.** Wrap errors that a retry cannot fix
+  (bad input, unsupported, not linked) in `adapter::permanent(..)`. The outbox retries all other
+  errors with backoff. Do not match on error text.
 - **Our own content is `Author::Me`, on each network and each path.** Build messages and
   reactions from an `Author` (`Author::of(from_me, name, id)`). It files our content under `ME`,
   so the send echo, the sync copy from the phone and a re-import agree. As a second line, each
@@ -283,29 +285,27 @@ Shared adapter code is in `src/adapters/common/`. `mod.rs` re-exports an explici
 callers write `common::x`. Items without a user outside `common/` stay private.
 
 - `ids.rs`: `message_id`, `network_id`, `network_id_of`, `attachment_id`, `attachment_parts`.
-- `media.rs`: cache paths and the fetch policy. `media_path` and `save_attachment` name
-  attachments (`<network id>-<hash of the message id>-<index>-<name>`, so two chats never
-  share a path), `avatar_path` names pictures. These are the only ways to name a cached file.
-  The extension of an attachment comes from the mime type (lower case, without parameters)
-  when the type is known. When the type lists the extension of the sender, that extension
-  stays. The extension of the sender counts also for an unknown type or
-  `application/octet-stream`. An extension that runs code or follows a link
-  (`media::DENIED_EXTENSIONS`) becomes `bin`. iMessage attachments follow this rule
-  through a copy: the file under `~/Library/Messages` is only the `remote_ref`.
-  Each write into the media cache goes through a temporary file and a rename
-  (`common::temporary_path`, `.<name>.<pid>.<counter>.schnattr-part`, the same name as for
-  `write_private`). No cached file can have that name, because a cached extension is plain
-  ASCII letters and digits. `PartFile` is the guard for one download: it deletes its
-  temporary file when it is dropped before `finish`, so an error, a cut stream or an aborted
-  task leaves nothing. `write_media`, `save_attachment`, `cache_picture`, the Slack
-  `stream_to`, the Telegram fetch, the Telegram avatar download and the iMessage copy use it.
-  `save_attachment` and the streams quarantine the temporary file before the rename, so the
-  final name never exists without the attribute. The first write into a directory in a run
-  removes the temporary files there that are older than a minute, on the blocking pool.
-  Also `should_fetch`, `check_fetched`, `cached_file` and `mime_of_path`. `quarantine` sets
-  `com.apple.quarantine` (`0081;<hex seconds>;schnattr;`) on each downloaded attachment, as a
-  browser does. `save_attachment`, the Slack `stream_to` and the Telegram fetch call it.
-  Profile pictures and avatars do not get it. A failure logs at `warn` and keeps the file.
+- `media.rs`: cache paths and the fetch policy. `media_path` and `save_attachment` name attachments
+  (`<network id>-<hash of the message id>-<index>-<name>`, so two chats never share a path),
+  `avatar_path` names pictures. These are the only ways to name a cached file. When the type is
+  known, the extension of an attachment comes from the mime type (lower case, without parameters).
+  When the type lists the extension of the sender, that extension stays. The extension of the sender
+  counts also for an unknown type or `application/octet-stream`. An extension that runs code or
+  follows a link (`media::DENIED_EXTENSIONS`) becomes `bin`. iMessage attachments follow this rule
+  through a copy: the file under `~/Library/Messages` is only the `remote_ref`. Each write into the
+  media cache goes through a temporary file and a rename (`common::temporary_path`,
+  `.<name>.<pid>.<counter>.schnattr-part`, the same name as for `write_private`). No cached file can
+  have that name, because a cached extension is plain ASCII letters and digits. `PartFile` is the
+  guard for one download. When the guard is dropped before `finish`, it deletes its temporary file,
+  so an error, a cut stream or an aborted task leaves nothing. `write_media`, `save_attachment`,
+  `cache_picture`, the Slack `stream_to`, the Telegram fetch, the Telegram avatar download and the
+  iMessage copy use it. `save_attachment` and the streams quarantine the temporary file before the
+  rename, so the final name never exists without the attribute. The first write into a directory in
+  a run removes the temporary files there that are older than a minute, on the blocking pool. The
+  file also holds `should_fetch`, `check_fetched`, `cached_file` and `mime_of_path`. `quarantine`
+  sets `com.apple.quarantine` (`0081;<hex seconds>;schnattr;`) on each downloaded attachment, as a
+  browser does. `save_attachment`, the Slack `stream_to` and the Telegram fetch call it. Profile
+  pictures and avatars do not get it. A failure logs at `warn` and keeps the file.
 - `commands.rs`: the command loop. `Run` (with the private `spawn_adapter`), `Commands`,
   `run_commands`, `Reply` and `CANNOT_MUTE`. Its tests are in `commands/tests.rs`.
 - `unavailable.rs`: the answers while an account is not linked. `not_linked`, `drain` and
@@ -333,16 +333,16 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
 ### Chat actions
 
 - **Block.** `Command::Block` reports, blocks and deletes where the network can. On Signal, a
-  message-request sync tells the phone to block, and nothing is deleted. The daemon forgets the
-  chat.
+  message-request sync tells the phone to block, and the adapter deletes nothing. The daemon forgets
+  the chat.
 - **Unblock.** `Command::Unblock` lifts the block on the network. Signal accepts the message
   request again, Telegram and WhatsApp unblock the contact. Then the daemon removes the stored
   block. The chat comes back with its next message. The CLI commands are `schnattr blocked` and
   `schnattr unblock <id>`.
-- **Delete a chat** (`:delete` in the list, `Request::DeleteConversation`, `daemon/deleted.rs`).
-  Only on networks that can delete chats (`Network::can_delete_chats`). iMessage and Slack
-  cannot: the TUI and the daemon answer `model::CANNOT_DELETE_CHATS` and change nothing.
-  The delete is local first:
+- **Delete a chat** (`:delete` in the list, `Request::DeleteConversation`, `daemon/deleted.rs`). The
+  delete works only on networks that can delete chats (`Network::can_delete_chats`). iMessage and
+  Slack cannot: the TUI and the daemon answer `model::CANNOT_DELETE_CHATS` and change nothing. The
+  delete is local first:
   1. `Store::forget_conversation` forgets the rows and keeps a marker (`deleted_chats`, the
      newest time of the chat).
   2. `Command::DeleteConversation` deletes the chat for us on the network: Telegram deletes the
@@ -354,13 +354,13 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
      or the latest announcement. The parked row does not survive a restart. The parked row
      goes only after the store holds the chat again, so a retry after a busy store still
      names the chat.
-  5. A merge (`MergeConversation`) gives `into` the later delete marker of the two chats, in the
-     store (`merge_conversation`, also when `from` is not stored) and in memory
-     (`Daemon::carry_delete`, before the guards of `dispatch`). `from` keeps its own marker.
-     `dispatch` holds the `deleted` and `blocked` guards through `apply`. A handler that writes
-     either set must do it before the guards, or the tokio `RwLock` deadlocks.
+  5. A merge (`MergeConversation`) gives `into` the later delete marker of the two chats. It does
+     this in the store (`merge_conversation`, also for a `from` that the store does not hold). It
+     also does this in memory (`Daemon::carry_delete`, before the guards of `dispatch`). `from`
+     keeps its own marker. `dispatch` holds the `deleted` and `blocked` guards through `apply`. A
+     handler that writes either set must do it before the guards, or the tokio `RwLock` deadlocks.
 
-  A delete is not a block: nothing is reported.
+  A delete is not a block: the daemon reports nothing.
 
   The sweep of an unlisted chat is not a delete either. It leaves no marker in
   `deleted_chats`, so a later message brings the chat back as a new chat.
@@ -372,8 +372,8 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - An import's `Conversation::network_muted` (adapter to daemon only) can be `Some` or `None`.
     `Some` replaces the stored mute, `None` keeps it.
 - **Pins are local.** They change only through `Request::SetPinned`.
-- **Read receipts are owed until confirmed.** The owed range is (`read_markers.receipted_upto`,
-  `owed_upto`].
+- **Read receipts stay owed until the adapter answers.** The owed range is
+  (`read_markers.receipted_upto`, `owed_upto`].
   - Only a read in schnattr moves `owed_upto`. Reads on other devices, our own messages and
     mark-all-read never widen the range.
   - The reply of the adapter to `Command::MarkRead` is the confirmation.
@@ -389,8 +389,8 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   (`actions::restore_unsent`), unless the user typed since or left the chat.
 - **The TUI sends one `MarkRead` per push batch** (`events::after_pushes`).
   `TimelineView::upsert_message` is `true` only for a row that goes into the window.
-- **A chat that the network no longer lists** (`Conversation::unlisted`) is dimmed in the list
-  with a marker after the others (`ui::unlisted_marker`, ` (gone)` in text icons). The header
+- **The list dims a chat that the network no longer lists** (`Conversation::unlisted`) and
+  puts a marker after the others (`ui::unlisted_marker`, ` (gone)` in text icons). The header
   says `not on <Network> any more`. `actions::send::refusal` refuses a send and `a` before the
   request.
 
@@ -407,29 +407,29 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - The omnibox: the last rows, as the command line of vim (`ui/composer.rs`).
 
   The widgets draw no frames, and there is no top row. The help overlay stays a box.
-- **The pane without the focus is dimmed** (`ui::dim_pane`, `Modifier::DIM` on each cell).
-  The list is dimmed while the chat or the composer has the focus, the chat while the list
-  has it. With the list hidden, nothing is dimmed. Pictures are not dimmed, because the
+- **The TUI dims the pane without the focus** (`ui::dim_pane`, `Modifier::DIM` on each cell).
+  It dims the list while the chat or the composer has the focus, and the chat while the list
+  has it. With the list hidden, the TUI dims nothing. It does not dim pictures, because the
   terminal draws them over the cells. There is no focus color on the lines.
 - **Below 60 columns, the list sits above the chat** (`ui::NARROW_BELOW`, `ui::Split::Above`).
   The list takes a third of the height over the full width, and one dimmed horizontal line
   separates it from the chat. The keys stay the same.
 - **`ctrl+b` hides the chat list** (`App::show_list`, `actions::toggle_list`).
-  Hidden: no list, no divider, the chat and the composer take the width, or the full height in
-  the narrow layout. A key that focuses the list shows
-  it again (`keys::reveal_focused_list`), and so does `f`. The state is not saved.
-- **Every input is typed in the omnibox** (`ui/composer.rs`), the last rows of the screen.
+  While the list is hidden, the TUI shows no list and no divider. The chat and the composer
+  take the width, or the full height in the narrow layout. A key that focuses the list shows
+  it again (`keys::reveal_focused_list`), and so does `f`. The TUI does not save the state.
+- **The user types every input in the omnibox** (`ui/composer.rs`), the last rows of the screen.
   The status bar and the chat or results pane never show input.
   - `App::mode()` derives the one `app::Mode` from the focus, the finder, the search, the
     command line, the composer mode and a question. The modes are NORMAL, INSERT, EDIT, REACT,
-    VOTE, RECORD, ATTACH, FILTER (`f`), SEARCH (`/`), COMMAND (`:`) and CONFIRM. The drawing code picks
-    the input, the hint and the mode block only from it.
+    VOTE, RECORD, ATTACH, FILTER (`f`), SEARCH (`/`), COMMAND (`:`) and CONFIRM. The drawing
+    code picks the input, the hint and the mode block only from it.
   - The omnibox shows one thing at a time (`composer::shown`), in this order:
     1. A question (CONFIRM).
     2. The input of FILTER, SEARCH or COMMAND: `❯ al`, `❯ hello` or `❯ :re`, one row, the end
        of a wide text in view. The composer draft stays in its state and comes back after esc
        or enter.
-    3. The status text, while the composer is not typed in: a notice, the alerts.
+    3. The status text, while the user does not type in the composer: a notice, the alerts.
     4. The draft of the open chat.
   - Each input row starts with `❯ ` in column 0. The omnibox has no left padding and one
     column of right padding. Wrapped rows of a message start at column 2. In NORMAL, the
@@ -440,44 +440,49 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     the chat only.
 - **The status bar is the row over the omnibox** (`status::draw_bar`), over the full width.
   Its ground is the black of the palette (`Color::Black`, one step above the background in a
-  theme, never the bright black that themes use for dimmed text), with the secondary text
-  color (`Color::Gray`) on it. From left to right:
+  theme). It is never the bright black that themes use for dimmed text. The secondary text
+  color (`Color::Gray`) is on it. From left to right:
   - The mode block at the left edge: the background color of the terminal on the mode color,
     bold. The colors follow the semantic families of a vim status line (`status::mode_color`):
-    red (the accent of a warm theme) for NORMAL, light green for INSERT, blue for FILTER and
-    SEARCH, yellow for COMMAND, light cyan for EDIT, REACT, VOTE and ATTACH, light red for
-    CONFIRM and RECORD. Below 60 columns (`ui::NARROW_BELOW`), the block is one letter (`?`
+    - red (the accent of a warm theme) for NORMAL
+    - light green for INSERT
+    - blue for FILTER and SEARCH
+    - yellow for COMMAND
+    - light cyan for EDIT, REACT, VOTE and ATTACH
+    - light red for CONFIRM and RECORD
+
+    Below 60 columns (`ui::NARROW_BELOW`), the block is one letter (`?`
     for CONFIRM).
   - The network tabs (`status::tabs`): All (a globe) and one tab per network, in the order
     of the config file, each one space wide on both sides. A tab has the color of the
     connection state of its network (All is always green). The current one is bold on the
     dark gray ground of a selected chat row (`Color::DarkGray`, as the selected row of the
-    unfocused list), never reverse video: a block in the state color would sit next to the
-    mode block. A tab that does not fit the width is left out of the bar and of the mouse
-    hits; `H` and `L` still reach it. `App::hits.tabs` holds the rects.
-  - The middle, centered in the room that the sides leave: the status text first, while the
-    omnibox cannot show it (an input is typed there), then the hint of the mode. The hint is
-    one of these:
+    unfocused list). It is never reverse video, because reverse video puts a block in the
+    state color next to the mode block. The bar and the mouse hits leave out a tab that does
+    not fit the width. `H` and `L` still reach it. `App::hits.tabs` holds the rects.
+  - The middle sits in the center of the room that the sides leave. It shows the status text
+    first, while the omnibox cannot show it (the user types an input there). Then it shows the
+    hint of the mode. The hint is one of these:
     - the reply, edit, react or attach title
     - the vote title, its keys and the numbered options
     - the search scope and the result count
     - the filter matches
     - the commands that match the typed prefix
 
-    When the room is short, the parts drop from the end, so the status text stays.
-  - The right side, in the main text color (`Color::White`): the open or selected chat with
-    its network (`Signal: Alice`), the unread total of the unmuted chats (only when it is not
-    zero) and the date and time (`Thu 16 Nov 22:13`, from `App::now`, which the tests pin).
-    When the middle does not fit whole, the groups drop from the left. The time stays whole
-    as long as the bar has room.
-  - The right edge: the icons of the run (`status::icons`), always there, green while fine
-    and red when not:
+    When the room is short, the bar leaves out parts from the end, so the status text stays.
+  - The right side, in the main text color (`Color::White`), shows three groups. The first is the
+    open or selected chat with its network (`Signal: Alice`). The second is the unread total of the
+    unmuted chats. If the total is zero, the bar leaves it out. The third is the date and time
+    (`Thu 16 Nov 22:13`, from `App::now`, which the tests pin). When the middle does not fit whole,
+    the bar leaves out groups from the left. The time stays whole as long as the bar has room.
+  - The right edge always shows the icons of the run (`status::icons`). Each icon is green
+    while its state is fine and red while it is not:
     - the bell of the notifications of this run (`App::notifications`): `󰂚` (`notify`) while
       they go out, `󰂛` (`quiet`) while `:notify` or the config silenced them
     - the daemon link (`App::daemon_linked`): `󰌘` (`daemon`), or `󰌙` (`no daemon`) before
       the first connect and while a reconnect runs (`tui::Link`)
-  - The parts of the hint and the groups of the right side are set apart by two spaces
-    (`status::SEPARATOR`). The bar has no dividers.
+  - Two spaces (`status::SEPARATOR`) set apart the parts of the hint and the groups of the
+    right side. The bar has no dividers.
   - `StatusLine::notice` lines (`app.status`, gray) go away after 10 s
     (`actions::expire_status`), but not while a `:delete` / `:block` question waits.
   - `StatusLine::alert` lines (red: failed requests, `Msg::Error`, login hints) stay. When an
@@ -485,18 +490,19 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - Esc in the chat list, with nothing left to leave, removes either kind
     (`StatusLine::dismiss`).
   - A `Question` keeps the prompt that it showed (`Question::shown`). A rename of its chat does
-    not drop it.
+    not remove it.
   - If another line replaces a question, the question is gone
     (`actions::drop_hidden_question`). No key answers a question that is not on screen.
 - **The command line** (`:` in the chat list or the chat, not in the composer, find or search)
-  is `App::command` (`CommandLine`). `command.rs` parses and completes (pure, unit tests
-  there).
+  is `App::command` (`CommandLine`). `command.rs` parses and completes. It is pure, and its
+  unit tests are in the same file.
   - A command exists only where no usable key does the same. Do not add a command that
     mirrors a key, and do not add a key for a command.
   - The rare and the dangerous actions are commands only: `:delete`, `:block`, `:mute`,
     `:notify`, `:pin`, `:read-all`, `:reload` and `:logout`.
   - `:notify` flips `App::notifications` for this run, the mode that `notify::notification`
-    uses: to off, or from off to `auto`, and back to the config value. The state is not saved.
+    uses: to off, or from off to `auto`, and back to the config value. The TUI does not save
+    the state.
     In tests, `events::on_message` records the notification in `Notified::shown`, and
     `notify::show` does not run. The fixture sets the run to `auto` over a config that says
     off.
@@ -505,8 +511,8 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `actions::run_command` runs a command. `:logout` sends the same `Request::Logout` as
     `schnattr logout` and then deletes the Keychain items of the account
     (`config::secret_names`). Tests that log out use an account without Keychain items.
-  - `:delete`, `:block` and `:logout` ask through a `Question`, and `y` confirms it in the
-    focus that it is about (`Question::focus`). `!` skips the question.
+  - `:delete`, `:block` and `:logout` ask through a `Question`, and `y` answers yes in the
+    focus that the question is about (`Question::focus`). `!` skips the question.
   - A mouse action closes the line (`keys::cancel_questions`).
 - **Network tabs are a view only.** The daemon knows nothing about tabs.
   - `App::tab` filters `App::sidebar_items()`. `sidebar_sel` is an index into that filtered
@@ -514,56 +520,58 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `App::tab_selection` remembers the chat of each tab.
   - Each tab shows two rows per chat (`sidebar::draw_pictured_list`). The picture of the
     chat, or its generated stand-in, is in four columns at the left. The first row is the
-    name, bold while unread, dimmed while the network no longer lists the chat, with the
-    unread pill at its right edge. The second row comes from `chat_row::SecondRow` and is
-    placed by `chat_row::spread`. At the left, it has the network glyph in its color
-    (`signal` with text icons), two spaces and the age of the newest activity in words
-    (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`, `3 weeks ago`,
+    name, bold while unread and dimmed while the network no longer lists the chat. The unread
+    pill is at its right edge. The second row comes from `chat_row::SecondRow`, and
+    `chat_row::spread` places it. At the left, it has the network glyph in its color
+    (`signal` with text icons) and two spaces. Then it has the age of the newest activity in
+    words (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`, `3 weeks ago`,
     `4 months ago`, `1 year ago`). At the right edge, it has the marker icons (draft, pin,
     mute, gone) and one column of padding, for example `󰭹  4 days ago … 󰏫 󰐃 `. On the
-    gray selection of the focused list, the glyph has no color: a colored glyph would be a
+    gray selection of the focused list, the glyph has no color: a colored glyph is a
     colored block there (`SecondRow::of`, `plain`). A short row cuts the left text from its
     end and keeps the pill and the icons. The list takes three tenths of the width
     (`ui::sidebar_width`), at least 36 columns and never more than half, with no cap above.
-    While a chat has no picture, or its decode runs, a generated picture sits in the box
-    (`images/stand_in.rs`): a disc in a muted color from the hash of the title, with a
-    person for a direct chat and two persons for a group. It fills the box like a real
+    While a chat has no picture, or while its decode runs, a generated picture sits in the box
+    (`images/stand_in.rs`). It is a disc in a muted color from the hash of the title. It shows
+    a person for a direct chat and two persons for a group. It fills the box like a real
     picture. The finder keeps one row per chat with the network marker and the group marker
     (`sidebar::draw_list`). `Hits::list_row_height` maps the mouse. The list scrolls so that
     the selected chat is the last one shown.
   - The selected row of a focused pane (the list, the search results, the header of the
     selected message) is `ui::selection`: `Color::Black` on `Color::Gray`, the dark of the
-    palette on its gray (slot 7), as herdr draws its active tab. Never reverse video, which
-    takes the bright text color as the ground. The selected row of an unfocused list keeps
+    palette on its gray (slot 7), as herdr draws its active tab. It is never reverse video,
+    which takes the bright text color as the ground. The selected row of an unfocused list keeps
     the dark gray ground.
   - Secondary text of the list (the second row, the title of a gone chat) follows
-    `sidebar::secondary`: dim, the faint dark on the gray selection of the focused list, the
-    lighter gray on the dark gray ground of the selected chat in the unfocused list.
+    `sidebar::secondary`. It has one of three styles:
+    - dim
+    - the faint dark on the gray selection of the focused list
+    - the lighter gray on the dark gray ground of the selected chat in the unfocused list
   - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
     `TITLE_MIN_COLS`). The picture, or the generated stand-in, is at the left. Next to it:
     - Row 1: the name, bold. The header shows no unread pill.
     - Row 2: the same second row as in the list, in `dim()`. The red details (`read-only`,
       `not on <Network> any more`) sit at the right side, before the marker icons.
     - Rows 3 and 4, for a group: the members (`header::members`: `38 participants: …`).
-      The rows hold whole names, the newest sender among the loaded messages first. A name
-      wider than a row is skipped. When not all names show, `, …` follows the last shown
+      The rows hold whole names, the newest sender among the loaded messages first. The rows
+      skip a name that is wider than a row. When not all names show, `, …` follows the last shown
       name. A direct chat has no member rows. `Conversation::participants` holds the names
       of the members without ourselves on iMessage, Signal, WhatsApp and small Telegram
       groups, and `Conversation::participants_count` the full count. Telegram channels and
       supergroups show the count only. A Signal member without a name in the local stores
-      shows as a short id. A stored row from before the names can still hold ids: an id
-      takes the name of its loaded messages (`Message::sender_id`) and is never shown raw,
-      and the next announce replaces it.
+      shows as a short id. A stored row from before the names can still hold ids. An id
+      takes the name of its loaded messages (`Message::sender_id`), and the TUI never shows
+      it raw. The next announce replaces it.
 
-    Else the header has one row: the name first, then the second row and the details. When
-    the room is short, the details go first, then the icons (`header::right_side`).
+    If the chat area is not wide enough, the header has one row: the name first, then the second row
+    and the details. When the room is short, the details go first, then the icons
+    (`header::right_side`).
   - The timeline draws a dim rule with the day above the first message of each recent day
     (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, `last Monday` within six
     days). An older day gets no rule, because each message shows its date. A recent day with
     more than 30 loaded messages (`timeline::BUSY_DAY`) gets the rule at each hour that has
-    messages: `Today, 14:00`. The
-    rules take the clock of `App::now`; the time of each message (`format::fmt_when`) takes
-    the clock of the system.
+    messages: `Today, 14:00`. The rules take the clock of `App::now`. The time of each
+    message (`format::fmt_when`) takes the clock of the system.
   - `sidebar_items` also hides Signal contacts without a message (`app::is_empty_contact`):
     the phone's contact sync makes a chat of each contact. The finder and an open chat still
     show them. This is a view filter, and the daemon keeps every row.
@@ -575,23 +583,24 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `actions::open_chat` leaves the help, the finder, the search, the command line and a
     question, and opens the chat with the focus on the composer.
   - Inside herdr, `notify::show_this_tui` runs `herdr workspace focus` and `herdr tab focus`
-    with the ids from the environment of the TUI. Without herdr, no terminal tab is selected.
-    Only `App::focus_on_open` allows the call. `tui::run` sets it, the tests do not, so a
-    `cargo test` inside herdr does not move the focus.
-- **Search is scoped** (`SearchScope`: all / network / conversation, from the focus and the tab).
+    with the ids from the environment of the TUI. Without herdr, the TUI selects no terminal
+    tab. Only `App::focus_on_open` allows the call. `tui::run` sets it, and the tests do not.
+    So a `cargo test` inside herdr does not move the focus.
+- **Each search has a scope** (`SearchScope`: all / network / conversation, from the focus and the
+  tab).
   - The query is in the omnibox. The scope and the result count are in the status bar. The
     results fill the right pane under the chat header. When no chat is open, they fill the
     whole pane.
-  - A jump to a result that is not loaded opens the page around it. The timeline is then
+  - A jump to a result that the TUI did not load opens the page around it. The timeline is then
     "detached" (`app.timeline.newest_reached == false`).
   - In a detached timeline, `j` at the bottom loads newer pages (`Request::History.after_ts`).
-    Live messages are not added until the newest page is loaded again.
+    The TUI does not add live messages until it loads the newest page again.
   - Sending or `G` opens the newest page again.
   - The loaded window stays limited in both directions.
 
 ### Code style
 
-- **Functions stay small.** The clippy threshold for cognitive complexity is 25, for lines 150.
+- **Functions stay small.** The clippy threshold for cognitive complexity is 25, and for lines 150.
   `tracing` macros count heavily, so a dispatcher is a thin `match` over methods
   (`daemon/events.rs`, `daemon/handler.rs`, the `run` of each adapter). Functions take fewer
   than 7 arguments.
@@ -599,12 +608,12 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   separately.
 - **Idiomatic, short Rust.** Use `let else`, `is_some_and`, iterators and small functions. Give
   each function a one-line doc comment that says why, not what.
-- **Lints are configuration, not attributes.** The lint set is in `Cargo.toml`. A local
+- **Lints are in the manifest, not in attributes.** The lint set is in `Cargo.toml`. A local
   exception is `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. If the exception is no
   longer necessary, `expect` fails the build.
 - **No `unwrap` or `expect` outside tests.** clippy enforces this.
 - **`unsafe` needs a `// SAFETY:` comment** and an `expect(unsafe_code)`.
-- **One formatter, one style.** Use rustfmt with `rustfmt.toml`, format on save in the editor.
+- **One formatter, one style.** Use rustfmt with `rustfmt.toml`. Format on save in the editor.
   The hook runs `cargo fmt --check`.
 - **No abbreviations.** Accounts have the name of their network (`signal`, `imessage`,
   `whatsapp`, `telegram`). The name is the account id, the config section and the data
@@ -662,7 +671,7 @@ src/daemon/logout.rs        Request::Logout: Command::Logout to the adapter (net
 src/daemon/tests/           daemon rules against a temporary store and fake adapters: `mod.rs`
                             holds the harness and the fake adapter, one file per topic
 
-src/store/mod.rs            Store::open, Store::backup, the schema in schema.rs (no migrations)
+src/store/mod.rs            Store::open, Store::backup, the schema and its migrations in schema.rs
 src/store/conversations.rs  conversations table (unread computed against read_markers)
 src/store/messages.rs       messages table, history paging, FTS5 search (LIKE for short tokens)
 src/store/read_markers.rs   per-conversation read position
@@ -737,8 +746,8 @@ src/prompt.rs               line prompts for login commands
 
 Each network directory uses these file names where the network has the content. There are no
 empty files and no files that only forward. If one file grows too large, the directory gets more
-files: Slack has `emoji.rs`, `text.rs`, `backfill.rs`, `read_state.rs`, `limiter.rs` and
-`socket.rs` (Socket Mode), WhatsApp has `chats.rs` and `receipts.rs`. Large test files become a
+files. Slack has `emoji.rs`, `text.rs`, `backfill.rs`, `read_state.rs`, `limiter.rs` and
+`socket.rs` (Socket Mode), and WhatsApp has `chats.rs` and `receipts.rs`. Large test files become a
 `tests/` directory: `tests/mod.rs` holds the shared fixtures, and each part holds one topic.
 
 ```
@@ -787,8 +796,8 @@ Ids:
   first suspect.
 - **TLS:** reqwest has no TLS provider of its own. `main` installs ring as the process default
   (`common::install_tls_provider`). `slack::session::Api::new` also calls it, for tests. presage
-  pulls reqwest with aws-lc-rs for its link previews, so aws-lc-sys (C) builds in each build and
-  rustls has two providers in the tree. The process default stays ring.
+  pulls reqwest with aws-lc-rs for its link previews. So aws-lc-sys (C) builds in each build,
+  and rustls has two providers in the tree. The process default stays ring.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service). Cargo.toml names the reason.
 
@@ -807,48 +816,47 @@ Ids:
   during the connect waits for it, so a daemon that it replaces also gets its successor. A
   first connect that fails ends the TUI with its error. A failed first load is an alert, and
   the TUI keeps running. `Msg::ConversationsFailed` lets the next reload ask again. While
-  `App::loading` is true, nothing notifies, because the mutes are unknown.
+  `App::loading` is true, the TUI notifies nothing, because it does not know the mutes.
 - **A message notifies once** (`App::notified`). Only its first push can notify. A push of
-  the same row again stays quiet, also after the user saw the message in the open chat. Ids go
-  when they leave the 60 s window.
+  the same row again stays quiet, also after the user saw the message in the open chat. When an
+  id leaves the 60 s window, the TUI forgets it.
 - **The TUI reconnects in a task.** When the daemon goes away, keys keep working, and the TUI
   tries again until it is back (`tui::reconnect`).
-- **One daemon per data directory** (`daemon.lock` + a `Hello` probe). When the first hello
-  gets no answer in 2 s, the TUI asks once more on a new connection and waits 10 s
-  (`start::LATE_HELLO`). A busy daemon that greets late is then reused or replaced, and the TUI
-  does not start a second daemon next to it. Only a second silence, a close or an answer that
-  is no greeting counts as no daemon. The daemon writes its pid into `daemon.lock`. The TUI
-  never starts a daemon while a process holds the lock (`daemon::lock_is_held`,
-  `start::wait_while_locked`). It waits up to 15 s: a daemon of this build that greets is
-  used, an older one that greets is stopped once, a lock that comes free is followed by a
-  start, else the TUI reports "A daemon (pid N) holds the lock but does not answer". An old
-  daemon gets `Request::Shutdown` and, if its pid still runs 5 s after the request, `SIGTERM`
-  (`start::SHUTDOWN_GRACE`). The pid is the one of the hello, else the one in the lock while
-  the lock is held. The daemon runs in its own session (`setsid`) and stops on SIGTERM and
-  SIGHUP alike. The TUI compares the
-  build id of the daemon with its own, and replaces a daemon with an older or unreadable build
-  id (`ipc::is_newer_build`, by the mtime part). A newer daemon stays. During a reconnect the
-  TUI then shows "A newer schnattr runs. Quit and start schnattr again.", shows it again after
-  each failed request, and stops its reconnects. At start-up it exits with "This schnattr is
-  older than the daemon that runs". The id is pinned at process start (`main`). An old daemon
-  that reads it later describes the rebuilt file, not itself. Nobody restarts a daemon that
-  the watchdog stopped: the TUI starts a new one when it runs, and without a TUI the daemon
-  stays stopped. There is no launchd agent, because Full Disk Access binds to the binary.
-- **IPC frames** are postcard with a u32 length prefix. The daemon's `Hello` carries the build
-  id, so wire-format changes need no manual step. The build id is the only compatibility
-  gate. The field `protocol` (`PROTOCOL_VERSION`, 10) is a reserved part of the hello wire
-  shape and never changes. `Request::Hello` and `Response::Hello` stay variant 0 with the
-  same fields, because postcard encodes a variant by its index
-  (`ipc::tests::hello_frames_keep_their_bytes`). The daemon reads the executable of each peer
-  once per connection (`ipc::peer`, `LOCAL_PEERPID` and `proc_pidpath`). It refuses `Logout`,
-  `Shutdown` and `SendFile` from a peer that is not the daemon binary, or whose path it cannot
-  read. The peer and the daemon must be the same file: a schnattr at another path counts as
-  foreign, and then the SIGTERM after `SHUTDOWN_GRACE` stops an old daemon. A handler panic answers `Response::Error`.
-  Each connection runs at most 16 requests at a time (`ipc::server::REQUESTS_IN_FLIGHT`). The
-  permit goes back after the write of the reply. `Shutdown` and `Subscribe` take no permit.
-- **Own ids are remembered** (`own_ids` table). When the id set of an account changes,
-  `Event::Identity` files the stored rows again. It does not file them on each connection, because that
-  scan reads every row.
+- **One daemon per data directory** (`daemon.lock` + a `Hello` probe). When the first hello gets no
+  answer in 2 s, the TUI asks once more on a new connection and waits 10 s (`start::LATE_HELLO`).
+  The TUI then reuses or replaces a busy daemon that greets late, and it does not start a second
+  daemon next to it. Only a second silence, a close or an answer that is no greeting counts as no
+  daemon. The daemon writes its pid into `daemon.lock`. The TUI never starts a daemon while a
+  process holds the lock (`daemon::lock_is_held`, `start::wait_while_locked`). It waits up to 15 s.
+  It uses a daemon of this build that greets. It stops an older daemon that greets, once. When the
+  lock comes free, it starts a daemon. Else the TUI reports "A daemon (pid N) holds the lock but
+  does not answer". An old daemon gets `Request::Shutdown`. If its pid still runs 5 s after the
+  request, it also gets `SIGTERM` (`start::SHUTDOWN_GRACE`). The pid is the one of the hello. Else
+  it is the one in the lock, while a process holds the lock. The daemon runs in its own session
+  (`setsid`) and stops on SIGTERM and SIGHUP alike. The TUI compares the build id of the daemon with
+  its own. It replaces a daemon with an older or unreadable build id (`ipc::is_newer_build`, by the
+  mtime part). A newer daemon stays. During a reconnect, the TUI then shows "A newer schnattr runs.
+  Quit and start schnattr again." It shows the text again after each failed request and stops its
+  reconnects. At start-up, it exits with "This schnattr is older than the daemon that runs". `main`
+  pins the id at process start. An old daemon that reads it later describes the rebuilt file, not
+  itself. Nobody restarts a daemon that the watchdog stopped. When the TUI runs, it starts a new
+  one. Without a TUI, the daemon stays stopped. There is no launchd agent, because Full Disk Access
+  binds to the binary.
+- **IPC frames** are postcard with a u32 length prefix. The daemon's `Hello` carries the build id,
+  so wire-format changes need no manual step. The build id is the only compatibility gate. The field
+  `protocol` (`PROTOCOL_VERSION`, 10) is a reserved part of the hello wire shape and never changes.
+  `Request::Hello` and `Response::Hello` stay variant 0 with the same fields, because postcard
+  encodes a variant by its index (`ipc::tests::hello_frames_keep_their_bytes`). The daemon reads the
+  executable of each peer once per connection (`ipc::peer`, `LOCAL_PEERPID` and `proc_pidpath`). It
+  refuses `Logout`, `Shutdown` and `SendFile` from a peer that is not the daemon binary, or whose
+  path it cannot read. The peer and the daemon must be the same file. A schnattr at another path
+  counts as foreign, and then the SIGTERM after `SHUTDOWN_GRACE` stops an old daemon. A handler
+  panic answers `Response::Error`. Each connection runs at most 16 requests at a time
+  (`ipc::server::REQUESTS_IN_FLIGHT`). The permit goes back after the write of the reply. `Shutdown`
+  and `Subscribe` take no permit.
+- **The daemon remembers our own ids** (`own_ids` table). When the id set of an account
+  changes, `Event::Identity` files the stored rows again. It does not file them on each
+  connection, because that scan reads every row.
 - **Unread count:** it uses the partial index `messages_unread` (`conv, ts` where
   `from_me = 0`). Keep the predicate of `CONV_SELECT` the same as the index.
 - **Store errors in the dispatcher:** the store waits up to 30 s for a lock (`busy_timeout`).
@@ -865,10 +873,10 @@ Ids:
   a new step must give the same shape as `SCHEMA`.
   - `schema::migrate` lifts a store from `OLDEST_MIGRATED` (7) to `USER_VERSION`, each step
     behind `if version < N`, with the stamp in one transaction. Before it, `Store::open` copies
-    the store to `backups/before-v<N>.db` (`VACUUM INTO`) and logs one line. Delete that copy
-    by hand when the step is confirmed.
-  - A store below `OLDEST_MIGRATED` is refused as pre-release with a hint (start over or
-    restore a backup). A store newer than the build is refused too.
+    the store to `backups/before-v<N>.db` (`VACUUM INTO`) and logs one line. When you know
+    that the step is correct, delete that copy by hand.
+  - schnattr refuses a store below `OLDEST_MIGRATED` as pre-release with a hint (start over
+    or restore a backup). It also refuses a store newer than the build.
   - A schema change increases `USER_VERSION` and adds one step to `schema::migrate`.
 - **Pushes:** the daemon pushes `Conversation` rows 200 ms after messages and reads (debounced).
   The TUI never gets order or unread counts from messages. On broadcast lag, the server sends
@@ -881,8 +889,8 @@ Ids:
   string form.
 - Group sends need the `group_v2` context.
 - A linked device gets no history from before the link.
-- The presage store trusts new identity keys (`OnNewIdentity::Trust`, trust on first use). A refusal
-  breaks delivery after each reinstall on the other side.
+- The presage store trusts new identity keys (`OnNewIdentity::Trust`, trust on first use). A
+  refusal breaks delivery after each reinstall on the other side.
 - presage panics on some malformed content inside its receive stream (a group master key that
   is not 32 bytes). The connection loop catches that panic, so keep the receive loop behind
   `reconnect_forever`.
@@ -890,12 +898,12 @@ Ids:
   author comes from the record `Names::authors`, else from the presage store. The record holds
   the newest 100 000 messages that the import and this run converted, and the import fills it
   again at each start. presage writes the nil ACI over a deleted target before the adapter sees
-  the delete, so a delete of a message outside the record passes. presage stores an edit as a
+  the delete. So a delete of a message outside the record passes. presage stores an edit as a
   message of its own, so the original keeps its sender.
-- A panic outside `reconnect_forever` (the import or a command) is caught around
-  `local.block_on` (`without_panic`). The thread reports it through `report_stopped`.
-- The command side sends one message at a time (`send::OneAtATime`), because two encrypts to
-  one recipient at the same time can store a different step of one session. The receive loop
+- `without_panic` catches a panic outside `reconnect_forever` (the import or a command) around
+  `local.block_on`. The thread reports it through `report_stopped`.
+- The command side sends one message at a time (`send::OneAtATime`). The reason is that two encrypts
+  to one recipient at the same time can store a different step of one session. The receive loop
   sends on its own clone without that turn.
 - Since presage `aeaedf9`, a text send with an https link fetches a link preview from the Mac
   (`fetch_link_previews`: 10 s, 2 MB, no internal hosts, the host sees the IP). presage has no
@@ -907,8 +915,8 @@ Ids:
   `convert::poll_update` turns votes and closes into `Event::PollVote` and `Event::PollClosed`,
   as `reaction_or_tombstone` turns reactions and deletes into events. A close applies only from
   the author of the poll (`authored_target`, `by_author`), as a delete does.
-- A sent reaction or vote names the author of its target from the presage store, else from the
-  stored author that the daemon sends (`React::sender_id`, `Vote::sender_id`, `ME` as our ACI,
+- A sent reaction or vote names the author of its target from the presage store. Else it names
+  the stored author that the daemon sends (`React::sender_id`, `Vote::sender_id`, `ME` as our ACI,
   `send::stored_author`). A new link starts with an empty presage store.
 - The presage store has sqlx migrations (`left_groups` since `aeaedf9`). An older build refuses
   a store that a newer build opened. presage also fetches the groups of the storage service, so
@@ -917,7 +925,7 @@ Ids:
   stored profile (`names::stored_member_name`), else `short_id`. A member never costs a
   profile fetch, because the import describes every group before `Connected`, and
   Signal-Server rate-limits profile fetches. Message senders keep the full `resolve`. A
-  `short_id` is not cached, so a message of the member still resolves the full name.
+  `short_id` stays out of the cache, so a message of the member still resolves the full name.
 
 ### Telegram
 
@@ -935,33 +943,33 @@ Ids:
 - grammers' `send_message` picks its own `random_id`, so the adapter builds `SendMessage` and
   `SendMedia` itself and maps the answer (`send::sent_message`). `RANDOM_ID_DUPLICATE` means
   that an earlier attempt landed: the send counts as done, and the catch-up brings the message.
-- After the import, the member names of small groups come from `messages.getFullChat`, one
-  group at a time with 2 s between them (`MEMBERS_PACE`, `names::fetch_queued_members`),
-  beside the backfill. A failed fetch announces nothing, and the store keeps the names of an
-  earlier run. A small group that a live update shows for the first time in a run gets its
-  pass at the next start. Channels and supergroups give the count only
-  (`channels.getFullChannel`), never a member list.
+- After the import, the member names of small groups come from `messages.getFullChat`, beside the
+  backfill. The adapter fetches one group at a time with 2 s between them (`MEMBERS_PACE`,
+  `names::fetch_queued_members`). A failed fetch announces nothing, and the store keeps the names of
+  an earlier run. A small group that a live update shows for the first time in a run gets its pass
+  at the next start. Channels and supergroups give the count only (`channels.getFullChannel`), never
+  a member list.
 
 ### WhatsApp
 
 - WhatsApp sends the initial sync and the chat history once, to the first connection after the
   pairing. For this reason, the pairing runs in the adapter of the daemon (`Command::Login`,
   codes as `Event::LoginCode`). A separate login process receives the history and loses it.
-- A voice note is an `AudioMessage` with `ptt`, the mime `audio/ogg; codecs=opus`
-  (`media::VOICE_MIME`), the duration in seconds and a waveform of 64 bytes from 0 to 100
-  (`send::voice_options`). Incoming audio gets `duration_ms` from `seconds`. A push-to-talk
-  note without a mime gets the Ogg Opus mime.
+- A voice note is an `AudioMessage` with `ptt` and the mime `audio/ogg; codecs=opus`
+  (`media::VOICE_MIME`). It carries the duration in seconds and a waveform of 64 bytes from 0 to 100
+  (`send::voice_options`). Incoming audio gets `duration_ms` from `seconds`. A push-to-talk note
+  without a mime gets the Ogg Opus mime.
 - A chat picture is the full picture (`get_profile_picture(.., false)`), not the 96 px
-  preview. The cached file is named by the picture id, so a preview that is cached already
-  stays until the picture changes or a week passes (`PICTURE_REFRESH_MS`).
+  preview. The adapter names the cached file by the picture id. So a preview that is already
+  in the cache stays until the picture changes or a week passes (`PICTURE_REFRESH_MS`).
 - WhatsApp groups address most members by LID. A reaction key must name the author of the
   target as the message arrived (`Origin::participant`), not the phone JID that we show. After a
   restart, the adapter uses the stored `sender_id` that `Command::React` carries, and maps it to
   the addressing mode of the group.
-- The adapter keeps the members of a group for the run (`State::members`), named through
-  `name_for`. The LID of a member gets its number from the metadata or the LID store of the
-  session (`names::member_numbers`), for the name only: this writes no `lid_to_pn` entry and
-  emits no merge, so a message under a LID still merges through `canon_live`. Right after a
+- The adapter keeps the members of a group for the run (`State::members`) and names them
+  through `name_for`. The LID of a member gets its number from the metadata or the LID store of
+  the session (`names::member_numbers`), for the name only. This writes no `lid_to_pn` entry and
+  emits no merge. So a message under a LID still merges through `canon_live`. Right after a
   pairing, the history sync remembers the group titles first, so those groups get their names
   at the next run.
 
@@ -979,20 +987,20 @@ Ids:
   (for example `any;+;…`) is the `chat id` of AppleScript.
 - SMS/MMS groups stay read-only (`send::can_send`).
 - schnattr hides chats that Messages files under unknown senders or junk (`chat.is_filtered`),
-  as Messages does. `chats_marker` sees the flag change. A chat that is listed after the change
-  brings its existing rows (`emit_existing`).
-- The read poll starts at the oldest unread incoming row of a listed chat, or seven days back
-  if that is older (`State::read_floor`, set by the import). Reads of old rows then arrive.
-- The TUI never opens a file under `~/Library/Messages`. Each attachment there has its path
-  as `remote_ref`. A copy in the media cache under a `media_path` name, with the quarantine
-  attribute, is the `local_path` (`media::cache_copy`). The import copies pictures at once.
-  When a copy fails, the picture is pointer-only. A document, a video or an audio file is
-  copied when the user downloads it. A copy in the cache is used again. On APFS, a copy is a
-  clone, so the cap does not count the iMessage media directory (`prune::cache_dirs`). Each
-  copy goes through `common::PartFile`.
+  as Messages does. `chats_marker` sees the flag change. A chat that the adapter lists after the
+  change brings its existing rows (`emit_existing`).
+- The read poll starts at the oldest unread incoming row of a listed chat, but at least seven
+  days back (`State::read_floor`, set by the import). Reads of old rows then arrive.
+- The TUI never opens a file under `~/Library/Messages`. Each attachment there has its path as
+  `remote_ref`. A copy in the media cache under a `media_path` name, with the quarantine attribute,
+  is the `local_path` (`media::cache_copy`). The import copies pictures at once. When a copy fails,
+  the picture is pointer-only. When the user downloads a document, a video or an audio file, the
+  adapter copies it. The adapter uses a copy in the cache again. On APFS, a copy is a clone, so the
+  cap does not count the iMessage media directory (`prune::cache_dirs`). Each copy goes through
+  `common::PartFile`.
 - A text send script runs at most 30 s and a file send script at most 120 s (`TEXT_TIMEOUT`,
-  `FILE_TIMEOUT`). Then the child is killed, and the outbox retries. A killed script can still
-  send later, so the retry can arrive twice.
+  `FILE_TIMEOUT`). Then the adapter kills the child, and the outbox retries. A killed script can
+  still send later, so the retry can arrive twice.
 
 ### Slack
 
@@ -1014,8 +1022,8 @@ Ids:
 
 ### TUI
 
-- **Pictures** need the full picture on screen, because Kitty cannot clip. Their height
-  is limited, so a message always fits the viewport. The layout reserves at most the decoded
+- **Pictures** need the full picture on screen, because Kitty cannot clip. The TUI limits
+  their height, so a message always fits the viewport. The layout reserves at most the decoded
   size (`Resize::Fit` never enlarges). A chat picture is the exception: it fills its box
   (`Resize::Scale`, `images::resize_of`), because a WhatsApp preview is 96 px. The
   generated stand-in of a chat without a picture fills its box too. The UI thread builds it
@@ -1025,7 +1033,7 @@ Ids:
 - **One Kitty image per place.** The list and the header draw the picture of a chat at two
   sizes in one frame. One `StatefulProtocol` holds one Kitty id, and each draw at another
   size transmits the image again under that id, so only the last placement shows. The header
-  uses `images::avatar_key`, the list `images::list_avatar_key`, and `forget_avatar` drops
+  uses `images::avatar_key`, the list `images::list_avatar_key`, and `forget_avatar` removes
   both. The stand-in has its own keys per place too: `images::stand_in_key` (header) and
   `images::list_stand_in_key` (list). The key holds the kind and the hash of the title, so a
   rename gets a new picture and nothing has to forget it. Two chats with the same kind and
@@ -1080,7 +1088,7 @@ Ids:
     under `<cache>/voice/` without a length shows `voice message`.
 - **Polls** (`MsgKind::Poll`): the timeline shows the question, then one line per option
   (`✓ 2. text (count) names`, `✓` and bold for our pick), then `poll · multiple choice ·
-  closed` dimmed. The names are cut to the width, and control characters become spaces
+  closed` dimmed. The timeline cuts the names to the width, and control characters become spaces
   (`format::one_line`). `v` on an open poll opens VOTE (`actions/vote.rs`) with our vote
   prefilled. The user types option numbers (spaces or commas), and enter sends
   `Request::Vote`. An empty input takes our vote back. Digits are not quick picks: a poll can
@@ -1098,25 +1106,30 @@ Ids:
   4. The loop then clears the screen and draws again.
 
   Tests give a fake `pick`. Without a picker, the path field has Tab completion.
-- **Open:** `o` on a message with pictures starts the `[open]` opener once with all pictures.
-  `start::reap` waits for each process that the TUI starts (opener, daemon), so that none stays
-  a zombie. Downloaded attachments carry the quarantine attribute: pictures and documents open
-  as before, and Gatekeeper checks an executable before it runs. iMessage attachments open
-  from their copy in the media cache, never from `~/Library/Messages`. An `[open]` value is a command
-  line: `actions::launch` splits it at whitespace (no quoting) and puts its words before the
-  file. The child gets null stdin, stdout and stderr, so a player never reads the keys of the
-  TUI or writes over its screen. It runs on after the TUI quits.
-- **Sizing never decodes twice, the screen stays pinned, and decodes are bounded.** The
-  timeline sizes every loaded picture in each frame. A message picture keeps its pixel size
-  in `ImageCache::sizes` after its first decode, so the layout reads the size and only
-  drawing loads the bitmap. `ui::draw` starts a cache frame (`ImageCache::begin_frame`), and
-  a picture drawn in this frame or the last one is never evicted: the cache keeps 48 other
-  bitmaps (`images::MAX_ENTRIES`) and `trim` drops only pictures off screen, never the entry
-  that was just asked for. Any decode result of a message picture lands, also in a slot that
-  was evicted and asked for again. At most two decodes run at a time (`MAX_DECODES`), the
-  newest request first. Before this, a chat with more pictures than the cache holds decoded
-  them again in each frame, used gigabytes of memory and showed none. Avatars still go
-  through `load`, because their file is rewritten in place.
+- **Open:** `o` on a message with pictures starts one command with all pictures
+  (`actions::show_pictures`). For more than one picture, it is the `gallery` command of the config.
+  Else it is the `[open]` opener of their type. Without an `[open]` entry, pictures and PDFs go to
+  Quick Look (`qlmanage -p`, `actions::opener`) and the rest to `open`. The gallery starts detached
+  as each opener does, so a terminal viewer such as phewr needs its own window
+  (`open -na Ghostty.app --args -e …`). `start::reap` waits for each process that the TUI starts
+  (opener, daemon), so that none stays a zombie. Downloaded attachments carry the quarantine
+  attribute: pictures and documents open as before, and Gatekeeper examines an executable before it
+  runs. iMessage attachments open from their copy in the media cache, never from
+  `~/Library/Messages`. An `[open]` value is a command line: `actions::launch` splits it at
+  whitespace (no quoting) and puts its words before the file. The child gets null stdin, stdout and
+  stderr, so a player never reads the keys of the TUI or writes over its screen. It runs on after
+  the TUI quits.
+- **Sizing never decodes twice, the screen stays pinned, and decodes are bounded.** The timeline
+  sizes every loaded picture in each frame. A message picture keeps its pixel size in
+  `ImageCache::sizes` after its first decode, so the layout reads the size and only drawing loads
+  the bitmap. `ui::draw` starts a cache frame (`ImageCache::begin_frame`). The cache never evicts a
+  picture that the TUI drew in this frame or the last one. The cache keeps 48 other bitmaps
+  (`images::MAX_ENTRIES`). `trim` removes only pictures off screen, never the entry that the current
+  request asks for. Any decode result of a message picture lands, also in a slot that the cache
+  evicted and that the TUI asked for again. At most two decodes run at a time (`MAX_DECODES`), the
+  newest request first. Before this, a chat with more pictures than the cache holds decoded them
+  again in each frame, used gigabytes of memory and showed none. Avatars still go through `load`,
+  because the adapters rewrite their file in place.
 - **A decode that panics counts as failed** (`images::decode_caught`), and the cache tries
   it again after 15 s.
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`). A read
@@ -1138,7 +1151,7 @@ Ids:
 
 ### Git rules
 
-- Reading git is always allowed: `git status`, `git diff`, `git log`, `git show`, `git blame`.
+- You can always read git: `git status`, `git diff`, `git log`, `git show`, `git blame`.
 - Do not commit, merge, rebase, reset, amend, stash, tag or push unless the user asks for that
   exact step.
 - Do not use `git add`, `git rm`, or `git checkout` or `git restore` of files unless the user

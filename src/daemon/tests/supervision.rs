@@ -60,7 +60,7 @@ async fn restarts_wait_five_then_fifteen_seconds_and_reset_after_a_long_run() {
         .await;
     let starts: Vec<Instant> = drain(&mut seen).into_iter().map(|e| e.1).collect();
     let gaps: Vec<u64> = starts.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
-    // 5 s, 15 s, then 601 s of running and a fresh 5 s backoff; the clean stop ends it.
+    // 5 s, 15 s, then 601 s of running and a fresh 5 s backoff. The clean stop ends it.
     assert_eq!(gaps, [5, 15, 606]);
 }
 
@@ -253,7 +253,7 @@ async fn pause_and_resume_requests_wait_for_the_supervisor() {
 #[tokio::test]
 async fn pause_and_resume_requests_need_a_known_account_with_a_supervisor() {
     let mut h = harness().await;
-    // Nobody answers on the Signal supervisor's inbox: as if the supervisor had ended.
+    // Nobody answers on the inbox of the Signal supervisor, as after the end of the supervisor.
     drop(std::mem::replace(&mut h.control, mpsc::channel(1).1));
     let unknown = h
         .daemon

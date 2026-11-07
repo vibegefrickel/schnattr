@@ -1,5 +1,5 @@
 //! Telegram through grammers (`MTProto`) as a regular user client. Telegram explicitly allows
-//! third-party clients; each user registers their own `api_id/api_hash` at my.telegram.org.
+//! third-party clients. Each user registers their own `api_id/api_hash` at my.telegram.org.
 
 mod convert;
 mod ids;
@@ -38,16 +38,17 @@ pub use login::login;
 pub use session::FileSession;
 use updates::Seen;
 
-/// How often the session is saved while updates arrive.
+/// How often the adapter saves the session while updates arrive.
 const FLUSH_EVERY: Duration = Duration::from_secs(10);
-/// Messages imported per chat at startup (the newest); the backfill fetches the rest.
+/// The count of messages that the import fetches per chat at startup (the newest). The
+/// backfill fetches the rest.
 const IMPORT_PER_CHAT: usize = 60;
-/// Photos up to this size are fetched during the import; larger ones on demand.
+/// The import fetches photos up to this size. Larger ones come on demand.
 const IMPORT_PHOTO_LIMIT: u64 = 2 * 1024 * 1024;
-/// Live documents up to this size are fetched right away; larger ones on demand.
+/// The adapter fetches live documents up to this size at once. Larger ones come on demand.
 const LIVE_DOCUMENT_LIMIT: u64 = 20 * 1024 * 1024;
 
-/// The account needs `schnattr login`; `id` is the account id the command takes.
+/// The account needs `schnattr login`. `id` is the account id that the command takes.
 fn not_linked_text(id: &str) -> String {
     format!("Telegram account is not linked. Run `schnattr login {id}`")
 }
@@ -62,12 +63,12 @@ struct State {
     ctx: AdapterContext,
     session: Arc<FileSession>,
     seen: StdMutex<HashMap<i64, BTreeMap<i32, Seen>>>,
-    /// Chat titles by dialog id, for senders grammers cannot resolve.
+    /// Chat titles by dialog id, for senders that grammers cannot resolve.
     titles: StdMutex<HashMap<i64, String>>,
     /// Sender names by user id, for reactors: reaction updates name no one.
     names: common::NameCache,
     known: StdMutex<HashSet<i64>>,
-    /// Members fetched this run: names of small groups, counts of channels and supergroups
+    /// Members that this run fetched: names of small groups, counts of channels and supergroups
     /// (dialogs do not carry them).
     members: StdMutex<HashMap<i64, names::Members>>,
     /// Small groups whose members the paced pass after the import fetches.
@@ -111,7 +112,7 @@ impl State {
     }
 }
 
-/// The answer to a second download of an attachment while the first runs: both stream into
+/// The answer to a second download of an attachment while the first runs. Both stream into
 /// the same cache path, and the first answer can open a file that the second cut short.
 const STILL_DOWNLOADING: &str = "This attachment is still downloading.";
 
@@ -122,7 +123,7 @@ struct Downloading {
 }
 
 impl Downloading {
-    /// The hold on `id`; `None` while another download of it runs.
+    /// The hold on `id`, or `None` while another download of it runs.
     fn start(state: &Arc<State>, id: &str) -> Option<Self> {
         common::lock(&state.downloading)
             .insert(id.to_owned())
@@ -140,7 +141,7 @@ impl Drop for Downloading {
     }
 }
 
-/// The command side of the connection; the client is a cheap handle onto the sender pool.
+/// The command side of the connection. The client is a cheap handle onto the sender pool.
 struct Handler {
     state: Arc<State>,
     client: Client,
@@ -226,7 +227,8 @@ impl Commands for Handler {
         self.state.set_muted(&self.client, &conv, muted).await
     }
 
-    /// `auth.logOut` ends this session on Telegram's side; the session file is deleted after.
+    /// `auth.logOut` ends this session on Telegram's side. After it, the adapter deletes the
+    /// session file.
     async fn logout(&mut self) -> Result<String> {
         self.client
             .sign_out()
@@ -236,8 +238,8 @@ impl Commands for Handler {
     }
 }
 
-/// A signed-in grammers connection. The sender pool runs as its own task and has to be quit
-/// explicitly, otherwise it outlives the adapter.
+/// A signed-in grammers connection. The sender pool runs as its own task, and the code must
+/// quit it explicitly. If not, the pool outlives the adapter.
 struct Connection {
     client: Client,
     handle: SenderPoolFatHandle,
@@ -246,7 +248,8 @@ struct Connection {
 }
 
 impl Connection {
-    /// `None` when the session holds no authorization; the pool is quit again in that case.
+    /// If the session holds no authorization, the result is `None`, and the code quits the pool
+    /// again.
     async fn open(session: Arc<FileSession>, api_id: i32) -> Result<Option<Self>> {
         let SenderPool {
             runner,
@@ -275,7 +278,7 @@ impl Connection {
         }))
     }
 
-    /// Persist what the update stream learned, then stop the pool.
+    /// Store what the update stream learned. Then stop the pool.
     async fn close(self, session: &FileSession) {
         persist(&self.stream, session).await;
         self.handle.thin.quit();
@@ -285,8 +288,8 @@ impl Connection {
     }
 }
 
-/// Write the update state into the session and the session to disk; a failure here only costs
-/// a catch-up on the next start.
+/// Write the update state into the session, and the session to disk. A failure here only
+/// costs a catch-up on the next start.
 async fn persist(stream: &UpdateStream, session: &FileSession) {
     if let Err(e) = stream.sync_update_state().await {
         tracing::debug!("telegram: sync update state: {e}");
@@ -296,7 +299,7 @@ async fn persist(stream: &UpdateStream, session: &FileSession) {
     }
 }
 
-/// The pause after update stream errors. While it runs, commands keep flowing; only `next()`
+/// The pause after update stream errors. While it runs, commands keep flowing. Only `next()`
 /// waits.
 struct Backoff {
     errors: u32,
@@ -313,7 +316,7 @@ impl Backoff {
         }
     }
 
-    /// Arm the pause for one more consecutive error; how long it lasts.
+    /// Arm the pause for one more consecutive error. The result is how long it lasts.
     fn start(&mut self) -> Duration {
         self.errors += 1;
         let wait = common::reconnect_backoff(self.errors);
@@ -341,9 +344,9 @@ impl Run for TelegramAdapter {
     }
 }
 
-/// Commands and live updates on a signed-in connection until shutdown; the sender pool dying
-/// is an error and leaves the connection to the restart. The command loop runs as its own
-/// task, and its end is the shutdown signal of `stream_loop`.
+/// Commands and live updates on a signed-in connection until shutdown. If the sender pool
+/// dies, the result is an error, and the restart takes over the connection. The command loop
+/// runs as its own task, and its end is the shutdown signal of `stream_loop`.
 async fn serve(
     state: Arc<State>,
     mut conn: Connection,
@@ -377,8 +380,8 @@ async fn serve(
 }
 
 /// The start-up import, then the history backfill beside the paced member pass of the small
-/// groups, run beside the event loop; live updates and commands must not wait for them. All
-/// stop with the connection.
+/// groups. They run beside the event loop. Live updates and commands must not wait for them.
+/// All stop with the connection.
 fn spawn_import(state: Arc<State>, client: Client) -> common::AbortOnDrop {
     common::AbortOnDrop(tokio::spawn(async move {
         if let Err(e) = state.import(&client).await {
@@ -389,8 +392,8 @@ fn spawn_import(state: Arc<State>, client: Client) -> common::AbortOnDrop {
 }
 
 /// Serve the update stream until the command loop ends (shutdown, `Ok`) or the sender pool
-/// dies (`Err`). Both are noticed between updates only: an update being handled is finished
-/// first, so its `pts` is never persisted without its events.
+/// dies (`Err`). The loop notices both only between updates: it finishes the update in
+/// progress first, so it never stores its `pts` without its events.
 async fn stream_loop(
     state: &State,
     client: &Client,
@@ -428,7 +431,7 @@ async fn stream_loop(
     }
 }
 
-/// The session file is written with fsync: keep it off the runtime threads.
+/// The adapter writes the session file with fsync: keep the write off the runtime threads.
 async fn flush_session(session: Arc<FileSession>) {
     common::blocking_or_warn("telegram: save session", move || session.flush()).await;
 }

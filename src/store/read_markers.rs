@@ -1,6 +1,7 @@
-//! `read_markers` table: per conversation, the newest timestamp the user read, how far the
-//! user read here (`owed_upto`) and how far the read receipts for that reached the network
-//! (`receipted_upto`). Receipts are owed for (`receipted_upto`, `owed_upto`].
+//! The `read_markers` table holds three positions per conversation. The first is the newest
+//! timestamp that the user read. `owed_upto` is how far the user read here. `receipted_upto` is
+//! how far the read receipts for that reached the network. Receipts are owed for
+//! (`receipted_upto`, `owed_upto`].
 
 use anyhow::Result;
 use sqlx::Row as _;
@@ -8,7 +9,7 @@ use sqlx::Row as _;
 use super::Store;
 use crate::model::ConvId;
 
-/// The upsert of a read that owes no receipts: the marker moves forward, the owed range never
+/// The upsert of a read that owes no receipts. The marker moves forward, the owed range never
 /// grows, and the receipted position follows where `$follows` holds.
 macro_rules! settled_upsert {
     ($follows:literal) => {
@@ -23,8 +24,8 @@ macro_rules! settled_upsert {
     };
 }
 
-/// A conversation whose reads here are ahead of the receipts the network got: receipts are
-/// owed for (`receipted_upto`, `owed_upto`].
+/// A conversation whose reads here are ahead of the receipts that the network got. Receipts
+/// are owed for (`receipted_upto`, `owed_upto`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwedReceipts {
     pub conv: ConvId,
@@ -33,9 +34,9 @@ pub struct OwedReceipts {
 }
 
 impl Store {
-    /// The user read `conv` here: the marker and the owed range move forward (never back). One
-    /// statement, so it starts as a write and two concurrent reads cannot interleave. Returns
-    /// what is owed now, `None` when the network already has it all.
+    /// The user read `conv` here: the marker and the owed range move forward (never back). The
+    /// update is one statement, so it starts as a write, and two concurrent reads cannot
+    /// interleave. Returns what is owed now. When the network already has it all, returns `None`.
     pub async fn mark_read(&self, conv: &ConvId, upto_ts: i64) -> Result<Option<OwedReceipts>> {
         let row = sqlx::query(
             "INSERT INTO read_markers (conv, upto_ts, owed_upto) VALUES (?1, ?2, ?2)
@@ -56,15 +57,15 @@ impl Store {
         Ok((owed.receipted_upto < owed.owed_upto).then_some(owed))
     }
 
-    /// Read elsewhere (another device, or our own message passed it): the marker moves, no
-    /// receipts become owed. A read covering the whole owed range settles it: the network has
-    /// heard about it from there.
+    /// Read elsewhere (another device, or our own message passed it): the marker moves, and no
+    /// receipts become owed. A read that covers the whole owed range settles it: the network
+    /// knows about it from there.
     pub async fn mark_read_settled(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
         settle_read(&self.pool, conv, upto_ts).await
     }
 
-    /// The receipts up to `upto_ts` reached the network (or were given up): the receipted
-    /// position moves there (never back) and the failed attempts start over.
+    /// The receipts up to `upto_ts` reached the network (or the daemon gave them up). The
+    /// receipted position moves there (never back), and the failed attempts start over.
     pub async fn receipted(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
         sqlx::query(
             "UPDATE read_markers SET receipted_upto = MAX(receipted_upto, ?2), receipt_attempts = 0
@@ -77,7 +78,7 @@ impl Store {
         Ok(())
     }
 
-    /// A resend of `conv`'s owed receipts failed once more; returns how often in a row.
+    /// A resend of the owed receipts of `conv` failed once more. Returns how often in a row.
     pub async fn receipt_failed(&self, conv: &ConvId) -> Result<i64> {
         let n: Option<i64> = sqlx::query_scalar(
             "UPDATE read_markers SET receipt_attempts = receipt_attempts + 1 WHERE conv = ?
@@ -114,8 +115,8 @@ impl Store {
     }
 
     /// Move every conversation's read marker (optionally of one account) to its newest incoming
-    /// message. Local only: no receipts are sent or owed, and what reads here still owe stays
-    /// owed. Returns the number of markers written.
+    /// message. This is local only: nothing sends or owes receipts, and what reads here still
+    /// owe stays owed. Returns the number of markers that it wrote.
     pub async fn mark_all_read(&self, account: Option<&str>) -> Result<u64> {
         let r = sqlx::query(concat!(
             "INSERT INTO read_markers (conv, upto_ts, receipted_upto)

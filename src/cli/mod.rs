@@ -1,4 +1,5 @@
-//! Command line: argument definitions and dispatch. Each non-trivial command has its own file.
+//! The command line: argument definitions and dispatch. Each non-trivial command has its own
+//! file.
 
 #![expect(clippy::print_stdout, reason = "command-line output")]
 
@@ -34,12 +35,12 @@ enum Command {
     /// Link or sign in an account
     Login {
         account: String,
-        /// Forget this account's Keychain credentials or local link and log in anew
+        /// Forget the Keychain credentials or the local link of this account and log in anew
         #[arg(long)]
         reset: bool,
     },
-    /// Remove an account: revoke on the network where possible, delete its link, history and
-    /// media; the config section stays for you to delete
+    /// Remove an account: revoke on the network where the network can, delete its link,
+    /// history and media. The config section stays for you to delete
     Logout {
         account: String,
         /// Do not ask for confirmation
@@ -48,8 +49,8 @@ enum Command {
     },
     /// List the blocked chats
     Blocked,
-    /// Lift a block (on the network where one was placed); the chat returns with its next
-    /// message or listing
+    /// Lift a block (on the network where the network has the block). The chat returns with its
+    /// next message or listing
     Unblock {
         /// A chat id as `schnattr blocked` lists it
         conv: String,
@@ -59,22 +60,22 @@ enum Command {
         /// A chat id, for example `signal:+4917612345678`
         conv: String,
     },
-    /// Check config, permissions, stores and the daemon socket
+    /// Examine the config, the permissions, the stores and the daemon socket
     Doctor,
 }
 
-/// Parse the command line and run the chosen command (the TUI when none is given).
+/// Parse the command line and run the chosen command (without a command, the TUI).
 pub fn run() -> Result<()> {
     run_command(Cli::parse().command, Paths::from_env()?)
 }
 
-/// Run `future` to completion on a fresh runtime: the commands that talk to the daemon are
+/// Run `future` to completion on a fresh runtime. The commands that talk to the daemon are
 /// async, and `main` is not.
 fn block_on<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::runtime::Runtime::new()?.block_on(future)
 }
 
-/// The chat id the user typed, or an error that names it.
+/// The chat id that the user typed, or an error that names it.
 fn parse_chat_id(conv: &str) -> Result<ConvId> {
     conv.parse()
         .map_err(|e| anyhow::anyhow!("{conv:?} is not a chat id: {e}"))
@@ -121,8 +122,8 @@ fn run_command(command: Option<Command>, paths: Paths) -> Result<()> {
 fn run_tui(paths: Paths) -> Result<()> {
     let (cfg, created) = config::load(&paths)?;
     paths.ensure_dirs()?;
-    // Said twice on purpose: the TUI's alternate screen hides the first lines at once, the
-    // second ones are what the user reads after quitting.
+    // The TUI says this twice on purpose. Its alternate screen hides the first lines at once.
+    // The user reads the second ones after the quit.
     let notes: Vec<String> = [created.then(|| first_run_note(&paths)), tui_logging(&paths)]
         .into_iter()
         .flatten()
@@ -137,8 +138,9 @@ fn run_tui(paths: Paths) -> Result<()> {
     run
 }
 
-/// The log of the TUI; the line to print when it cannot be opened. A log is secondary for the
-/// TUI, so it starts without one (a `daemon.log` of another user, a directory at the path).
+/// The log of the TUI. If the TUI cannot open the log, the line to print. A log is secondary
+/// for the TUI, so it starts without one (a `daemon.log` of another user, a directory at the
+/// path).
 fn tui_logging(paths: &Paths) -> Option<String> {
     let e = init_logging(paths, false).err()?;
     Some(format!(
@@ -157,8 +159,8 @@ fn first_run_note(paths: &Paths) -> String {
     )
 }
 
-/// Send `req` to a running daemon and pick the reply: `None` when no daemon is running, an
-/// error when it refuses or `pick` hands the reply back as the wrong kind.
+/// Send `req` to a running daemon and pick the reply. Without a running daemon, `None`. If the
+/// daemon refuses, or `pick` hands the reply back as the wrong kind, an error.
 async fn daemon_request<T>(
     paths: &Paths,
     req: ipc::Request,
@@ -173,7 +175,7 @@ async fn daemon_request<T>(
     }
 }
 
-/// The blocked conversation ids, one per line, through the daemon when it runs.
+/// The blocked conversation ids, one per line. While the daemon runs, they come through it.
 async fn blocked_lines(paths: &Paths) -> Result<Vec<String>> {
     let listed = daemon_request(paths, ipc::Request::BlockedConversations, |r| match r {
         ipc::Response::ConversationIds(ids) => Ok(ids),
@@ -195,7 +197,7 @@ async fn blocked_lines(paths: &Paths) -> Result<Vec<String>> {
     Ok(ids.iter().map(ToString::to_string).collect())
 }
 
-/// Lift a block through the daemon; the network side needs the adapter, so no daemon means
+/// Lift a block through the daemon. The network side needs the adapter, so no daemon means
 /// no unblock.
 async fn unblock(paths: &Paths, conv: &str) -> Result<String> {
     let conv = parse_chat_id(conv)?;
@@ -214,7 +216,8 @@ async fn unblock(paths: &Paths, conv: &str) -> Result<String> {
     })
 }
 
-/// Ask the TUIs to open `conv`, through the daemon that they are connected to; the line to print.
+/// Ask the TUIs to open `conv`, through the daemon that they are connected to. Return the line
+/// to print.
 async fn open_chat(paths: &Paths, conv: &str) -> Result<String> {
     let conv = parse_chat_id(conv)?;
     let req = ipc::Request::OpenChat { conv: conv.clone() };
@@ -230,7 +233,7 @@ async fn open_chat(paths: &Paths, conv: &str) -> Result<String> {
     })
 }
 
-/// Ask a running daemon to exit; the line to print.
+/// Ask a running daemon to exit. Return the line to print.
 async fn stop_daemon(paths: &Paths) -> Result<&'static str> {
     let asked = daemon_request(paths, ipc::Request::Shutdown, |_| Ok(())).await?;
     Ok(if asked.is_some() {
@@ -246,7 +249,7 @@ const DEFAULT_FILTER: &str = "info,sqlx=warn,presage=info,libsignal_service=warn
     libsignal_protocol=warn,spqr=warn,grammers_mtproto=warn,grammers_mtsender=warn,\
     whatsapp_rust=warn";
 
-/// The daemon log through the capped file, and to stderr too when `stderr` is a terminal.
+/// The daemon log through the capped file. When `stderr` is a terminal, also to stderr.
 fn init_logging(paths: &Paths, stderr: bool) -> Result<()> {
     use tracing_subscriber::{
         EnvFilter, fmt, layer::SubscriberExt as _, util::SubscriberInitExt as _,
@@ -270,7 +273,7 @@ fn init_logging(paths: &Paths, stderr: bool) -> Result<()> {
 
 /// Panics go through the capped log too. The raw stderr of the daemon is a file descriptor on
 /// `daemon.log`, and after a rotation it writes into `daemon.log.1`, past the cap. A panic
-/// inside the log writer goes only to the previous hook: the writer holds its lock.
+/// inside the log writer goes only to the previous hook, because the writer holds its lock.
 fn log_panics() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -405,7 +408,7 @@ mod tests {
         }
     }
 
-    /// A daemon answering every request through `answer`.
+    /// A daemon that answers every request through `answer`.
     struct Canned {
         answer: fn(ipc::Request) -> ipc::Response,
         bcast: broadcast::Sender<Pushed>,
@@ -430,7 +433,7 @@ mod tests {
         fake_daemon_with_pushes(paths, answer);
     }
 
-    /// `fake_daemon`, plus the sender of the pushes its subscribers follow.
+    /// `fake_daemon`, plus the sender of the pushes that its subscribers follow.
     pub(super) fn fake_daemon_with_pushes(
         paths: &Paths,
         answer: fn(ipc::Request) -> ipc::Response,
@@ -624,11 +627,12 @@ mod tests {
         assert!(note.ends_with("The TUI runs without a log."), "{note}");
     }
 
-    /// Set in the child process that runs the body of `logging_goes_to_the_daemon_log`.
+    /// The variable that the test sets in the child process that runs the body of
+    /// `logging_goes_to_the_daemon_log`.
     const LOGGING_CHILD: &str = "SCHNATTR_TEST_LOGGING_CHILD";
 
-    /// The global subscriber and the panic hook stay out of the shared test process: plain
-    /// `cargo test` runs all tests in one process, and tracing would cache the `debug` lines of
+    /// The global subscriber and the panic hook stay out of the shared test process. Plain
+    /// `cargo test` runs all tests in one process. Then tracing caches the `debug` lines of
     /// other tests as disabled. So the test binary runs the body again in a child process.
     #[test]
     fn logging_goes_to_the_daemon_log() {
@@ -675,7 +679,7 @@ mod tests {
             "{log}"
         );
 
-        // A panic inside the log writer does not log again: that would lock the log twice.
+        // A panic inside the log writer does not log again. A second log locks the log twice.
         assert!(
             std::thread::spawn(|| {
                 let _writing = crate::log_file::Writing::enter();

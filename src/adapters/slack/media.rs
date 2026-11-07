@@ -1,5 +1,6 @@
-//! Attachments: `files[]` -> `Attachment`s, small pictures and thumbnails fetched with the
-//! start-up page, everything else (and all backfilled media) on demand with the user token.
+//! Attachments: `files[]` -> `Attachment`s. The adapter fetches small pictures and thumbnails
+//! with the start-up page. Everything else (and all backfilled media) comes on demand with the
+//! user token.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -17,10 +18,10 @@ use crate::{
     model::{Attachment, Message},
 };
 
-/// Pictures up to this size are fetched with the start-up page; larger ones show their
-/// thumbnail until downloaded.
+/// The adapter fetches pictures up to this size with the start-up page. Larger ones show their
+/// thumbnail until the user downloads them.
 const IMPORT_IMAGE_LIMIT: u64 = 2 * 1024 * 1024;
-/// What a fetch beside a page can take; the page's other messages wait for it.
+/// How long a fetch beside a page can take. The other messages of the page wait for it.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
 /// The slowest download (bytes per second) a `download` command still waits for.
 const DOWNLOAD_RATE: u64 = 64 * 1024;
@@ -59,7 +60,7 @@ pub(super) struct FileJson {
 }
 
 impl FileJson {
-    /// The URL a download starts from.
+    /// The URL that a download starts from.
     fn url(&self) -> &str {
         if self.url_private_download.is_empty() {
             &self.url_private
@@ -68,7 +69,7 @@ impl FileJson {
         }
     }
 
-    /// The preview Slack renders: a smaller image, or a video's still.
+    /// The preview that Slack makes: a smaller image, or the still of a video.
     fn thumbnail_url(&self) -> Option<&str> {
         [&self.thumb_720, &self.thumb_480, &self.thumb_video]
             .into_iter()
@@ -76,7 +77,7 @@ impl FileJson {
             .find(|u| !u.is_empty())
     }
 
-    /// Canvases, posts and lists live in Slack only: a line with the link stands in.
+    /// Canvases, posts and lists exist in Slack only. A line with the link stands in for them.
     fn is_document(&self) -> bool {
         matches!(
             self.filetype.as_str(),
@@ -127,7 +128,7 @@ pub(super) fn attachments_of(
     (attachments, links)
 }
 
-/// One file as an attachment; `remote_ref` is `<file id> <url_private_download>`.
+/// One file as an attachment. `remote_ref` is `<file id> <url_private_download>`.
 fn attachment(message_id: &str, index: usize, f: &FileJson) -> Attachment {
     let mime = if f.mimetype.is_empty() {
         "application/octet-stream"
@@ -148,9 +149,9 @@ fn attachment(message_id: &str, index: usize, f: &FileJson) -> Attachment {
 }
 
 impl State {
-    /// The fetch policy: a `live` message's files whole up to the live limit, a start-up or
-    /// catch-up page's small pictures; the rest as their thumbnail. Backfilled messages skip
-    /// this; their media comes on demand.
+    /// The fetch policy: the files of a `live` message whole, up to the live limit, and the
+    /// small pictures of a start-up or catch-up page. The rest comes as its thumbnail.
+    /// Backfilled messages skip this, and their media comes on demand.
     pub(super) async fn with_media(
         &self,
         mut msg: Message,
@@ -172,8 +173,8 @@ impl State {
         msg
     }
 
-    /// The `download` command: the file behind an attachment's `remote_ref`, cached, given time
-    /// by its size.
+    /// The `download` command: the file behind the `remote_ref` of an attachment, into the
+    /// cache. The time limit comes from its size.
     pub(super) async fn download(&self, att: &Attachment) -> Result<PathBuf> {
         let (file_id, url) = att
             .remote_ref
@@ -221,8 +222,8 @@ impl State {
         Ok(path)
     }
 
-    /// The download URL `files.info` names, for files a message listed without one (Slack
-    /// Connect's `check_file_info`).
+    /// The download URL that `files.info` names, for files that a message listed without one
+    /// (`check_file_info` of Slack Connect).
     async fn file_url(&self, file_id: &str) -> Result<String> {
         let info: FileInfo = self
             .ask(Priority::User, "files.info", &[("file", file_id)])

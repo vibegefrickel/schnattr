@@ -17,16 +17,16 @@ pub(super) async fn open_store(path: &Path) -> Result<SqliteStore> {
 }
 
 /// Whether the store at `path` holds a paired device (`schnattr doctor`): whatsapp-rust's
-/// `device` row with the phone number the pairing wrote (an unlinked daemon start creates the
-/// row without one; a store never opened has no table). Read-only beside the daemon; a store
-/// locked for longer than the probe's busy timeout or otherwise unreadable is an error, not
-/// "not linked".
+/// `device` row with the phone number that the pairing wrote. An unlinked daemon start creates
+/// the row without one, and a store that nobody opened has no table. The probe is read-only
+/// beside the daemon. A store that is locked for longer than the busy timeout of the probe, or
+/// unreadable for another reason, is an error, not "not linked".
 pub async fn is_linked(path: &Path) -> Result<bool> {
     sqlite_files::probe(path, "device", "SELECT count(*) FROM device WHERE pn != ''").await
 }
 
-/// Remove the store with its WAL and shared-memory files: after a logout, or before linking
-/// anew. A missing store is fine.
+/// Remove the store with its WAL and shared-memory files: after a logout, or before a new
+/// link. A missing store is fine.
 pub fn remove_store(path: &Path) -> Result<()> {
     sqlite_files::remove_with_sidecars(path)
 }

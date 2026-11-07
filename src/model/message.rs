@@ -30,14 +30,15 @@ pub struct Poll {
     pub closed: bool,
 }
 
-/// The vote of one person: the indexes into `Poll::options`, none when the vote was taken back.
+/// The vote of one person: the indexes into `Poll::options`. After the person takes the vote
+/// back, none.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PollVote {
     pub sender: String,
     pub sender_id: String,
     pub options: Vec<u32>,
     /// The vote number of this voter on this poll, counted up on each vote (Signal
-    /// `voteCount`): a vote that arrives late never replaces a newer one.
+    /// `voteCount`). A vote that arrives late never replaces a newer one.
     pub count: u32,
     pub ts: i64,
 }
@@ -63,12 +64,12 @@ pub struct Attachment {
     pub duration_ms: Option<u32>,
     pub local_path: Option<PathBuf>,
     pub thumbnail: Option<PathBuf>,
-    /// Network-specific handle for a later download (opaque to the core).
+    /// The network-specific handle for a later download (opaque to the core).
     pub remote_ref: Option<String>,
 }
 
 impl Attachment {
-    /// An attachment with nothing known but its id and mime type; adapters fill in the rest.
+    /// An attachment with nothing known but its id and mime type. Adapters fill in the rest.
     pub fn new(id: String, mime: impl Into<String>) -> Self {
         Self {
             id,
@@ -100,8 +101,8 @@ impl Attachment {
     }
 }
 
-/// An incoming message the user just read: Signal names it by sender and timestamp, `WhatsApp`
-/// by message id (and sender in groups).
+/// An incoming message that the user read now. Signal names it by sender and timestamp,
+/// `WhatsApp` by message id (and sender in groups).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Receipt {
     pub message_id: String,
@@ -141,8 +142,8 @@ pub struct Message {
 /// `sender` and `sender_id` of our own messages on every network.
 pub const ME: &str = "me";
 
-/// Who wrote a message or reaction. Ours is `Me` on every network, so the send echo, the
-/// phone's sync copy and a re-import agree on one sender and the daemon keeps one of each.
+/// Who wrote a message or reaction. Ours is `Me` on every network. So the send echo, the sync
+/// copy of the phone and a re-import agree on one sender, and the daemon keeps one of each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Author {
     Me,
@@ -150,8 +151,8 @@ pub enum Author {
 }
 
 impl Author {
-    /// `Me` for our own content, else the peer with its display name and network key; every
-    /// adapter knows ownership, by a flag or by comparing ids.
+    /// `Me` for our own content, else the peer with its display name and network key. Every
+    /// adapter knows ownership, by a flag or by a comparison of ids.
     pub fn of(from_me: bool, name: impl Into<String>, id: impl Into<String>) -> Self {
         if from_me {
             Self::Me
@@ -167,7 +168,7 @@ impl Author {
         matches!(self, Self::Me)
     }
 
-    /// The display name and the network key the store keeps.
+    /// The display name and the network key that the store keeps.
     fn into_sender(self) -> (String, String) {
         match self {
             Self::Me => (ME.into(), ME.into()),
@@ -187,10 +188,10 @@ impl Poll {
         }
     }
 
-    /// Record `vote`: it replaces an older vote of the same voter, and a vote with a lower
-    /// count than the stored one is a late arrival and changes nothing. A vote that names no
-    /// option of the poll, or several options where the poll takes one, is dropped as the
-    /// Signal clients drop it. Whether anything changed.
+    /// Record `vote`. It replaces an older vote of the same voter. A vote with a lower count
+    /// than the stored one is a late arrival and changes nothing. The function drops a vote that
+    /// names no option of the poll, or several options where the poll takes one, as the Signal
+    /// clients do. Return whether anything changed.
     pub fn record(&mut self, vote: PollVote) -> bool {
         if !self.accepts(&vote.options) {
             return false;
@@ -220,7 +221,7 @@ impl Poll {
         options.iter().all(|&i| i < known) && (options.len() <= 1 || self.allow_multiple)
     }
 
-    /// The votes of ours, if we voted.
+    /// Our votes. Without a vote of ours, none.
     pub fn own_vote(&self) -> Option<&PollVote> {
         self.votes.iter().find(|v| v.sender_id == ME)
     }
@@ -253,7 +254,7 @@ impl Reaction {
 
 impl Message {
     /// A message as the network delivered or synced it: no reply, attachments, reactions or
-    /// edit yet; ours count as sent, everything else as delivered.
+    /// edit yet. Ours count as sent, everything else as delivered.
     pub fn new(
         id: String,
         conv: ConvId,
@@ -286,7 +287,7 @@ impl Message {
         }
     }
 
-    /// A message we sent ourselves, as every adapter echoes it after a successful send.
+    /// A message that we sent ourselves, as every adapter echoes it after a successful send.
     pub fn own(
         conv: ConvId,
         id: String,
@@ -307,7 +308,7 @@ impl Message {
         }
     }
 
-    /// What remains of a message deleted on the network side.
+    /// What remains of a message that the network side deleted.
     pub fn tombstone(id: String, conv: ConvId, ts: i64, author: Author) -> Self {
         Self::new(id, conv, ts, author, MsgKind::Deleted, String::new())
     }
@@ -318,8 +319,8 @@ mod tests {
     use super::*;
 
     /// A `messages.data` row as the store wrote it before polls (store version 8). Every
-    /// field that comes after this shape needs `#[serde(default)]`, or every old row fails to
-    /// parse and the store loses the new message that merges into it.
+    /// field that comes after this shape needs `#[serde(default)]`. Without it, every old row
+    /// fails to parse, and the store loses the new message that merges into it.
     const STORED_BEFORE_POLLS: &str = r#"{"id":"signal:+49:1","conv":{"account":"signal","remote":"+49"},"ts":10,"sender":"Alice","sender_id":"alice-uuid","from_me":false,"kind":"text","body":"hi","reply_to":null,"attachments":[{"id":"signal:+49:1:0","mime":"image/png","size":12,"filename":"a.png","width":null,"height":null,"duration_ms":null,"local_path":null,"thumbnail":null,"remote_ref":"r"}],"reactions":[{"emoji":"👍","sender":"Bob","sender_id":"bob-uuid","ts":11}],"edited_at":null,"delivery":"delivered"}"#;
 
     #[test]

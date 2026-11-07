@@ -26,8 +26,9 @@ use crate::{
     model::{ConvId, ConvKind, Conversation, ME},
 };
 
-/// Name cache plus the threads already announced as conversations. Interior-mutable like
-/// `NameCache`, so the import and the receive loop share one instance without `&mut`.
+/// The name cache plus the threads that the adapter already announced as conversations. It is
+/// interior-mutable like `NameCache`, so the import and the receive loop share one instance
+/// without `&mut`.
 #[derive(Default)]
 pub(super) struct Names {
     pub(super) by_id: NameCache,
@@ -41,7 +42,7 @@ pub(super) const AUTHORS: NonZeroUsize = NonZeroUsize::new(100_000).unwrap();
 
 /// The sender of each message that the import and the live stream of this run converted, by
 /// remote and sent timestamp. presage writes the nil ACI over the author of a deleted message
-/// in its store, so the author check of a delete asks here first.
+/// in its store, so a delete looks up its author here first.
 pub(super) struct Authors(Mutex<LruCache<(String, u64), ServiceId>>);
 
 impl Default for Authors {
@@ -56,7 +57,7 @@ impl Authors {
         common::lock(&self.0).put((remote.to_owned(), sent), sender);
     }
 
-    /// The author of the message sent at `sent` in `remote`, if this run saw it.
+    /// If this run saw it, the author of the message sent at `sent` in `remote`.
     pub(super) fn get(&self, remote: &str, sent: u64) -> Option<ServiceId> {
         common::lock(&self.0)
             .get(&(remote.to_owned(), sent))
@@ -65,7 +66,8 @@ impl Authors {
 }
 
 impl Names {
-    /// Mark a thread as announced. `true` the first time, when a conversation event is due.
+    /// Mark a thread as announced. The result is `true` the first time. Then a conversation event
+    /// is due.
     pub(super) fn announce(&self, remote: &str) -> bool {
         common::lock(&self.known_threads).insert(remote.to_owned())
     }
@@ -103,7 +105,8 @@ async fn contact_of(manager: &Mgr, id: &ServiceId) -> Option<Contact> {
     manager.store().contact_by_id(id).await.ok().flatten()
 }
 
-/// Contact name, else macOS Contacts by phone number, else the Signal profile name, else phone.
+/// Contact name, else macOS Contacts by phone number, else the Signal profile name, else the
+/// phone number.
 async fn lookup_name(manager: &Mgr, ctx: &AdapterContext, id: &ServiceId) -> Option<String> {
     let contact = contact_of(manager, id).await;
     if let Some(n) = contact_or_address_book_name(ctx, contact.as_ref()) {
@@ -125,9 +128,10 @@ fn contact_or_address_book_name(ctx: &AdapterContext, contact: Option<&Contact>)
         .name_for(&contact.phone_number.as_ref()?.to_string())
 }
 
-/// The name of a group member from the local stores only: the contact name, the macOS Contacts
-/// name, else the stored profile under the key that the group shares. The start-up import
-/// describes every group before `Connected`, so a member must not cost a profile fetch.
+/// The name of a group member from the local stores only. The order is the contact name, the
+/// macOS Contacts name, else the stored profile under the key that the group shares. The
+/// start-up import describes every group before `Connected`, so a member must not cost a
+/// profile fetch.
 async fn stored_member_name(
     manager: &Mgr,
     ctx: &AdapterContext,
@@ -184,7 +188,7 @@ async fn profile_key_for(manager: &Mgr, id: &ServiceId) -> Option<ProfileKey> {
     }
 }
 
-/// The key from the member list of a shared group: group members who never wrote to us
+/// The key from the member list of a shared group. Group members who never wrote to us
 /// directly and are not in the contact sync still share it there.
 async fn group_member_key(manager: &Mgr, id: &ServiceId) -> Option<ProfileKey> {
     let uuid = id.raw_uuid();
@@ -201,7 +205,7 @@ pub(super) fn member_key(group: &Group, uuid: Uuid) -> Option<ProfileKey> {
         .map(|m| m.profile_key)
 }
 
-/// The profile name as the apps show it: given and family name, `None` when blank.
+/// The profile name as the apps show it: given and family name, or `None` for a blank name.
 pub(super) fn profile_name(p: &Profile) -> Option<String> {
     p.name
         .as_ref()
@@ -212,7 +216,8 @@ pub(super) fn profile_name(p: &Profile) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
-/// Conversation event for a thread seen for the first time (new DM, group not yet synced).
+/// The conversation event for a thread that is new to the adapter (a new DM, or a group that
+/// the sync did not bring yet).
 pub(super) async fn describe_thread(
     manager: &Mgr,
     ctx: &AdapterContext,
@@ -253,9 +258,9 @@ pub(super) async fn describe_thread(
     }
 }
 
-/// The names of the members of a group without ourselves, so the header can list them. A name
-/// that this run knows or that the local stores hold, else the short id. A short id is not
-/// cached, so a message of the member still resolves the full name.
+/// The names of the members of a group without ourselves, so the header can list them. Each
+/// entry is a name that this run knows or that the local stores hold, else the short id. The
+/// adapter does not cache a short id, so a message of the member still resolves the full name.
 async fn member_names(
     manager: &Mgr,
     ctx: &AdapterContext,
@@ -282,8 +287,9 @@ async fn member_names(
     found
 }
 
-/// A conversation's picture as the cache holds it: `removed` when the network dropped one we
-/// had (its files are deleted, the store has to forget the path).
+/// The picture of a conversation as the cache holds it. When the network removed a picture
+/// that we had, the result is `removed`: the adapter deleted its files, and the store must
+/// forget the path.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Picture {
     pub(super) path: Option<PathBuf>,
@@ -319,9 +325,9 @@ pub(super) async fn contact_avatar(manager: &Mgr, ctx: &AdapterContext, c: &Cont
     }
 }
 
-/// The profile key of a contact: the one in the contact sync of the phone, else the one that
-/// presage kept from a message of the contact. The sync carries a key for few contacts (5 of
-/// 105 on 2026-10-21), the messages for many more.
+/// The profile key of a contact. The key in the contact sync of the phone comes first, else
+/// the one that presage kept from a message of the contact. The sync carries a key for few
+/// contacts (5 of 105 on 2026-10-21). The messages carry one for many more.
 async fn contact_profile_key(manager: &Mgr, c: &Contact) -> Option<ProfileKey> {
     match c.profile_key.as_slice().try_into() {
         Ok(key) => Some(ProfileKey::create(key)),
@@ -330,8 +336,9 @@ async fn contact_profile_key(manager: &Mgr, c: &Contact) -> Option<ProfileKey> {
 }
 
 /// The CDN path of the contact's profile picture (`""`: none), which changes with the picture.
-/// `None` when it cannot be known (no profile key, profile not fetchable): keep what is cached.
-/// presage answers from its stored profile and fetches only a profile it has never seen.
+/// If the path is unknown (no profile key, a profile that presage cannot fetch), the result is
+/// `None`: keep what is cached. presage answers from its stored profile. It fetches only a
+/// profile that it did not see before.
 async fn profile_avatar_path(manager: &Mgr, c: &Contact) -> Option<String> {
     let key = contact_profile_key(manager, c).await?;
     let mut m = manager.clone();
@@ -345,7 +352,7 @@ async fn profile_avatar_path(manager: &Mgr, c: &Contact) -> Option<String> {
 }
 
 /// presage keeps the picture bytes by uuid only. If profiles get a refresh, the refresh must
-/// also drop that row. If not, these are the stale bytes under a new name.
+/// also remove that row. If not, these are the stale bytes under a new name.
 async fn profile_avatar_bytes(manager: &Mgr, c: &Contact) -> anyhow::Result<Option<Vec<u8>>> {
     let key = contact_profile_key(manager, c)
         .await
@@ -378,10 +385,10 @@ pub(super) async fn group_avatar(
     .await
 }
 
-/// Cache the picture the network names by `remote` (`""`: none) in a file named after that
-/// path, so a new picture is a new file. Files of other versions go only when this call wrote
-/// the current one. Without a picture, every file of the stem goes and the result says
-/// `removed`, also when the file is already gone.
+/// Cache the picture that the network names by `remote` (`""`: none). The file name comes from
+/// that path, so a new picture is a new file. Files of other versions go only after this call
+/// wrote the current one. Without a picture, every file of the stem goes. The result then says
+/// `removed`, also for a file that is already gone.
 pub(super) async fn settle_picture<Fut>(
     media_dir: &Path,
     stem: &str,
@@ -410,7 +417,8 @@ where
     }
 }
 
-/// File name of one version of a picture. `remote` is hashed (FNV-1a, stable across releases).
+/// File name of one version of a picture. The name holds a hash of `remote` (FNV-1a, stable
+/// across releases).
 pub(super) fn version_name(stem: &str, remote: &str) -> String {
     let hash = common::fnv1a(remote.as_bytes());
     format!("{stem}-{hash:016x}.img")

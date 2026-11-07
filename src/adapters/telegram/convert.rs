@@ -8,7 +8,7 @@ use crate::{
 use grammers_client::tl;
 use grammers_session::types::PeerId;
 
-/// The mime type Telegram photos download as.
+/// The mime type that Telegram photos download as.
 pub(super) const PHOTO: &str = "image/jpeg";
 
 /// The mime type of a static sticker, the one kind the timeline can draw.
@@ -26,7 +26,8 @@ pub(super) struct TelegramMsg {
     pub(super) reply_to: Option<i32>,
     pub(super) edited_ms: Option<i64>,
     pub(super) media: Option<TelegramMedia>,
-    /// Rendered service-message text; Some("") marks a service message we do not show.
+    /// The text of a service message as the timeline shows it. Some("") marks a service message
+    /// that we do not show.
     pub(super) action: Option<String>,
 }
 
@@ -43,8 +44,8 @@ pub(super) enum TelegramMedia {
         height: Option<u32>,
         duration_ms: Option<u32>,
     },
-    /// Only static stickers (`STATIC_STICKER`) become pictures; animated (Lottie
-    /// `application/x-tgsticker`) and video (`video/webm`) ones stay text.
+    /// Only static stickers (`STATIC_STICKER`) become pictures. Animated (Lottie
+    /// `application/x-tgsticker`) and video (`video/webm`) stickers stay text.
     Sticker {
         emoji: String,
         mime: Option<String>,
@@ -55,7 +56,8 @@ pub(super) enum TelegramMedia {
     Other(&'static str),
 }
 
-/// Map to schnattr's message; `read_outbox_max` marks own messages the other side has read.
+/// Map to the message of schnattr. `read_outbox_max` marks our own messages that the other
+/// side read.
 pub(super) fn to_message(
     account: &str,
     m: &TelegramMsg,
@@ -73,7 +75,8 @@ pub(super) fn to_message(
         }
         None => {}
     }
-    // The message id is the download handle: Telegram media is re-fetched through its message.
+    // The message id is the download handle: the adapter fetches Telegram media again through its
+    // message.
     let attachment = |mime: &str, size: Option<u64>| {
         let mut att = Attachment::new(attachment_id(&id, 0), mime);
         att.size = size;
@@ -152,7 +155,7 @@ fn sticker_body(emoji: &str, picture: bool) -> String {
     }
 }
 
-/// Service messages worth a line in the timeline; the empty string hides the rest.
+/// Service messages worth a line in the timeline. The empty string hides the rest.
 pub(super) fn describe_action(action: &tl::enums::MessageAction) -> String {
     use tl::enums::MessageAction as A;
     match action {
@@ -166,9 +169,10 @@ pub(super) fn describe_action(action: &tl::enums::MessageAction) -> String {
     }
 }
 
-/// A message's reactions as Telegram reports them, complete: named reactors (ours as
-/// `Author::Me`, also when only `chosen_order` says so), then per emoji the ones Telegram only
-/// counts or we cannot name as one `+N more` stand-in, as on Slack. `ts` stamps the undated.
+/// The full reactions of a message as Telegram reports them. First the named reactors: ours as
+/// `Author::Me`, also those that only `chosen_order` marks. Then, per emoji, one `+N more`
+/// stand-in for the reactors that Telegram only counts or that we cannot name, as on Slack.
+/// `ts` stamps the reactions without a date.
 pub(super) fn reactions_of(
     raw: &tl::types::MessageReactions,
     me: i64,
@@ -200,7 +204,8 @@ pub(super) fn reactions_of(
     reactions
 }
 
-/// One reactor Telegram names; `None` for one we have no name for (counted instead).
+/// One reactor that Telegram names. `None` for one that we have no name for (we count it
+/// instead).
 fn named_reaction(
     r: &tl::enums::MessagePeerReaction,
     me: i64,
@@ -217,7 +222,7 @@ fn named_reaction(
     Some(Reaction::new(emoji, author, i64::from(r.date) * 1000))
 }
 
-/// What a reaction shows as; custom emoji need their sticker set.
+/// What a reaction shows as. Custom emoji need their sticker set.
 fn emoji_of(r: &tl::enums::Reaction) -> Option<String> {
     use tl::enums::Reaction as R;
     match r {

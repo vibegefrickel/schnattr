@@ -70,7 +70,8 @@ impl State {
             WaEvent::PushNameUpdate(u) => self.push_name_update(client, u).await,
             WaEvent::ContactUpdate(c) => self.contact_update(client, c).await,
             WaEvent::GroupUpdate(g) => {
-                // `force` also refetches the group metadata, so the new title replaces the cached one.
+                // `force` also fetches the group metadata again, so the new title replaces the
+                // cached one.
                 let key = g.group_jid.to_non_ad_string();
                 self.announce(Some(client), &key, None, true).await;
             }
@@ -88,7 +89,8 @@ impl State {
     }
 
     /// The phone read a chat up to its last message (app-state sync, also at the initial full
-    /// sync). Marking a chat unread is not mirrored: the read marker only moves forward.
+    /// sync). The adapter does not mirror a chat that the phone marks unread: the read marker
+    /// only moves forward.
     async fn chat_read(&self, client: &Arc<Client>, u: &events::MarkChatAsReadUpdate) {
         if !u.action.read.unwrap_or(false) {
             return;
@@ -127,11 +129,11 @@ impl State {
             .await;
     }
 
-    /// In a direct chat the receipt comes from the contact, often as its LID with a device
-    /// suffix; `canon_live` files it under the chat our send echo was stored in.
+    /// In a direct chat, the receipt comes from the contact, often as its LID with a device
+    /// suffix. `canon_live` files it under the chat that holds our send echo.
     async fn receipt(&self, client: &Arc<Client>, receipt: &events::Receipt) {
         let chat = self.canon_live(Some(client), &receipt.source.chat).await;
-        // Our other devices' receipts in a direct chat name only us: the library drops the
+        // Our other devices' receipts in a direct chat name only us: the library discards the
         // `recipient` that says which chat. The phone's reads still arrive as a read sync.
         if Self::is_self_chat(Some(client), &chat) {
             return;
@@ -158,7 +160,7 @@ impl State {
 }
 
 /// An app-state mute action in effect at `now_ms`: muted with no end, or with an end that is
-/// forever (-1) or still ahead; 0 is what an unmute carries.
+/// forever (-1) or still ahead. An unmute carries 0.
 pub(super) fn mute_holds(muted: Option<bool>, end: Option<i64>, now_ms: i64) -> bool {
     muted == Some(true)
         && end
@@ -166,9 +168,9 @@ pub(super) fn mute_holds(muted: Option<bool>, end: Option<i64>, now_ms: i64) -> 
             .is_none_or(|e| mute_ahead(e, now_ms))
 }
 
-/// Whether a mute ending at `end` still holds at `now_ms`; a negative end is forever. App state
-/// gives milliseconds; the history sync's unit is told by the size (seconds stay below 10^11,
-/// milliseconds of any date after 1973 do not).
+/// Whether a mute that ends at `end` still holds at `now_ms`. A negative end is forever. App
+/// state gives milliseconds. The size tells the unit of the history sync (seconds stay below
+/// 10^11, milliseconds of any date after 1973 do not).
 pub(super) fn mute_ahead(end: i64, now_ms: i64) -> bool {
     match end {
         ..0 => true,
@@ -178,7 +180,7 @@ pub(super) fn mute_ahead(end: i64, now_ms: i64) -> bool {
     }
 }
 
-/// What a receipt says about our message; `None` for retries, errors, server bookkeeping and
+/// What a receipt says about our message. `None` for retries, errors, server bookkeeping and
 /// our own reads (see [`read_on_another_device`]).
 pub(super) fn receipt_delivery(receipt: &ReceiptType) -> Option<Delivery> {
     match receipt {
@@ -189,13 +191,13 @@ pub(super) fn receipt_delivery(receipt: &ReceiptType) -> Option<Delivery> {
 }
 
 /// A `-self` receipt: we read (or played) the listed messages on another device, usually the
-/// phone, at the receipt's time. It moves our read marker; it says nothing about delivery.
+/// phone, at the receipt's time. It moves our read marker. It says nothing about delivery.
 pub(super) fn read_on_another_device(receipt: &ReceiptType) -> bool {
     matches!(receipt, ReceiptType::ReadSelf | ReceiptType::PlayedSelf)
 }
 
 impl State {
-    /// A push name never replaces a name we already have; it is only a fallback.
+    /// A push name never replaces a name that we already have. It is only a fallback.
     async fn push_name_update(&self, client: &Arc<Client>, update: &events::PushNameUpdate) {
         let key = self.canon_live(Some(client), &update.jid).await;
         if !self.names.contains(&key) {
@@ -238,7 +240,7 @@ impl State {
         let sender_key = if info.source.is_from_me {
             ME.to_owned()
         } else {
-            // The chat's lookup above taught a DM partner's LID; a group sender keeps the
+            // The chat's lookup above taught a DM partner's LID. A group sender keeps the
             // run's own map, so a flood in a LID group costs no store query per message.
             self.canon(&info.source.sender).await
         };

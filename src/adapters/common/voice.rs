@@ -13,7 +13,7 @@ use std::{
 use anyhow::{Context as _, Result, anyhow};
 use tokio::{io::AsyncReadExt as _, process::Command};
 
-/// How long `ffprobe` or `ffmpeg` can run on one file before the child is killed.
+/// How long `ffprobe` or `ffmpeg` can run on one file before the adapter kills the child.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The sample rate of the decoded samples: enough for a waveform, small for 5 minutes.
@@ -34,7 +34,8 @@ const TELEGRAM_TOP: u64 = 31;
 /// The number of entries in a Telegram waveform, as the Telegram apps record it.
 const TELEGRAM_BUCKETS: usize = 100;
 
-/// Set after the first warning about a missing tool, so each run warns once.
+/// The adapter sets this after the first warning about a missing tool, so that each run warns
+/// once.
 static MISSING_WARNED: AtomicBool = AtomicBool::new(false);
 
 /// The container of an audio file, from its first bytes: each network plays one of them as a
@@ -52,15 +53,15 @@ pub enum Container {
 /// What a voice message carries next to its file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VoiceInfo {
-    /// 0 when `ffprobe` cannot tell.
+    /// If `ffprobe` cannot tell, the value is 0.
     pub duration_ms: u32,
-    /// Mono samples at 8 kHz. Empty when `ffmpeg` cannot decode the file.
+    /// Mono samples at 8 kHz. If `ffmpeg` cannot decode the file, the list is empty.
     pub samples: Vec<i16>,
 }
 
 impl VoiceInfo {
     /// The duration in whole seconds, as the networks count it: rounded, and at least 1 for a
-    /// recording with a known duration, so a short note does not read as unknown.
+    /// recording with a known duration. A short note then does not read as unknown.
     pub fn seconds(&self) -> u32 {
         if self.duration_ms == 0 {
             return 0;
@@ -69,8 +70,9 @@ impl VoiceInfo {
     }
 }
 
-/// The measured voice message of a send, or `None` when the file goes out as a plain file: the
-/// send is no voice send, or `network` plays only `wanted` as a voice message.
+/// The measured voice message of a send. When the file goes out as a plain file, the result is
+/// `None`. The cause is a send that is no voice send, or a `network` that plays only `wanted`
+/// as a voice message.
 pub async fn voice_send(
     path: &Path,
     voice: bool,
@@ -167,7 +169,7 @@ pub async fn probe(path: &Path) -> Result<VoiceInfo> {
     })
 }
 
-/// The Homebrew copy of `name` when it exists, else `name` through `PATH`.
+/// The Homebrew copy of `name`, or `name` through `PATH` without such a copy.
 fn tool(name: &str) -> PathBuf {
     TOOL_DIRS
         .iter()
@@ -177,7 +179,7 @@ fn tool(name: &str) -> PathBuf {
 }
 
 /// Run `command` with null stdin, wait at most [`TOOL_TIMEOUT`] and return its stdout. On a
-/// timeout, the child is killed (`kill_on_drop`).
+/// timeout, `kill_on_drop` kills the child.
 async fn run(mut command: Command) -> Result<Vec<u8>> {
     let program = command
         .as_std()
@@ -253,7 +255,7 @@ pub fn waveform_telegram(samples: &[i16]) -> Vec<u8> {
     pack_5_bits(&levels(samples, TELEGRAM_BUCKETS, TELEGRAM_TOP))
 }
 
-/// The RMS of `buckets` equal parts of `samples`, scaled so the loudest part is `top`. Silence
+/// The RMS of `buckets` equal parts of `samples`, scaled so that the loudest part is `top`. Silence
 /// and an empty input give zeros.
 pub(super) fn levels(samples: &[i16], buckets: usize, top: u64) -> Vec<u8> {
     let length = samples.len();
@@ -278,7 +280,7 @@ fn root_mean_square(part: &[i16]) -> u64 {
     sum.checked_div(part.len() as u64).unwrap_or(0).isqrt()
 }
 
-/// Values of 5 bits (higher bits dropped) packed little-endian, value `i` at bit `i * 5`.
+/// Values of 5 bits (without the higher bits) packed little-endian, value `i` at bit `i * 5`.
 pub(super) fn pack_5_bits(values: &[u8]) -> Vec<u8> {
     let mut packed = vec![0; (values.len() * 5).div_ceil(8)];
     for (i, &value) in values.iter().enumerate() {

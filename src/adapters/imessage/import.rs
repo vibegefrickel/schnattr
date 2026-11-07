@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{adapter::AdapterContext, adapter::Event};
 
-/// Message rows read from chat.db per query during the import.
+/// The message rows that the import reads from chat.db per query.
 const IMPORT_PAGE: i64 = 1000;
 
 /// chat.db chat rowid -> index into `chats`, so a message row finds its chat without a scan.
@@ -57,7 +57,7 @@ impl State {
             last_change,
             watched: HashMap::new(),
             read_marks: HashMap::new(),
-            read_floor: 0, // set by the import
+            read_floor: 0, // the import sets it
             // Zero markers make the first poll run the full queries once.
             chats_marker: Marker::default(),
             reads_marker: Marker::default(),
@@ -68,14 +68,14 @@ impl State {
     pub(super) async fn import(&mut self) -> Result<()> {
         let mut imported = 0usize;
         let mut after = 0i64;
-        // In pages by ROWID, so a large chat.db is never held in memory at once.
+        // In pages by ROWID, so that memory never holds a large chat.db at once.
         while let Some(page) = self.page_after(after, IMPORT_PAGE).await? {
             for r in &page {
                 imported += self.emit_row(r).await?;
             }
             after = page.last().map_or(after, |r| r.get("rowid"));
         }
-        // One read marker per chat instead of one per imported row; this also seeds the poll.
+        // One read marker per chat instead of one per imported row. This also seeds the poll.
         // The floor comes first, so the first poll does not ask for every read row again.
         self.read_floor = self.next_read_floor().await?;
         for (chat_id, date) in read_marks(&self.pool, 0).await? {
@@ -111,7 +111,7 @@ impl State {
         Ok((!rows.is_empty()).then_some(rows))
     }
 
-    /// Convert and emit one message row; rows of chats we do not list yield nothing.
+    /// Convert and emit one message row. Rows of chats that we do not list give nothing.
     pub(super) async fn emit_row(&self, r: &SqliteRow) -> Result<usize> {
         let Some(chat) = self.chat_for(r) else {
             return Ok(0);
@@ -124,7 +124,7 @@ impl State {
         Ok(count)
     }
 
-    /// The chat a message row belongs to, if we list it.
+    /// The chat of a message row. It is `None` for a chat that we do not list.
     fn chat_for(&self, r: &SqliteRow) -> Option<&ChatRow> {
         let chat_id = r.get::<Option<i64>, _>("chat_id")?;
         self.chat_by_rowid.get(&chat_id).map(|i| &self.chats[*i])

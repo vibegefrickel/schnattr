@@ -34,8 +34,8 @@ pub fn bind(path: &Path) -> Result<Listener> {
     Ok(listener)
 }
 
-/// Accept connections until `shutdown` turns true, then close the ones still open: a client
-/// must learn at once that the daemon is gone instead of waiting on a reply that never comes.
+/// Accept connections until `shutdown` turns true, then close the ones still open. A client
+/// must learn at once that the daemon is gone, and not wait on a reply that never comes.
 pub async fn serve(
     listener: Listener,
     handler: Arc<dyn Handler>,
@@ -81,13 +81,13 @@ pub async fn serve(
 /// Accept errors in a row after which the server gives up.
 const ACCEPT_ERRORS: u32 = 10;
 
-/// Accept errors in a row: a short burst (no file descriptors left) passes, a listener that
+/// Accept errors in a row. A short burst (no file descriptors left) passes. A listener that
 /// keeps failing ends the server and the daemon.
 #[derive(Default)]
 struct AcceptErrors(u32);
 
 impl AcceptErrors {
-    /// Log the error and wait 100 ms; `Err` at the tenth in a row.
+    /// Log the error and wait 100 ms. Return `Err` at the tenth error in a row.
     async fn record(&mut self, e: std::io::Error) -> Result<()> {
         self.0 += 1;
         if self.0 >= ACCEPT_ERRORS {
@@ -111,7 +111,7 @@ const REQUESTS_IN_FLIGHT: usize = 16;
 const HANDLER_PANICKED: &str = "the daemon failed on this request, see the log";
 
 /// One frame for the writer. A reply carries its permit, so the permit goes back after the
-/// write and not when the reply waits in the queue.
+/// write, not at the time that the reply waits in the queue.
 struct Outgoing {
     frame: Frame<Response>,
     _permit: Option<OwnedSemaphorePermit>,
@@ -128,10 +128,10 @@ impl Outgoing {
 }
 
 /// Serve one client. The writer and the push forwarders live in a `JoinSet` that dies with
-/// this future, so aborting it (server shutdown) closes the socket; request handlers are
-/// detached and run to completion, because half-done store writes are worse than lost replies.
-/// The peer is read once, before the first request, and a foreign peer gets an error reply for
-/// the requests of `Peer::refusal`.
+/// this future. An abort of the future (server shutdown) thus closes the socket. Request handlers
+/// run detached to completion, because half-done store writes are worse than lost replies.
+/// The server reads the peer once, before the first request. A foreign peer gets an error reply
+/// for the requests of `Peer::refusal`.
 async fn handle_conn(conn: Stream, handler: Arc<dyn Handler>) -> Result<()> {
     let peer = Peer::of(&conn);
     let conn = Arc::new(conn);
@@ -164,8 +164,8 @@ async fn handle_conn(conn: Stream, handler: Arc<dyn Handler>) -> Result<()> {
                 };
                 let _ = out_tx.send(Outgoing::unlimited(reply)).await;
             }
-            // No permit, so a Shutdown is not refused while handlers run. It still waits
-            // until the reader gets to it, behind a blocked acquire of an earlier request.
+            // No permit, so the server does not refuse a Shutdown while handlers run. It still
+            // waits until the reader gets to it, behind a blocked acquire of an earlier request.
             Request::Shutdown => {
                 tokio::spawn(answer(
                     Arc::clone(&handler),
@@ -221,8 +221,8 @@ async fn answer(
         .await;
 }
 
-/// The reply of the handler, or an error reply after a panic: the client then learns of the
-/// failure at once instead of after its request timeout.
+/// The reply of the handler, or an error reply after a panic. The client then learns of the
+/// failure at once, not after its request timeout.
 async fn handle_or_report(handler: &dyn Handler, req: Request) -> Response {
     let kind = req.kind();
     let handled = AssertUnwindSafe(async move { handler.handle(req).await })
@@ -234,9 +234,9 @@ async fn handle_or_report(handler: &dyn Handler, req: Request) -> Response {
     })
 }
 
-/// The frame's bytes. A reply too large for one frame becomes an error reply with the same id,
-/// so the client learns why instead of waiting on a dead writer; a push (id 0) that
-/// does not fit is dropped.
+/// The bytes of the frame. A reply too large for one frame becomes an error reply with the
+/// same id. The client then learns why and does not wait on a dead writer. The server drops a
+/// push (id 0) that does not fit.
 fn encode_reply(frame: &Frame<Response>) -> Option<Vec<u8>> {
     match encode_frame(frame) {
         Ok(bytes) => Some(bytes),
@@ -261,7 +261,7 @@ async fn forward_pushes(mut rx: broadcast::Receiver<Pushed>, tx: mpsc::Sender<Ou
         let push = match rx.recv().await {
             Ok(ev) => ev,
             Err(broadcast::error::RecvError::Lagged(n)) => {
-                // Dropped pushes cannot be replayed; tell the client to reload.
+                // The server cannot replay dropped pushes. Tell the client to reload.
                 tracing::warn!("ipc subscriber lagged by {n} pushes");
                 Pushed::Resync
             }
@@ -286,9 +286,9 @@ mod tests {
 
     const TICK: Duration = Duration::from_millis(500);
 
-    /// Answers `Hello`, turns `Search` into an error, delays `History` by `limit` milliseconds
-    /// (so responses come back out of order), answers `Retry` with a page too large for a
-    /// frame, panics on `Login` and lets tests broadcast pushes.
+    /// Answers `Hello`, turns `Search` into an error and delays `History` by `limit`
+    /// milliseconds (so responses come back out of order). It answers `Retry` with a page too
+    /// large for a frame, panics on `Login` and lets tests broadcast pushes.
     struct Fake {
         bcast: broadcast::Sender<Pushed>,
     }
@@ -787,7 +787,7 @@ mod tests {
         let server = start(16);
         let client = Client::connect(&server.socket).await.unwrap();
         client.request(Request::Hello).await.unwrap();
-        // The fake answers History after `limit` ms; the shutdown comes first.
+        // The fake answers History after `limit` ms. The shutdown comes first.
         let pending = tokio::spawn(async move {
             client
                 .request(Request::History {

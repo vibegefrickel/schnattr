@@ -11,9 +11,9 @@ use crate::{
 };
 
 impl State {
-    /// The stanza ids of `receipts` with the participant `WhatsApp` wants for each: none in a
-    /// direct chat, in a group the author (`group_author`). Our own, id-less and
-    /// unattributable messages are skipped.
+    /// The stanza ids of `receipts` with the participant that `WhatsApp` wants for each: none in a
+    /// direct chat, in a group the author (`group_author`). The function skips our own, id-less
+    /// and unattributable messages.
     pub(super) async fn receipt_targets(
         &self,
         client: &Client,
@@ -40,8 +40,8 @@ impl State {
     }
 }
 
-/// The read sync up to `newest`, as WA Web sends it: in seconds and naming the message by its
-/// key, so our other devices mark what was read here and not the whole chat.
+/// The read sync up to `newest`, as WA Web sends it: in seconds, with the message named by its
+/// key. So our other devices mark what the user read here, not the whole chat.
 pub(super) fn read_range(
     chat: &Jid,
     newest: &Receipt,
@@ -55,8 +55,8 @@ pub(super) fn read_range(
 
 impl State {
     /// Read receipts to the senders with `notify_senders`, then the chat marked read up to the
-    /// newest receipt for our own devices. Every part is tried; any failure is reported. No
-    /// receipts, no network call: nothing was read.
+    /// newest receipt for our own devices. The function tries every part and reports any
+    /// failure. Without receipts, there is no network call: the user read nothing.
     pub(super) async fn mark_read(
         &self,
         client: &Client,
@@ -91,7 +91,8 @@ impl State {
         Ok(())
     }
 
-    /// The read sync's range: the newest incoming receipt, in a group with its author when known.
+    /// The range of the read sync: the newest incoming receipt. If the adapter knows the author in
+    /// a group, the range names the author too.
     async fn newest_read(
         &self,
         client: &Client,

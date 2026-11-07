@@ -471,6 +471,38 @@ async fn every_picture_of_a_message_opens_in_one_launch() {
 }
 
 #[tokio::test]
+async fn several_pictures_go_to_the_gallery_and_one_goes_to_its_opener() {
+    let (dir, mut app, _fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    // Commands that cannot exist: the attempt shows up in the status, nothing launches.
+    let gallery = dir.path().join("no-such-gallery").display().to_string();
+    let viewer = dir.path().join("no-such-viewer").display().to_string();
+    app.cfg.gallery = Some(gallery.clone());
+    app.cfg.open.insert("image/*".into(), viewer.clone());
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 0;
+
+    app.timeline.messages = vec![pictures_message(
+        &mut app,
+        dir.path(),
+        "p",
+        &[(100, 100); 3],
+        false,
+    )];
+    press(&mut app, "o");
+    assert_eq!(launched_paths(&app.status.text, &gallery).len(), 3);
+
+    app.timeline.messages = vec![pictures_message(
+        &mut app,
+        dir.path(),
+        "q",
+        &[(100, 100); 1],
+        false,
+    )];
+    press(&mut app, "o");
+    assert_eq!(launched_paths(&app.status.text, &viewer).len(), 1);
+}
+
+#[tokio::test]
 async fn a_failed_download_is_reported_and_the_other_pictures_still_show() {
     let (dir, mut app, mut fake) = fixture_with_fake(|req| match req {
         Request::Download { attachment_id, .. } if attachment_id == "p:a2" => {

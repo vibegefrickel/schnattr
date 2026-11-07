@@ -1,9 +1,10 @@
-//! The `+N more` stand-in for reactors a network counted but did not name.
+//! The `+N more` stand-in for reactors that a network counted but did not name.
 
 use crate::model::{Author, Reaction};
 
-/// The `+N more` stand-in for `unlisted` reactors a network counted but did not name, one per
-/// emoji (`key` names the emoji in its sender id, `?<key>`); `None` where nothing is unlisted.
+/// The `+N more` stand-in for `unlisted` reactors that a network counted but did not name, one
+/// per emoji. `key` names the emoji in its sender id (`?<key>`). It is `None` where nothing is
+/// unlisted.
 pub fn unlisted_reactors(emoji: &str, key: &str, unlisted: usize, ts: i64) -> Option<Reaction> {
     (unlisted > 0).then(|| {
         let author = Author::of(false, format!("+{unlisted} more"), format!("?{key}"));
@@ -11,8 +12,8 @@ pub fn unlisted_reactors(emoji: &str, key: &str, unlisted: usize, ts: i64) -> Op
     })
 }
 
-/// How many reactors a stand-in made by [`unlisted_reactors`] stands for; `None` for anything
-/// else (kept next to the encoding so the two cannot drift apart).
+/// How many reactors a stand-in from [`unlisted_reactors`] stands for. It is `None` for
+/// anything else. This function stays next to the encoding, so that the two cannot drift apart.
 fn unlisted_count(r: &Reaction) -> Option<usize> {
     r.sender_id.strip_prefix('?')?;
     r.sender
@@ -22,8 +23,8 @@ fn unlisted_count(r: &Reaction) -> Option<usize> {
         .ok()
 }
 
-/// Take one reactor out of `emoji`'s `+N more` stand-in (a reactor the list now names itself);
-/// the stand-in goes at zero. A missing or unreadable stand-in is left as it is.
+/// Take one reactor out of the `+N more` stand-in of `emoji` (a reactor that the list now names
+/// itself). At zero, the stand-in goes. A missing or unreadable stand-in stays as it is.
 pub fn lower_unlisted(reactions: &mut Vec<Reaction>, emoji: &str) {
     let found = reactions
         .iter()

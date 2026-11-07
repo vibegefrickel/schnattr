@@ -29,7 +29,7 @@ pub(super) struct MessageJson {
     pub(super) username: String,
     pub(super) bot_profile: Option<BotProfile>,
     pub(super) text: String,
-    /// The thread's parent; equal to `ts` on the parent itself.
+    /// The parent of the thread. It equals `ts` on the parent itself.
     pub(super) thread_ts: String,
     pub(super) reply_count: u32,
     /// A thread parent's newest reply.
@@ -66,7 +66,7 @@ pub(super) struct BotProfile {
 pub(super) struct ReactionJson {
     /// Shortcode without colons, maybe with `::skin-tone-N`.
     pub(super) name: String,
-    /// Slack lists only the first reactors of a popular reaction; `count` is authoritative.
+    /// Slack lists only the first reactors of a popular reaction. `count` is authoritative.
     pub(super) users: Vec<String>,
     pub(super) count: u32,
 }
@@ -77,7 +77,7 @@ pub(super) struct Edited {
     pub(super) ts: String,
 }
 
-/// Subtypes that are someone's content; every other one is a system line.
+/// Subtypes that are the content of someone. Every other subtype is a system line.
 const CONTENT: [&str; 5] = [
     "",
     "me_message",
@@ -96,8 +96,9 @@ pub(super) struct Convert<'a> {
     pub(super) names: &'a Directory,
 }
 
-/// The schnattr message for `m`; `None` for what is not shown (thread notices, empty content).
-/// An edit shows the message as it is now, which can be a tombstone (a thread parent deleted).
+/// The schnattr message for `m`. It is `None` for content that the adapter does not show (thread
+/// notices, empty content). An edit shows the message as it is now, and that can be a tombstone
+/// (a deleted thread parent).
 pub(super) fn to_message(cx: &Convert<'_>, m: &MessageJson) -> Option<Message> {
     match m.subtype.as_str() {
         "message_changed" => to_message(cx, m.message.as_deref()?),
@@ -108,7 +109,7 @@ pub(super) fn to_message(cx: &Convert<'_>, m: &MessageJson) -> Option<Message> {
     }
 }
 
-/// A message with text, files and reactions; other subtypes (joins, topics) as system lines.
+/// A message with text, files and reactions. Other subtypes (joins, topics) become system lines.
 fn content(cx: &Convert<'_>, m: &MessageJson) -> Option<Message> {
     let ts = ts_to_ms(&m.ts)?;
     let id = message_id(cx.account, cx.remote, &m.ts);
@@ -146,7 +147,7 @@ fn content(cx: &Convert<'_>, m: &MessageJson) -> Option<Message> {
     Some(msg)
 }
 
-/// What is left of a deleted message; `before` names its author when Slack still knows it.
+/// What is left of a deleted message. If Slack still knows the author, `before` names it.
 fn tombstone(cx: &Convert<'_>, ts: &str, before: Option<&MessageJson>) -> Option<Message> {
     let author = before.map_or_else(|| Author::of(false, "", ""), |m| author(cx, m));
     Some(Message::tombstone(
@@ -157,7 +158,7 @@ fn tombstone(cx: &Convert<'_>, ts: &str, before: Option<&MessageJson>) -> Option
     ))
 }
 
-/// The person (or bot) behind `m`; ours is `Author::Me`.
+/// The person (or bot) behind `m`. Ours is `Author::Me`.
 fn author(cx: &Convert<'_>, m: &MessageJson) -> Author {
     if !m.user.is_empty() {
         return Author::of(m.user == cx.me, cx.names.user_name(&m.user), &m.user);
@@ -194,7 +195,7 @@ fn body_of(names: &Directory, m: &MessageJson) -> String {
         .join("\n")
 }
 
-/// Every reaction as one per user, stamped with the message's time (Slack keeps none).
+/// Every reaction as one per user, with the time of the message (Slack keeps no reaction time).
 fn reactions_of(cx: &Convert<'_>, m: &MessageJson, ts: i64) -> Vec<Reaction> {
     m.reactions
         .iter()
@@ -212,8 +213,8 @@ fn reactions_of(cx: &Convert<'_>, m: &MessageJson, ts: i64) -> Vec<Reaction> {
         .collect()
 }
 
-/// Reactors Slack did not list (`count` above the users given), as one stand-in entry per
-/// emoji so the count still shows: `+3 more`.
+/// The reactors that Slack did not list (`count` above the users given), as one stand-in entry
+/// per emoji, so that the count still shows: `+3 more`.
 fn unlisted_reactors(r: &ReactionJson, emoji: &str, ts: i64) -> Option<Reaction> {
     let unlisted = usize::try_from(r.count)
         .unwrap_or(0)

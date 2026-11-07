@@ -8,7 +8,7 @@ use crate::{
 use super::{open::open_conversation, select_conv_anywhere};
 use crate::tui::{App, Focus, app::Search, tasks::Msg};
 
-/// `/`: search where the user is, the open chat from the timeline, else the list's tab.
+/// `/`: search where the user is, the open chat from the timeline, else the tab of the list.
 pub fn start_search(app: &mut App) {
     let scope = match (app.focus, &app.open) {
         (Focus::Timeline, Some(conv)) => SearchScope::Conversation(conv.clone()),
@@ -38,8 +38,8 @@ pub fn close_search(app: &mut App) {
     };
 }
 
-/// A change to the search query being typed. An answer still on its way is for the query as
-/// it was: it is dropped.
+/// A change to the search query that the user types. An answer that is still on its way is for
+/// the query as it was, so the TUI drops it.
 pub fn edit_search_query(app: &mut App, change: impl FnOnce(&mut String)) {
     if let Some(s) = app.search.as_mut() {
         change(&mut s.query);
@@ -47,7 +47,8 @@ pub fn edit_search_query(app: &mut App, change: impl FnOnce(&mut String)) {
     }
 }
 
-/// Ask the daemon for `query`'s hits; only the answer to the latest request fills the search.
+/// Ask the daemon for the hits of `query`. Only the answer to the latest request fills the
+/// search.
 pub fn run_search(app: &mut App, query: String, limit: u32) {
     app.search_generation += 1;
     let generation = app.search_generation;
@@ -84,9 +85,9 @@ pub fn jump_to_result(app: &mut App) {
         return;
     };
     close_search(app);
-    // The hit lies in the search's scope; if the list changed, it is found anywhere.
+    // The hit lies in the scope of the search. If the list changed, the TUI finds it anywhere.
     if !select_conv_anywhere(app, &m.conv) {
-        // The hit's conversation is gone from the list: opening whatever is under the cursor
+        // The conversation of the hit is gone from the list: opening whatever is under the cursor
         // lands the jump target in the wrong chat.
         app.status.text = format!("Chat {} is not listed any more", m.conv);
         return;

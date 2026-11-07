@@ -5,7 +5,7 @@ use anyhow::{Result, anyhow};
 
 use crate::{adapter::permanent, model::ConvId};
 
-/// `<account>:<remote>:<network id>`, the message id format every adapter uses.
+/// `<account>:<remote>:<network id>`, the message id format that every adapter uses.
 pub fn message_id(account: &str, remote: &str, network_id: impl std::fmt::Display) -> String {
     format!("{account}:{remote}:{network_id}")
 }
@@ -26,7 +26,7 @@ pub fn network_id(message_id: &str) -> Option<&str> {
     message_id.rsplit(':').next()
 }
 
-/// The network id behind `message_id`, which must be a message of `conv`; anything else is a
+/// The network id behind `message_id`, which must be a message of `conv`. Anything else is a
 /// wrong id and not worth a retry.
 pub fn network_id_of<'a>(conv: &ConvId, message_id: &'a str) -> Result<&'a str> {
     network_id(message_id)
@@ -44,14 +44,14 @@ pub fn is_placeholder(title: &str) -> bool {
             .is_some_and(|rest| rest.len() == 6 && rest.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// A title that is only a phone number (`+` and digits): what an adapter shows when it knows no
-/// name yet, for example right after a restart. It never replaces a stored name.
+/// A title that is only a phone number (`+` and digits): what an adapter shows while it knows no
+/// name yet. This happens for example right after a restart. It never replaces a stored name.
 pub fn is_phone_number(title: &str) -> bool {
     let digits = title.strip_prefix('+').unwrap_or(title);
     digits.len() >= 5 && digits.chars().all(|c| c.is_ascii_digit())
 }
 
-/// First characters of a long id, for a name we have nothing better for.
+/// The first characters of a long id, for a name that we have nothing better for.
 pub fn short_id(key: &str) -> String {
     format!("{}…", key.chars().take(8).collect::<String>())
 }

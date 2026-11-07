@@ -1,7 +1,7 @@
 //! `WhatsApp` through whatsapp-rust as a linked device (multi-device web protocol).
 //!
-//! Unofficial: Meta's terms prohibit third-party clients and the account can be banned. The
-//! adapter refuses to start unless `acknowledge_unofficial = true` is set for the account.
+//! Unofficial: Meta's terms prohibit third-party clients, and Meta can ban the account. If the
+//! account does not set `acknowledge_unofficial = true`, the adapter refuses to start.
 
 mod chats;
 mod convert;
@@ -40,10 +40,11 @@ use crate::{
 /// The picture index beside the store (`names::Pictures`).
 const PICTURES: &str = "pictures.json";
 
-/// Attachments larger than this are not fetched during the history import.
+/// The history import does not fetch attachments larger than this.
 const IMPORT_ATTACHMENT_LIMIT: u64 = 5 * 1024 * 1024;
 
-/// A connected client, or None when converting stored data without network access (tests).
+/// A connected client, or None for the conversion of stored data without network access
+/// (tests).
 type Live<'a> = Option<&'a Arc<Client>>;
 
 pub const TOS_NOTICE: &str = "WhatsApp's terms prohibit unofficial clients. Linking one can lead to a \
@@ -66,7 +67,7 @@ struct State {
     names: common::NameCache,
     lid_to_pn: Mutex<HashMap<String, String>>,
     known: Mutex<HashSet<String>>,
-    /// Authors of the newest messages seen this run, by schnattr message id, for reaction keys.
+    /// Authors of the newest messages that this run saw, by schnattr message id, for reaction keys.
     /// An older message falls back to its stored sender.
     origins: Mutex<LruCache<String, send::Origin>>,
     pictures: names::Pictures,
@@ -102,8 +103,9 @@ impl Run for WhatsappAdapter {
         learn_stored_lids(&state, &store).await;
         let bot = build_bot(store, &state, stop_tx).await?;
         let client = bot.client();
-        // A paired device has its phone-number JID stored. `is_logged_in` is the wrong test:
-        // it only turns true once a live connection is accepted, so here it is always false.
+        // The store holds the phone-number JID of a paired device. `is_logged_in` is the wrong
+        // test: it turns true only after the server accepts a live connection, so here it is always
+        // false.
         if client.pn().is_none() {
             let Some(reply) = common::wait_for_login(&ctx, &mut cmds, NOT_AVAILABLE).await else {
                 return Ok(());
@@ -142,7 +144,7 @@ impl Run for WhatsappAdapter {
     }
 }
 
-/// How a run ends: by itself, or because the pairing or the phone stopped it. After a logout
+/// How a run ends: by itself, or because the pairing or the phone stopped it. After a logout,
 /// the store goes, so the next start pairs again.
 fn stopped(stop: Option<&Stop>, store_path: &Path) -> Result<()> {
     match stop {
@@ -157,8 +159,8 @@ fn stopped(stop: Option<&Stop>, store_path: &Path) -> Result<()> {
     }
 }
 
-/// Our phone-number and LID JIDs in the form sender keys take; a fresh pairing reports them in
-/// `PairSuccess`, a linked store has them from the start.
+/// Our phone-number and LID JIDs in the form that sender keys take. A fresh pairing reports
+/// them in `PairSuccess`, and a linked store has them from the start.
 fn identity(pn: Option<Jid>, lid: Option<Jid>) -> Event {
     let ids = [pn, lid]
         .into_iter()
@@ -168,8 +170,9 @@ fn identity(pn: Option<Jid>, lid: Option<Jid>) -> Event {
     Event::Identity { ids }
 }
 
-/// The LID/PN pairs the client learned in earlier runs: a chat stored under a LID before its
-/// pair was known merges into the phone-number chat now, not only once a message names it.
+/// The LID/PN pairs that the client learned in earlier runs. A chat that the store holds under
+/// a LID from before the adapter knew its pair merges into the phone-number chat now. It does
+/// not wait for a message that names it.
 async fn learn_stored_lids(state: &State, store: &SqliteStore) {
     match store.get_all_lid_mappings().await {
         Ok(entries) => {
@@ -182,8 +185,8 @@ async fn learn_stored_lids(state: &State, store: &SqliteStore) {
     }
 }
 
-/// The client over the account's store. Pairing codes become `Event::LoginCode`s, and events
-/// that end the run are passed to `stop`.
+/// The client over the account's store. Pairing codes become `Event::LoginCode`s, and the
+/// client passes events that end the run to `stop`.
 async fn build_bot(
     store: SqliteStore,
     state: &Arc<State>,
@@ -214,7 +217,7 @@ async fn build_bot(
         .map_err(|e| anyhow!("whatsapp client: {e}"))
 }
 
-/// Uploads and downloads run on their own tasks so a slow transfer never holds up a read
+/// Uploads and downloads run on their own tasks, so a slow transfer never holds up a read
 /// marker or the next text.
 struct Handler {
     state: Arc<State>,
@@ -249,9 +252,10 @@ impl Commands for Handler {
         }))
     }
 
-    /// Read receipts to the senders (blue ticks, unless our privacy setting turns them off) when
-    /// asked to, then always the read sync for our own devices, both bounded to `receipts`.
-    /// Any failure is reported so the daemon sends the receipts again after a reconnect.
+    /// When the daemon asks, read receipts to the senders (blue ticks, which our privacy setting
+    /// can turn off). Then always the read sync for our own devices. Both are bounded to
+    /// `receipts`. The function reports any failure, so the daemon sends the receipts again after
+    /// a reconnect.
     async fn mark_read(&mut self, read: MarkRead) -> Result<()> {
         let remote = &read.conv.remote;
         let Ok(jid) = remote.parse::<Jid>() else {
@@ -300,8 +304,8 @@ impl Commands for Handler {
         ))))
     }
 
-    /// Deregisters this companion device (best effort inside the library: offline, the IQ is
-    /// skipped and only logged) and disconnects; the run loop then ends as logged out.
+    /// Deregisters this companion device and disconnects. The library does this as best effort:
+    /// offline, it skips the IQ and only logs it. The run loop then ends as logged out.
     async fn logout(&mut self) -> Result<String> {
         let connected = self.client.is_connected();
         self.client.logout().await;

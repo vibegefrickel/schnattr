@@ -12,34 +12,40 @@ use crate::{model::Network, paths::Paths};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Cap for cached attachments per daemon (all accounts together); the oldest go first.
+    /// The cap for cached attachments per daemon (all accounts together). The oldest go first.
     #[serde(default = "default_media_cache_mb")]
     pub media_cache_mb: u64,
     #[serde(default)]
     pub read_receipts: ReadReceipts,
     #[serde(default)]
     pub notifications: Notifications,
-    /// Whether a notification shows the message text (and attachment name); off, it only says
-    /// who wrote. Notification Center keeps a copy of every notification it showed.
+    /// Whether a notification shows the message text (and attachment name). When it is off,
+    /// the notification only says who wrote. Notification Center keeps a copy of every
+    /// notification that it showed.
     #[serde(default = "default_true")]
     pub notification_preview: bool,
     #[serde(default)]
     pub icons: Icons,
 
-    /// File picker for `a` (attach): `auto` (yazi when installed), `none`, or a command whose
-    /// `{out}` becomes the file the picker writes the chosen paths to.
+    /// The file picker for `a` (attach): `auto` (an installed yazi), `none`, or a command.
+    /// The `{out}` of the command becomes the file that the picker writes the chosen paths to.
     #[serde(default)]
     pub attach_picker: AttachPicker,
-    /// Keyed by network name: `[accounts.signal]`, `[accounts.imessage]`, ... One account per
-    /// network; the section name is the account id everywhere (conversation ids, data dirs).
-    /// Per-workspace networks (Slack) take one sub-section per workspace instead:
-    /// `[accounts.slack.acme]` is the account `slack.acme`.
+    /// The key is the network name: `[accounts.signal]`, `[accounts.imessage]` and the other
+    /// networks. One account per network. The section name is the account id everywhere
+    /// (conversation ids, data dirs). Per-workspace networks (Slack) take one sub-section per
+    /// workspace instead: `[accounts.slack.acme]` is the account `slack.acme`.
     #[serde(default, deserialize_with = "accounts_by_network")]
-    /// In config.toml order: the TUI's network tabs follow it.
+    /// In config.toml order. The network tabs of the TUI follow it.
     pub accounts: IndexMap<String, AccountConfig>,
-    /// mime pattern -> opener command, for example `"video/*" = "mpv"`. Default is `open`.
+    /// mime pattern -> opener command, for example `"video/*" = "mpv"`. The default is Quick
+    /// Look for pictures and PDFs, `open` for the rest.
     #[serde(default)]
     pub open: BTreeMap<String, String>,
+    /// The command for `o` on a message with more than one picture, for a gallery viewer.
+    /// Without it, the `[open]` opener of the pictures shows them all.
+    #[serde(default)]
+    pub gallery: Option<String>,
 }
 
 fn default_media_cache_mb() -> u64 {
@@ -62,6 +68,7 @@ impl Default for Config {
             attach_picker: AttachPicker::default(),
             accounts: IndexMap::new(),
             open: BTreeMap::new(),
+            gallery: None,
         }
     }
 }
@@ -70,13 +77,13 @@ impl Default for Config {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub enum AttachPicker {
-    /// yazi when it is on PATH, else typing the path.
+    /// With yazi on PATH, yazi. Else the user types the path.
     #[default]
     Auto,
     /// Always type the path (Tab completes).
     None,
-    /// A chooser command, split on whitespace; `{out}` is the file it writes the chosen paths
-    /// to (one per line), `{dir}` the directory it starts in.
+    /// A chooser command, split on whitespace. `{out}` is the file that it writes the chosen
+    /// paths to (one per line), `{dir}` the directory that it starts in.
     Command(String),
 }
 
@@ -108,11 +115,11 @@ pub enum ReadReceipts {
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Notifications {
-    /// terminal-notifier when it is installed (a click brings the terminal to the front), else
+    /// An installed terminal-notifier (a click brings the terminal to the front), else
     /// `osascript`
     #[default]
     Auto,
-    /// macOS notification centre via `osascript display notification`; macOS files these under
+    /// macOS notification centre via `osascript display notification`. macOS files these under
     /// Script Editor, so a click opens Script Editor
     Osascript,
     Off,
@@ -129,7 +136,7 @@ pub enum Icons {
     Text,
 }
 
-/// Per-network settings. The variant is chosen by the section name, never by a field.
+/// Per-network settings. The section name selects the variant, never a field.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum AccountConfig {
@@ -144,7 +151,7 @@ pub enum AccountConfig {
     Whatsapp {
         #[serde(default)]
         label: Option<String>,
-        /// Off by default: the adapter then only shows the terms-of-service notice.
+        /// Off by default. The adapter then only shows the terms-of-service notice.
         #[serde(default)]
         acknowledge_unofficial: bool,
     },
@@ -153,7 +160,7 @@ pub enum AccountConfig {
         #[serde(default)]
         label: Option<String>,
     },
-    /// One Slack workspace, `[accounts.slack.<workspace>]`; the tokens live in the Keychain.
+    /// One Slack workspace, `[accounts.slack.<workspace>]`. The tokens live in the Keychain.
     Slack {
         #[serde(default)]
         label: Option<String>,
@@ -229,7 +236,7 @@ pub fn is_workspace_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// One section as the account config of `network`; `section` names it in errors.
+/// One section as the account config of `network`. `section` names it in errors.
 fn account_config(
     section: &str,
     network: &str,
@@ -265,7 +272,7 @@ impl AccountConfig {
     }
 }
 
-/// The Keychain items `schnattr login --reset` and `schnattr logout` forget for an account on
+/// The Keychain items that `schnattr login --reset` and `schnattr logout` forget for an account on
 /// this network.
 pub fn secret_names(network: Network) -> &'static [&'static str] {
     match network {
@@ -275,12 +282,13 @@ pub fn secret_names(network: Network) -> &'static [&'static str] {
     }
 }
 
-/// Keychain item names of a Slack account's tokens, `<account>.user_token` and `.app_token`.
+/// The Keychain item names of the tokens of a Slack account, `<account>.user_token` and
+/// `.app_token`.
 pub const SLACK_USER_TOKEN: &str = "user_token";
 pub const SLACK_APP_TOKEN: &str = "app_token";
 
-/// A Slack workspace's tokens as far as the Keychain has them: the user token (`xoxp-`) for the
-/// Web API, the app-level token (`xapp-`) for Socket Mode.
+/// The tokens of a Slack workspace, as far as the Keychain has them. The user token (`xoxp-`)
+/// is for the Web API, the app-level token (`xapp-`) for Socket Mode.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SlackTokens {
     pub user: Option<String>,
@@ -304,8 +312,8 @@ impl std::fmt::Debug for SlackTokens {
     }
 }
 
-/// A Slack account's tokens through `lookup` (`secrets::get`, the Keychain); they never go into
-/// the config file.
+/// The tokens of a Slack account through `lookup` (`secrets::get`, the Keychain). They never go
+/// into the config file.
 pub fn slack_credentials(
     account: &str,
     lookup: impl Fn(&str) -> Result<Option<String>>,
@@ -319,8 +327,8 @@ pub fn slack_credentials(
     })
 }
 
-/// A Telegram account's `api_id` and `api_hash` through `lookup` (`secrets::get`, the
-/// Keychain); `None` until `schnattr login` stored both.
+/// The `api_id` and `api_hash` of a Telegram account through `lookup` (`secrets::get`, the
+/// Keychain). `None` until `schnattr login` stored both.
 pub fn telegram_credentials(
     account: &str,
     lookup: impl Fn(&str) -> Result<Option<String>>,
@@ -330,8 +338,8 @@ pub fn telegram_credentials(
     Ok(id.zip(hash))
 }
 
-/// Read the config, writing the commented template first when there is none yet; `true` when
-/// this call wrote it (the first run).
+/// Read the config. If there is none yet, write the commented template first. The value is
+/// `true` for the call that wrote it (the first run).
 pub fn load(paths: &Paths) -> Result<(Config, bool)> {
     let file = paths.config_file();
     let created = !file.exists();
@@ -345,7 +353,7 @@ pub fn load(paths: &Paths) -> Result<(Config, bool)> {
     Ok((cfg, created))
 }
 
-/// The config from its toml text; an unknown key is an error.
+/// The config from its toml text. An unknown key is an error.
 pub fn parse(text: &str) -> Result<Config> {
     Ok(toml::from_str(text)?)
 }
@@ -359,6 +367,10 @@ notifications = "auto"          # auto (terminal-notifier if installed, else osa
 notification_preview = true     # false: notifications name the sender only, never the text
 icons         = "nerd"          # nerd (needs a Nerd Font in the terminal) | text
 attach_picker = "auto"          # auto (yazi if installed) | none | a command with {out}
+# The command for `o` on a message with several pictures. Without it, the [open] opener of
+# the pictures shows them all (Quick Look by default). The command starts apart from this
+# terminal, so a viewer that draws in a terminal needs a window of its own, for example:
+# gallery = "open -na Ghostty.app --args -e /Users/me/.local/bin/phewr"
 
 # Accounts are named after their network, one per network. The name is the account id in
 # chat ids and data directories. An empty section enables the account. `label` names
@@ -380,7 +392,8 @@ attach_picker = "auto"          # auto (yazi if installed) | none | a command wi
 # is a chat to write to.
 # [accounts.slack.acme]
 
-# Openers by mime pattern for `o` / enter on an attachment; anything else goes to `open`.
+# Openers by mime pattern for `o` / enter on an attachment. Without one, pictures and PDFs
+# show in Quick Look, and anything else goes to `open`.
 # A value is a command line: its words (split at spaces) come before the file. Without an
 # opener for audio, `open` hands a voice message to Music, which adds it to the library. mpv
 # shows no window for audio unless asked to.

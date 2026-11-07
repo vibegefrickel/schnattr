@@ -1,4 +1,4 @@
-//! Full-text search view replacing the chat area while a search is open.
+//! Full-text search view that replaces the chat area while a search is open.
 
 use ratatui::{
     Frame,
@@ -13,9 +13,9 @@ use crate::tui::{
     format::{display_width, fmt_when, truncate_width},
 };
 
-/// Draws the results in the right pane, below the chat header when a chat is open; the query
-/// is in the omnibox and its hints are in the status bar. Returns the result list's area
-/// and its first visible row, for the mouse.
+/// Draws the results in the right pane. When a chat is open, they sit below the chat header.
+/// The query is in the omnibox, and its hints are in the status bar. Returns the area of the
+/// result list and its first visible row, for the mouse.
 pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
     let Some(search) = &app.search else {
         return (Rect::default(), 0);
@@ -24,7 +24,7 @@ pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
         return (Rect::default(), 0);
     }
     let list_area = area;
-    // No frame: the shared lines in `ui::draw` frame the chat area. One column of air on each
+    // No frame: the shared lines in `ui::draw` frame the chat area. One column of space on each
     // side, as the timeline has.
     let inner = Rect::new(
         list_area.x + 1,

@@ -1,5 +1,6 @@
-//! Offline-first sending: sends are queued in the store, shown at once as pending messages and
-//! delivered by one worker per account with backoff; permanent failures are marked on the message.
+//! Offline-first sends. The store queues each send, and the clients show it at once as a
+//! pending message. One worker per account delivers the sends with backoff. The worker marks
+//! permanent failures on the message.
 
 use std::{
     collections::HashSet,
@@ -19,12 +20,12 @@ use crate::{
 };
 
 const MAX_ATTEMPTS: i64 = 30;
-/// An adapter that does not answer a send within this time is treated as a transient failure,
-/// so one stuck network call cannot block the account's outbox forever.
+/// When an adapter does not answer a send within this time, the worker treats it as a transient
+/// failure. So one stuck network call cannot block the account's outbox forever.
 const SEND_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Outbox bookkeeping must not abort the worker; a broken store is logged and the next due
-/// scan picks the item up again.
+/// Outbox bookkeeping must not abort the worker. The worker logs a broken store, and the next
+/// due scan picks the item up again.
 fn warn_if_failed<T>(what: &str, res: Result<T>) {
     if let Err(e) = res {
         tracing::warn!("outbox: {what}: {e:#}");
@@ -54,7 +55,7 @@ impl Daemon {
         if !self.adapters.contains_key(&conv.account) {
             return Err(anyhow!("no adapter for account {}", conv.account));
         }
-        // A blocked chat has no stored row; a send brings it back.
+        // A blocked chat has no stored row. A send brings it back.
         if self.blocked.read().await.contains(&conv) {
             return Err(permanent(anyhow!("chat {conv} is blocked")));
         }
@@ -107,7 +108,7 @@ impl Daemon {
             .await?;
         self.broadcast(conv.account.clone(), Push::Message(m));
         self.wake_outbox(&conv.account);
-        // The chat moved up: push its row so the sidebar order does not wait for the echo.
+        // The chat moved up. Push its row, so the sidebar order does not wait for the echo.
         self.touch(conv).await;
         Ok(())
     }
@@ -124,7 +125,7 @@ impl Daemon {
             if !self.connected(&account).await {
                 continue;
             }
-            // Read before replying: owed receipts go out ahead of the queued sends.
+            // Read before the reply. Owed receipts go out ahead of the queued sends.
             if wake.receipts_due.swap(false, Ordering::Relaxed) {
                 self.resend_receipts(&account).await;
             }
@@ -135,7 +136,7 @@ impl Daemon {
                     continue;
                 }
             };
-            // After a failure the chat's later items wait too, so sends keep their order.
+            // After a failure, the chat's later items wait too, so sends keep their order.
             let mut held_back = HashSet::new();
             for item in due {
                 if !self.connected(&account).await {
@@ -152,7 +153,8 @@ impl Daemon {
         }
     }
 
-    /// Hand one due item to its adapter; `false` when it is queued again.
+    /// Hand one due item to its adapter. The result is `false` for an item that goes back into
+    /// the queue.
     pub(super) async fn try_send(&self, item: OutboxItem) -> bool {
         warn_if_failed(
             "mark sending",
@@ -163,7 +165,7 @@ impl Daemon {
             .unwrap_or_else(|_| Err(anyhow!("adapter did not answer within {SEND_TIMEOUT:?}")));
         match res {
             Ok(()) => {
-                // The adapter emitted (or will poll) the real message: the optimistic copy goes.
+                // The adapter emitted (or will poll) the real message. The optimistic copy goes.
                 match self.store.outbox_finish(item.id, &item.local_id).await {
                     Ok(true) => self.broadcast(
                         item.account.clone(),
@@ -184,8 +186,8 @@ impl Daemon {
         }
     }
 
-    /// Queue the item again with backoff, or park it and show the message as failed when a
-    /// retry cannot help.
+    /// Queue the item again with backoff. When a retry cannot help, park it and show the
+    /// message as failed.
     async fn record_failure(&self, item: &OutboxItem, e: &anyhow::Error) {
         let err = format!("{e:#}");
         let permanent = is_permanent(e) || item.attempts + 1 >= MAX_ATTEMPTS;
@@ -203,7 +205,7 @@ impl Daemon {
         }
     }
 
-    /// Hand one queued item to its adapter; a file that vanished is a permanent failure.
+    /// Hand one queued item to its adapter. A file that vanished is a permanent failure.
     async fn send_item(&self, item: &OutboxItem) -> Result<()> {
         let conv = item.conv.clone();
         if matches!(item.kind, OutboxKind::File | OutboxKind::Voice) {

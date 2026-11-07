@@ -160,13 +160,13 @@ async fn import_emits_messages_reactions_tombstones_read_markers_and_completion(
         },
     )
     .await;
-    // Ten years old: the whole history is imported, there is no window.
+    // Ten years old: the import takes the whole history, and there is no window.
     f.message(
         1,
         Row::incoming(17, "OLD", "ancient", now - 3650 * 24 * HOUR),
     )
     .await;
-    // Alice's M1 was read on the phone.
+    // We read M1 of Alice on the phone.
     f.update(
         "UPDATE message SET is_read = 1, date_read = date + 1 WHERE ROWID = ?",
         1,

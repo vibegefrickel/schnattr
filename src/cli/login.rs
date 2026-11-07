@@ -17,7 +17,8 @@ use crate::{
     secrets,
 };
 
-/// Link or sign in `account` in the way of its network; `reset` forgets the old credentials first.
+/// Link or sign in `account` in the way of its network. `reset` forgets the old credentials
+/// first.
 pub fn run(paths: &Paths, account: &str, reset: bool) -> Result<()> {
     let (cfg, _) = config::load(paths)?;
     let Some(acc) = cfg.accounts.get(account) else {
@@ -82,8 +83,8 @@ pub fn run(paths: &Paths, account: &str, reset: bool) -> Result<()> {
     }
 }
 
-/// Run `login` with `account` paused in a running daemon: its store or session is not opened
-/// twice, and the daemon picks up the new link as soon as the login ends, failed or not.
+/// Run `login` with `account` paused in a running daemon. Then nothing opens its store or
+/// session twice. The daemon reads the new link as soon as the login ends, failed or not.
 fn with_account_paused(
     paths: &Paths,
     account: &str,
@@ -118,7 +119,8 @@ fn with_account_paused(
     res
 }
 
-/// Send `req` to a running daemon: `Ok(false)` when none is running, an error when it refuses.
+/// Send `req` to a running daemon. Without a running daemon, `Ok(false)`. If the daemon
+/// refuses, an error.
 async fn daemon_accepts(paths: &Paths, req: ipc::Request) -> Result<bool> {
     let accepted = super::daemon_request(paths, req, |r| match r {
         ipc::Response::Ok => Ok(()),
@@ -131,9 +133,9 @@ async fn daemon_accepts(paths: &Paths, req: ipc::Request) -> Result<bool> {
 /// How long a pairing can go without a new code or an outcome.
 const PAIRING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// Pair an account inside the running daemon and show the codes it sends: the daemon's own
-/// connection then receives what the network sends once after pairing (`WhatsApp`'s history).
-/// `reset` drops the current link first.
+/// Pair an account inside the running daemon and show the codes that it sends. The connection
+/// of the daemon then receives what the network sends once after pairing (the history of
+/// `WhatsApp`). `reset` drops the current link first.
 async fn link_through_daemon(paths: &Paths, account: &str, reset: bool) -> Result<()> {
     let mut client = ipc::client::Client::connect(&paths.socket())
         .await
@@ -188,7 +190,7 @@ async fn link_through_daemon(paths: &Paths, account: &str, reset: bool) -> Resul
     }
 }
 
-/// Asks for the Telegram app credentials once and stores them in the macOS Keychain.
+/// Ask for the Telegram app credentials once and store them in the macOS Keychain.
 fn telegram_credentials_prompt(account: &str) -> Result<(i32, String)> {
     println!(
         "Telegram app credentials (register at https://my.telegram.org, API development tools)."
@@ -222,13 +224,13 @@ fn parse_api_id(input: &str) -> Option<i32> {
     input.parse::<i32>().ok().filter(|id| *id > 0)
 }
 
-/// A Telegram `api_hash` is 32 hex characters, stored in lower case.
+/// A Telegram `api_hash` is 32 hex characters. The Keychain holds it in lower case.
 fn parse_api_hash(input: &str) -> Option<String> {
     let hash = input.to_lowercase();
     (hash.len() == 32 && hash.chars().all(|c| c.is_ascii_hexdigit())).then_some(hash)
 }
 
-/// The Mac's name, for the name `schnattr (<name>)` that the network shows for this link.
+/// The name of the Mac, for the name `schnattr (<name>)` that the network shows for this link.
 fn hostname() -> String {
     std::process::Command::new("scutil")
         .args(["--get", "ComputerName"])
@@ -244,8 +246,8 @@ mod tests {
     use super::*;
     use crate::cli::tests::{fake_daemon, fake_daemon_with_pushes};
 
-    /// Run the daemon-side login against a fake daemon that keeps sending `pushes` (a
-    /// broadcast only reaches subscribers, so they repeat until the login ends).
+    /// Run the daemon-side login against a fake daemon that keeps sending `pushes`. A broadcast
+    /// only reaches subscribers, so the pushes repeat until the login ends.
     async fn link_with(paths: &Paths, reset: bool, pushes: Vec<Push>) -> Result<()> {
         paths.ensure_dirs().unwrap();
         let bcast = fake_daemon_with_pushes(paths, |req| match req {

@@ -1,5 +1,5 @@
 //! The presage receive stream: contacts syncs, decryption errors, content, and the read syncs
-//! our other devices send when the user reads on the phone.
+//! that our other devices send for reads on the phone.
 
 use std::convert::Infallible;
 
@@ -68,7 +68,7 @@ pub(super) async fn read_events(
     evs
 }
 
-/// Never returns `Ok`: presage ends the stream when the websocket closes, which is a lost
+/// Never returns `Ok`. When the websocket closes, presage ends the stream: that is a lost
 /// connection, not a shutdown.
 pub(super) async fn receive_loop(
     mut manager: Mgr,

@@ -165,7 +165,7 @@ async fn poll_reports_reads_on_the_phone_once() {
     state.poll().await.unwrap();
     assert!(f.drain().is_empty(), "no duplicate Read");
 
-    // An older row becoming read does not move the marker backwards.
+    // When an older row becomes read, the marker does not move backwards.
     f.update(
         "UPDATE message SET is_read = 1, date_read = date WHERE ROWID = ?",
         1,
@@ -239,7 +239,8 @@ async fn chats_messages_files_under_unknown_senders_or_junk_are_hidden_until_lis
     state.poll().await.unwrap();
     assert!(f.drain().is_empty(), "nothing changed");
 
-    // Bob is added to Contacts: Messages lists the chat, so do we, with what it already has.
+    // The user adds Bob to Contacts. Messages lists the chat, and so do we, with what it already
+    // has.
     f.update("UPDATE chat SET is_filtered = 0 WHERE ROWID = ?", 4)
         .await;
     state.poll().await.unwrap();
@@ -291,7 +292,7 @@ async fn poll_announces_new_chats_and_removes_deleted_ones() {
     assert_eq!(convs[0].id.remote, BOB);
     assert_eq!(messages(&events)[0].sender_id, BOB);
 
-    // Alice's chat is deleted in Messages.app: its join rows disappear.
+    // The user deletes the chat of Alice in Messages.app. Its join rows disappear.
     sqlx::query("DELETE FROM chat_message_join WHERE chat_id = 1")
         .execute(&f.writer)
         .await

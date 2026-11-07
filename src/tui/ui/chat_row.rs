@@ -1,5 +1,6 @@
-//! The second row of one chat, which the list and the chat header share: the network and the
-//! age of the newest activity at the left, `󰭹  4 days ago`, the markers at the right edge.
+//! The second row of one chat, which the list and the chat header share. At the left, it has
+//! the network and the age of the newest activity (`󰭹  4 days ago`). At the right edge, it has
+//! the markers.
 
 use ratatui::{
     style::Style,
@@ -20,15 +21,15 @@ use crate::{
 pub(super) struct SecondRow {
     /// The network and the age, which give way first in a narrow row.
     pub(super) left: Vec<Span<'static>>,
-    /// The markers for the right edge with one column of padding, empty when the chat carries
-    /// none.
+    /// The markers for the right edge with one column of padding. If the chat carries none, the
+    /// text is empty.
     pub(super) icons: Vec<Span<'static>>,
 }
 
 impl SecondRow {
-    /// The texts of the second row of `c` in `style`. The network glyph keeps its color
-    /// unless `plain`: on the gray ground of the selected row, a colored glyph would be a
-    /// colored block.
+    /// The texts of the second row of `c` in `style`. Unless `plain` is set, the network glyph
+    /// keeps its color. On the gray ground of the selected row, a colored glyph is a colored
+    /// block.
     pub(super) fn of(
         icons: Icons,
         c: &Conversation,
@@ -50,15 +51,15 @@ impl SecondRow {
         let icons = match shown.trim_start() {
             "" => Vec::new(),
             // One column of padding, so the last glyph keeps off the divider and the screen
-            // edge: terminals often draw Nerd Font glyphs wider than one cell.
+            // edge. Terminals often draw Nerd Font glyphs wider than one cell.
             shown => vec![Span::styled(format!("{shown} "), style)],
         };
         Self { left, icons }
     }
 }
 
-/// `left` at the start and `right` at the end of a row of `width`, one column apart at least:
-/// the left text gives way first, from its end, so the pill, the details and the icons stay.
+/// `left` at the start and `right` at the end of a row of `width`, at least one column apart.
+/// The left text gives way first, from its end, so the pill, the details and the icons stay.
 pub(super) fn spread(
     left: Vec<Span<'static>>,
     right: Vec<Span<'static>>,

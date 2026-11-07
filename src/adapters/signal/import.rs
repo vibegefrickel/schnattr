@@ -77,7 +77,8 @@ pub(super) async fn conversations(
         }
         let thread = Thread::Contact(ServiceId::Aci(c.uuid.into()));
         let conv = describe_thread(manager, ctx, names, me, &thread).await;
-        // Nothing to show but a truncated id: left out, announced if it ever messages us.
+        // If only a truncated id can show, leave the contact out. When it messages us, we
+        // announce it.
         if conv.title == short_id(&conv.id.remote) {
             names.by_id.forget(&conv.id.remote);
             continue;

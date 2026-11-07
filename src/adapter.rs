@@ -1,8 +1,8 @@
 //! The contract between the daemon and a network adapter.
 //!
-//! An adapter is started once and then communicates only through channels: it receives
-//! [`Command`]s and emits [`Event`]s. This keeps `!Send` network libraries (presage) on their
-//! own thread while the daemon stays on the multi-thread runtime.
+//! The daemon starts an adapter once. Then the adapter communicates only through channels: it
+//! receives [`Command`]s and emits [`Event`]s. This keeps `!Send` network libraries (presage)
+//! on their own thread while the daemon stays on the multi-thread runtime.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -17,71 +17,73 @@ use crate::model::{
 pub enum Command {
     SendText(SendText, oneshot::Sender<Result<()>>),
     SendFile(SendFile, oneshot::Sender<Result<()>>),
-    /// Fetch an attachment that only has a `remote_ref`; replies with the local path.
+    /// Fetch an attachment that only has a `remote_ref`. The reply holds the local path.
     Download {
         attachment: Attachment,
         reply: oneshot::Sender<Result<PathBuf>>,
     },
-    /// Answered once the network part is done (`Ok` when there is nothing to send): only then
-    /// the daemon counts the receipts as delivered, otherwise it sends them again after the
+    /// The adapter answers after the network part is done (with nothing to send, `Ok`). Only
+    /// then the daemon counts the receipts as delivered. If not, it sends them again after the
     /// next reconnect.
     MarkRead(MarkRead, oneshot::Sender<Result<()>>),
     React(React, oneshot::Sender<Result<()>>),
-    /// Cast or change our vote on a poll; the adapter emits the resulting `Event::PollVote`.
+    /// Cast or change our vote on a poll. The adapter emits the `Event::PollVote` that results.
     Vote(Vote, oneshot::Sender<Result<()>>),
-    /// Replace the text of our own message; the adapter emits the edited `Event::Message`.
+    /// Replace the text of our own message. The adapter emits the edited `Event::Message`.
     Edit {
         conv: ConvId,
         message_id: String,
         body: String,
         reply: oneshot::Sender<Result<()>>,
     },
-    /// Delete our own message for everyone; the adapter emits the tombstone.
+    /// Delete our own message for everyone. The adapter emits the tombstone.
     Delete {
         conv: ConvId,
         message_id: String,
         reply: oneshot::Sender<Result<()>>,
     },
-    /// Report `conv` as spam, block its sender (or leave the group) and delete the chat on the
-    /// network. Answers `false` when the network cannot block, so the daemon only hides the chat.
+    /// Report `conv` as spam. Block its sender, or leave the group. Then delete the chat on the
+    /// network. When the network cannot block, the answer is `false`, so the daemon only hides
+    /// the chat.
     Block {
         conv: ConvId,
         messages: Box<BlockMessages>,
         reply: oneshot::Sender<Result<bool>>,
     },
-    /// Lift a block on the network where one was placed; `false` when the network had none
-    /// (the chat was only hidden here). The chat returns with its next message or listing.
+    /// Lift a block on the network, where a block exists. When the network had no block (schnattr
+    /// only hid the chat), the answer is `false`. The chat returns with its next message or
+    /// listing.
     Unblock {
         conv: ConvId,
         reply: oneshot::Sender<Result<bool>>,
     },
-    /// Delete `conv` for us (not for the others) on the network, on all our devices; the
+    /// Delete `conv` for us (not for the others) on the network, on all our devices. The
     /// daemon already forgot it. `newest` are its newest stored messages, newest first,
-    /// for networks that delete up to a message. Answers `false` where the network has no such
-    /// delete: the chat is then gone here only.
+    /// for networks that delete up to a message. If the network has no such delete, the answer
+    /// is `false`: then the chat is gone only here.
     DeleteConversation {
         conv: ConvId,
         newest: Vec<Message>,
         reply: oneshot::Sender<Result<bool>>,
     },
-    /// Mute or unmute `conv` on the network; a network without a mute answers a permanent
-    /// error. The daemon stores the flag once this is answered `Ok`.
+    /// Mute or unmute `conv` on the network. A network without a mute answers a permanent
+    /// error. After the adapter answers `Ok`, the daemon stores the flag.
     SetMuted {
         conv: ConvId,
         muted: bool,
         reply: oneshot::Sender<Result<()>>,
     },
 
-    /// Pair the account inside the adapter, for networks whose first connection must not be
-    /// missed (`WhatsApp` sends its history once); answered once pairing has started, then
-    /// `Event::LoginCode`s follow.
+    /// Pair the account inside the adapter, for networks whose first connection the adapter must
+    /// not miss (`WhatsApp` sends its history once). The adapter answers after the pairing
+    /// started. Then `Event::LoginCode`s follow.
     Login {
         reply: oneshot::Sender<Result<()>>,
     },
     /// `schnattr logout`: revoke this device or token on the network where the API allows it.
-    /// Answers one line saying what happened there ("nothing to revoke" on networks without a
-    /// way); an error means the revoke failed and the user has to unlink by hand. The daemon
-    /// stops the adapter and deletes its data afterwards.
+    /// The answer is one line that says what happened there ("nothing to revoke" on networks
+    /// without a way). An error means that the revoke failed, and the user must unlink by hand.
+    /// Afterwards, the daemon stops the adapter and deletes its data.
     Logout {
         reply: oneshot::Sender<Result<String>>,
     },
@@ -93,8 +95,8 @@ pub struct SendText {
     pub conv: ConvId,
     pub body: String,
     pub reply_to: Option<String>,
-    /// Stable across retries of the same queued send (its enqueue time in ms): a network that
-    /// lets the client pick the message id or timestamp uses it, so a send repeated after a
+    /// Stable across retries of the same queued send (its enqueue time in ms). A network that
+    /// lets the client pick the message id or timestamp uses it. So a send that repeats after a
     /// timeout cannot land twice.
     pub key: i64,
 }
@@ -117,12 +119,12 @@ pub struct SendFile {
     pub conv: ConvId,
     pub path: PathBuf,
     pub caption: Option<String>,
-    /// The message the file answers, where the network threads or quotes files.
+    /// The message that the file answers, where the network threads or quotes files.
     pub reply_to: Option<String>,
     /// See [`SendText::key`].
     pub key: i64,
-    /// A voice message: Signal sets the voice flag, `WhatsApp` sends push-to-talk audio,
-    /// Telegram a voice document. The other networks send the file as it is.
+    /// A voice message: Signal sets the voice flag, `WhatsApp` sends push-to-talk audio, and
+    /// Telegram sends a voice document. The other networks send the file as it is.
     pub voice: bool,
 }
 
@@ -141,9 +143,9 @@ impl SendFile {
     }
 }
 
-/// The user has read `conv`; `receipts` lists the incoming messages that became read. Our own
-/// other devices are always told (read sync); the senders only with `notify_senders` (read
-/// receipts, `read_receipts = "on_open"`).
+/// The user read `conv`. `receipts` lists the incoming messages that became read. The adapter
+/// always tells our own other devices (read sync). It tells the senders only with
+/// `notify_senders` (read receipts, `read_receipts = "on_open"`).
 pub struct MarkRead {
     pub conv: ConvId,
     pub receipts: Vec<Receipt>,
@@ -161,13 +163,13 @@ impl MarkRead {
     }
 }
 
-/// Add (or with `remove` take back) our reaction on a message; the adapter emits the
-/// resulting `Event::Reaction` itself.
+/// Add (or with `remove` take back) our reaction on a message. The adapter itself emits the
+/// `Event::Reaction` that results.
 pub struct React {
     pub conv: ConvId,
     pub message_id: String,
-    /// The stored author (`ME` for ours): who wrote the target when the adapter does not
-    /// remember it (sent before the last restart).
+    /// The stored author (`ME` for ours). When the adapter does not remember who wrote the target
+    /// (sent before the last restart), this field names the author.
     pub sender_id: String,
     pub emoji: String,
     pub remove: bool,
@@ -185,10 +187,10 @@ pub struct Vote {
     pub count: u32,
 }
 
-/// The messages a block names, for networks that report or delete up to a message.
+/// The messages that a block names, for networks that report or delete up to a message.
 #[derive(Clone, Debug, Default)]
 pub struct BlockMessages {
-    /// The newest incoming message: the one reported as spam.
+    /// The newest incoming message: the one that the block reports as spam.
     pub last_incoming: Option<Message>,
     /// The newest message overall, ours included: the chat delete reaches up to it.
     pub newest: Option<Message>,
@@ -205,9 +207,9 @@ pub enum Event {
         reaction: Reaction,
         removed: bool,
     },
-    /// Every reaction on a message as the network has it now (Telegram sends the whole state):
-    /// replaces the stored ones. `keep_own` where the network did not say which one is ours;
-    /// our stored reaction then stays unless `reactions` names one.
+    /// Every reaction on a message as the network has it now (Telegram sends the whole state).
+    /// It replaces the stored ones. If the network did not say which one is ours, `keep_own` is
+    /// true. Then our stored reaction stays, but a reaction of ours in `reactions` replaces it.
     Reactions {
         conv: ConvId,
         message_id: String,
@@ -236,23 +238,26 @@ pub enum Event {
         conv: ConvId,
         upto_ts: i64,
     },
-    /// The chat was muted or unmuted on the network (another device, a sync): the stored flag
+    /// The network muted or unmuted the chat (another device, a sync): the stored flag
     /// follows.
     Muted {
         conv: ConvId,
         muted: bool,
     },
-    /// A conversation no longer exists on the network side (for example, deleted in Messages.app).
+    /// A conversation no longer exists on the network side (for example, the user deleted it in
+    /// Messages.app).
     ConversationRemoved {
         conv: ConvId,
     },
-    /// The complete current conversation list of this account; stored ones missing here are stale.
+    /// The complete current conversation list of this account. Stored ones that are missing here
+    /// are stale.
     ConversationsComplete {
         ids: Vec<ConvId>,
     },
-    /// A direct chat the network now keys differently (`WhatsApp`: a contact's LID chat once
-    /// its phone number is known): the daemon moves `from`'s history, read state, draft and
-    /// queued sends into `into` and drops `from`. Ignored when the store has no `from`.
+    /// A direct chat that the network now keys differently (`WhatsApp`: a contact's LID chat after
+    /// the adapter knows its phone number). The daemon moves `from`'s history, read state, draft
+    /// and queued sends into `into`, and removes `from`. When the store has no `from`, the daemon
+    /// ignores the event.
     MergeConversation {
         from: ConvId,
         into: ConvId,
@@ -264,12 +269,13 @@ pub enum Event {
         code: String,
         valid_secs: u64,
     },
-    /// Pairing succeeded; the account is linked and connecting.
+    /// Pairing succeeded. The account is linked and connecting.
     Linked,
     /// Pairing ended without a link (codes ran out, refused).
     LoginFailed(String),
-    /// The account's own network ids: content the network attributes to any of them is ours,
-    /// and the daemon files it under `ME`. Sent as soon as the adapter knows who it is.
+    /// The account's own network ids: content that the network attributes to any of them is
+    /// ours, and the daemon files it under `ME`. The adapter sends it as soon as it knows who it
+    /// is.
     Identity {
         ids: Vec<String>,
     },
@@ -289,13 +295,13 @@ pub struct AdapterContext {
     pub events: mpsc::Sender<AdapterEvent>,
     /// macOS Contacts, for names of phone numbers and e-mail addresses.
     pub contacts: Arc<crate::adapters::contacts::Contacts>,
-    /// The remotes of the chats that the store holds for this account at the daemon start, so
-    /// an adapter can catch up on what it missed for them (`WhatsApp` chat pictures).
+    /// The remotes of the chats that the store holds for this account at the daemon start. With
+    /// them, an adapter can catch up on what it missed for them (`WhatsApp` chat pictures).
     pub stored_chats: Arc<[String]>,
 }
 
 impl Event {
-    /// What the store learns about our own reaction once the network accepted it.
+    /// What the store learns about our own reaction after the network accepted it.
     pub fn own_reaction(
         conv: ConvId,
         message_id: String,
@@ -311,7 +317,7 @@ impl Event {
         }
     }
 
-    /// What the store learns about our own vote once the network accepted it.
+    /// What the store learns about our own vote after the network accepted it.
     pub fn own_vote(
         conv: ConvId,
         message_id: String,
@@ -326,7 +332,7 @@ impl Event {
         }
     }
 
-    /// What the store learns about our own message once the network accepted the delete.
+    /// What the store learns about our own message after the network accepted the delete.
     pub fn own_tombstone(conv: ConvId, message_id: String, ts: i64) -> Self {
         Self::Message(Message::tombstone(message_id, conv, ts, Author::Me))
     }
@@ -356,8 +362,8 @@ pub fn test_context(
     (ctx, rx, dir)
 }
 
-/// Start `adapter` for the account named after `network`, let it answer one text send to
-/// `remote`, shut it down: the events it emitted and the send's error.
+/// Start `adapter` for the account named after `network`. Let it answer one text send to
+/// `remote`, then shut it down. The result is the events that it emitted and the send's error.
 #[cfg(test)]
 pub async fn start_and_shutdown(
     adapter: impl Adapter + 'static,
@@ -381,7 +387,7 @@ pub async fn start_and_shutdown(
     (drain_events(&mut rx), err)
 }
 
-/// Every event an adapter has emitted so far.
+/// Every event that an adapter emitted so far.
 #[cfg(test)]
 pub fn drain_events(rx: &mut mpsc::Receiver<AdapterEvent>) -> Vec<Event> {
     std::iter::from_fn(|| rx.try_recv().ok().map(|e| e.event)).collect()
@@ -423,8 +429,8 @@ impl AdapterContext {
     }
 }
 
-/// A send failure the outbox must not retry: wrong input, unsupported operation, account not
-/// linked. Everything else is treated as transient and retried with backoff.
+/// A send failure that the outbox must not retry: wrong input, unsupported operation, account
+/// not linked. The outbox treats every other failure as transient and retries it with backoff.
 #[derive(Debug)]
 pub struct Permanent(pub anyhow::Error);
 
@@ -441,15 +447,15 @@ pub fn permanent(err: impl Into<anyhow::Error>) -> anyhow::Error {
     anyhow::Error::new(Permanent(err.into()))
 }
 
-/// Whether `err` (or any cause in its chain) was marked with [`permanent`].
+/// Whether `err` (or any cause in its chain) carries the mark of [`permanent`].
 pub fn is_permanent(err: &anyhow::Error) -> bool {
     err.chain()
         .any(<dyn std::error::Error + 'static>::is::<Permanent>)
 }
 
 pub trait Adapter: Send {
-    /// Start the adapter. Must return quickly; the adapter owns its own tasks or thread. The
-    /// returned channel resolves once the adapter has stopped, with the reason, so the daemon
+    /// Start the adapter. The call must return quickly. The adapter owns its own tasks or thread.
+    /// The returned channel resolves after the adapter stopped, with the reason, so the daemon
     /// can restart it.
     fn start(
         self: Box<Self>,
@@ -465,7 +471,8 @@ pub struct AdapterHandle {
     pub control: mpsc::Sender<Control>,
 }
 
-/// Requests to an account's supervisor rather than to its adapter; each is answered once done.
+/// Requests to an account's supervisor rather than to its adapter. The supervisor answers each
+/// one after it is done.
 #[derive(Debug)]
 pub enum Control {
     /// Stop the adapter and hold it stopped, so a login can use its store or session.

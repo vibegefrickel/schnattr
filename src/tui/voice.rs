@@ -17,7 +17,7 @@ pub const LIMIT: Duration = Duration::from_secs(300);
 /// How long ffmpeg gets after SIGINT to write the end of the file.
 const STOP_GRACE: Duration = Duration::from_secs(5);
 
-/// ffmpeg exits with 255 after a signal, also when it wrote the whole file.
+/// ffmpeg exits with 255 after a signal, even after a write of the whole file.
 const EXIT_AFTER_SIGNAL: i32 = 255;
 
 /// The file format of a recording, by what the network of the chat plays as a voice message.
@@ -30,7 +30,7 @@ pub enum Format {
 }
 
 impl Format {
-    /// `WhatsApp` and Telegram play Ogg Opus as voice messages; the others get AAC.
+    /// `WhatsApp` and Telegram play Ogg Opus as voice messages. The others get AAC.
     pub fn of(network: Network) -> Self {
         match network {
             Network::Whatsapp | Network::Telegram => Self::Opus,
@@ -62,7 +62,7 @@ pub trait Child: Send {
     fn exited(&mut self) -> Option<Result<(), String>>;
     /// Ask the process to finish the file, wait at most `grace`, then kill it.
     fn stop(&mut self, grace: Duration) -> Result<(), String>;
-    /// End the process at once; the file is not used.
+    /// End the process at once. The TUI does not use the file.
     fn kill(&mut self);
 }
 
@@ -71,7 +71,7 @@ pub type Start = Box<dyn Fn(&Path, &Path, Format) -> io::Result<Box<dyn Child>>>
 
 /// The recorder of the TUI: where ffmpeg is, how a recording starts, the one that runs.
 pub struct Voice {
-    /// ffmpeg, when `tui::run` found it on the PATH. Without it, `m` names the install.
+    /// The ffmpeg that `tui::run` found on the PATH. Without it, `m` names the install.
     pub ffmpeg: Option<PathBuf>,
     pub start: Start,
     pub recording: Option<Recording>,
@@ -97,7 +97,7 @@ pub fn path_for(cache_dir: &Path, now_ms: i64, format: Format) -> PathBuf {
     dir(cache_dir).join(format!("{now_ms}.{}", format.extension()))
 }
 
-/// The line of ffmpeg's stderr that names the cause: the first one, without the
+/// The line of the stderr of ffmpeg that names the cause: the first one, without the
 /// `[AVFoundation indev @ 0x…]` prefix.
 pub fn first_error(stderr: &str) -> &str {
     let line = stderr
@@ -110,8 +110,8 @@ pub fn first_error(stderr: &str) -> &str {
         .map_or(line, |(_, text)| text)
 }
 
-/// One recording for `conv` into `path`. Dropped without `finish`, it ends the process and
-/// deletes the file: esc, a failure and a quit of the TUI leave nothing behind.
+/// One recording for `conv` into `path`. If it is dropped without `finish`, it ends the process
+/// and deletes the file. Esc, a failure and a quit of the TUI leave nothing behind.
 pub struct Recording {
     pub conv: ConvId,
     pub path: PathBuf,
@@ -163,7 +163,7 @@ impl Drop for Recording {
 }
 
 /// The real recorder: ffmpeg reads the default input of macOS through `AVFoundation`. stdin and
-/// stdout are null, stderr is a pipe for the reason of a failure (`-loglevel error` keeps it
+/// stdout are null, and stderr is a pipe for the reason of a failure (`-loglevel error` keeps it
 /// short).
 fn spawn_ffmpeg(ffmpeg: &Path, path: &Path, format: Format) -> io::Result<Box<dyn Child>> {
     let process = Command::new(ffmpeg)
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(first_error(""), "ffmpeg stopped");
     }
 
-    /// A stand-in for ffmpeg: a shell script that takes the arguments of ffmpeg, has the
+    /// A stand-in for ffmpeg: a shell script that takes the arguments of ffmpeg. It has the
     /// output file as `$out` (the last argument) and does what `body` says.
     fn fake_ffmpeg(dir: &Path, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
@@ -364,7 +364,7 @@ mod tests {
         let reason = "[AVFoundation indev @ 0x1] Audio device not found".to_owned();
         assert_eq!(wait_end(child.as_mut()), Err(reason.clone()));
         assert_eq!(first_error(&reason), "Audio device not found");
-        // stderr is read once: a stop after the end gives the same answer, without a signal.
+        // The code reads stderr once: a stop after the end gives the same answer, without a signal.
         assert_eq!(child.stop(STOP_GRACE), Err(reason));
     }
 

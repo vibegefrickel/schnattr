@@ -1,5 +1,5 @@
 //! Editing the composer text around a cursor. The cursor is a byte offset that always sits on
-//! a char boundary; movement and deletion work in graphemes, so a flag or a family emoji is
+//! a char boundary. Movement and deletion work in graphemes, so a flag or a family emoji is
 //! one step and one backspace.
 
 use unicode_segmentation::UnicodeSegmentation as _;

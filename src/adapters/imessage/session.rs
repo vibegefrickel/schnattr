@@ -1,5 +1,5 @@
-//! The data source: chat.db opened read-only (never immutable, that hides the WAL), chat rows
-//! and the shared message query.
+//! The data source: chat.db opened read-only (never immutable, because immutable hides the
+//! WAL), chat rows and the shared message query.
 
 use std::path::Path;
 
@@ -32,7 +32,7 @@ pub(super) fn delivery_tuple(r: &SqliteRow) -> DeliveryState {
     )
 }
 
-/// Nothing more can happen to a row once it is read or has failed.
+/// After a row is read or fails, nothing more can happen to it.
 pub(super) fn delivery_final(s: &DeliveryState) -> bool {
     s.2 > 0 || s.3 != 0
 }
@@ -48,9 +48,9 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
     })
 }
 
-/// Chats with messages that Messages.app lists: not filed under unknown senders or junk
-/// (`is_filtered`, Messages' sender filter), and not the one with ourselves (note to self is
-/// out of scope).
+/// Chats with messages that Messages.app lists. Chats under unknown senders or junk
+/// (`is_filtered`, the sender filter of Messages) are not in the list. The chat with ourselves
+/// is not in it either, because note to self is out of scope.
 pub(super) async fn load_chats(pool: &SqlitePool) -> Result<Vec<ChatRow>> {
     let rows = sqlx::query(
         "SELECT c.ROWID AS rowid, c.guid, c.chat_identifier, c.display_name, c.style, c.service_name,
@@ -91,23 +91,23 @@ pub(super) async fn load_chats(pool: &SqlitePool) -> Result<Vec<ChatRow>> {
         .collect())
 }
 
-/// `account_login` is the own handle with a service prefix (`E:mail`, `P:+49…`); a chat whose
-/// identifier is that handle is Messages' note-to-self thread.
+/// `account_login` is the own handle with a service prefix (`E:mail`, `P:+49…`). A chat whose
+/// identifier is that handle is the note-to-self thread of Messages.
 pub(super) fn is_self_chat(identifier: &str, account_login: Option<&str>) -> bool {
     account_login
         .and_then(|l| l.split_once(':'))
         .is_some_and(|(_, own)| own.eq_ignore_ascii_case(identifier))
 }
 
-/// Two aggregates cheap enough for every poll; while they stay equal, the full query they guard
-/// returns what it did last time.
+/// Two aggregates that are cheap enough for every poll. While they stay equal, the full query
+/// that they guard returns what it did last time.
 pub(super) type Marker = (i64, i64);
 
-/// Rows in `chat_message_join` and the sum of their chat ids (one covering index scan,
-/// `chat_message_join_idx_chat_id`), the latter plus a checksum of the chats' `is_filtered`
-/// flags (`chat_idx_is_filtered`). The sum tells a deleted chat from a new message elsewhere
-/// when both happen between two polls; the checksum notices Messages filing a chat under
-/// unknown senders or junk, or back, without a new message.
+/// The rows in `chat_message_join` and the sum of their chat ids (one covering index scan,
+/// `chat_message_join_idx_chat_id`). The sum also adds a checksum of the `is_filtered` flags
+/// of the chats (`chat_idx_is_filtered`). When a deleted chat and a new message elsewhere both
+/// happen between two polls, the sum tells them apart. The checksum notices a move of a chat by
+/// Messages under unknown senders or junk, or back, without a new message.
 pub(super) async fn chats_marker(pool: &SqlitePool) -> Result<Marker> {
     let r = sqlx::query(
         "SELECT (SELECT COUNT(*) FROM chat_message_join) AS n,
@@ -120,7 +120,7 @@ pub(super) async fn chats_marker(pool: &SqlitePool) -> Result<Marker> {
 }
 
 /// Read incoming rows and their newest `date_read`. `is_read = 1` is what lets SQLite use
-/// `message_idx_is_read (is_read, is_from_me, is_finished)`; `is_from_me` alone scans the table.
+/// `message_idx_is_read (is_read, is_from_me, is_finished)`. `is_from_me` alone scans the table.
 pub(super) async fn reads_marker(pool: &SqlitePool) -> Result<Marker> {
     let r = sqlx::query(
         "SELECT COUNT(*) AS n, COALESCE(MAX(date_read), 0) AS d FROM message
@@ -131,9 +131,10 @@ pub(super) async fn reads_marker(pool: &SqlitePool) -> Result<Marker> {
     Ok((r.get("n"), r.get("d")))
 }
 
-/// A date just before the oldest unread incoming row of a listed chat, or `fallback` if that is
-/// earlier. A row that becomes read later is newer, so the next read poll can start there. Chats
-/// that Messages files under unknown senders or junk are not listed, so their rows do not count.
+/// A date immediately before the oldest unread incoming row of a listed chat. If `fallback` is
+/// earlier, the result is `fallback`. A row that becomes read later is newer, so the next read
+/// poll can start there. The adapter does not list chats that Messages files under unknown
+/// senders or junk, so their rows do not count.
 pub(super) async fn oldest_unread(pool: &SqlitePool, fallback: i64) -> Result<i64> {
     let oldest: Option<i64> = sqlx::query_scalar(
         "SELECT MIN(m.date) FROM message m

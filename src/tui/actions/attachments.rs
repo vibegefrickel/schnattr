@@ -41,7 +41,7 @@ pub fn yank(app: &mut App) {
 }
 
 /// `o` / enter: show every picture of the message together, else open its first other
-/// attachment, else its first link; missing files are downloaded first.
+/// attachment, else its first link. The TUI downloads missing files first.
 pub fn open_attachment(app: &mut App) {
     let Some(m) = app.timeline.messages.get(app.timeline.cursor).cloned() else {
         return;
@@ -75,8 +75,8 @@ pub fn open_attachment(app: &mut App) {
     }
 }
 
-/// The pictures of `m`: the ones on disk show at once when nothing is missing; otherwise
-/// every missing one is downloaded and the whole set shows when the last path arrives.
+/// The pictures of `m`. When nothing is missing, the pictures on disk show at once. Else the
+/// TUI downloads each missing picture. When the last path arrives, the whole set shows.
 fn open_pictures(app: &mut App, m: &Message) {
     let pictures: Vec<&Attachment> = m.attachments.iter().filter(|a| a.is_image()).collect();
     let mime = pictures.first().map(|a| a.mime.clone()).unwrap_or_default();
@@ -108,8 +108,8 @@ fn open_pictures(app: &mut App, m: &Message) {
         };
         let (paths, arrived, mime) = (Arc::clone(&paths), Arc::clone(&arrived), mime.clone());
         app.tasks.request(req, move |res| {
-            // A failed download is reported and counted, so the ones that came still show;
-            // its message is not overwritten by a progress line.
+            // The TUI reports and counts a failed download, so the pictures that came still
+            // show. A progress line does not overwrite its message.
             let mut out = Vec::new();
             let done = arrived.fetch_add(1, Ordering::SeqCst) + 1;
             match res {
@@ -137,10 +137,15 @@ fn open_pictures(app: &mut App, m: &Message) {
     }
 }
 
-/// Show pictures that are on disk: the `[open]` opener for `mime` starts detached with all
-/// paths at once, so Preview shows them together.
+/// Show pictures that are on disk: one in the `[open]` opener for `mime`. If the config names
+/// a `gallery` command, several go to that command. The command starts detached with all paths
+/// at once, so the viewer shows them together.
 pub fn show_pictures(app: &mut App, mime: &str, paths: &[PathBuf]) {
-    app.status.text = launch(&opener(&app.cfg, mime), paths);
+    let cmd = match (paths, &app.cfg.gallery) {
+        ([_, _, ..], Some(gallery)) => gallery.clone(),
+        _ => opener(&app.cfg, mime),
+    };
+    app.status.text = launch(&cmd, paths);
 }
 
 /// The first web link in a message body.
@@ -178,14 +183,23 @@ pub(in crate::tui) fn launch(cmd: &str, args: &[impl AsRef<std::ffi::OsStr>]) ->
     }
 }
 
-/// Command for a mime type from `[open]` in the config: exact, then `family/*`, else `open`.
+/// Quick Look, the preview that a space in Finder shows. It opens at once and closes with esc.
+/// For a look at one picture or PDF, it is better than an application window.
+const QUICK_LOOK: &str = "qlmanage -p";
+
+/// Command for a mime type from `[open]` in the config: exact, then `family/*`, else Quick
+/// Look for pictures and PDFs and `open` for the rest.
 pub(in crate::tui) fn opener(cfg: &Config, mime: &str) -> String {
     if let Some(c) = cfg.open.get(mime) {
         return c.clone();
     }
     let family = mime.split('/').next().unwrap_or_default();
-    cfg.open
-        .get(&format!("{family}/*"))
-        .cloned()
-        .unwrap_or_else(|| "open".to_owned())
+    if let Some(c) = cfg.open.get(&format!("{family}/*")) {
+        return c.clone();
+    }
+    if family == "image" || mime == "application/pdf" {
+        QUICK_LOOK.to_owned()
+    } else {
+        "open".to_owned()
+    }
 }

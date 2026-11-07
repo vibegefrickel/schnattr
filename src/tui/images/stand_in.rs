@@ -1,12 +1,12 @@
 //! The generated picture of a chat without one: a colored disc with a person or a group
-//! silhouette. It goes through the cache and the protocol of a real picture, so the terminal
-//! scales it to its box like one.
+//! silhouette. It goes through the cache and the protocol of a real picture. So the terminal
+//! scales it to its box as it scales a real picture.
 
 use image::{DynamicImage, Rgba, RgbaImage};
 
 use crate::adapters::common::fnv1a;
 
-/// The edge of the bitmap in pixels; `Resize::Scale` resizes it to the box.
+/// The edge of the bitmap in pixels. `Resize::Scale` resizes it to the box.
 pub(super) const SIZE: u32 = 128;
 
 /// Muted disc colors: rose, ochre, olive, green, teal, blue, violet, plum. The hash of the
@@ -60,7 +60,7 @@ const GROUP: [Figure; 2] = [
 ];
 
 impl Figure {
-    /// The signed distance of a point to the figure, in units, so the edge can be smoothed.
+    /// The signed distance of a point to the figure, in units, so the code can smooth the edge.
     fn distance(self, u: f32, v: f32) -> f32 {
         let (u, v) = ((u - self.x) / self.scale, (v - self.y) / self.scale);
         let head = circle(u, v, (0.0, -0.12), 0.17);
@@ -108,8 +108,8 @@ fn unit(i: u32) -> f32 {
     (i as f32 + 0.5) / SIZE as f32
 }
 
-/// How much of a pixel lies inside a shape at the signed `distance` (in units): one pixel of
-/// soft edge, so the scaled picture has no jagged rim.
+/// How much of a pixel lies inside a shape at the signed `distance` (in units). The edge is one
+/// pixel soft, so the scaled picture has no jagged rim.
 fn coverage(distance: f32) -> f32 {
     (0.5 - distance * SIZE as f32).clamp(0.0, 1.0)
 }

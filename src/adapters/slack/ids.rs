@@ -1,9 +1,9 @@
-//! Slack ids <-> schnattr ids. Channels and group DMs are `<account>:<channel id>` (C…, G…;
-//! unique per workspace). A DM is `<account>:<user id>` (U…, W…), filed under the person rather
-//! than its channel (D…): every member is a chat before any DM exists, and the first message
-//! opens the channel without changing the chat's id. `slack.json` keeps user id -> DM channel.
-//! A message's network id is its `ts`, kept as Slack's exact string (it has no colon, so
-//! `common::network_id` gives it back from `common::message_id`).
+//! Slack ids <-> schnattr ids. Channels and group DMs are `<account>:<channel id>` (C…, G…,
+//! unique per workspace). A DM is `<account>:<user id>` (U…, W…). The adapter files it under
+//! the person and not under its channel (D…). Every member is a chat before any DM exists, and
+//! the first message opens the channel without a change to the id of the chat. `slack.json`
+//! keeps user id -> DM channel. The network id of a message is its `ts`, as the exact string of
+//! Slack. It has no colon, so `common::network_id` gives it back from `common::message_id`.
 
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
@@ -38,8 +38,8 @@ pub(super) fn remote_of_listed(ch: &ChannelJson) -> &str {
 }
 
 impl State {
-    /// The remote `channel`'s messages, reactions and reads are filed under: the person for a
-    /// known DM, the channel itself otherwise.
+    /// The remote that the adapter files the messages, reactions and reads of `channel` under:
+    /// the person for a known DM, else the channel itself.
     pub(super) fn remote_of(&self, channel: &str) -> String {
         lock(&self.file)
             .im_peer(channel)
@@ -47,7 +47,7 @@ impl State {
             .to_owned()
     }
 
-    /// The Slack channel behind `remote`; `None` for a person we have no DM with yet.
+    /// The Slack channel behind `remote`. It is `None` for a person that we have no DM with yet.
     pub(super) fn channel_of(&self, remote: &str) -> Option<String> {
         if !is_user_id(remote) {
             return Some(remote.to_owned());
@@ -62,8 +62,8 @@ impl State {
             .ok_or_else(|| permanent(anyhow!("no Slack DM with {remote} yet")))
     }
 
-    /// The channel a send goes to. A person's DM is opened by the first message, never before:
-    /// an open DM shows in the user's Slack sidebar.
+    /// The channel that a send goes to. The first message opens the DM of a person, never
+    /// earlier, because an open DM shows in the Slack sidebar of the user.
     pub(super) async fn channel_to_send(&self, remote: &str) -> Result<String> {
         if let Some(channel) = self.channel_of(remote) {
             return Ok(channel);
@@ -78,7 +78,7 @@ impl State {
         Ok(channel)
     }
 
-    /// `channel` is the DM with `user`; kept in `slack.json`.
+    /// `channel` is the DM with `user`. The adapter keeps this in `slack.json`.
     pub(super) fn remember_im(&self, user: &str, channel: &str) {
         let before = lock(&self.file)
             .ims
@@ -99,14 +99,14 @@ pub fn ts_key(ts: &str) -> Option<(i64, i64)> {
     Some((secs.parse().ok()?, format!("{micros:0<6}").parse().ok()?))
 }
 
-/// `ts` as milliseconds since the epoch; the microseconds below a millisecond live only in the
+/// `ts` as milliseconds since the epoch. The microseconds below a millisecond stay only in the
 /// message id.
 pub fn ts_to_ms(ts: &str) -> Option<i64> {
     let (secs, micros) = ts_key(ts)?;
     secs.checked_mul(1000)?.checked_add(micros / 1000)
 }
 
-/// Whether `ts` is later than `than`; an empty or broken `than` is "nothing yet".
+/// Whether `ts` is later than `than`. An empty or broken `than` is "nothing yet".
 pub fn is_newer(ts: &str, than: &str) -> bool {
     ts_key(ts) > ts_key(than)
 }
@@ -116,7 +116,8 @@ pub fn ms_to_ts(ms: i64) -> String {
     format!("{}.{:03}000", ms.div_euclid(1000), ms.rem_euclid(1000))
 }
 
-/// The parent of a thread reply: `thread_ts` when it is another message than `ts` itself.
+/// The parent of a thread reply. If `thread_ts` names another message than `ts` itself,
+/// `thread_ts` is the parent.
 pub fn thread_parent<'a>(ts: &str, thread_ts: &'a str) -> Option<&'a str> {
     (!thread_ts.is_empty() && thread_ts != ts).then_some(thread_ts)
 }
@@ -126,8 +127,8 @@ pub fn remote_ref(file_id: &str, url: &str) -> String {
     format!("{file_id} {url}")
 }
 
-/// File id and URL of a `remote_ref`; the URL is empty when Slack listed none (Slack Connect
-/// files need `files.info` first).
+/// The file id and the URL of a `remote_ref`. When Slack listed no URL, the URL is empty (Slack
+/// Connect files need `files.info` first).
 pub fn parse_remote_ref(remote: &str) -> Option<(&str, &str)> {
     let (id, url) = remote.trim().split_once(' ').unwrap_or((remote.trim(), ""));
     (!id.is_empty()).then_some((id, url.trim()))

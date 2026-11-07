@@ -538,7 +538,8 @@ async fn a_pinned_chat_stays_kept_through_both_misses_and_goes_with_its_pin() {
     let (_dir, store) = temp_store().await;
     let id = chat_with_a_message(&store, "signal:pinned").await;
     assert!(store.set_pinned(&id, true).await.unwrap());
-    // First miss, early miss, confirmed miss: kept each time, gone for the clients at the end.
+    // First miss, early miss, second miss in time: kept each time, gone for the clients at the
+    // end.
     for (age, gone) in [(false, false), (true, false), (false, true)] {
         assert_eq!(
             store.delete_unlisted(&id, Some(10)).await.unwrap(),

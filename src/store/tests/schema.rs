@@ -57,7 +57,7 @@ async fn an_older_store_is_refused_and_a_new_store_needs_no_copy() {
 }
 
 /// The tables, indexes and triggers of a store at [`schema::OLDEST_MIGRATED`] (version 7), as
-/// that build wrote them: frozen, so a migration test starts from the real old shape.
+/// that build wrote them. They are frozen, so a migration test starts from the real old shape.
 const VERSION_7: &str = "
 CREATE TABLE conversations (
     id            TEXT PRIMARY KEY,

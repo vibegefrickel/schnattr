@@ -1,5 +1,6 @@
-//! Outgoing text and file messages, reactions, edits, deletes, blocks and mutes. The echo of a send comes from
-//! the message Telegram returns, so it goes through the same conversion as every other message.
+//! Outgoing text and file messages, reactions, edits, deletes, blocks and mutes. The echo of a
+//! send comes from the message that Telegram returns, so it goes through the same conversion as
+//! every other message.
 use std::{
     hash::{BuildHasher as _, RandomState},
     path::Path,
@@ -63,7 +64,8 @@ const PERMANENT_RPC: &[(&str, &str)] = &[
     ("USER_BANNED_IN_CHANNEL", "we are banned in this channel"),
 ];
 
-/// Permanent errors get their readable text; everything else stays transient and is retried.
+/// Permanent errors get their readable text. Every other error stays transient, and the outbox
+/// tries it again.
 pub(super) fn rpc_error(what: &str, err: &InvocationError) -> anyhow::Error {
     PERMANENT_RPC
         .iter()
@@ -74,7 +76,8 @@ pub(super) fn rpc_error(what: &str, err: &InvocationError) -> anyhow::Error {
         )
 }
 
-/// The newest Telegram message id among `receipts` of `conv`; ids of other chats are ignored.
+/// The newest Telegram message id among `receipts` of `conv`. The function ignores ids of other
+/// chats.
 pub(super) fn newest_read_id(conv: &ConvId, receipts: &[Receipt]) -> Option<i32> {
     receipts
         .iter()
@@ -110,8 +113,9 @@ pub(super) fn leave_result(res: Result<(), InvocationError>) -> Result<()> {
     }
 }
 
-/// Block a user or bot, or leave a group or channel. grammers' `delete_dialog` is not used for
-/// that: on a legacy group we already left it fails, and the chat can never be hidden.
+/// Block a user or bot, or leave a group or channel. This code does not use grammers'
+/// `delete_dialog` for that. On a legacy group that we already left, it fails, and then
+/// nothing can hide the chat.
 async fn cut_off(client: &Client, peer: PeerRef) -> Result<()> {
     match peer.id.kind() {
         PeerKind::User => {
@@ -177,7 +181,7 @@ pub(super) fn notify_settings(
     .into()
 }
 
-/// The edited message rebuilt from what we remember when Telegram hands nothing back.
+/// When Telegram hands nothing back, rebuild the edited message from what we remember.
 pub(super) fn edited_message(
     account: &str,
     chat: i64,
@@ -201,7 +205,7 @@ pub(super) fn edited_message(
     )
 }
 
-/// The Telegram message id that `reply_to` names, if any.
+/// If `reply_to` names a message, the Telegram message id of that message.
 fn reply_id(reply_to: Option<&str>) -> Option<i32> {
     reply_to
         .and_then(common::network_id)
@@ -224,14 +228,14 @@ fn input_reply_to(reply_to_msg_id: i32) -> tl::enums::InputReplyTo {
     .into()
 }
 
-/// A text message, as a reply when `reply_to` names a message. The short answer of a private
-/// chat is turned into our message from it.
+/// A text message. When `reply_to` names a message, the text goes as a reply. This function
+/// turns the short answer of a private chat into our message.
 pub(super) fn text_message(body: String, reply_to: Option<&str>) -> InputMessage {
     InputMessage::new().text(body).reply_to(reply_id(reply_to))
 }
 
-/// The `random_id` of a queued send: the same on each retry of `key` with `payload` in `conv`,
-/// so Telegram drops a send that the outbox repeats after a timeout. The payload separates
+/// The `random_id` of a queued send: the same on each retry of `key` with `payload` in `conv`.
+/// So Telegram discards a send that the outbox repeats after a timeout. The payload separates
 /// sends with the same key (the files of one picker batch). Key 0 (a send outside the outbox)
 /// gets a fresh id, as grammers picks one.
 pub(super) fn random_id_of(conv: &ConvId, key: i64, payload: &str) -> i64 {
@@ -287,7 +291,7 @@ pub(super) fn file_media(uploaded: Uploaded, path: &Path) -> tl::enums::InputMed
 /// The mime type of a voice document, as the Telegram apps send their Ogg Opus recordings.
 pub(super) const VOICE_MIME: &str = "audio/ogg";
 
-/// An uploaded recording as a voice document: the audio attribute with the voice flag, the
+/// An uploaded recording as a voice document. The audio attribute with the voice flag, the
 /// duration and the packed waveform make the apps show a player. A voice document has no file
 /// name attribute, as in the apps.
 pub(super) fn voice_media(uploaded: Uploaded, info: &VoiceInfo) -> tl::enums::InputMedia {
@@ -347,8 +351,8 @@ fn send_message_request(
     }
 }
 
-/// `messages.sendMedia` with `caption`, as a reply when `reply_to` names a message, named by
-/// `random_id`.
+/// `messages.sendMedia` with `caption`, named by `random_id`. When `reply_to` names a message,
+/// the media goes as a reply.
 pub(super) fn send_media_request(
     peer: PeerRef,
     media: tl::enums::InputMedia,
@@ -384,11 +388,11 @@ pub(super) fn send_media_request(
 /// Our message in Telegram's answer to a send.
 #[derive(Debug)]
 pub(super) enum Sent {
-    /// The short answer of a private chat: the message is rebuilt from what we sent.
+    /// The short answer of a private chat: we rebuild the message from what we sent.
     Short(Box<tl::types::UpdateShortSentMessage>),
     /// The full message from the updates of the answer.
     Full(Box<tl::enums::Message>),
-    /// No message in the answer, with its id when the answer names one.
+    /// No message in the answer. When the answer names an id, the variant holds it.
     Missing(Option<i32>),
 }
 
@@ -432,8 +436,8 @@ fn raw_id(raw: &tl::enums::Message) -> i32 {
     }
 }
 
-/// A grammers message around `raw`. grammers builds its messages with the peers of the answer,
-/// but only the short form can be built outside it; our own messages need no peers.
+/// A grammers message around `raw`. grammers builds its messages with the peers of the answer.
+/// Outside the answer, code can build only the short form. Our own messages need no peers.
 pub(super) fn message_of(
     client: &Client,
     raw: tl::enums::Message,
@@ -454,9 +458,9 @@ pub(super) fn message_of(
     m
 }
 
-/// The answer to a send, `None` when Telegram already holds a message under its `random_id`:
-/// an earlier attempt landed and its answer was lost. That message comes back with the next
-/// catch-up.
+/// The answer to a send. When Telegram already holds a message under its `random_id`, the
+/// result is `None`: an earlier attempt landed, and we lost its answer. That message comes back
+/// with the next catch-up.
 pub(super) fn send_result(
     res: Result<tl::enums::Updates, InvocationError>,
 ) -> Result<Option<tl::enums::Updates>> {
@@ -529,7 +533,7 @@ impl State {
         Ok(())
     }
 
-    /// The echo of a send: the message of the answer, else the one fetched by its id. A send
+    /// The echo of a send: the message of the answer, else the one that we fetch by its id. A send
     /// whose answer names no message comes back with the next catch-up.
     pub(super) async fn emit_sent(
         &self,
@@ -559,10 +563,10 @@ impl State {
         self.emit_message(client, &m, false, false).await;
     }
 
-    /// Tell Telegram the chat was read up to the newest of `receipts`, never further: our other
-    /// devices and the senders see exactly what was read here. Telegram has no separate
-    /// own-device sync, so this goes out under every `read_receipts` policy. Nothing to mark
-    /// without receipts or in a chat we cannot resolve.
+    /// Tell Telegram that the user read the chat up to the newest of `receipts`, never further.
+    /// Our other devices and the senders see exactly what the user read here. Telegram has no
+    /// separate own-device sync, so this goes out under every `read_receipts` policy. Without
+    /// receipts, or in a chat that we cannot resolve, there is nothing to mark.
     pub(super) async fn mark_read(
         &self,
         client: &Client,
@@ -592,7 +596,7 @@ impl State {
         Ok(())
     }
 
-    /// Set or (with `remove`) clear our reaction; Telegram keeps one reaction per user here.
+    /// Set or (with `remove`) clear our reaction. Telegram keeps one reaction per user here.
     pub(super) async fn react(
         &self,
         client: &Client,
@@ -615,7 +619,7 @@ impl State {
         Ok(())
     }
 
-    /// Our reaction once Telegram accepted it.
+    /// Our reaction after Telegram accepted it.
     pub(super) async fn emit_reaction(
         &self,
         conv: &ConvId,
@@ -627,7 +631,7 @@ impl State {
         self.ctx.emit(event).await;
     }
 
-    /// Replace the text of our message; the echo is fetched back so media and reply survive.
+    /// Replace the text of our message. We fetch the echo back, so media and reply survive.
     pub(super) async fn edit(
         &self,
         client: &Client,
@@ -645,7 +649,8 @@ impl State {
         Ok(())
     }
 
-    /// The edited message: Telegram's copy when it hands one back, else rebuilt from memory.
+    /// The edited message. If Telegram hands a copy back, the result is that copy. Else we
+    /// rebuild the message from memory.
     pub(super) async fn emit_edited(
         &self,
         client: &Client,
@@ -672,7 +677,7 @@ impl State {
         }
     }
 
-    /// Delete our message for everyone and leave a tombstone in the timeline.
+    /// Delete our message for everyone. Leave a tombstone in the timeline.
     pub(super) async fn delete(
         &self,
         client: &Client,
@@ -688,7 +693,8 @@ impl State {
         Ok(())
     }
 
-    /// The tombstone of a message we deleted, dated like the message when we remember it.
+    /// The tombstone of a message that we deleted. When we remember the message, the tombstone
+    /// gets its date.
     pub(super) async fn emit_deleted(&self, conv: &ConvId, message_id: String, chat: i64, id: i32) {
         let ts = self.seen_of(chat, id).map_or_else(now_ms, |s| s.date_ms);
         self.ctx
@@ -696,8 +702,8 @@ impl State {
             .await;
     }
 
-    /// Report the chat as spam, block a user or bot (or leave a group or channel) and delete
-    /// the dialog. A refused report does not stop the block, and once blocked or left a failed
+    /// Report the chat as spam. Block a user or bot, or leave a group or channel. Then delete the
+    /// dialog. A refused report does not stop the block. After the block or the leave, a failed
     /// delete only leaves the dialog on other devices, so a retry never stalls on it.
     pub(super) async fn block(&self, client: &Client, conv: &ConvId) -> Result<()> {
         let peer = self
@@ -709,7 +715,7 @@ impl State {
             tracing::warn!("telegram: report spam {}: {e}", conv.remote);
         }
         cut_off(client, peer).await?;
-        // Leaving a channel removes its dialog; users and legacy groups keep one until deleted.
+        // A leave of a channel removes its dialog. Users and legacy groups keep one until a delete.
         if peer.id.kind() != PeerKind::Channel
             && let Err(e) = client.invoke(&delete_history(peer)).await
         {
@@ -718,10 +724,11 @@ impl State {
         Ok(())
     }
 
-    /// Delete the chat for us on every device, leaving the others' copy: a user's or legacy
-    /// group's history in rounds until Telegram reports nothing left, a supergroup's up to the
-    /// newest message we hold (without leaving it); `false` for a supergroup we hold nothing of,
-    /// where there is no message to delete up to.
+    /// Delete the chat for us on every device. The other members keep their copy. For a user or a
+    /// legacy group, delete the history in rounds until Telegram reports nothing left. For a
+    /// supergroup, delete up to the newest message that we hold, and do not leave it. For a
+    /// supergroup that we hold nothing of, the result is `false`: there is no message to delete up
+    /// to.
     pub(super) async fn delete_chat(
         &self,
         client: &Client,
@@ -758,8 +765,8 @@ impl State {
         }
     }
 
-    /// Lift a block on a user (`contacts.unblock`); a left group or channel has no block to
-    /// lift and comes back with an invitation only.
+    /// Lift a block on a user (`contacts.unblock`). A group or channel that we left has no block
+    /// to lift. It comes back with an invitation only.
     pub(super) async fn unblock(&self, client: &Client, conv: &ConvId) -> Result<bool> {
         let peer = self
             .known_peer(client, &conv.remote)
@@ -779,8 +786,8 @@ impl State {
             .map_err(|e| rpc_error("unblock", &e))
     }
 
-    /// Mute forever or unmute (`account.updateNotifySettings`); the chat's other notification
-    /// settings (previews, sound) are read first and sent back unchanged.
+    /// Mute forever or unmute (`account.updateNotifySettings`). We read the other notification
+    /// settings of the chat (previews, sound) first, and we send them back unchanged.
     pub(super) async fn set_muted(
         &self,
         client: &Client,
@@ -809,7 +816,8 @@ impl State {
             .map_err(|e| rpc_error(if muted { "mute" } else { "unmute" }, &e))
     }
 
-    /// Chat, message id and peer of a message command; anything unresolvable is permanent.
+    /// Chat, message id and peer of a message command. Anything that we cannot resolve is a
+    /// permanent error.
     async fn resolve(
         &self,
         client: &Client,

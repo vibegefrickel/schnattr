@@ -1,5 +1,5 @@
 //! The chat finder (`f`): a query typed in the omnibox ranks every chat of every
-//! network by how its title matches; enter opens the best one ready to write.
+//! network by how its title matches. Enter opens the best one ready to write.
 
 use std::cmp::Reverse;
 
@@ -12,12 +12,13 @@ use super::{App, Focus, actions::open_anywhere, compose::LineEdit};
 /// Find mode: the list shows the chats matching `query`, best first.
 pub struct Find {
     pub query: String,
-    /// The chat selected before finding, selected again when find is left.
+    /// The chat that was selected before finding. When the user leaves find mode, the list
+    /// selects it again.
     pub before: Option<ConvId>,
-    /// Where the focus was before finding; esc returns there.
+    /// Where the focus was before finding. Esc returns there.
     pub focus_before: Focus,
-    /// The matches as indices into `App::convs`, best first. `refresh` ranks them again when
-    /// the query or the chats change, so a frame does not rank at all.
+    /// The matches as indices into `App::convs`, best first. When the query or the chats change,
+    /// `refresh` ranks them again, so a frame does not rank at all.
     order: Vec<usize>,
 }
 
@@ -35,7 +36,7 @@ pub fn refresh(app: &mut App) {
     }
 }
 
-/// Every chat matching `query`, best first; all of them by activity for an empty query.
+/// Every chat that matches `query`, best first. For an empty query, all of them by activity.
 #[cfg(test)]
 pub fn ranked<'a>(convs: &'a [Conversation], query: &str) -> Vec<&'a Conversation> {
     ranked_order(convs, query)
@@ -62,8 +63,8 @@ fn ranked_order(convs: &[Conversation], query: &str) -> Vec<usize> {
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// How `query` matches `title` (both folded), best first: the title starts with it, a word
-/// does, it is spelled by word starts in order, it is a subsequence; `None` otherwise.
+/// How `query` matches `title` (both folded), best first. The title starts with it, or a word
+/// starts with it. Else the word starts spell it in order, or it is a subsequence. Else `None`.
 fn tier(title: &str, query: &str) -> Option<u8> {
     if title.starts_with(query) {
         return Some(1);
@@ -85,7 +86,7 @@ fn tier(title: &str, query: &str) -> Option<u8> {
     }
 }
 
-/// The title from each word start on; a word starts with an alphanumeric char after
+/// The title from each word start on. A word starts with an alphanumeric char after
 /// anything else.
 fn word_tails(title: &str) -> Vec<&str> {
     let mut prev: Option<char> = None;
@@ -99,7 +100,7 @@ fn word_tails(title: &str) -> Vec<&str> {
         .collect()
 }
 
-/// `query` split into non-empty prefixes of `words`, in order ("mir": "**Mi**nni **R**adcliff").
+/// `query` split into non-empty prefixes of `words`, in order ("mam": "**Ma**x **M**ustermann").
 fn by_word_starts(words: &[&str], query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -126,7 +127,7 @@ fn is_subsequence(text: &str, query: &str) -> bool {
 }
 
 /// Lower case without accents, so "jose" finds "José" and "strasse" finds "Straße". Combining
-/// marks are dropped: decomposed (NFD) titles and lowercasing (`İ` is "i\u{307}") carry them.
+/// marks go: decomposed (NFD) titles and lowercasing (`İ` is "i\u{307}") carry them.
 pub fn fold(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
@@ -159,7 +160,8 @@ pub fn fold(text: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // What the keys do while finding
 
-/// `f`: find a chat; the list takes the focus and shows every chat until something is typed.
+/// `f`: find a chat. The list takes the focus and shows every chat until the user types
+/// something.
 pub fn start(app: &mut App) {
     app.find = Some(Find {
         query: String::new(),
@@ -172,9 +174,9 @@ pub fn start(app: &mut App) {
     app.sidebar_sel = 0;
 }
 
-/// Esc: back to the tab's list as it was, selection and focus included. A selection that is
+/// Esc: back to the list of the tab as it was, selection and focus included. A selection that is
 /// not the open chat (a debounced open the finder held back) opens after the usual debounce.
-/// With the open chat removed meanwhile, the focus stays on the list.
+/// If the open chat went away in the meantime, the focus stays on the list.
 pub fn close(app: &mut App) {
     let Some(find) = app.find.take() else {
         return;
@@ -203,7 +205,7 @@ pub fn open(app: &mut App) {
     open_anywhere(app, &id);
 }
 
-/// A click on match `row` opens it like enter.
+/// A click on match `row` opens it as enter does.
 pub fn click(app: &mut App, row: usize) {
     if row < app.sidebar_items().len() {
         app.sidebar_sel = row;
@@ -211,7 +213,7 @@ pub fn click(app: &mut App, row: usize) {
     }
 }
 
-/// Change the query; the best match is selected again.
+/// Change the query. The list selects the best match again.
 pub fn edit(app: &mut App, change: impl FnOnce(&mut String)) {
     if let Some(find) = &mut app.find {
         change(&mut find.query);
@@ -220,7 +222,7 @@ pub fn edit(app: &mut App, change: impl FnOnce(&mut String)) {
     }
 }
 
-/// Backspace: one char less; on an empty query it leaves find mode.
+/// Backspace: one char less. On an empty query, it leaves find mode.
 pub fn backspace(app: &mut App) {
     if app.find.as_ref().is_some_and(|f| f.query.is_empty()) {
         close(app);

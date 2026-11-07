@@ -1,7 +1,8 @@
-//! Names and pictures: every member of the workspace (`users.list`, all pages: one Tier-2 call
-//! per 1000 members at start-up; `users.info` for anyone met before or beyond it), channel, group
-//! DM and DM titles, avatars, member counts, and the workspace's custom emoji. Every person is a
-//! DM chat, also before a DM exists (`ids.rs`).
+//! Names and pictures of the workspace: every member, the titles of channels, group DMs and
+//! DMs, avatars, member counts, and the custom emoji. At start-up,
+//! `users.list` reads all pages, one Tier-2 call per 1000 members. `users.info` covers anyone
+//! that the adapter meets before or beyond it. Every person is a DM chat, also before a DM
+//! exists (`ids.rs`).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -39,7 +40,7 @@ pub(super) struct UserJson {
     pub(super) name: String,
     pub(super) real_name: String,
     pub(super) profile: ProfileJson,
-    /// Deactivated.
+    /// Whether the user is deactivated.
     pub(super) deleted: bool,
     pub(super) is_bot: bool,
     pub(super) is_app_user: bool,
@@ -63,7 +64,7 @@ pub(super) struct ProfileJson {
 #[serde(default)]
 pub(super) struct ChannelJson {
     pub(super) id: String,
-    /// Channel name without `#`; `mpdm-a--b--c-1` for group DMs; empty for DMs.
+    /// The channel name without `#`, `mpdm-a--b--c-1` for group DMs, and empty for DMs.
     pub(super) name: String,
     pub(super) is_im: bool,
     pub(super) is_mpim: bool,
@@ -74,7 +75,7 @@ pub(super) struct ChannelJson {
     pub(super) user: String,
     /// Our read position (`conversations.info` only).
     pub(super) last_read: String,
-    /// Whether we are in the channel; Slack leaves it out for DMs.
+    /// Whether we are in the channel. Slack leaves it out for DMs.
     pub(super) is_member: Option<bool>,
     pub(super) num_members: Option<u32>,
 }
@@ -110,12 +111,13 @@ struct EmojiList {
     emoji: BTreeMap<String, String>,
 }
 
-/// New users of one message that are looked up at most; the rest keep their id as the name.
+/// The most new users of one message that the adapter looks up. The rest keep their id as the
+/// name.
 pub(super) const NEW_USERS_PER_MESSAGE: usize = 20;
-/// Ids remembered as nobody at most; the oldest goes first.
+/// The most ids that the adapter remembers as nobody. The oldest goes first.
 pub(super) const UNKNOWN_KEPT: NonZeroUsize = NonZeroUsize::new(5000).unwrap();
 
-/// Ids `users.info` found nobody under, at most [`UNKNOWN_KEPT`].
+/// The ids that `users.info` found nobody under, at most [`UNKNOWN_KEPT`].
 struct Unknown(LruCache<String, ()>);
 
 impl Default for Unknown {
@@ -128,9 +130,9 @@ impl Default for Unknown {
 #[derive(Default)]
 pub(super) struct Directory {
     users: NameCache,
-    /// Ids `users.info` found nobody under, so they are not asked for again.
+    /// The ids that `users.info` found nobody under, so the adapter does not ask for them again.
     unknown: StdMutex<Unknown>,
-    /// Deactivated users by id, so a `user_change` shows when that changes.
+    /// Deactivated users by id, so that a `user_change` shows a change of that state.
     deactivated: StdMutex<BTreeSet<String>>,
     /// Profile picture URLs (`image_72`) by user id.
     pictures: StdMutex<BTreeMap<String, String>>,
@@ -151,8 +153,8 @@ impl Directory {
         self.users.contains(id) || lock(&self.unknown).0.contains(id)
     }
 
-    /// Remember a user's name, the macOS Contacts' one (by e-mail) before Slack's, picture and
-    /// deactivation.
+    /// Remember the name, the picture and the deactivation of a user. The name from macOS
+    /// Contacts (by e-mail) comes before the name from Slack.
     pub(super) fn remember_user(&self, user: &UserJson, contacts: &Contacts) {
         let email = user.profile.email.trim();
         let contact = (!email.is_empty())
@@ -170,7 +172,7 @@ impl Directory {
         }
     }
 
-    /// Whether the user `id` is deactivated; `None` while we know nothing about them.
+    /// Whether the user `id` is deactivated. It is `None` while we know nothing about them.
     pub(super) fn is_deactivated(&self, id: &str) -> Option<bool> {
         self.users
             .contains(id)
@@ -211,7 +213,7 @@ impl Directory {
         }
     }
 
-    /// The emoji a custom name stands for when it is an alias (`alias:thumbsup`).
+    /// When a custom name is an alias (`alias:thumbsup`), the emoji that it stands for.
     pub(super) fn alias_of(&self, name: &str) -> Option<String> {
         lock(&self.emoji)
             .get(name)?
@@ -253,14 +255,14 @@ pub(super) fn is_person(user: &UserJson, me: &str) -> bool {
 }
 
 /// Whether `user` is of the workspace `team`. An answer without a `team_id` counts as ours.
-/// On Enterprise Grid, `team_id` is the home workspace of the user, so a member of `team` with
-/// another home workspace fails this test (a known limit in `docs/todo.md`).
+/// On Enterprise Grid, `team_id` is the home workspace of the user. A member of `team` with
+/// another home workspace thus fails this test (a known limit in `docs/todo.md`).
 pub(super) fn of_team(user: &UserJson, team: &str) -> bool {
     user.team_id.is_empty() || user.team_id == team
 }
 
-/// A group DM's title from its `mpdm-alice--bob--me-1` name, without our own `handle`; good
-/// enough until the members' display names are known.
+/// The title of a group DM from its `mpdm-alice--bob--me-1` name, without our own `handle`.
+/// This title is good enough until the adapter knows the display names of the members.
 pub(super) fn mpim_title(name: &str, handle: &str) -> String {
     let inner = name.strip_prefix("mpdm-").unwrap_or(name);
     let inner = inner
@@ -274,13 +276,14 @@ pub(super) fn mpim_title(name: &str, handle: &str) -> String {
         .join(", ")
 }
 
-/// Members per `users.list` page, Slack's most: the first conversation waits for the whole
-/// list, so a 2000-member workspace is two calls.
+/// The members per `users.list` page, the most that Slack allows. The first conversation waits
+/// for the whole list, so a 2000-member workspace takes two calls.
 const MEMBERS_PAGE: &str = "1000";
 
 impl State {
-    /// Every member's name and picture, all pages at user pace (the burst covers 4000 members,
-    /// every page beyond waits 3.75 s): the members that came, and whether that is all of them.
+    /// The name and the picture of every member, all pages at user pace. The burst covers 4000
+    /// members, and every page beyond waits 3.75 s. The result is the members that came, and
+    /// whether that is all of them.
     pub(super) async fn load_members(&self) -> (Vec<UserJson>, bool) {
         let mut cursor = String::new();
         let mut members = Vec::new();
@@ -319,8 +322,9 @@ impl State {
         }
     }
 
-    /// The users that `m` names and that we know nothing about, the author first: at most
-    /// [`NEW_USERS_PER_MESSAGE`], so a message full of mentions does not hold the worker.
+    /// The users that `m` names and that we know nothing about, the author first. The list
+    /// holds at most [`NEW_USERS_PER_MESSAGE`], so that a message full of mentions does not hold
+    /// the worker.
     pub(super) fn new_users(&self, m: &MessageJson) -> Vec<String> {
         let ids = user_ids(m);
         std::iter::once(&m.user)
@@ -331,8 +335,8 @@ impl State {
             .collect()
     }
 
-    /// Look up the users among `ids` we have no name for yet; one Slack does not know is not
-    /// asked for again, a failed lookup is tried the next time.
+    /// Look up the users among `ids` that we have no name for yet. The adapter does not ask
+    /// again for a user that Slack does not know. A failed lookup gets another try next time.
     pub(super) async fn ensure_users(&self, ids: BTreeSet<String>, priority: Priority) {
         for id in ids {
             if !is_user_id(&id) || self.names.knows_user(&id) {
@@ -353,7 +357,7 @@ impl State {
         }
     }
 
-    /// The conversation as far as the list tells: no request made.
+    /// The conversation as far as the list tells. This makes no request.
     pub(super) fn conversation(&self, ch: &ChannelJson) -> Conversation {
         let (kind, title) = if ch.is_im {
             (ConvKind::Dm, self.names.user_name(&ch.user))
@@ -382,8 +386,9 @@ impl State {
         conv
     }
 
-    /// A person as a DM chat, whether a DM exists or not: an empty one sorts to the bottom and
-    /// opens on the first message. Writable unless deactivated; a picture only when cached.
+    /// A person as a DM chat, whether a DM exists or not. An empty one sorts to the bottom and
+    /// opens on the first message. The chat is writable unless the person is deactivated.
+    /// Without a cached picture, the chat has no picture.
     pub(super) fn person(&self, user: &UserJson) -> Conversation {
         let mut conv = Conversation::new(
             ConvId::new(&self.ctx.account, &user.id),
@@ -402,7 +407,8 @@ impl State {
     }
 
     /// The conversation with what `conversations.info` adds (member count, our read position),
-    /// group DM members' names and the DM peer's picture; Slack's `last_read` beside it.
+    /// the names of the group DM members and the picture of the DM peer. The `last_read` of
+    /// Slack comes beside it.
     pub(super) async fn describe(&self, ch: &ChannelJson) -> (Conversation, String) {
         let info = match self.info(&ch.id, Priority::User).await {
             Ok(info) => info,
@@ -442,7 +448,8 @@ impl State {
         Ok(info.channel)
     }
 
-    /// A group DM's title from its members' names (without us) and how many they are.
+    /// The title of a group DM from the names of its members (without us), and how many they
+    /// are.
     async fn mpim_members(&self, channel: &str) -> Option<(String, u32)> {
         let params = [("channel", channel), ("limit", "200")];
         let members: Members = match self
@@ -467,7 +474,8 @@ impl State {
         (!names.is_empty()).then(|| (names.join(", "), members.members.len() as u32))
     }
 
-    /// Where the user's current picture is cached; the URL's file name changes with it.
+    /// Where the cache holds the current picture of the user. The file name of the URL changes
+    /// with the picture.
     pub(super) fn avatar_path(&self, user: &str) -> Option<PathBuf> {
         let url = self.names.picture_of(user)?;
         let file = url.rsplit('/').next().unwrap_or_default();
@@ -477,7 +485,7 @@ impl State {
         ))
     }
 
-    /// The user's picture, fetched once (Slack's CDN needs no token).
+    /// The picture of the user, fetched once (the CDN of Slack needs no token).
     pub(super) async fn fetch_avatar(&self, user: &str) -> Option<PathBuf> {
         let path = self.avatar_path(user)?;
         let url = self.names.picture_of(user)?;
@@ -485,7 +493,7 @@ impl State {
     }
 }
 
-/// `params` with the paging cursor when there is one.
+/// `params` with the paging cursor. Without a cursor, `params` stays as it is.
 pub(super) fn with_cursor<'a>(
     params: &[(&'a str, &'a str)],
     cursor: &'a str,

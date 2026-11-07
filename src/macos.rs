@@ -1,6 +1,6 @@
-//! Small macOS glue shared by the TUI and the adapters: `AppleScript` quoting and the privacy
-//! permissions (Full Disk Access for chat.db and Contacts, Automation for sending iMessages,
-//! Microphone for voice messages).
+//! Small macOS glue that the TUI and the adapters share: `AppleScript` quoting and the privacy
+//! permissions. The permissions are Full Disk Access for chat.db and Contacts, Automation for
+//! iMessage sends, and Microphone for voice messages.
 
 use std::{fs::File, io, path::Path, process::Command};
 
@@ -18,7 +18,8 @@ pub const AUTOMATION_PANE: &str =
 pub const MICROPHONE_PANE: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 
-/// Terminal apps by bundle id and `TERM_PROGRAM`, with the name System Settings lists them under.
+/// Terminal apps by bundle id and `TERM_PROGRAM`, with the name that System Settings lists them
+/// under.
 const TERMINALS: &[(&str, &str, &str)] = &[
     ("com.apple.Terminal", "Apple_Terminal", "Terminal"),
     ("com.googlecode.iterm2", "iTerm.app", "iTerm"),
@@ -37,8 +38,8 @@ pub fn applescript_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Whether `err` or a cause is the OS refusing access: EPERM is what privacy protection answers,
-/// EACCES what file modes do.
+/// Whether `err` or a cause is a refusal of access by the OS. EPERM is what privacy protection
+/// answers, EACCES what file modes answer.
 pub fn is_permission_denied(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| {
         let io = cause.downcast_ref::<io::Error>().or_else(|| {
@@ -51,27 +52,27 @@ pub fn is_permission_denied(err: &anyhow::Error) -> bool {
     })
 }
 
-/// Whether the OS refuses to open `path` although it is there; sqlite only says "unable to
+/// Whether the OS refuses to open `path` although it is there. sqlite only says "unable to
 /// open database file".
 pub fn access_denied(path: &Path) -> bool {
     File::open(path).is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
 }
 
-/// Whether opening `path` failed with `err` because of missing permissions, not a missing or
-/// broken file.
+/// Whether the open of `path` failed with `err` because of missing permissions, not a missing
+/// or broken file.
 pub fn open_denied(err: &anyhow::Error, path: &Path) -> bool {
     is_permission_denied(err) || access_denied(path)
 }
 
-/// Whether osascript's stderr says Apple Events were refused: -1743 not authorized, -1744 the
-/// user has to be asked first.
+/// Whether the stderr of osascript says that macOS refused Apple Events: -1743 not authorized,
+/// -1744 macOS must ask the user first.
 pub fn automation_denied(stderr: &str) -> bool {
     ["-1743", "-1744"].iter().any(|code| stderr.contains(code))
 }
 
-/// Whether ffmpeg's stderr says that `AVFoundation` could not open the microphone: macOS refused
-/// the permission, and ffmpeg names no reason of its own. Only the lines of `AVFoundation`
-/// count: "Permission denied" on the output file is no microphone refusal.
+/// Whether the stderr of ffmpeg says that `AVFoundation` did not open the microphone. Then
+/// macOS refused the permission, and ffmpeg names no reason of its own. Only the lines of
+/// `AVFoundation` count: "Permission denied" on the output file is no microphone refusal.
 pub fn microphone_denied(stderr: &str) -> bool {
     stderr
         .lines()
@@ -101,7 +102,7 @@ pub fn ffmpeg() -> Option<std::path::PathBuf> {
     binary_on_path("ffmpeg", std::env::var("PATH").ok())
 }
 
-/// Who macOS holds schnattr's privacy grants against: the terminal app it was started from,
+/// Who macOS holds the privacy grants of schnattr against: the terminal app that started it,
 /// and the multiplexer in between.
 pub fn responsible() -> String {
     let var = |key: &str| std::env::var(key).ok();
@@ -115,8 +116,9 @@ pub fn responsible() -> String {
     }
 }
 
-/// The terminal multiplexer schnattr runs inside, from the markers each one sets: macOS checks
-/// the multiplexer's own grants for everything started in it, not the terminal app's.
+/// The terminal multiplexer that schnattr runs inside, from the markers that each one sets.
+/// For everything that starts in it, macOS reads the grants of the multiplexer, not the grants
+/// of the terminal app.
 pub fn multiplexer(var: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
     if var("TERM_PROGRAM").as_deref() == Some("herdr") {
         Some("herdr")
@@ -131,7 +133,7 @@ pub fn multiplexer(var: impl Fn(&str) -> Option<String>) -> Option<&'static str>
     }
 }
 
-/// The real file of `name` on `path` (symlinks resolved): System Settings needs the actual
+/// The real file of `name` on `path` (symlinks resolved). System Settings needs the actual
 /// binary, which Homebrew keeps under a versioned Cellar path.
 pub fn binary_on_path(name: &str, path: Option<String>) -> Option<std::path::PathBuf> {
     std::env::split_paths(&path?)
@@ -148,7 +150,7 @@ pub fn with_multiplexer(terminal: &str, mux: &str, binary: Option<&Path>) -> Str
     }
 }
 
-/// [`responsible`] from the environment it reads; the bundle id is the app itself, while
+/// [`responsible`] from the environment that it reads. The bundle id is the app itself, while
 /// `TERM_PROGRAM` can name a multiplexer.
 pub fn responsible_from(bundle: Option<&str>, term_program: Option<&str>) -> String {
     let by_bundle = |id: &str| {
@@ -198,8 +200,8 @@ pub fn open_settings(pane: &str) -> Result<()> {
     Ok(())
 }
 
-/// A file `name` in `dir` that the current user cannot open; `None` when the user can read it
-/// anyway (root), so a test has nothing to show.
+/// A file `name` in `dir` that the current user cannot open. If the user can read it anyway
+/// (root), `None`, so a test has nothing to show.
 #[cfg(test)]
 pub(crate) fn unreadable_file(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -319,7 +321,7 @@ mod tests {
         assert_eq!(multiplexer(env(&[("STY", "1.tty.host")])), Some("screen"));
         assert_eq!(multiplexer(env(&[("TERM_PROGRAM", "ghostty")])), None);
 
-        // A Homebrew-style symlink resolves to the versioned file System Settings needs.
+        // A Homebrew-style symlink resolves to the versioned file that System Settings needs.
         let dir = tempfile::tempdir().unwrap();
         let cellar = dir.path().join("Cellar/herdr/0.9.3/bin");
         std::fs::create_dir_all(&cellar).unwrap();

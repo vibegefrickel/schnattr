@@ -13,7 +13,8 @@ use crate::{adapter::AdapterContext, adapters::common, model::Attachment};
 /// conversion of incoming notes agree on it.
 pub(super) const VOICE_MIME: &str = "audio/ogg; codecs=opus";
 
-/// Everything needed to fetch a media file later, kept in `Attachment::remote_ref` as JSON.
+/// Everything that the adapter needs to fetch a media file later, kept in
+/// `Attachment::remote_ref` as JSON.
 #[derive(Serialize, Deserialize)]
 pub(super) struct MediaRef {
     pub(super) direct_path: String,
@@ -46,8 +47,8 @@ pub(super) fn media_type_from_name(s: &str) -> MediaType {
     }
 }
 
-/// Download and cache one attachment; `limit` caps an automatic fetch, an explicit download
-/// passes `None`.
+/// Download and cache one attachment. `limit` caps an automatic fetch, and an explicit
+/// download passes `None`.
 pub(super) async fn fetch_to_media(
     client: &Arc<Client>,
     ctx: &AdapterContext,
@@ -97,7 +98,7 @@ pub(super) async fn download(
     fetch_to_media(client, ctx, &r, message_id, index, None).await
 }
 
-/// The stored reference, message id and attachment index an attachment points at.
+/// The stored reference, message id and attachment index that an attachment points at.
 pub(super) fn media_target(att: &Attachment) -> Result<(MediaRef, &str, usize)> {
     let r: MediaRef = serde_json::from_str(
         att.remote_ref

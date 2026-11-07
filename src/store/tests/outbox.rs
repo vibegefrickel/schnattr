@@ -87,7 +87,7 @@ async fn receipts_owed_by_reads_here_survive_reads_elsewhere() {
     assert_eq!(store.receipted_marker(&alice).await.unwrap(), 50);
     assert_eq!(store.mark_read(&alice, 40).await.unwrap(), None);
 
-    // Read here: owed until confirmed; reading back only re-reports what is owed.
+    // Read here: owed until the network accepts it. Reading back only re-reports what is owed.
     assert_eq!(
         store.mark_read(&alice, 100).await.unwrap(),
         Some(owed(&alice, 50, 100))

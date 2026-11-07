@@ -11,14 +11,14 @@ mod outbox;
 mod schema;
 mod search;
 
-/// A store in a temporary directory, deleted when the directory is dropped.
+/// A store in a temporary directory. The drop of the directory deletes it.
 async fn temp_store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("t.db")).await.unwrap();
     (dir, store)
 }
 
-/// Short forms of the writes nearly every test does; a failure fails the test.
+/// Short forms of the writes that nearly every test does. A failure fails the test.
 impl Store {
     /// A chat row for `id` with the fixture's defaults.
     async fn put_conv(&self, id: &str) {
@@ -75,7 +75,7 @@ impl Store {
             .unwrap()
     }
 
-    /// Move the first miss of `id` back by `SWEEP_CONFIRM`, as if a day went by.
+    /// Move the first miss of `id` back by `SWEEP_CONFIRM`, as after one day.
     pub(crate) async fn age_first_miss(&self, id: &ConvId) {
         let day = i64::try_from(super::conversations::SWEEP_CONFIRM.as_millis()).unwrap();
         sqlx::query("UPDATE conversations SET unlisted_since = unlisted_since - ? WHERE id = ?")

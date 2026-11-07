@@ -18,12 +18,13 @@ use crate::{
 
 /// The photos that people share through iMessage, by handle (phone number or e-mail address).
 /// Messages keeps them in `NickNameCache`: a PNG per record, and the map from handle to record
-/// in `nicknameRecordsStore.db`. The `*KeyStore.db` files there are not needed.
+/// in `nicknameRecordsStore.db`. The adapter does not need the `*KeyStore.db` files there.
 #[derive(Debug, Default)]
 pub(super) struct SharedPhotos(HashMap<String, PathBuf>);
 
 impl SharedPhotos {
-    /// The photos in `dir` (`~/Library/Messages/NickNameCache`); none when anything is missing.
+    /// The photos in `dir` (`~/Library/Messages/NickNameCache`). If anything is missing, there
+    /// are none.
     pub(super) async fn load(dir: &Path) -> Self {
         let store = dir.join("nicknameRecordsStore.db");
         if !store.exists() {
@@ -67,7 +68,7 @@ impl SharedPhotos {
     }
 }
 
-/// The handle -> record id map from an `NSKeyedArchiver` archive of an `NSDictionary`: the root
+/// The handle -> record id map from an `NSKeyedArchiver` archive of an `NSDictionary`. The root
 /// object names its keys and values by their index in `$objects`.
 pub(super) fn handle_records(bytes: &[u8]) -> Option<HashMap<String, String>> {
     let archive = plist::Value::from_reader(std::io::Cursor::new(bytes)).ok()?;
@@ -120,8 +121,8 @@ pub(super) fn conv_from_chat(
     c.participants = names;
     c.last_activity = apple_to_unix_ms(chat.last_date);
     c.can_send = super::send::can_send(chat);
-    // Groups have no picture in chat.db. A person's comes from the macOS Contacts app, else
-    // from the photo that they share through iMessage.
+    // Groups have no picture in chat.db. The picture of a person comes from the macOS Contacts
+    // app, else from the photo that they share through iMessage.
     if !is_group {
         c.avatar = ctx
             .contacts

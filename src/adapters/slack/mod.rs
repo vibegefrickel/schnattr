@@ -1,7 +1,8 @@
-//! Slack as the user, through an internal app the user creates once per workspace from the
-//! manifest `schnattr login` prints (official API only, no browser session): the Web API with
-//! the user token (`xoxp-`), Socket Mode with the app-level token (`xapp-`). No Slack SDK, a
-//! thin client on reqwest (`session.rs`). Plan: docs/slack.md.
+//! Slack as the user, through an internal app. The user creates the app once per workspace
+//! from the manifest that `schnattr login` prints (official API only, no browser session). The
+//! adapter uses the Web API with the user token (`xoxp-`) and Socket Mode with the app-level
+//! token (`xapp-`). There is no Slack SDK, only a thin client on reqwest (`session.rs`). The
+//! plan is in docs/slack.md.
 
 mod backfill;
 mod convert;
@@ -46,28 +47,28 @@ use crate::{
 pub use login::{USER_SCOPES, login, missing_scopes};
 pub use session::{API_BASE, AccountFile};
 
-/// The account needs `schnattr login`; `id` is the account id the command takes.
+/// The account needs `schnattr login`. `id` is the account id that the command takes.
 fn not_linked_text(id: &str) -> String {
     format!("Slack account is not linked. Run `schnattr login {id}`")
 }
-/// Newest messages per conversation at start-up; the backfill brings the older ones.
+/// The newest messages per conversation at start-up. The backfill brings the older ones.
 const FIRST_PAGE: usize = 200;
-/// Slack sends apps no read events: read positions are polled this often.
+/// Slack sends apps no read events, so the adapter polls the read positions this often.
 const READ_POLL: Duration = Duration::from_secs(60);
-/// Conversations asked for their read position per poll at most.
+/// The most conversations that one poll asks for their read position.
 const READ_POLL_MAX: usize = 20;
 /// Commands on their way from the daemon to the command loop.
 const COMMAND_QUEUE: usize = 64;
-/// How long progress changes gather before `slack.json` is written.
+/// How long progress changes gather before the adapter writes `slack.json`.
 const SAVE_DELAY: Duration = Duration::from_secs(10);
 
 pub struct SlackAdapter {
     /// `slack.json` in the account's data directory.
     pub account_file: PathBuf,
-    /// The Web API ([`API_BASE`]; tests serve their own).
+    /// The Web API ([`API_BASE`], tests serve their own).
     pub api_base: String,
-    /// Where the tokens come from (`config::slack_credentials`, the Keychain), read on every
-    /// start so a new login is picked up by the restart.
+    /// Where the tokens come from (`config::slack_credentials`, the Keychain). The adapter
+    /// reads them on every start, so the restart picks up a new login.
     pub credentials: fn(&str) -> Result<SlackTokens>,
 }
 
@@ -81,21 +82,22 @@ struct State {
     /// Our handle, to leave out of group DM names.
     handle: String,
     names: names::Directory,
-    /// `slack.json` as loaded, with the import progress the backfill keeps in it.
+    /// `slack.json` as the adapter loaded it, with the import progress that the backfill keeps
+    /// in it.
     file: StdMutex<AccountFile>,
     account_file: PathBuf,
-    /// Channel ids imported this run and met live since: the backfill walks these.
+    /// The channel ids that this run imported and then met live. The backfill walks these.
     known: StdMutex<BTreeSet<String>>,
-    /// Channels that Slack refused to describe as ours, and when (wall clock, ms): their events
-    /// are dropped without a question (`updates.rs`).
+    /// Channels that Slack refused to describe as ours, and the time of the refusal (wall
+    /// clock, ms). The adapter ignores their events without a question (`updates.rs`).
     refused: StdMutex<LruCache<String, i64>>,
     /// Which conversations are complete up to now, and which wait for a catch-up.
     coverage: StdMutex<import::Coverage>,
     read: StdMutex<read_state::ReadState>,
     /// Thread roots of recent messages, for replies to replies.
     threads: StdMutex<send::Threads>,
-    /// Slack refused the user token somewhere (import, backfill, poll, a command): the session
-    /// ends with a login request.
+    /// Slack refused the user token somewhere (import, backfill, poll, a command). The session
+    /// then ends with a login request.
     signed_out: Notify,
     /// Wakes the idle backfill: a catch-up left gaps, a new conversation appeared.
     wake: Notify,
@@ -103,18 +105,20 @@ struct State {
     reconnected: Notify,
     /// Progress changed: the saver writes `slack.json` a little later.
     dirty: Notify,
-    /// Held while `slack.json` is written, so two writes never share the temporary file.
+    /// The adapter holds this while it writes `slack.json`, so two writes never share the
+    /// temporary file.
     writing: StdMutex<()>,
-    /// Itself, for the file fetches that run beside the event worker (`into_shared` sets it;
-    /// a state held without one fetches inline, as the tests do).
+    /// Itself, for the file fetches that run beside the event worker. `into_shared` sets it. A
+    /// state without it fetches inline, as the tests do.
     this: StdMutex<std::sync::Weak<Self>>,
     /// At most this many live file fetches at once.
     media_slots: Arc<tokio::sync::Semaphore>,
-    /// The live file fetches; they hold the state, so the session stops them when it ends.
+    /// The live file fetches. They hold the state, so the session stops them at its end.
     fetches: StdMutex<JoinSet<()>>,
 }
 
-/// Live file fetches running at once; a burst of pictures must not open a download each.
+/// The live file fetches that run at once. A burst of pictures must not open a download for
+/// each picture.
 const MEDIA_SLOTS: usize = 4;
 
 impl State {
@@ -151,8 +155,8 @@ impl State {
         })
     }
 
-    /// A Web API call with the user token, paced as `priority` asks; a refused token ends the
-    /// session.
+    /// A Web API call with the user token, at the pace that `priority` asks for. A refused token
+    /// ends the session.
     async fn ask<T: DeserializeOwned>(
         &self,
         priority: limiter::Priority,
@@ -172,23 +176,23 @@ impl State {
     }
 }
 
-/// The command side of a connected workspace (`send.rs`); blocking stays the default, Slack has
-/// no user-level block.
+/// The command side of a connected workspace (`send.rs`). Block keeps the default, because
+/// Slack has no user-level block.
 struct Handler {
     state: Arc<State>,
-    /// The read poll in flight; a tick starts no second one.
+    /// The read poll in flight. A tick starts no second one.
     poll: Option<AbortOnDrop>,
-    /// Uploads and downloads in flight beside the command loop; they stop with it.
+    /// Uploads and downloads in flight beside the command loop. They stop with it.
     transfers: JoinSet<()>,
 }
 
 impl Handler {
-    /// `work` as a transfer beside the command loop, answered when it is done.
+    /// `work` as a transfer beside the command loop. After the transfer, the answer goes out.
     fn beside<T: Send + 'static>(
         &mut self,
         work: impl Future<Output = Result<T>> + Send + 'static,
     ) -> Reply<T> {
-        // Finished transfers leave their empty results until they are taken.
+        // A finished transfer leaves its empty result until this loop takes it.
         while self.transfers.try_join_next().is_some() {}
         let (reply, answer) = oneshot::channel();
         self.transfers.spawn(async move {
@@ -236,7 +240,7 @@ impl Commands for Handler {
         )
     }
 
-    /// Revokes the user token; the app-level token stays valid (`Api::revoke`).
+    /// Revokes the user token. The app-level token stays valid (`Api::revoke`).
     async fn logout(&mut self) -> Result<String> {
         self.state.api.revoke().await.and_then(|revoked| {
             if revoked {
@@ -249,13 +253,15 @@ impl Commands for Handler {
         })
     }
 
-    /// A big file takes a while: it comes beside the command loop, which goes on meanwhile.
+    /// A big file takes a while. It comes beside the command loop, and the loop goes on
+    /// meanwhile.
     fn download(&mut self, attachment: Attachment) -> impl Future<Output = Reply<PathBuf>> {
         let state = Arc::clone(&self.state);
         std::future::ready(self.beside(async move { state.download(&attachment).await }))
     }
 
-    /// Always synced: Slack's read state is our own, `notify_senders` has nothing to tell.
+    /// Always synced. The read state of Slack is our own, so `notify_senders` has nothing to
+    /// tell.
     async fn mark_read(&mut self, read: MarkRead) -> Result<()> {
         let res = self.state.mark_read(&read.conv, &read.receipts).await;
         if let Err(e) = &res {
@@ -323,13 +329,13 @@ enum Ended {
     Shutdown,
     /// Slack refused a token: the account needs `schnattr login`.
     SignedOut,
-    /// Left to the daemon's restart.
+    /// The restart of the daemon handles it.
     Failed(anyhow::Error),
 }
 
-/// Commands, the import with its backfill and Socket Mode side by side until one of them ends
-/// the session; everything else stops with it. Commands reach the command loop through a
-/// queue, so after a refused token the daemon's channel is still there to answer them.
+/// Commands, the import with its backfill and Socket Mode side by side, until one of them ends
+/// the session. Everything else stops with it. Commands reach the command loop through a
+/// queue. After a refused token, the channel of the daemon is then still there to answer them.
 async fn session(state: &Arc<State>, cmds: &mut mpsc::Receiver<Command>) -> Ended {
     let _fetches = StopFetches(state);
     let _import = spawn_import(Arc::clone(state));
@@ -348,15 +354,15 @@ async fn session(state: &Arc<State>, cmds: &mut mpsc::Receiver<Command>) -> Ende
         () = state.signed_out.notified() => Ended::SignedOut,
         ended = state.live(&link) => ended,
     };
-    // Waits until every fetch has stopped, so none emits after the session.
+    // This waits until every fetch stops, so that none emits after the session.
     let mut fetches = std::mem::take(&mut *lock(&state.fetches));
     fetches.shutdown().await;
     ended
 }
 
-/// Stops the live file fetches when the session future is dropped before its end, where it
-/// cannot wait for them: the state lives on after the session (a login request is answered
-/// from it), and no fetch may emit then.
+/// If the session future drops before its end, this guard stops the live file fetches. The
+/// guard cannot wait for them there. The state lives on after the session (it answers a login
+/// request), and a fetch must not emit then.
 struct StopFetches<'a>(&'a State);
 
 impl Drop for StopFetches<'_> {
@@ -374,9 +380,9 @@ async fn pass_on(cmds: &mut mpsc::Receiver<Command>, forward: mpsc::Sender<Comma
     }
 }
 
-/// The start-up import and then the backfill run beside the command loop; commands must not
-/// wait for them. A failed import is tried again with backoff (a refused token ends the
-/// session instead). Both stop with the adapter.
+/// The start-up import and then the backfill run beside the command loop. Commands must not
+/// wait for them. After a failed import, the adapter tries again with backoff (a refused token
+/// ends the session instead). Both stop with the adapter.
 fn spawn_import(state: Arc<State>) -> AbortOnDrop {
     AbortOnDrop(tokio::spawn(async move {
         let mut failures = 0;
@@ -393,8 +399,9 @@ fn spawn_import(state: Arc<State>) -> AbortOnDrop {
     }))
 }
 
-/// `auth.test` with the account's tokens; `None` when they are missing or Slack refuses them.
-/// Any other failure is worth a retry: the daemon restarts the adapter with backoff.
+/// `auth.test` with the tokens of the account. When the tokens are missing or Slack refuses
+/// them, the result is `None`. Any other failure is worth a retry: the daemon restarts the
+/// adapter with backoff.
 async fn sign_in(
     this: &SlackAdapter,
     account: &str,
@@ -422,8 +429,9 @@ async fn sign_in(
     }
 }
 
-/// Both tokens of `account`, read off the runtime (the Keychain lookup runs a process); `None`
-/// while one is missing. A failing lookup (locked Keychain) is an error, so it is retried.
+/// Both tokens of `account`, read off the runtime (the Keychain lookup runs a process). The
+/// result is `None` while one is missing. A failed lookup (locked Keychain) is an error, so a
+/// retry follows.
 async fn tokens(
     credentials: fn(&str) -> Result<SlackTokens>,
     account: &str,
@@ -436,7 +444,8 @@ async fn tokens(
 }
 
 /// `slack.json` in step with `auth.test` (a new token can belong to another user), with the
-/// import progress it holds; a failure only costs the doctor's summary and refetched pages.
+/// import progress that it holds. A failure costs only the summary of the doctor and refetched
+/// pages.
 async fn remember(path: &Path, auth: &session::AuthTest) -> AccountFile {
     let path = path.to_path_buf();
     let owned = auth.clone();

@@ -1,5 +1,5 @@
 //! Outgoing text and file messages, reactions, edits and deletes, and the message targets
-//! (author, addressing mode) they need.
+//! (author, addressing mode) that they need.
 
 use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
 
@@ -26,12 +26,12 @@ pub(super) enum Payload {
     File {
         path: PathBuf,
         caption: Option<String>,
-        /// Send as push-to-talk audio when the file is Ogg Opus.
+        /// When the file is Ogg Opus, send it as push-to-talk audio.
         voice: bool,
     },
 }
 
-/// Send to `conv` and echo our own copy; the network id is only known after the send.
+/// Send to `conv`. Then echo our own copy. The network id exists only after the send.
 pub(super) async fn send(
     client: &Arc<Client>,
     state: &Arc<State>,
@@ -70,8 +70,8 @@ pub(super) async fn send(
     Ok(())
 }
 
-/// The message id of a queued send, the same on each retry: a receiver that holds the id can
-/// drop a second message with it, so a send that the outbox repeats does not show twice. The
+/// The message id of a queued send, the same on each retry. A receiver that holds the id can
+/// discard a second message with it. So a send that the outbox repeats does not show twice. The
 /// shape is the one of `WhatsApp` Web: `3EB0` and 18 upper-case hex digits.
 pub(super) fn stable_message_id(conv: &ConvId, key: i64) -> String {
     let seed = format!("{conv}\0{key}");
@@ -91,7 +91,7 @@ pub(super) fn send_error(err: &SendError) -> anyhow::Error {
 }
 
 impl State {
-    /// Remember a sent message as ours and echo it under the stanza id the send returned.
+    /// Remember a sent message as ours. Echo it under the stanza id that the send returned.
     pub(super) async fn echo_sent(
         &self,
         conv: &ConvId,
@@ -110,7 +110,7 @@ impl State {
     }
 }
 
-/// A text, quoting `reply_to` in direct chats only (group quotes need the participant JID).
+/// A text. Only in direct chats, it quotes `reply_to` (group quotes need the participant JID).
 pub(super) fn text_message(jid: &Jid, body: &str, reply_to: Option<&str>) -> wa::Message {
     let mut message = wa::Message::text(body.to_owned());
     let stanza = reply_to
@@ -128,9 +128,9 @@ pub(super) fn text_message(jid: &Jid, body: &str, reply_to: Option<&str>) -> wa:
     message
 }
 
-/// Upload `path` and wrap it in the media message its mime type calls for, or in push-to-talk
-/// audio for a voice send in Ogg Opus. The attachment's id is filled in by the caller once the
-/// message id exists.
+/// Upload `path`. Wrap it in the media message that its mime type calls for, or in
+/// push-to-talk audio for a voice send in Ogg Opus. The caller fills in the id of the
+/// attachment after the message id exists.
 async fn file_message(
     client: &Arc<Client>,
     path: PathBuf,
@@ -161,8 +161,8 @@ async fn file_message(
     Ok((message, attachment))
 }
 
-/// Push-to-talk audio with the duration and the waveform that the apps show, each left out
-/// when `ffprobe` or `ffmpeg` could not measure it.
+/// Push-to-talk audio with the duration and the waveform that the apps show. If `ffprobe` or
+/// `ffmpeg` did not measure a value, that value stays out.
 pub(super) fn voice_options(info: &VoiceInfo) -> media::AudioOptions {
     media::AudioOptions {
         mimetype: Some(VOICE_MIME.to_owned()),
@@ -217,7 +217,7 @@ fn media_message(
     }
 }
 
-/// The media kind a file is uploaded as, by the top-level part of its mime type.
+/// The media kind that the upload of a file uses, by the top-level part of its mime type.
 pub(super) fn media_type_of(mime: &str) -> MediaType {
     match mime.split('/').next().unwrap_or("") {
         "image" => MediaType::Image,
@@ -227,7 +227,7 @@ pub(super) fn media_type_of(mime: &str) -> MediaType {
     }
 }
 
-/// Our copy of an uploaded file, pointing at the local original.
+/// Our copy of an uploaded file. It points at the local original.
 pub(super) fn sent_attachment(
     path: PathBuf,
     mime: String,
@@ -244,7 +244,7 @@ pub(super) fn sent_attachment(
 /// How many authors the adapter remembers: the newest messages of a run.
 pub(super) const ORIGIN_CACHE: NonZeroUsize = NonZeroUsize::new(20_000).unwrap();
 
-/// Who sent a message this run has seen: a reaction key must name the author the way
+/// Who sent a message that this run saw: a reaction key must name the author the way
 /// `WhatsApp` does (`from_me`, and the participant in groups).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Origin {
@@ -254,8 +254,8 @@ pub(super) struct Origin {
     pub(super) participant: Option<String>,
 }
 
-/// A schnattr message id resolved for an operation on it: the chat, the stanza id and, when
-/// this run saw the message, its author.
+/// A schnattr message id resolved for an operation on it: the chat and the stanza id. If this
+/// run saw the message, it also holds the author.
 #[derive(Debug)]
 pub(super) struct Target {
     pub(super) jid: Jid,
@@ -264,7 +264,7 @@ pub(super) struct Target {
 }
 
 impl Target {
-    /// Edits and deletes only work on our own messages; refuse early when we know better.
+    /// Edits and deletes only work on our own messages. When we know better, refuse early.
     pub(super) fn ensure_own(&self) -> Result<()> {
         match &self.origin {
             Some(Origin { from_me: false, .. }) => Err(permanent(anyhow!(
@@ -293,7 +293,8 @@ impl State {
         );
     }
 
-    /// Unknown chat ids and empty stanza ids are the caller's fault, so not retried.
+    /// Unknown chat ids and empty stanza ids are the caller's fault, so the outbox does not try
+    /// them again.
     pub(super) async fn target(&self, conv: &ConvId, message_id: &str) -> Result<Target> {
         let jid: Jid = conv
             .remote
@@ -325,7 +326,7 @@ pub(super) enum Writer {
 }
 
 /// `from_me` of a reaction target and who wrote it: what this run saw on the wire, else the
-/// stored author (`sender_id`, `ME` for ours), so messages from before a restart work too.
+/// stored author (`sender_id`, `ME` for ours). So messages from before a restart work too.
 pub(super) fn writer(target: &Target, sender_id: &str) -> (bool, Writer) {
     let from_me = target
         .origin
@@ -371,7 +372,7 @@ async fn participant(client: &Client, group: &Jid, writer: Writer) -> Option<Str
     let jid = match writer {
         Writer::Direct => return None,
         Writer::Wire(participant) => return Some(participant),
-        // A LID group without our LID known yet still gets our phone JID rather than none.
+        // If we do not know our LID yet, a LID group still gets our phone JID rather than none.
         Writer::Us if lid_addressed(client, group).await => client.lid().or_else(|| client.pn()),
         Writer::Us => client.pn(),
         Writer::Stored(id) => {
@@ -391,9 +392,10 @@ async fn lid_addressed(client: &Client, group: &Jid) -> bool {
         .is_ok_and(|g| g.addressing_mode == AddressingMode::Lid)
 }
 
-/// Where a read receipt for `chat` goes: a group as it is, a direct chat in the account's 1:1
-/// namespace like the library's own sends (LID once the account is LID-migrated, else the phone
-/// JID). `mark_as_read` sends `to` verbatim, and a phone JID misses a LID-addressed contact.
+/// Where a read receipt for `chat` goes. A group goes as it is. A direct chat goes in the 1:1
+/// namespace of the account, like the library's own sends. That is LID after the account is
+/// LID-migrated, else the phone JID. `mark_as_read` sends `to` verbatim, and a phone JID misses
+/// a LID-addressed contact.
 pub(super) async fn wire_chat(client: &Client, chat: &Jid) -> Jid {
     if is_group(chat) {
         return chat.clone();
@@ -401,7 +403,8 @@ pub(super) async fn wire_chat(client: &Client, chat: &Jid) -> Jid {
     in_mode(client, chat.clone(), client.is_lid_migrated().await).await
 }
 
-/// `jid` as a LID (`lid`) or phone JID, through the client's mapping; unchanged when unknown.
+/// `jid` as a LID (`lid`) or phone JID, through the client's mapping. An unknown `jid` stays
+/// unchanged.
 async fn in_mode(client: &Client, jid: Jid, lid: bool) -> Jid {
     if jid.is_lid() == lid {
         return jid;
@@ -413,14 +416,14 @@ async fn in_mode(client: &Client, jid: Jid, lid: bool) -> Jid {
     }
 }
 
-/// Our edited message; the adapter has no store, so `ts` is the edit time, not the original's.
+/// Our edited message. The adapter has no store, so `ts` is the edit time, not the original's.
 pub(super) fn edited_event(conv: ConvId, message_id: String, body: String, ts: i64) -> Event {
     let mut message = Message::own(conv, message_id, ts, body, None, Vec::new());
     message.edited_at = Some(ts);
     Event::Message(message)
 }
 
-/// An empty text takes our reaction back; `send_reaction` also handles announcement groups,
+/// An empty text takes our reaction back. `send_reaction` also handles announcement groups,
 /// which only accept encrypted reactions.
 pub(super) async fn react(client: &Arc<Client>, state: &Arc<State>, reaction: React) -> Result<()> {
     let React {
@@ -509,8 +512,8 @@ pub(super) async fn delete(
 }
 
 impl State {
-    /// The author of an incoming group message as the group addresses it: the participant as
-    /// it arrived this run, else the stored sender in the group's mode (LID or phone number).
+    /// The author of an incoming group message as the group addresses it. That is the participant
+    /// as it arrived this run, else the stored sender in the group's mode (LID or phone number).
     pub(super) async fn group_author(
         &self,
         client: &Client,
@@ -527,7 +530,7 @@ impl State {
         if let Some(jid) = wire.and_then(|p| p.parse().ok()) {
             return Some(jid);
         }
-        // A message stored without its participant names only the group: no author known.
+        // A stored message without its participant names only the group: the author is unknown.
         let stored = sender_id.parse::<Jid>().ok().filter(|jid| !is_group(jid))?;
         Some(in_mode(client, stored, lid_addressed(client, group).await).await)
     }

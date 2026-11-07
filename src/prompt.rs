@@ -12,7 +12,7 @@ pub fn prompt(label: &str) -> Result<String> {
     prompt_from(io::stdin().lock(), io::stdout(), label)
 }
 
-/// [`prompt`] on any reader and writer, so that the question and the answer can be tested.
+/// [`prompt`] on any reader and writer, so that tests can examine the question and the answer.
 fn prompt_from(mut input: impl BufRead, mut out: impl Write, label: &str) -> Result<String> {
     write!(out, "{label}")?;
     out.flush()?;
@@ -21,7 +21,7 @@ fn prompt_from(mut input: impl BufRead, mut out: impl Write, label: &str) -> Res
     Ok(line.trim().to_owned())
 }
 
-/// A yes/no question defaulting to no: `true` only on `y` or `yes`.
+/// A yes/no question with no as the default: `true` only on `y` or `yes`.
 pub fn confirm(question: &str) -> Result<bool> {
     confirm_from(io::stdin().lock(), io::stdout(), question)
 }
@@ -40,14 +40,14 @@ fn is_yes(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-/// Print `hint`, then `payload` as a terminal QR code; when the terminal cannot draw one, the
-/// payload follows as plain text so it can still be typed or copied.
+/// Print `hint`, then `payload` as a terminal QR code. When the terminal cannot draw one, the
+/// payload follows as plain text, so that the user can still type or copy it.
 pub fn show_qr(hint: &str, payload: &str) {
     // A stdout that refuses writes cannot show the code in any form.
     let _ = show_qr_to(&mut io::stdout(), hint, payload);
 }
 
-/// [`show_qr`] on any writer, so that the fallback text can be tested.
+/// [`show_qr`] on any writer, so that tests can examine the fallback text.
 fn show_qr_to(out: &mut impl Write, hint: &str, payload: &str) -> io::Result<()> {
     writeln!(out, "{hint}")?;
     if let Ok(qr) = qr2term::generate_qr_string(payload) {
@@ -60,7 +60,8 @@ fn show_qr_to(out: &mut impl Write, hint: &str, payload: &str) -> io::Result<()>
     writeln!(out, "{payload}")
 }
 
-/// Like `prompt`, with terminal echo off (passwords, API hashes). A piped input is read as is.
+/// Like `prompt`, with terminal echo off (passwords, API hashes). The function reads a piped
+/// input as it is.
 pub fn prompt_hidden(label: &str) -> Result<String> {
     if !io::stdin().is_terminal() {
         return prompt(label);

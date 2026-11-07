@@ -1,7 +1,7 @@
-//! `schnattr logout <account>`: the counterpart of `login`. Through a running daemon the
-//! network side is revoked and the adapter held stopped before its data goes; without one the
-//! local parts go and the user unlinks the device by hand. The Keychain items are forgotten
-//! here either way, the config section stays for the user to delete.
+//! `schnattr logout <account>`: the counterpart of `login`. With a running daemon, the daemon
+//! revokes the network side and holds the adapter stopped before its data goes. Without one,
+//! the local parts go, and the user unlinks the device by hand. This command forgets the
+//! Keychain items in both cases. The config section stays for the user to delete.
 
 #![expect(clippy::print_stdout, reason = "command-line output")]
 
@@ -29,8 +29,8 @@ pub fn run(paths: &Paths, account: &str, yes: bool) -> Result<()> {
         return Ok(());
     }
     let (revoke, backups) = rt.block_on(remove(paths, account))?;
-    // A refused Keychain item or an old store copy that stayed fails the command, after the lines
-    // of what did happen.
+    // A refused Keychain item or an old store copy that stayed fails the command. The failure
+    // comes after the lines of what did happen.
     let keychain = forget_secrets(account, network);
     println!("{}", network_line(&revoke, network));
     if network == Network::Imessage {
@@ -50,7 +50,7 @@ pub fn run(paths: &Paths, account: &str, yes: bool) -> Result<()> {
     }
 }
 
-/// Delete the Keychain items of `account` (none on most networks) and say which went.
+/// Delete the Keychain items of `account` (none on most networks) and say which items went.
 pub(super) fn forget_secrets(account: &str, network: Network) -> Result<()> {
     for name in config::secret_names(network) {
         let key = secrets::key(account, name);
@@ -67,13 +67,14 @@ pub(super) fn forget_secrets(account: &str, network: Network) -> Result<()> {
 /// What the logout did on the network side.
 #[derive(Debug, PartialEq, Eq)]
 enum Revoke {
-    /// The daemon asked the adapter: its line, or why the revoke failed.
+    /// The daemon asked the adapter: the line of the adapter, or why the revoke failed.
     Daemon(Result<String, String>),
     /// No daemon was running, so nobody can ask the network.
     NoDaemon,
 }
 
-/// The conversations and messages `account` has: the daemon's count, or the store's without one.
+/// The conversations and messages that `account` has: the count of the daemon, or the count of
+/// the store without one.
 async fn counts(paths: &Paths, account: &str) -> Result<(u64, u64)> {
     let req = ipc::Request::AccountCounts {
         account: account.to_owned(),
@@ -98,9 +99,9 @@ async fn counts(paths: &Paths, account: &str) -> Result<(u64, u64)> {
     ))
 }
 
-/// Remove the account: the daemon does it with the network side when it runs, otherwise the
-/// store rows, the directories and the old store copies go from here. The daemon replaces the
-/// copies in the background, so only this side knows what happened to them.
+/// Remove the account. While the daemon runs, the daemon does it with the network side. Else
+/// this command removes the store rows, the directories and the old store copies. The daemon
+/// replaces the copies in the background, so only this side knows what happened to them.
 async fn remove(paths: &Paths, account: &str) -> Result<(Revoke, Option<store::Backups>)> {
     let req = ipc::Request::Logout {
         account: account.to_owned(),
@@ -113,8 +114,8 @@ async fn remove(paths: &Paths, account: &str) -> Result<(Revoke, Option<store::B
     if let Some(network) = revoked {
         return Ok((Revoke::Daemon(network), None));
     }
-    // A daemon that does not answer still owns the store and the adapter's files: the lock it
-    // holds says so, and holding it ourselves keeps one from starting meanwhile.
+    // A daemon that does not answer still owns the store and the files of the adapter. The lock
+    // that it holds says so. While we hold the lock ourselves, no daemon can start.
     paths.ensure_dirs()?;
     let _lock = daemon::single_instance(paths)
         .await
@@ -131,7 +132,8 @@ async fn remove(paths: &Paths, account: &str) -> Result<(Revoke, Option<store::B
     Ok((Revoke::NoDaemon, backups))
 }
 
-/// The line about the network side, with where to unlink by hand when nothing was revoked.
+/// The line about the network side. When nothing revoked the link, the line says where to
+/// unlink by hand.
 fn network_line(revoke: &Revoke, network: Network) -> String {
     let by_hand = |reason: &str| match network.unlink_hint() {
         Some(hint) => format!("network: not revoked ({reason}). Unlink by hand: {hint}."),
@@ -144,7 +146,7 @@ fn network_line(revoke: &Revoke, network: Network) -> String {
     }
 }
 
-/// The last line: the config section stays, so it says how to remove it or link again.
+/// The last line. The config section stays, so the line says how to remove it or link again.
 fn done_line(paths: &Paths, account: &str) -> String {
     format!(
         "removed account {account}. Delete [accounts.{account}] from {} or run `schnattr login \

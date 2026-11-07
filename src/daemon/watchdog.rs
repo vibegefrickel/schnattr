@@ -1,9 +1,10 @@
-//! The tasks the daemon cannot work without: the event dispatcher, the IPC server, the
-//! adapter supervisors, the outbox workers, the debounced row push, the housekeeping and the
-//! contacts reload (which catches a panic of one reload itself and goes on). tokio
-//! keeps a process running when one of its tasks panics; for these that leaves a daemon
-//! that holds the lock and the socket and does nothing. A panic in one of them (or the IPC
-//! server failing) ends the daemon instead, and the TUI's reconnect brings up a fresh one.
+//! The tasks that the daemon cannot work without: the event dispatcher, the IPC server, the
+//! adapter supervisors and the outbox workers. The debounced row push, the housekeeping and
+//! the contacts reload are core tasks too. The contacts reload catches a panic of one reload
+//! itself and goes on. When one of its tasks panics, tokio keeps the process running. For
+//! these tasks, that leaves a daemon that holds the lock and the socket and does nothing. So a
+//! panic in one of them (or a failure of the IPC server) ends the daemon. The TUI's reconnect
+//! then brings up a fresh one.
 
 use std::{
     any::Any,
@@ -14,7 +15,7 @@ use std::{
 use futures::FutureExt as _;
 use tokio::{sync::Notify, task::JoinHandle};
 
-/// Why the daemon has to stop, once a core task is gone.
+/// Why the daemon has to stop after a core task is gone.
 #[derive(Default)]
 pub struct Watchdog {
     reason: OnceLock<String>,
@@ -22,24 +23,24 @@ pub struct Watchdog {
 }
 
 impl Watchdog {
-    /// A core task is gone: the first reason is kept and the daemon's main loop woken.
+    /// A core task is gone. Keep the first reason and wake the daemon's main loop.
     pub fn fail(&self, reason: String) {
         tracing::error!("{reason}. The daemon stops so a fresh one can start.");
         let _ = self.reason.set(reason);
         self.notify.notify_one();
     }
 
-    /// The first failure, if any.
+    /// The first failure, or `None`.
     pub fn reason(&self) -> Option<&str> {
         self.reason.get().map(String::as_str)
     }
 
-    /// Resolves once a core task failed (also when that happened before the call).
+    /// Resolves after a core task failed (also for a failure before the call).
     pub async fn failed(&self) {
         self.notify.notified().await;
     }
 
-    /// Spawn `fut` as the core task `name`; its output is `None` after a panic.
+    /// Spawn `fut` as the core task `name`. After a panic, its output is `None`.
     pub fn spawn<T: Send + 'static>(
         self: &Arc<Self>,
         name: impl Into<String>,

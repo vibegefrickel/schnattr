@@ -1,5 +1,6 @@
-//! Adapter supervision: one task per account forwards commands to its adapter, restarts it
-//! with backoff when it dies and holds it stopped while it is paused.
+//! Adapter supervision. One task per account forwards commands to its adapter. When the
+//! adapter dies, the task restarts it with backoff. While the adapter is paused, the task holds
+//! it stopped.
 
 use std::{sync::Arc, time::Duration};
 
@@ -16,11 +17,11 @@ use crate::{
     paths::Paths,
 };
 
-/// Builds an account's adapter from its config: `adapters::build` outside of tests.
+/// Builds an account's adapter from its config. Outside of tests, this is `adapters::build`.
 pub(super) type Builder =
     Arc<dyn Fn(&str, &AccountConfig, &Paths) -> Option<Box<dyn Adapter>> + Send + Sync>;
 
-/// Everything needed to rebuild one account's adapter after it stopped.
+/// All that the supervisor needs to build one account's adapter again after it stopped.
 pub(super) struct Supervised {
     pub(super) account: String,
     pub(super) cfg: AccountConfig,
@@ -36,8 +37,8 @@ type Stopped = oneshot::Receiver<Result<()>>;
 enum Ended {
     Shutdown,
     Died,
-    /// Stopped for a `Control::Pause`, which is answered once the supervisor holds. `stuck`
-    /// is an adapter that ignored the shutdown: nothing starts again before it is gone.
+    /// Stopped for a `Control::Pause`. The supervisor answers the pause after it holds.
+    /// `stuck` is an adapter that ignored the shutdown. Nothing starts again before it is gone.
     Paused {
         ack: oneshot::Sender<()>,
         stuck: Option<Stopped>,
@@ -47,13 +48,13 @@ enum Ended {
 /// What a stopped adapter waits for.
 enum Hold {
     Shutdown,
-    /// Build and start it again; a `Control::Resume` is answered after the start.
+    /// Build and start it again. The supervisor answers a `Control::Resume` after the start.
     Start(Option<oneshot::Sender<()>>),
 }
 
 impl Supervised {
-    /// Forward commands to the live adapter and restart it with backoff when it dies; an adapter
-    /// that stops cleanly (shutdown) ends supervision. A pause holds it stopped until resumed.
+    /// Forward commands to the live adapter. When it dies, restart it with backoff. An adapter
+    /// that stops cleanly (shutdown) ends supervision. A pause holds it stopped until a resume.
     pub(super) async fn run(
         self,
         mut adapter: Box<dyn Adapter>,
@@ -104,7 +105,8 @@ impl Supervised {
         }
     }
 
-    /// Forward commands until the adapter stops: died, shut down (also a clean stop), or paused.
+    /// Forward commands until the adapter stops. It can die, shut down (also a clean stop), or
+    /// pause.
     async fn forward_until_stopped(
         &self,
         cmds: &mut mpsc::Receiver<Command>,
@@ -120,8 +122,8 @@ impl Supervised {
                         return Ended::Shutdown;
                     }
                     // Never wait on a full queue (an adapter busy with its import blocks
-                    // this loop and the shutdown): a dropped command comes back as a transient
-                    // outbox error and is retried, owed receipts are resent anyway.
+                    // this loop and the shutdown). A dropped command comes back as a transient
+                    // outbox error, and the outbox retries it. Owed receipts go out again anyway.
                     Some(cmd) => {
                         match inner_tx.try_send(cmd) {
                             Ok(()) => {}
@@ -147,9 +149,10 @@ impl Supervised {
         }
     }
 
-    /// Ask the adapter to stop and give it four seconds to release its stores; whether it did.
+    /// Ask the adapter to stop and give it four seconds to release its stores. The result tells
+    /// whether it did.
     async fn stop(&self, inner_tx: &mpsc::Sender<Command>, stopped: &mut Stopped) -> bool {
-        // A full queue (an adapter busy with its import) must not block the stop: the
+        // A full queue (an adapter busy with its import) must not block the stop. The
         // timeout below abandons an adapter that never reads it.
         let _ = inner_tx.try_send(Command::Shutdown);
         let in_time = tokio::time::timeout(Duration::from_secs(4), stopped)
@@ -161,10 +164,10 @@ impl Supervised {
         in_time
     }
 
-    /// Wait while no adapter runs: until `backoff` ends (`None`: until resumed), a resume, or
-    /// shutdown. Commands meanwhile get `NOT_RUNNING`, which the outbox retries as transient. A
-    /// resume while the `stuck` adapter still runs waits until it is gone: two instances
-    /// share the stores.
+    /// Wait while no adapter runs: until `backoff` ends (`None`: until a resume), a resume, or
+    /// shutdown. Commands in the meantime get `NOT_RUNNING`, which the outbox retries as
+    /// transient. A resume while the `stuck` adapter still runs waits until it is gone, because
+    /// two instances share the stores.
     async fn hold(
         &self,
         cmds: &mut mpsc::Receiver<Command>,
@@ -211,14 +214,14 @@ pub(super) const BUSY: &str = "The adapter is busy. Try again.";
 /// that the supervisor did not see yet).
 pub(super) const NOT_RUNNING: &str = "The adapter is not running. Try again later.";
 
-/// Answer a command that never reaches the adapter with a transient error at once, so the
+/// Answer a command that never reaches the adapter with a transient error at once. So the
 /// caller gets a reason, not a closed channel, and the outbox retries it.
 fn refuse(account: &str, cmd: Command, why: &str) {
     let kind = answer_refused(cmd, why);
     tracing::debug!("{account}: dropped a {kind} command: {why}");
 }
 
-/// Send `why` as the answer of `cmd`; the kind of the command, for the log.
+/// Send `why` as the answer of `cmd`. Return the kind of the command, for the log.
 fn answer_refused(cmd: Command, why: &str) -> &'static str {
     match cmd {
         Command::SendText(_, reply) => fail(reply, why, "send text"),
@@ -239,7 +242,7 @@ fn answer_refused(cmd: Command, why: &str) -> &'static str {
     }
 }
 
-/// Answer `reply` with `why`; passes `kind` through, so each arm of the match stays one line.
+/// Answer `reply` with `why`. Pass `kind` through, so each arm of the match stays one line.
 fn fail<T>(reply: oneshot::Sender<Result<T>>, why: &str, kind: &'static str) -> &'static str {
     let _ = reply.send(Err(anyhow!("{why}")));
     kind
@@ -253,7 +256,7 @@ async fn sleep_until(at: Option<tokio::time::Instant>) {
     }
 }
 
-/// Resolves once a stuck adapter stops; never without one.
+/// Resolves after a stuck adapter stops. Without a stuck adapter, it never resolves.
 async fn gone(stuck: Option<&mut Stopped>) {
     match stuck {
         Some(rx) => {
@@ -273,7 +276,7 @@ pub(super) fn restart_backoff(restarts: u32) -> Duration {
 }
 
 impl Daemon {
-    /// Ask an account's supervisor to pause or resume its adapter and wait until it has.
+    /// Ask an account's supervisor to pause or resume its adapter. Wait until it did that.
     pub(super) async fn control(
         &self,
         account: &str,
@@ -289,7 +292,8 @@ impl Daemon {
             .send(make(tx))
             .await
             .map_err(|e| anyhow!("supervisor of {account} is gone: {e}"))?;
-        // Pausing waits for the adapter to stop, which the supervisor caps at 4 s.
+        // A pause waits for the adapter to stop. The supervisor caps the stop at 4 s, and the
+        // 10 s limit also covers the time in the control queue.
         tokio::time::timeout(Duration::from_secs(10), rx)
             .await
             .map_err(|e| anyhow!("{account} did not answer: {e}"))?

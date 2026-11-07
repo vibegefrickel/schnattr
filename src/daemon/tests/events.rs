@@ -19,8 +19,8 @@ async fn complete_list_drops_stale_conversations_and_read_moves_the_marker() {
             Event::Message(incoming("signal:+49:2", "signal:+49", 20, "b")),
         )
         .await;
-    // Deleted beside the event loop, at a listing a day after the first miss; the removal is
-    // pushed once the rows are gone.
+    // Deleted beside the event loop, at a listing a day after the first miss. The daemon
+    // pushes the removal once the rows are gone.
     let listed = ["signal:+49".parse().unwrap()];
     assert!(listing(&mut h, &listed).await.is_empty());
     h.daemon
@@ -284,8 +284,8 @@ async fn a_complete_list_spares_the_pinned_and_the_drafted_chats() {
     }
 }
 
-/// Send a listing of `ids` and wait until its sweep ends; the chats that it removed. Every
-/// removal is pushed before the sweep lifts its mark.
+/// Send a listing of `ids` and wait until its sweep ends. Returns the chats that it removed.
+/// The daemon pushes every removal before the sweep lifts its mark.
 async fn listing(h: &mut Harness, ids: &[ConvId]) -> HashSet<ConvId> {
     let ids = ids.to_vec();
     h.daemon
@@ -335,8 +335,8 @@ async fn a_marked_chat_looks_listed_and_a_listing_in_between_starts_the_count_ag
     assert!(!h.daemon.stored_row(&plain).await.unlisted);
     h.daemon.store.age_first_miss(&plain).await;
 
-    // A listing that names the chat clears the mark, so the next miss is a first miss again,
-    // and a miss right after it changes nothing.
+    // A listing that names the chat clears the mark, so the next miss is a first miss again.
+    // A miss right after it changes nothing.
     for (ids, mark) in [(vec![plain.clone()], 0), (Vec::new(), 1), (Vec::new(), 1)] {
         assert!(listing(&mut h, &ids).await.is_empty());
         assert_eq!(h.daemon.store.unlisted_mark(&plain).await, mark);
@@ -477,7 +477,7 @@ async fn an_unlisted_chat_goes_when_the_user_takes_its_last_pin_or_draft_away() 
         assert!(first.is_none(), "{conv} goes with its messages");
     }
 
-    // A listed chat stays when its pin goes.
+    // When its pin goes, a listed chat stays.
     let listed = chat_the_user_keeps(&h, "signal:+4", true, false).await;
     assert!(matches!(
         h.daemon.handle(unpin(&listed)).await,
@@ -603,8 +603,8 @@ async fn a_lagging_client_is_told_to_resync_and_reloads_every_conversation() {
     let mut client = connect(&h.daemon.paths).await;
     client.request(Request::Subscribe).await.unwrap();
     let mut pushes = client.take_pushes().unwrap();
-    // The test daemon's broadcast channel holds 256 pushes; nobody forwards while this task
-    // floods it on the current-thread runtime.
+    // The broadcast channel of the test daemon holds 256 pushes. Nobody forwards while this
+    // task floods it on the current-thread runtime.
     for n in 0..2000 {
         h.daemon.broadcast("signal", Push::Log(format!("{n}")));
     }

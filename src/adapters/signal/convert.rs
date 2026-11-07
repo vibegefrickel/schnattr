@@ -45,7 +45,7 @@ pub(super) struct Incoming<'a> {
     /// The sent timestamp from the sender's clock. Signal names the message by it, so it is
     /// the network id in our message id.
     pub(super) sent: u64,
-    /// The sent timestamp clamped to a day into the future: it orders chats and read markers.
+    /// The sent timestamp with a cap of one day into the future. It orders chats and read markers.
     pub(super) ts: u64,
     pub(super) from_me: bool,
     pub(super) sender: &'a str,
@@ -88,8 +88,9 @@ pub(super) async fn convert(
         names,
         me,
     } = account;
-    // Messages read back from the store carry the thread they were saved under. A thread
-    // derived from the content files our own sent messages under a thread with ourselves.
+    // Messages that we read back from the store carry the thread that presage saved them under.
+    // If we derive the thread from the content, our own sent messages go under a thread with
+    // ourselves.
     let thread = match stored_in {
         Some(t) => t.clone(),
         None => match Thread::try_from(content) {
@@ -99,7 +100,7 @@ pub(super) async fn convert(
     };
 
     // Reads on our other devices (the phone) move the local marker. They arrive as sync
-    // messages that presage files under a thread with ourselves, so handle them first.
+    // messages that presage files under a thread with ourselves, so this code handles them first.
     if let ContentBody::SynchronizeMessage(SyncMessage { read, .. }) = &content.body
         && !read.is_empty()
     {
@@ -148,7 +149,7 @@ pub(super) async fn convert(
         _ => vec![],
     };
     // A contact gets a chat only with a message. Group members who are not our contacts send
-    // their receipts, typing and sender keys to us directly, and the phone shows no chat for them.
+    // their receipts, typing and sender keys to us directly. The phone shows no chat for them.
     let wanted = !matches!(thread, Thread::Contact(_))
         || events.iter().any(|e| matches!(e, Event::Message(_)));
     let mut out = Vec::new();
@@ -200,10 +201,10 @@ async fn edit(
     }
 }
 
-/// Signal clients apply a delete, an edit or a poll close only from the author of its target, so
-/// a group member cannot change the message of another. The author comes from the messages that this
-/// run converted, else from the presage store. An unknown author passes: the target was sent
-/// before the link, or presage already deleted it (it stores the nil ACI as its sender).
+/// Signal clients apply a delete, an edit or a poll close only from the author of its target.
+/// So a group member cannot change the message of another. The author comes from the messages
+/// that this run converted, else from the presage store. An unknown author passes: the target
+/// is from before the link, or presage already deleted it (it stores the nil ACI as its sender).
 async fn by_author(
     account: Account<'_>,
     thread: &Thread,
@@ -233,8 +234,9 @@ async fn by_author(
     }
 }
 
-/// Delivery and read receipts for our messages. A receipt for a message that we cannot place
-/// (sent before the link, for example) is dropped, not filed under the DM of the sender.
+/// Delivery and read receipts for our messages. The adapter discards a receipt for a message
+/// that we cannot place (sent before the link, for example). It does not file the receipt under
+/// the DM of the sender.
 async fn receipts(account: Account<'_>, receipt: &ReceiptMessage) -> Vec<Event> {
     let ReceiptMessage { r#type, timestamp } = receipt;
     let delivery = match receipt_message::Type::try_from(r#type.unwrap_or(0)) {
@@ -327,7 +329,8 @@ async fn data_message(
 }
 
 /// Reactions and deletes address an earlier message. They need neither names nor attachments.
-/// `None` when `dm` is neither, and an empty vector when it is one without a target.
+/// If `dm` is neither, the result is `None`. If `dm` is one without a target, the result is an
+/// empty vector.
 pub(super) fn reaction_or_tombstone(
     ctx: &AdapterContext,
     incoming: Incoming<'_>,
@@ -373,8 +376,9 @@ fn authored_target(dm: &DataMessage) -> Option<u64> {
     }
 }
 
-/// Votes and closes address an earlier poll, as reactions address a message. `None` when `dm`
-/// is neither, and an empty vector when it is one without a target.
+/// Votes and closes address an earlier poll, as reactions address a message. If `dm` is
+/// neither, the result is `None`. If `dm` is one without a target, the result is an empty
+/// vector.
 fn poll_update(
     ctx: &AdapterContext,
     incoming: Incoming<'_>,
@@ -438,7 +442,7 @@ pub(super) fn kind_of(dm: &DataMessage) -> MsgKind {
     }
 }
 
-/// The quoted message's id, if the message is a reply.
+/// If the message is a reply, the id of the quoted message.
 pub(super) fn quote_id(ctx: &AdapterContext, remote: &str, dm: &DataMessage) -> Option<String> {
     dm.quote
         .as_ref()
@@ -469,8 +473,8 @@ pub(super) fn edit_message(
     })]
 }
 
-/// The envelope timestamp is the clock of the sender. A crafted one far in the future is
-/// clamped before it orders chats and read markers. The message id keeps the raw value.
+/// The envelope timestamp is the clock of the sender. This function clamps a crafted one far in
+/// the future before it orders chats and read markers. The message id keeps the raw value.
 fn sender_timestamp(ts: u64) -> u64 {
     let clamped = common::clamp_future(i64::try_from(ts).unwrap_or(i64::MAX));
     u64::try_from(clamped).unwrap_or(0)

@@ -12,7 +12,7 @@ type Command = (String, Vec<String>);
 /// How long a message counts as fresh enough to notify.
 pub const NOTIFY_WINDOW_MS: i64 = 60_000;
 
-/// At most this many ids are remembered, also when senders' clocks run ahead.
+/// Even with clocks of senders that run ahead, the TUI remembers at most this many ids.
 const NOTIFIED_MAX: usize = 1000;
 
 /// The messages that notified already: a reaction, an edit or a download pushes the same row
@@ -28,7 +28,7 @@ pub struct Notified {
 
 impl Notified {
     /// Records `id` and tells whether this is its first push. Ids older than the window cannot
-    /// notify any more, so they are not kept.
+    /// notify any more, so the record does not keep them.
     pub fn first(&mut self, id: &str, ts: i64, now: i64) -> bool {
         if ts <= now - NOTIFY_WINDOW_MS {
             return true;
@@ -45,7 +45,7 @@ impl Notified {
     }
 }
 
-/// Notification text must not smuggle control sequences; 200 chars is plenty.
+/// Notification text must not carry hidden control sequences. 200 chars are enough.
 fn clean(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(200).collect()
 }
@@ -57,9 +57,10 @@ struct Click<'a> {
     run: Option<&'a str>,
 }
 
-/// What shows the notification for `mode`; `None` when off. `auto` takes terminal-notifier when
-/// `notifier` is its path, else osascript. macOS files osascript notifications under Script
-/// Editor, so a click opens that. terminal-notifier does `click` instead.
+/// What shows the notification for `mode`. When the mode is off, `None`. When `notifier` is the
+/// path of terminal-notifier, `auto` takes it, else osascript. macOS files osascript
+/// notifications under Script Editor, so a click opens that. terminal-notifier does `click`
+/// instead.
 fn command(
     mode: Notifications,
     title: &str,
@@ -120,7 +121,7 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// The command that a click runs: this binary's `open`, which reaches this TUI through the
+/// The command that a click runs: the `open` of this binary, which reaches this TUI through the
 /// daemon (`Request::OpenChat`).
 fn open_command(exe: &Path, conv: &ConvId) -> String {
     format!(
@@ -130,7 +131,7 @@ fn open_command(exe: &Path, conv: &ConvId) -> String {
     )
 }
 
-/// The notification the way of this run (`App::notifications`), ready for `show`; a click
+/// The notification in the way of this run (`App::notifications`), ready for `show`. A click
 /// opens `conv`. `None` while the run shows none.
 pub fn notification(app: &App, conv: &ConvId, title: &str, body: &str) -> Option<Command> {
     // The terminal app that started the TUI, as macOS tells GUI-launched processes.
@@ -157,8 +158,8 @@ pub fn show(notification: Command) {
     spawn_all(vec![notification]);
 }
 
-/// The herdr commands that show the workspace and the tab of this TUI, from its environment;
-/// none outside herdr.
+/// The herdr commands that show the workspace and the tab of this TUI, from its environment.
+/// Outside herdr, none.
 fn herdr_focus(env: impl Fn(&str) -> Option<String>) -> Vec<Command> {
     if env("HERDR_ENV").as_deref() != Some("1") {
         return Vec::new();
@@ -173,13 +174,13 @@ fn herdr_focus(env: impl Fn(&str) -> Option<String>) -> Vec<Command> {
         .collect()
 }
 
-/// A click on a notification opened a chat here: inside herdr, show this TUI's workspace and
-/// tab. terminal-notifier already brought the terminal app to the front.
+/// A click on a notification opened a chat here: inside herdr, show the workspace and the
+/// tab of this TUI. terminal-notifier already brought the terminal app to the front.
 pub fn show_this_tui() {
     spawn_all(herdr_focus(|key| std::env::var(key).ok()));
 }
 
-/// Run `commands` one after the other, off the UI thread; their output is not needed.
+/// Run `commands` one after the other, off the UI thread. The TUI does not need their output.
 fn spawn_all(commands: Vec<Command>) {
     if commands.is_empty() {
         return;
@@ -291,7 +292,7 @@ mod tests {
                 ]
             )
         );
-        // Without a terminal app (a plain tty), nothing is activated.
+        // Without a terminal app (a plain tty), the TUI activates nothing.
         assert!(
             !args("Alice", "hi", None)
                 .1

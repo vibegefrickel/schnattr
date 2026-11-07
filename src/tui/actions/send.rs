@@ -61,13 +61,13 @@ pub fn send_composer(app: &mut App) {
     };
     app.tasks.request(req, sent(unsent));
     show_newest_after_send(app);
-    // Sent means done writing: the timeline of this chat takes the focus, like after an
+    // Sent means done writing: the timeline of this chat takes the focus, as after an
     // attachment or an edit (`i` returns to the composer).
     app.focus = Focus::Timeline;
 }
 
-/// What the status line says when the open chat takes no send: read-only, or gone on the
-/// network, where a send fails on each try. `None` when a send can go.
+/// What the status line says for an open chat that takes no send. The chat is read-only, or
+/// gone on the network, where a send fails on each try. When a send can go, it returns `None`.
 pub(super) fn refusal(app: &App) -> Option<&'static str> {
     let conv = app.open_conv()?;
     if !conv.can_send {
@@ -86,14 +86,14 @@ pub(super) fn show_newest_after_send(app: &mut App) {
     }
 }
 
-/// Enter in attach mode. The path is checked here so a typo never reaches the outbox.
+/// Enter in attach mode. The path test runs here, so a typo never reaches the outbox.
 fn send_attachment(app: &mut App) {
     let Some(conv) = app.open.clone() else { return };
     let typed = app.composer.text.trim();
     if typed.is_empty() {
         return;
     }
-    // Attach mode stays across a switch, maybe to a read-only chat.
+    // Attach mode stays across a switch, and the switch can go to a read-only chat.
     if let Some(refused) = refusal(app) {
         app.status.text = refused.into();
         return;
@@ -106,8 +106,8 @@ fn send_attachment(app: &mut App) {
         app.status.text = format!("Not a file: {}", path.display());
         return;
     }
-    // Attach mode put the draft aside, its reply target with it; the file answers it, as one
-    // from the picker does, and the draft's text comes back without it.
+    // Attach mode put the draft aside, with its reply target. The file answers that target, as a
+    // file from the picker does. The text of the draft comes back without the target.
     let reply_to = app.drafts.saved.reply_to.clone();
     finish_mode(app);
     app.composer.reply_to = None;
@@ -116,7 +116,7 @@ fn send_attachment(app: &mut App) {
     send_file(app, conv, path, reply_to);
 }
 
-/// One file to the outbox, without a caption, answering `reply_to` where the network can.
+/// One file to the outbox, without a caption. It answers `reply_to` where the network can.
 pub fn send_file(app: &mut App, conv: ConvId, path: PathBuf, reply_to: Option<String>) {
     // A file takes no text: only the reply target can go back.
     let unsent = Unsent {
@@ -161,7 +161,7 @@ pub fn restore_unsent(app: &mut App, unsent: Unsent) {
     app.composer.cursor = app.composer.text.len();
 }
 
-/// React with `emoji`; the same emoji again takes our reaction back.
+/// React with `emoji`. The same emoji again takes our reaction back.
 pub fn send_reaction(app: &mut App, message_id: &str, emoji: String) {
     let remove = app
         .timeline

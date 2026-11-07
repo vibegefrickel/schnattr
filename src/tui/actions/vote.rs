@@ -5,8 +5,8 @@ use crate::{ipc::Request, model::MsgKind};
 use super::modes::{enter_mode, finish_mode};
 use crate::tui::{App, app::ComposerMode, tasks::Msg};
 
-/// `v`: the composer takes the option numbers of the selected poll, our vote prefilled so it
-/// can be changed or cleared.
+/// `v`: the composer takes the option numbers of the selected poll, with our vote prefilled, so
+/// the user can change or clear it.
 pub fn start_vote(app: &mut App) {
     let Some(m) = app.timeline.selected_message() else {
         return;
@@ -27,9 +27,9 @@ pub fn start_vote(app: &mut App) {
     enter_mode(app, ComposerMode::Vote { message_id }, &ours);
 }
 
-/// Enter in vote mode: the typed numbers become the vote, none takes our vote back. A typo
-/// keeps the mode open, so the numbers can be fixed. A poll closed while the mode was open
-/// ends the mode with the same text as `v`.
+/// Enter in vote mode: the typed numbers become the vote. An empty input takes our vote back. A
+/// typo keeps the mode open, so the user can fix the numbers. A poll that closed while the mode
+/// was open ends the mode with the same text as `v`.
 pub(super) fn send_vote(app: &mut App, message_id: String) {
     let poll = app
         .timeline
@@ -78,7 +78,7 @@ fn option_numbers(indexes: &[u32]) -> String {
 }
 
 /// The typed numbers (spaces or commas between them) as sorted indexes into `count` options,
-/// or why the daemon would refuse them.
+/// or the reason why the daemon refuses them.
 fn parse_choice(text: &str, count: usize, allow_multiple: bool) -> Result<Vec<u32>, String> {
     let mut picked = Vec::new();
     for word in text

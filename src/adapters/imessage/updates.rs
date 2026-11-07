@@ -1,4 +1,4 @@
-//! Polling chat.db every two seconds: new or deleted chats, new rows, reads on the phone and
+//! The poll of chat.db every two seconds: new or deleted chats, new rows, reads on the phone and
 //! delivery changes on recent outgoing rows. chat.db has no change notifications.
 
 use std::collections::HashSet;
@@ -27,7 +27,7 @@ impl State {
         self.deliveries().await
     }
 
-    /// Rows edited or unsent in place since the last poll; `ROWID` does not move for those.
+    /// Rows edited or unsent in place since the last poll. `ROWID` does not move for those.
     async fn changed_rows(&mut self) -> Result<()> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{MESSAGE_SELECT} WHERE m.date_edited > ? OR m.date_retracted > ? ORDER BY m.ROWID"
@@ -47,8 +47,8 @@ impl State {
 
     /// New chats appear with their first message, deleted chats lose all live messages, and
     /// Messages files chats under unknown senders or junk and back (`is_filtered`). The marker
-    /// skips the scan while none of that happened. A chat listed from now on brings the
-    /// messages it already had.
+    /// skips the scan while none of that happened. A chat that the adapter lists from now on
+    /// brings the messages that it already had.
     async fn refresh_chats(&mut self) -> Result<()> {
         let marker = chats_marker(&self.pool).await?;
         if marker == self.chats_marker {
@@ -95,9 +95,9 @@ impl State {
         Ok(())
     }
 
-    /// The rows a chat listed from now on already has (one Messages un-filed from unknown
-    /// senders or junk); a brand-new chat's first row is past the cursor and comes with the
-    /// new rows.
+    /// The rows that a chat which the adapter lists from now on already has (a chat that
+    /// Messages took out of unknown senders or junk). The first row of a brand-new chat is past
+    /// the cursor and comes with the new rows.
     async fn emit_existing(&self, chat_id: i64) -> Result<()> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{MESSAGE_SELECT} WHERE m.ROWID <= ? AND m.ROWID IN

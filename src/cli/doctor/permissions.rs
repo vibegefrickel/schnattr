@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::Probes;
 use crate::{adapters, config, config::AccountConfig, macos};
 
-/// chat.db when an iMessage account is configured.
+/// With an iMessage account in the config, chat.db.
 pub(super) fn chat_db(cfg: &config::Config) -> Option<PathBuf> {
     cfg.accounts
         .values()
@@ -15,7 +15,8 @@ pub(super) fn chat_db(cfg: &config::Config) -> Option<PathBuf> {
         .flatten()
 }
 
-/// Where a missing Full Disk Access grant goes: the terminal (and multiplexer) schnattr runs in.
+/// Where a missing Full Disk Access grant goes: the terminal (and multiplexer) that schnattr
+/// runs in.
 pub(super) fn full_disk_access_fix(who: &str) -> String {
     format!(
         "  give {who} Full Disk Access: System Settings → Privacy & Security → Full Disk Access \
@@ -25,7 +26,8 @@ pub(super) fn full_disk_access_fix(who: &str) -> String {
 }
 
 /// Full Disk Access for chat.db (with an iMessage account) and Contacts, and where to grant
-/// it; `true` when it is missing. macOS asks for Automation itself on the first send.
+/// it. The value is `true` while the grant is missing. macOS asks for Automation itself on the
+/// first send.
 pub(super) fn permission_lines(chat_db: Option<&Path>, probes: &Probes) -> (Vec<String>, bool) {
     let who = (probes.responsible)();
     let mut out = vec![format!(
@@ -66,7 +68,7 @@ pub(super) fn permission_lines(chat_db: Option<&Path>, probes: &Probes) -> (Vec<
 }
 
 /// The recorder of voice messages. macOS asks for the Microphone by itself on the first
-/// recording, so doctor names who gets the grant and does not probe it.
+/// recording. So doctor names who gets the grant and does not probe it.
 pub(super) fn microphone_line(who: &str, ffmpeg: Option<&Path>) -> String {
     match ffmpeg {
         Some(path) => format!(

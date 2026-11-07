@@ -1,6 +1,7 @@
 //! Names for phone numbers and e-mail addresses from the macOS Contacts database
 //! (`~/Library/Application Support/AddressBook/**/AddressBook-v22.abcddb`, readable with Full
-//! Disk Access). Loaded at daemon start and reloaded when the database files change.
+//! Disk Access). The daemon loads them at its start. When the database files change, it loads
+//! them again.
 
 use std::{
     collections::HashMap,
@@ -30,11 +31,13 @@ struct Book {
     entries: usize,
 }
 
-/// Interior mutability so adapters keep a plain `Arc<Contacts>` while the daemon reloads it.
+/// Interior mutability, so that adapters keep a plain `Arc<Contacts>` while the daemon reloads
+/// it.
 #[derive(Default, Debug)]
 pub struct Contacts {
     book: RwLock<Book>,
-    /// Modification times of the databases that were read, to notice changes cheaply.
+    /// The modification times of the databases that the last load read, to notice changes
+    /// cheaply.
     loaded_from: RwLock<Vec<(PathBuf, Option<SystemTime>)>>,
 }
 
@@ -50,7 +53,8 @@ impl Contacts {
         self.read().entries
     }
 
-    /// Re-read every database; the previous book stays in place until the new one is complete.
+    /// Read every database again. The previous book stays in place until the new one is
+    /// complete.
     pub async fn reload(&self) {
         self.reload_from(db_paths()).await;
     }
@@ -141,7 +145,7 @@ impl Contacts {
     }
 }
 
-/// Without Full Disk Access every name silently becomes a number; say why, once per load.
+/// Without Full Disk Access, every name silently becomes a number. Say why, once per load.
 fn warn_denied(db: &std::path::Path) {
     tracing::warn!(
         "contacts: {} ({}). Names fall back to phone numbers and addresses.",
@@ -150,16 +154,16 @@ fn warn_denied(db: &std::path::Path) {
     );
 }
 
-/// The picture in Core Data's form for data that can live outside the database: `0x01` and the
-/// bytes, or `0x02`, the id of a file in `.AddressBook-v22_SUPPORT/_EXTERNAL_DATA/` next to
-/// `db`, and a NUL. Anything else is the picture itself. Without the marker removed, no
-/// decoder can read the picture.
+/// The picture in the Core Data form for data that can live outside the database. The form is
+/// `0x01` and the bytes, or `0x02`, the id of a file in
+/// `.AddressBook-v22_SUPPORT/_EXTERNAL_DATA/` next to `db`, and a NUL. Anything else is the
+/// picture itself. If the marker stays, no decoder can read the picture.
 fn photo_bytes(stored: Vec<u8>, db: &std::path::Path) -> Option<Vec<u8>> {
     let bytes = match stored.split_first() {
         Some((1, bytes)) => bytes.to_vec(),
         Some((2, reference)) => {
             let id = std::str::from_utf8(reference).ok()?.trim_end_matches('\0');
-            // An id only, never a path: nothing outside the support directory is read.
+            // An id only, never a path: the function reads nothing outside the support directory.
             if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
                 return None;
             }
@@ -295,7 +299,7 @@ fn display_name(
         .map(str::to_owned)
 }
 
-/// Digits only; international prefix `00` becomes nothing, like a leading `+`.
+/// Digits only. The international prefix `00` becomes nothing, like a leading `+`.
 pub fn normalize_phone(s: &str) -> String {
     let digits: String = s.chars().filter(char::is_ascii_digit).collect();
     digits
@@ -323,7 +327,7 @@ pub struct AddressBooks {
     pub refused: bool,
 }
 
-/// The address books below the home directory; none without one.
+/// The address books below the home directory. Without a home directory, there are none.
 pub fn address_books() -> AddressBooks {
     home_dir().map_or_else(|_| AddressBooks::default(), |home| address_books_in(&home))
 }
@@ -469,8 +473,9 @@ mod tests {
         );
     }
 
-    /// An `AddressBook-v22.abcddb` stand-in: Alice with phone, e-mail and photo, an organisation
-    /// with a short number, a record without any name and one with a too-short number.
+    /// An `AddressBook-v22.abcddb` stand-in. It holds Alice with phone, e-mail and photo, an
+    /// organisation with a short number, a record without any name and one with a too-short
+    /// number.
     async fn address_book(path: &std::path::Path) {
         let opts = SqliteConnectOptions::new()
             .filename(path)

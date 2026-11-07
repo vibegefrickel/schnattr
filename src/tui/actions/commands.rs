@@ -65,8 +65,8 @@ fn run(app: &mut App, Parsed { command, bang }: Parsed) {
     }
 }
 
-/// `:notify`: the opposite of the config for this run, and back. With notifications off in
-/// the config, it allows them (`auto`); else it silences them.
+/// `:notify`: the opposite of the config for this run, and back. If the config turns
+/// notifications off, it allows them (`auto`). Else it silences them.
 fn toggle_notify(app: &mut App) {
     let configured = app.cfg.notifications;
     let (mode, notice) = if app.notifications == Notifications::Off {
@@ -84,8 +84,8 @@ fn toggle_notify(app: &mut App) {
     app.status.notice(notice);
 }
 
-/// The list or the chat has no row under the cursor (an empty tab, a chat without messages):
-/// the keys then do nothing, but a typed command says so.
+/// The list or the chat has no row under the cursor (an empty tab, a chat without messages).
+/// Then the keys do nothing, but a typed command says so.
 fn nothing_selected(app: &App) -> bool {
     match app.focus {
         Focus::Timeline => app.timeline.selected_message().is_none(),

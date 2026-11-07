@@ -7,8 +7,8 @@ use super::{
     names::Directory,
 };
 
-/// Slack's mrkdwn as plain text: `<…>` tokens resolved, entities decoded, known shortcodes as
-/// emoji. `*bold*` and friends stay as typed.
+/// Slack mrkdwn as plain text. The function resolves `<…>` tokens, decodes entities and turns
+/// known shortcodes into emoji. `*bold*` and the other marks stay as typed.
 pub(super) fn plain_text(names: &Directory, text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -88,7 +88,7 @@ pub(super) fn blocks_text(names: &Directory, blocks: &[Value]) -> String {
     out.trim().to_owned()
 }
 
-/// One block or element: leaves add their text, containers their children, line by line.
+/// One block or element: leaves add their text, and containers add their children, line by line.
 fn block_text(names: &Directory, v: &Value, out: &mut String) {
     if let Some(text) = element_text(names, v) {
         out.push_str(&text);
@@ -140,8 +140,8 @@ fn element_text(names: &Directory, v: &Value) -> Option<String> {
     Some(text)
 }
 
-/// Text as Slack's `text` fields take it: the three control characters of mrkdwn escaped,
-/// everything else (`*bold*`, `:emoji:`) left for Slack to format.
+/// Text as the `text` fields of Slack take it. The function escapes the three control
+/// characters of mrkdwn and leaves everything else (`*bold*`, `:emoji:`) for Slack to format.
 pub(super) fn escape_outgoing(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

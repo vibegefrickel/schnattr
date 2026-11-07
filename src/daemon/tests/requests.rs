@@ -650,8 +650,8 @@ fn a_page_says_whether_rows_lie_beyond_it() {
     );
 }
 
-/// Messages at ts 1, 2, 2, 2, 3 (an album at 2): a page of two completes the run of equal
-/// timestamps and still says more rows follow; the page after the run is the end.
+/// Messages at ts 1, 2, 2, 2, 3 (an album at 2). A page of two completes the run of equal
+/// timestamps and still says that more rows follow. The page after the run is the end.
 #[tokio::test]
 async fn a_tie_completed_page_pages_on_to_the_end() {
     let h = harness().await;
@@ -698,7 +698,7 @@ async fn a_full_page_of_the_longest_slack_messages_fits_the_socket() {
     let mut row = conv("slack.acme:C1");
     row.network = Network::Slack;
     store.upsert_conversation(&row).await.unwrap();
-    // Slack caps a message at 40 000 characters; a page holds 500 at most.
+    // Slack caps a message at 40 000 characters. A page holds 500 at most.
     let body = "x".repeat(40_000);
     for n in 1..=500 {
         store

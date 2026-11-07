@@ -1,5 +1,5 @@
-//! Live updates: new, edited and deleted messages, reactions, read syncs; plus the per-chat
-//! read state bookkeeping (`Seen`) the import and the updates share.
+//! Live updates: new, edited and deleted messages, reactions and read syncs. Also the
+//! bookkeeping of the read state per chat (`Seen`) that the import and the updates share.
 use grammers_client::{
     Client,
     media::{Document, Media},
@@ -83,8 +83,8 @@ impl State {
         }
     }
 
-    /// A sender that the update carries no user for (short updates of basic groups): a name
-    /// seen before, else the chat with them, never the group's title.
+    /// A sender that the update carries no user for (short updates of basic groups). The result is
+    /// a name that we saw before, else the chat with them, never the title of the group.
     fn unresolved_sender(&self, sender_id: &str, chat: i64) -> String {
         if sender_id.is_empty() {
             return self.title_of(chat);
@@ -101,12 +101,12 @@ impl State {
             .unwrap_or_else(|| "Telegram user".into())
     }
 
-    /// The cached chat title, empty when the chat has not been seen yet.
+    /// The cached chat title. If the adapter did not see the chat yet, the title is empty.
     pub(super) fn title_of(&self, chat: i64) -> String {
         lock(&self.titles).get(&chat).cloned().unwrap_or_default()
     }
 
-    /// Remember a message for read state and deletions; a read flag is never taken back.
+    /// Remember a message for read state and deletions. The adapter never takes a read flag back.
     pub(super) fn remember(&self, t: &TelegramMsg, read_by_them: bool) {
         let mut seen = lock(&self.seen);
         let chat = seen.entry(t.chat).or_default();
@@ -124,8 +124,8 @@ impl State {
         }
     }
 
-    /// Convert and emit one message; `live` ones announce their chat first and fetch documents.
-    /// `stored` ones can already be in the store (edits), see [`Self::emit_reactions`].
+    /// Convert and emit one message. `live` ones announce their chat first and fetch documents.
+    /// `stored` ones can already be in the store (edits). See [`Self::emit_reactions`].
     pub(super) async fn emit_message(
         &self,
         client: &Client,
@@ -148,9 +148,9 @@ impl State {
         }
     }
 
-    /// The reactions a message carries, after the message itself. A `stored` one (start-up
-    /// import, edits) without any is emitted empty: that is how we learn of a removal made
-    /// while we were offline, and the daemon stores and pushes only when the list differs.
+    /// The reactions a message carries, after the message itself. The adapter emits a `stored`
+    /// one (start-up import, edits) without any as an empty list. So we learn of a removal from
+    /// the time that we were offline. The daemon stores and pushes only a list that differs.
     /// New messages have nothing to replace.
     pub(super) async fn emit_reactions(&self, m: &GrammersMessage, stored: bool) {
         let tl::enums::Message::Message(message) = &m.raw else {
@@ -189,7 +189,7 @@ impl State {
         self.ctx.emit(event).await;
     }
 
-    /// Telegram's complete reactions on message `id`; a `min` list does not say which is ours.
+    /// Telegram's complete reactions on message `id`. A `min` list does not say which is ours.
     fn reactions_event(
         &self,
         chat: i64,
@@ -205,7 +205,7 @@ impl State {
         }
     }
 
-    /// A reactor's name: a sender we have seen, else the private chat with them.
+    /// A reactor's name: a sender that we saw, else the private chat with them.
     fn reactor_name(&self, user: i64) -> Option<String> {
         self.names
             .get(&user.to_string())
@@ -224,7 +224,7 @@ impl State {
                 for id in d.messages() {
                     let hit = deleted_in(&lock(&self.seen), channel, *id);
                     let Some((chat, s)) = hit else { continue };
-                    // Telegram names no sender for a deletion; the stored message keeps its own.
+                    // Telegram names no sender for a deletion. The stored message keeps its own.
                     self.ctx
                         .emit(Event::Message(Message::tombstone(
                             self.message_id(chat, *id),
@@ -290,7 +290,8 @@ impl State {
         }
     }
 
-    /// A chat muted or unmuted on another device; the defaults per chat kind are not a chat's.
+    /// A chat that the user muted or unmuted on another device. The defaults per chat kind do
+    /// not belong to a chat.
     async fn on_notify_settings(&self, u: tl::types::UpdateNotifySettings) {
         let tl::enums::NotifyPeer::Peer(p) = u.peer else {
             return;
@@ -324,8 +325,8 @@ const SEEN_PER_CHAT: usize = 2000;
 
 /// The chat and the remembered state of a deleted message. Private chats and small groups share
 /// one message id space, so without a channel only a remembered message can name its chat. A
-/// message that we do not remember gets no tombstone: the adapter cannot tell its author, and the
-/// daemon cannot yet drop a tombstone for an id that it does not hold.
+/// message that we do not remember gets no tombstone. The adapter cannot tell its author, and
+/// the daemon cannot yet discard a tombstone for an id that it does not hold.
 pub(super) fn deleted_in(
     seen: &HashMap<i64, BTreeMap<i32, Seen>>,
     channel: Option<i64>,
@@ -345,7 +346,7 @@ pub(super) struct Seen {
     pub(super) read_by_them: bool,
 }
 
-/// Newest incoming message with id <= `max_id`: the timestamp our read marker moves to.
+/// Newest incoming message with id <= `max_id`: the timestamp that our read marker moves to.
 pub(super) fn read_upto(seen: &BTreeMap<i32, Seen>, max_id: i32) -> Option<i64> {
     seen.range(..=max_id)
         .rev()
@@ -353,7 +354,8 @@ pub(super) fn read_upto(seen: &BTreeMap<i32, Seen>, max_id: i32) -> Option<i64> 
         .map(|(_, s)| s.date_ms)
 }
 
-/// Own messages with id <= `max_id` not yet marked read by the other side; marks them.
+/// Our own messages with id <= `max_id` that the other side did not mark read yet. This
+/// function marks them.
 pub(super) fn outbox_read(seen: &mut BTreeMap<i32, Seen>, max_id: i32) -> Vec<i32> {
     let mut ids = Vec::new();
     for (id, s) in seen.range_mut(..=max_id) {

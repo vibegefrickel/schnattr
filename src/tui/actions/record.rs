@@ -49,7 +49,7 @@ pub fn start_recording(app: &mut App) {
             return;
         }
     };
-    // The draft is saved first: a quit while the mode holds it saves the saved one.
+    // The TUI saves the draft first. A quit while the mode holds it saves the saved one.
     drafts::save(app);
     app.voice.recording = Some(Recording::new(conv, path, Instant::now(), child));
     app.composer.mode = ComposerMode::Record {
@@ -105,7 +105,7 @@ pub fn recording_stopped(app: &mut App, result: Result<(ConvId, PathBuf), String
     show_newest_after_send(app);
 }
 
-/// Esc while recording: ffmpeg is killed at once, and the file goes (`Recording` on drop).
+/// Esc while recording: the TUI kills ffmpeg at once, and the file goes (`Recording` on drop).
 pub fn cancel_recording(app: &mut App) {
     if app.voice.recording.take().is_none() {
         return;
@@ -114,8 +114,8 @@ pub fn cancel_recording(app: &mut App) {
     app.status.notice("Recording discarded");
 }
 
-/// From the tick: count the seconds, send at the limit, end the mode when ffmpeg failed. True
-/// when the screen changed.
+/// From the tick: count the seconds and send at the limit. If ffmpeg failed, end the mode. When
+/// the screen changed, it returns true.
 pub fn tick_recording(app: &mut App, now: Instant) -> bool {
     let Some(recording) = app.voice.recording.as_mut() else {
         return false;
@@ -158,7 +158,7 @@ fn end_mode(app: &mut App) {
     app.focus = Focus::Timeline;
 }
 
-/// A recording without a file: a refused microphone names its permission and its pane, any
+/// A recording without a file: a refused microphone names its permission and its pane. Any
 /// other failure shows the reason of ffmpeg.
 fn failed(app: &mut App, reason: &str) {
     if macos::microphone_denied(reason) {

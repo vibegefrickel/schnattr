@@ -1,4 +1,4 @@
-//! Network-agnostic domain model shared by daemon, store, IPC and TUI.
+//! The network-agnostic domain model that the daemon, the store, IPC and the TUI share.
 //! All timestamps are unix milliseconds.
 
 mod conversation;
@@ -52,7 +52,8 @@ impl Network {
         }
     }
 
-    /// Lowercase name; also the account id and the `[accounts.<name>]` section in the config.
+    /// The lowercase name. It is also the account id and the `[accounts.<name>]` section in the
+    /// config.
     pub fn name(self) -> &'static str {
         match self {
             Self::Signal => "signal",
@@ -63,8 +64,8 @@ impl Network {
         }
     }
 
-    /// Nerd Fonts glyph (Ghostty ships the symbol set as a built-in fallback).
-    /// Signal and iMessage have no brand glyph: chat bubble and Apple logo stand in.
+    /// The Nerd Fonts glyph (Ghostty ships the symbol set as a built-in fallback).
+    /// Signal and iMessage have no brand glyph: a chat bubble and the Apple logo stand in.
     pub fn icon(self) -> &'static str {
         match self {
             Self::Signal => "\u{F0B79}",  // md-chat
@@ -75,23 +76,23 @@ impl Network {
         }
     }
 
-    /// Whether a sender's reaction replaces their earlier one on a message. Slack keeps several
-    /// per sender, so its reactions are keyed by sender and emoji. Telegram premium allows
-    /// several too, but its adapter sets ours as the only one, and the others arrive as a
-    /// message's complete list (`Event::Reactions`), which replaces the stored one.
+    /// Whether the reaction of a sender replaces their earlier one on a message. Slack keeps
+    /// several per sender, so the key of its reactions is the sender and the emoji. Telegram
+    /// premium allows several too, but its adapter sets ours as the only one. The others arrive
+    /// as the complete list of a message (`Event::Reactions`), which replaces the stored one.
     pub fn one_reaction_per_sender(self) -> bool {
         !matches!(self, Self::Slack)
     }
 
     /// Whether the network can delete a chat for us. `iMessage` (a read-only `chat.db`, no delete
-    /// in `AppleScript`) and Slack (no delete of a channel or a DM for one user) cannot, and a
+    /// in `AppleScript`) and Slack (no delete of a channel or a DM for one user) cannot. A
     /// delete in schnattr alone differs from the network.
     pub fn can_delete_chats(self) -> bool {
         !matches!(self, Self::Imessage | Self::Slack)
     }
 
-    /// Where the user removes this device or app by hand when `schnattr logout` cannot
-    /// revoke it on the network; `None` where there is nothing to remove.
+    /// Where the user removes this device or app by hand, for a network where `schnattr logout`
+    /// cannot revoke it. `None` where there is nothing to remove.
     pub fn unlink_hint(self) -> Option<&'static str> {
         match self {
             Self::Signal => Some("remove the device under Signal > Settings > Linked devices"),
@@ -103,7 +104,7 @@ impl Network {
     }
 }
 
-/// `account:remote`, where `remote` is the network's own conversation key.
+/// `account:remote`, where `remote` is the own conversation key of the network.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConvId {
     pub account: AccountId,
@@ -118,8 +119,8 @@ impl ConvId {
         }
     }
 
-    /// The id for log lines: remotes are phone numbers or e-mail addresses on some networks,
-    /// so only the first characters are kept, enough to tell chats apart.
+    /// The id for log lines. Remotes are phone numbers or e-mail addresses on some networks,
+    /// so the id keeps only the first characters, enough to tell chats apart.
     pub fn redacted(&self) -> String {
         format!("{}:{}", self.account, redact(&self.remote))
     }
@@ -146,7 +147,7 @@ impl FromStr for ConvId {
     }
 }
 
-/// What a message search covers: where the user was when it started.
+/// What a message search covers: where the user was at the start of the search.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum SearchScope {
     All,

@@ -10,8 +10,8 @@ history stay on your Mac.
 | WhatsApp | linked, in testing |
 | Slack | in use on a real workspace |
 
-What each network can do through schnattr. A dash means that the network or its API has no
-such thing, so schnattr cannot add it.
+The table shows what each network can do through schnattr. A dash means that the network or its
+API has no such thing, so schnattr cannot add it.
 
 | Feature | Signal | iMessage | Telegram | WhatsApp | Slack |
 |---------|--------|----------|----------|----------|-------|
@@ -35,7 +35,7 @@ keeps running after you quit the TUI, so messages still arrive. If the daemon st
 an internal error, it stays stopped until you start the TUI again.
 
 **Status:** schnattr is in development and has no release yet. The maintainer tests it until the
-end of 2026. The first release comes in Q1 2027 at the earliest.
+end of 2026. The first release will come in Q1 2027 at the earliest.
 
 ## Install
 
@@ -51,16 +51,19 @@ just install
 `just install` builds a release binary and copies it to `~/.local/bin/schnattr`. Set `PREFIX` to
 install into another prefix. `just uninstall` removes the binary again.
 
-These tools are optional: terminal-notifier for notifications that open the chat on a click, yazi
-as the file picker for attachments, and mpv to play audio and video attachments.
+These tools are optional:
+
+- terminal-notifier for notifications that open the chat on a click
+- yazi as the file picker for attachments
+- mpv to play audio and video attachments
 
 ## First run
 
 1. Run `schnattr`. The first start writes `~/.config/schnattr/config.toml` with Signal and
    iMessage enabled. Quit with `q`.
 2. Enable the accounts that you want in the config file (see [Config](#config)).
-3. Run `schnattr daemon stop`. The daemon reads the config file only when it starts, so it must
-   start again after each change.
+3. Run `schnattr daemon stop`. The daemon reads the config file only at its start. So the daemon
+   must start again after each change.
 4. Log in to each account with `schnattr login <account>` (see [Log in](#log-in)).
 5. Give schnattr the macOS permissions (see [Permissions](#permissions)).
 6. Run `schnattr doctor`. It shows the state of the config, the permissions, the stores, the
@@ -120,7 +123,7 @@ WhatsApp's terms do not allow unofficial clients, and Meta can ban your account.
 
 1. Add `acknowledge_unofficial = true` to `[accounts.whatsapp]`. Without it, the account stays
    off.
-2. Run `schnattr daemon stop`, then start `schnattr` and quit with `q`. The pairing runs in the
+2. Run `schnattr daemon stop`. Start `schnattr`, then quit it with `q`. The pairing runs in the
    daemon, so the daemon must run.
 3. Run `schnattr login whatsapp`.
 4. Scan the QR code with the WhatsApp app (Linked devices).
@@ -132,13 +135,13 @@ why the pairing runs in the daemon.
 
 Slack needs a small internal app of your own in each workspace. Slack does not review such apps.
 
-1. Add `[accounts.slack.<workspace>]` to the config file, for example `[accounts.slack.acme]`,
-   and run `schnattr daemon stop`.
+1. Add `[accounts.slack.<workspace>]` to the config file, for example `[accounts.slack.acme]`.
+   Then run `schnattr daemon stop`.
 2. Run `schnattr login slack.acme`. It shows the steps and the app manifest, then waits for two
    tokens.
-3. Open <https://api.slack.com/apps>, select Create New App > From a manifest, and select the
+3. Open <https://api.slack.com/apps>. Select Create New App > From a manifest. Then select the
    workspace.
-4. Paste the manifest, then select Install to Workspace.
+4. Paste the manifest. Then select Install to Workspace.
 5. Under OAuth & Permissions, copy the User OAuth Token (`xoxp-…`) into schnattr.
 6. Under Basic Information > App-Level Tokens, create a token with the scope `connections:write`.
    Copy it (`xapp-…`) into schnattr.
@@ -154,11 +157,11 @@ that allow only approved apps cannot install the app.
 iMessage (`~/Library/Messages/chat.db`) and the contact names need Full Disk Access. macOS gives
 this access to the program that started schnattr, not to schnattr itself. So give it to your
 terminal app. If you use a terminal multiplexer (herdr, tmux, zellij), give it to the
-multiplexer too, because macOS checks the multiplexer binary and not the terminal.
+multiplexer too. macOS looks at the multiplexer binary and not at the terminal.
 `schnattr doctor` names the programs and the real path of the multiplexer binary.
 
 1. Open System Settings > Privacy & Security > Full Disk Access and select **+**.
-2. Select the terminal app. For a command-line binary, press **⌘⇧G** and paste its path.
+2. Select the terminal app. For a command-line binary, press **⌘⇧G**. Then paste its path.
    `realpath "$(command -v herdr)"` shows the path.
 3. Quit the terminal with ⌘Q and start it again. Restart the multiplexer with all its sessions.
 4. Run this command where you run schnattr. If it shows a number, the access works:
@@ -167,12 +170,12 @@ multiplexer too, because macOS checks the multiplexer binary and not the termina
    sqlite3 "file:$HOME/Library/Messages/chat.db?mode=ro" "select count(*) from chat"
    ```
 
-5. Run `schnattr daemon stop`, then start `schnattr`. iMessage imports the messages that it
+5. Run `schnattr daemon stop`. Then start `schnattr`. iMessage imports the messages that it
    missed, and the contact names load.
 
 Homebrew installs command-line tools under a path with the version number. After an update of
 the multiplexer, remove its old entry and add the new path. If macOS ignores an app that has the
-access, remove the entry, add it again and restart the app.
+access, remove the entry and add it again. Then restart the app.
 
 ### Automation
 
@@ -182,7 +185,8 @@ in System Settings > Privacy & Security > Automation.
 
 ### Microphone
 
-macOS asks the terminal app (and the multiplexer) for the Microphone on the first recording.
+On the first recording, macOS asks you to allow the Microphone for the terminal app (and the
+multiplexer).
 If you refused it, allow it in System Settings > Privacy & Security > Microphone. Voice
 messages need `ffmpeg` (`brew install ffmpeg`).
 
@@ -204,14 +208,14 @@ with an error that names the key.
 
 | Key | Default | Values |
 |-----|---------|--------|
-| `media_cache_mb` | `2048` | Size limit of the attachment cache for all accounts. Above it, schnattr deletes the oldest cached files. It never deletes messages. |
-| `read_receipts` | `"on_open"` | `"on_open"` sends read receipts when you open a chat. `"never"` sends none. |
-| `notifications` | `"auto"` | `"auto"` uses terminal-notifier if it is installed, else osascript. `"osascript"` always uses osascript. `"off"` sends none. |
+| `media_cache_mb` | `2048` | The size limit of the attachment cache for all accounts. Above it, schnattr deletes the oldest cached files. It never deletes messages. |
+| `read_receipts` | `"on_open"` | When you open a chat, `"on_open"` sends read receipts. `"never"` sends none. |
+| `notifications` | `"auto"` | If terminal-notifier is installed, `"auto"` uses it, else osascript. `"osascript"` always uses osascript. `"off"` sends none. |
 | `notification_preview` | `true` | `false` shows only the sender, never the text. |
 | `icons` | `"nerd"` | `"nerd"` shows Nerd Font symbols. `"text"` shows the network names. |
-| `attach_picker` | `"auto"` | `"auto"` uses yazi if it is installed. `"none"` lets you type the path. A command with `{out}` (and optionally `{dir}`) runs another picker, for example `"lf -selection-path={out}"`. |
+| `attach_picker` | `"auto"` | If yazi is installed, `"auto"` uses it. `"none"` lets you type the path. A command with `{out}` (and optionally `{dir}`) runs another picker, for example `"lf -selection-path={out}"`. |
 
-Accounts:
+The account sections look like this:
 
 ```toml
 [accounts.signal]
@@ -229,7 +233,7 @@ acknowledge_unofficial = true
 
 An empty section enables the account. The network tabs follow the order of the sections.
 
-Openers for attachments, by MIME type:
+The openers for attachments go by MIME type:
 
 ```toml
 [open]
@@ -238,13 +242,22 @@ Openers for attachments, by MIME type:
 ```
 
 `o` or Enter on an attachment runs the opener for its type. The file goes after the command.
-Other types go to `open`, so pictures open in Preview. Set an opener for `audio/*`: without one,
-macOS opens voice messages in Music, and Music adds them to your library.
+Without an opener, pictures and PDFs show in Quick Look (esc closes it), and other types go to
+`open`. Set an opener for `audio/*`: without one, macOS opens voice messages in Music, and Music
+adds them to your library.
+
+A message with several pictures gives all of them to one command. Set `gallery` at the top of
+the file to send them to a gallery viewer instead of the opener of their type. The command starts
+apart from the terminal of schnattr, so a viewer that draws in a terminal needs its own window:
+
+```toml
+gallery = "open -na Ghostty.app --args -e /Users/me/.local/bin/phewr"
+```
 
 The config file holds no credentials. The Telegram `api_id` and `api_hash` and the Slack tokens
 are in the macOS Keychain (service `schnattr`). schnattr writes them with the system `security`
-tool, so a rebuild does not cause Keychain prompts. The trade-off: every process of your user can
-read these items without a prompt.
+tool. So a rebuild does not cause Keychain prompts. The trade-off is that every process of your
+user can read these items without a prompt.
 
 ## Files
 
@@ -257,7 +270,7 @@ read these items without a prompt.
 | `~/Library/Application Support/schnattr/backups/` | one copy of the store per day, the last three stay |
 | `~/Library/Caches/schnattr/` | attachments (limited by `media_cache_mb`) and decoded pictures |
 
-Only you can read these files. To restore a backup, stop the daemon and put the copy in place of
+Only you can read these files. To restore a backup, stop the daemon. Then put the copy in place of
 `schnattr.db`.
 
 schnattr never limits the history by age or count. Each account imports all the history that its
@@ -281,9 +294,9 @@ If no daemon runs, `logout` deletes only the local data and tells you where to u
 by hand. The `[accounts.<account>]` section stays in the config file. Delete it, or log in again.
 
 To start a new login without a logout, run `schnattr login <account> --reset`. For Signal and
-WhatsApp, it links again, so remove the old entry under Linked devices on the phone. For Telegram
+WhatsApp, it links again. Remove the old entry under Linked devices on the phone. For Telegram
 and Slack, it asks for the credentials again. The imported history stays in `schnattr.db`. To
-start with an empty store, stop the daemon and delete `schnattr.db`.
+start with an empty store, stop the daemon. Then delete `schnattr.db`.
 
 ## Uninstall
 
@@ -305,26 +318,26 @@ If you skip step 1, unlink the devices on each phone by hand. To delete the Keyc
 You type everything in the last line, as in vim: messages, the chat finder (`f`), the message
 search (`/`) and commands (`:`). That line also shows the messages of schnattr and its
 questions. A long message grows the line upwards. The status bar above it starts with the
-mode: `NORMAL`, `INSERT`, `EDIT`, `REACT`, `ATTACH`, `FILTER`, `SEARCH`, `COMMAND` or
-`CONFIRM`. Then come the network tabs. The middle shows what the mode works on, for example
+mode: `NORMAL`, `INSERT`, `EDIT`, `REACT`, `VOTE`, `RECORD`, `ATTACH`, `FILTER`, `SEARCH`,
+`COMMAND` or `CONFIRM`. Then come the network tabs. The middle shows what the mode works on, for example
 the message that you reply to. At the right, it shows the chat, the number of unread messages
-and the date and time, and at its edge the bell of the notifications and the link to the
-daemon. The chat list and the chat fill the rest of the screen. The one without the focus is
-dimmed.
+and the date and time. At its right edge are the bell of the notifications and the link to the
+daemon. The chat list and the chat fill the rest of the screen. schnattr dims the one without
+the focus.
 
 Each chat in the list has two rows. The first row is its picture, its name and the number of
 unread messages. The second row is the network and how long ago the chat was active
-(`󰭹  4 days ago`), with the icons for a draft, a pin, a mute and a gone chat at its right
-edge. This is the same on the All tab and on a network tab. The chat finder (`f`) lists one
-row per chat. The chat header repeats the two rows and adds the state of the chat and, for a
-group, the number of members and their names over two rows, the most recent writer first.
+(`󰭹  4 days ago`). At its right edge are the icons for a draft, a pin, a mute and a gone chat.
+This is the same on the All tab and on a network tab. The chat finder (`f`) lists one row per
+chat. The chat header repeats the two rows and adds the state of the chat. For a group, it also
+shows the number of members and their names over two rows, the most recent writer first.
 
 - `j` / `k` and `g` / `G` move in the chat list. The selected chat opens.
 - `u` opens the next chat with unread messages in the current tab. It skips muted chats.
 - `x` reacts to a message. `1` to `6` select ❤️ 👍 👎 😂 ‼️ ❓, or you type an emoji. The same
   emoji again removes your reaction.
 - `m` records a voice message with the microphone. The mode block counts up. Enter sends it,
-  esc throws it away, and a recording ends after five minutes. Signal, WhatsApp and Telegram
+  and esc deletes it. A recording ends after five minutes. Signal, WhatsApp and Telegram
   show it as a voice message. iMessage and Slack get the audio file.
 - `e` edits one of your own text messages.
 - `a`, or `ctrl+a` while you write, attaches files. If yazi is installed, it opens and you select
@@ -345,7 +358,7 @@ group, the number of members and their names over two rows, the most recent writ
 | `:delete` | Delete the chat in the list, or your own message in the chat. |
 | `:block` | Report the chat as spam, block it and delete it. |
 | `:mute` | Mute or unmute the chat. |
-| `:notify` | The opposite of `notifications` in the config, until you quit: silence them, or allow them with the config off. The bell on the status bar shows the state: green while they go out, red and crossed while they are silent. |
+| `:notify` | Turn the notifications to the opposite of `notifications` in the config, until you quit. If the config turns them off, `:notify` allows them. Else it silences them. The bell on the status bar shows the state: green while they go out, red and crossed while they are silent. |
 | `:pin` | Pin or unpin the chat. |
 | `:read-all` | Mark all chats of the current tab as read. |
 | `:reload` | Load the chat list again. |
@@ -368,9 +381,9 @@ as one letter.
 
 ### Sending
 
-schnattr sends offline-first. A new message shows at once as pending (○), and the daemon sends it
-when the account is connected. After a failure, it tries again with longer delays. A message that
-cannot go out shows ✗. `s` queues it again.
+schnattr sends offline-first. A new message shows at once as pending (○). When the account is
+connected, the daemon sends it. After a failure, the daemon tries again with longer delays. A
+message that cannot go out shows ✗. `s` queues it again.
 
 On Signal, a text with an https link gets a link preview, as in the official apps. The daemon
 loads the page from your Mac, so the site sees the address of your Mac once.
@@ -378,14 +391,17 @@ loads the page from your Mac, so the site sees the address of your Mac once.
 ### Other programs on your Mac
 
 Every program that runs as your user can talk to the daemon: read chats, send texts and change
-settings. The macOS Keychain gives the same programs your tokens. The daemon refuses three
-things from a program that is not schnattr itself: a logout, a stop of the daemon, and a send
-of a file from your disk.
+the state of chats. The macOS Keychain gives the same programs your tokens. The daemon refuses
+three requests from a program that is not schnattr itself:
+
+- a logout
+- a stop of the daemon
+- a send of a file from your disk
 
 ### Read state
 
-When you open a chat, schnattr marks it as read. While the terminal has the focus, new messages
-in the open chat are marked as read too. schnattr marks a chat as read only up to the newest
+When you open a chat, schnattr marks it as read. While the terminal has the focus, schnattr also
+marks new messages in the open chat as read. schnattr marks a chat as read only up to the newest
 message that you saw.
 
 - Signal and WhatsApp send read receipts to the senders and sync the read state to your other
@@ -421,10 +437,10 @@ the person shares through iMessage.
   react, edit, delete, reply, mark as read or block. schnattr hides chats that Messages files
   under Unknown Senders or Junk. SMS and MMS group chats are read-only.
 - **Signal:** a linked device gets no history from before the link.
-- **Telegram:** broadcast channels are read-only, unless you are an administrator.
-- **WhatsApp:** an unofficial client. See the caution under [Log in](#whatsapp).
-- **Slack:** no read receipts, no block and no mute. Threads show as replies in the channel.
-  Custom emoji show as `:name:`.
+- **Telegram:** if you are not an administrator, broadcast channels are read-only.
+- **WhatsApp:** schnattr uses an unofficial client. See the caution under [Log in](#whatsapp).
+- **Slack:** Slack has no read receipts, no block and no mute. Threads show as replies in the
+  channel. Custom emoji show as `:name:`.
 
 ## Report a bug
 
@@ -432,8 +448,8 @@ Open an issue at <https://codeberg.org/webgefrickel/schnattr/issues>. Include th
 `schnattr --version` and `schnattr doctor`, and the last lines of
 `~/Library/Application Support/schnattr/daemon.log`.
 
-The log contains no message text at the default level. `RUST_LOG=debug` can add message text, so
-read the log before you attach it.
+The log contains no message text at the default level. With `RUST_LOG=debug`, the log can
+contain message text. Read the log before you attach it.
 
 ## Development
 
@@ -449,10 +465,10 @@ just --list   # all recipes
 
 ## AI assistance
 
-schnattr is written with the help of Claude by Anthropic, mainly the models Claude Opus and Claude
-Fable. The maintainer reviews and tests each change.
+The maintainer writes schnattr with the help of Claude by Anthropic, mainly the models Claude Opus
+and Claude Fable. The maintainer reviews and tests each change.
 
 ## License
 
-AGPL-3.0-only. See `LICENSE`. schnattr links presage and libsignal-service-rs, which are
-AGPL-3.0-only too.
+The license of schnattr is AGPL-3.0-only. See `LICENSE`. schnattr links presage and
+libsignal-service-rs, which are AGPL-3.0-only too.

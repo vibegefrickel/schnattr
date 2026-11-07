@@ -1,5 +1,5 @@
-//! Commands answered with one reason while an account cannot serve them (not linked, no
-//! access), so the daemon gets a clear error instead of a hanging request.
+//! Answers with one reason to all commands while an account cannot serve them (not linked, no
+//! access). The daemon then gets a clear error instead of a hanging request.
 
 use std::{
     future::{Ready, ready},
@@ -18,12 +18,12 @@ use crate::{
     model::{Attachment, ConnState, ConvId, Message},
 };
 
-/// Answers every command with one reason while an account is not linked, so the daemon's
-/// outbox gets a clear, permanent error instead of a hanging request.
+/// Answers every command with one reason while an account is not linked. The outbox of the
+/// daemon then gets a clear, permanent error instead of a hanging request.
 pub(super) struct Unavailable<'a>(pub(super) &'a str);
 
 impl Unavailable<'_> {
-    /// The reason as a permanent error: retrying cannot help until the account is linked.
+    /// The reason as a permanent error: a retry cannot help until the user links the account.
     fn reason<T>(&self) -> Result<T> {
         Err(permanent(self.transient()))
     }
@@ -53,17 +53,17 @@ impl Commands for Unavailable<'_> {
         ready(Reply::Now(Err(self.transient())))
     }
 
-    /// Transient, not "nothing to send": the receipts wait until the account is linked.
+    /// Transient, not "nothing to send": the receipts wait until the user links the account.
     fn mark_read(&mut self, _: MarkRead) -> impl Future<Output = Result<()>> {
         ready(Err(self.transient()))
     }
 
-    /// Not "unsupported": hiding the chat locally leaves it unblocked on the network.
+    /// Not "unsupported": a local hide of the chat leaves it unblocked on the network.
     fn block(&mut self, _: ConvId, _: BlockMessages) -> impl Future<Output = Result<bool>> {
         self.refused()
     }
 
-    /// Not "no such delete": the chat stays on the network, and the user is told why.
+    /// Not "no such delete": the chat stays on the network, and the user learns why.
     fn delete_conversation(
         &mut self,
         _: ConvId,
@@ -72,7 +72,7 @@ impl Commands for Unavailable<'_> {
         self.refused()
     }
 
-    /// Not "cannot mute": the network can have a mute once the account is linked.
+    /// Not "cannot mute": the network can have a mute after the user links the account.
     fn set_muted(&mut self, _: ConvId, _: bool) -> impl Future<Output = Result<()>> {
         self.refused()
     }
@@ -83,8 +83,9 @@ pub async fn drain(cmds: mpsc::Receiver<Command>, reason: &str) -> Result<()> {
     run_commands(cmds, &mut Unavailable(reason)).await
 }
 
-/// Announce that the account needs `schnattr login`, answer commands with `reason` and return
-/// the reply of the first `Command::Login`; `None` once the adapter is shut down instead.
+/// Announce that the account needs `schnattr login`. Answer commands with `reason`, and return
+/// the reply of the first `Command::Login`. If the adapter shuts down first, the result is
+/// `None`.
 pub async fn wait_for_login(
     ctx: &AdapterContext,
     cmds: &mut mpsc::Receiver<Command>,
@@ -111,8 +112,9 @@ pub async fn wait_for_login(
     login
 }
 
-/// Answer commands with `reason` until `ready()` holds, checked every `every`: for a blocker the
-/// user removes outside schnattr (a permission). `false` once the adapter is shut down instead.
+/// Answer commands with `reason` until `ready()` holds. The function asks `ready()` every
+/// `every`. This is for a blocker that the user removes outside schnattr (a permission). If the
+/// adapter shuts down first, the result is `false`.
 pub async fn unavailable_until(
     cmds: &mut mpsc::Receiver<Command>,
     reason: &str,
@@ -157,7 +159,7 @@ mod tests {
         model::Network,
     };
 
-    /// The probe interval of the tests; the clock is paused, so it costs no time.
+    /// The probe interval of the tests. The clock is paused, so it costs no time.
     const PROBE_EVERY: Duration = Duration::from_secs(30);
 
     #[tokio::test]

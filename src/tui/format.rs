@@ -58,7 +58,7 @@ pub fn local_hour(ts: i64, offset: time::UtcOffset) -> u8 {
 }
 
 /// A recent day in words, for the rules of the timeline: `Today`, `Yesterday`, `last Monday`
-/// within the last six days. `None` for an older day: each message shows its date, so a rule
+/// within the last six days. For an older day, `None`: each message shows its date, so a rule
 /// with a date only repeats it.
 pub fn day_label(
     day: time::Date,
@@ -74,8 +74,8 @@ pub fn day_label(
     }
 }
 
-/// Cut `s` to at most `max` terminal cells (not chars: emoji and CJK take two), marking a cut
-/// with `…`. Measured per grapheme, as the terminal draws it: ❤️ is one heart, two cells.
+/// Cut `s` to at most `max` terminal cells (not chars: emoji and CJK take two). Mark a cut
+/// with `…`. The measure is per grapheme, as the terminal draws it: ❤️ is one heart, two cells.
 pub fn truncate_width(s: &str, max: usize) -> String {
     use unicode_segmentation::UnicodeSegmentation as _;
     if display_width(s) <= max {
@@ -97,8 +97,8 @@ pub fn truncate_width(s: &str, max: usize) -> String {
     cut
 }
 
-/// `s` with each control character (newline, tab) as a space: network text that must stay on
-/// one line, so the drawn line and its measure agree.
+/// `s` with each control character (newline, tab) as a space. Network text must stay on one
+/// line, so that the drawn line and its measure agree.
 pub fn one_line(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -110,7 +110,7 @@ pub fn clock(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// Terminal cells `s` occupies.
+/// The terminal cells that `s` occupies.
 pub fn display_width(s: &str) -> usize {
     unicode_width::UnicodeWidthStr::width(s)
 }

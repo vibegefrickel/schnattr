@@ -13,17 +13,17 @@ use crate::{
     store::{OutboxKind, Store},
 };
 
-/// How long a reaction, edit, delete or mute can take before the user is told to try again; a
-/// block that takes longer is finished in the background.
+/// How long a reaction, edit, delete or mute can take before the daemon tells the user to try
+/// again. A block that takes longer finishes in the background.
 pub(super) const ACTION_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A message page is cut once its encoded size reaches this, well inside `ipc::MAX_FRAME`:
-/// a reply that cannot be framed reaches the client only as an error. A cut page is
-/// logged and replied with `more`, so the client pages on from its edge.
+/// The daemon cuts a message page at this encoded size, well inside `ipc::MAX_FRAME`. A reply
+/// that the server cannot frame reaches the client only as an error. The daemon logs a cut
+/// page and replies with `more`, so the client pages on from its edge.
 pub(super) const MAX_PAGE_BYTES: usize = 48 * 1024 * 1024;
 
-/// Which end of a page survives a cut: the oldest messages of a forward page and of search
-/// results (both start where the client asked), the newest of a backward page.
+/// Which end of a page survives a cut. The oldest messages of a forward page and of search
+/// results survive (both start where the client asked), and the newest of a backward page.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Keep {
     Front,
@@ -55,9 +55,11 @@ pub(super) fn fit_page(mut messages: Vec<Message>, max_bytes: usize, keep: Keep)
     messages
 }
 
-/// `page` as a reply, cut to `max_bytes`. `more` when the store filled the page (`limit` rows,
-/// or beyond it once the tie completion added a run of equal timestamps) or the cut dropped
-/// rows: the client then pages on from the edge it got.
+/// `page` as a reply, cut to `max_bytes`. The reply has `more` in two cases, and then the
+/// client pages on from the edge that it got:
+/// - The store filled the page (`limit` rows, or beyond it after the tie completion added a
+///   run of equal timestamps).
+/// - The cut dropped rows.
 pub(super) fn page_response(
     page: Vec<Message>,
     limit: usize,
@@ -91,7 +93,7 @@ pub(super) fn newest_on_network(
         .filter(|m| !is_local_id(&m.id, account))
 }
 
-/// Optimistic outbox copies are `<account>:local:<n>`; they have no id on the network yet.
+/// Optimistic outbox copies are `<account>:local:<n>`. They have no id on the network yet.
 pub(super) fn is_local_id(message_id: &str, account: &str) -> bool {
     message_id
         .strip_prefix(account)
@@ -223,7 +225,7 @@ impl Daemon {
             Request::Login { account } => self.login(&account).await.map(ok),
             Request::AccountCounts { account } => self.account_counts(&account).await,
             Request::Logout { account } => self.logout(&account).await,
-            // Handled per connection in `ipc::server`; reaching this arm is a server bug.
+            // `ipc::server` handles this per connection. A request in this arm is a server bug.
             Request::Subscribe => Ok(Response::Error("subscribe is connection-level".into())),
         }
     }
@@ -306,7 +308,7 @@ impl Daemon {
         Ok(page_response(hits, limit, MAX_PAGE_BYTES, Keep::Front))
     }
 
-    /// One history page; `after_ts` pages forward from a view that left the newest messages.
+    /// One history page. `after_ts` pages forward from a view that left the newest messages.
     async fn history(
         &self,
         conv: &ConvId,
@@ -336,7 +338,7 @@ impl Daemon {
         Ok(convs)
     }
 
-    /// Every affected conversation is pushed again so all clients drop their unread badges.
+    /// Push every affected conversation again, so all clients drop their unread badges.
     async fn mark_all_read(&self, account: Option<&str>) -> Result<u64> {
         // Only rows with unread messages change, because otherwise a workspace of
         // thousands of chats pushes (and every client re-sorts) thousands of unchanged rows.
@@ -354,8 +356,8 @@ impl Daemon {
         Ok(n)
     }
 
-    /// Mute is the network's: the adapter mutes there first (or refuses where the network has
-    /// no mute), then the stored flag follows and goes back to every client.
+    /// Mute is the network's. The adapter mutes there first (or refuses where the network has
+    /// no mute). Then the stored flag follows and goes back to every client.
     async fn set_muted(&self, conv: ConvId, muted: bool) -> Result<()> {
         if !self.store.conversation_exists(&conv).await? {
             return Err(anyhow!("unknown chat {conv}"));
@@ -366,7 +368,8 @@ impl Daemon {
             reply,
         })
         .await?;
-        // Pushed even when the echo stored the flag first: the client asked.
+        // The daemon pushes the row also after the echo stored the flag first, because the
+        // client asked.
         self.store.set_muted(&conv, muted).await?;
         self.push_conversation(&conv).await
     }
@@ -379,8 +382,8 @@ impl Daemon {
         self.push_or_release(conv).await
     }
 
-    /// Stored, or dropped when empty, and pushed back: every client's list shows the marker. A
-    /// chat being blocked takes none, its row comes back with the push.
+    /// Store the draft, or drop an empty one, and push it back, so every client's list shows
+    /// the marker. A blocked chat takes no draft: the request fails, and the daemon pushes nothing.
     async fn set_draft(&self, conv: ConvId, draft: &Draft) -> Result<()> {
         if self.blocked.read().await.contains(&conv) {
             return Err(anyhow!("chat {conv} is blocked"));
@@ -391,8 +394,8 @@ impl Daemon {
         self.push_or_release(conv).await
     }
 
-    /// Push the changed row. A chat that the network no longer has (two listings a day apart,
-    /// or a removal) goes at once when the user takes its last pin or draft away.
+    /// Push the changed row. Some chats are gone on the network (two listings a day apart, or a
+    /// removal). When the user takes the last pin or draft of such a chat away, it goes at once.
     async fn push_or_release(&self, conv: ConvId) -> Result<()> {
         if self.store.release_unlisted(&conv).await? {
             tracing::info!(
@@ -405,8 +408,8 @@ impl Daemon {
         self.push_conversation(&conv).await
     }
 
-    /// A queued text is what the draft was written for: it goes, and the row follows with the
-    /// next debounced push.
+    /// A queued text is what the user wrote the draft for. The draft goes, and the row follows
+    /// with the next debounced push.
     async fn send_text(&self, conv: ConvId, body: String, reply_to: Option<String>) -> Result<()> {
         self.enqueue(conv.clone(), OutboxKind::Text, body, None, reply_to)
             .await?;
@@ -416,15 +419,17 @@ impl Daemon {
         Ok(())
     }
 
-    /// Block on the network where it can be done, then forget the chat and keep it out. The
-    /// chat counts as blocked before the adapter is asked, so nothing reported meanwhile brings
-    /// it back; a failed network block or store write takes that back for another try. A
-    /// network slower than the action timeout is no failure: the block finishes in the background.
+    /// Block on the network where the network supports a block. Then forget the chat and keep
+    /// it out. The chat counts as blocked before the daemon asks the adapter, so no event in the
+    /// meantime brings it back. A failed network block or store write takes that back for
+    /// another try.
+    /// A network slower than the action timeout is no failure. The block then finishes in the
+    /// background.
     async fn block(&self, conv: ConvId) -> Result<Response> {
         if self.store.conversation(&conv).await?.is_none() {
             return Err(anyhow!("unknown chat {conv}"));
         }
-        // Sends still in the outbox have no network id and are dropped with the block.
+        // Sends still in the outbox have no network id, and the block drops them.
         let history = recent_history(&self.store, &conv).await?;
         let (newest, last_incoming) = {
             let mut on_network = newest_on_network(history, &conv.account);
@@ -435,8 +440,8 @@ impl Daemon {
                 .or_else(|| on_network.find(|m| !m.from_me));
             (newest, last_incoming)
         };
-        // Waits for an event about the chat that is being stored right now (`dispatch`). A
-        // second block of the same chat is refused: its failure undoes the first one.
+        // Waits for an event about the chat that `dispatch` stores right now. The daemon
+        // refuses a second block of the same chat, because its failure undoes the first one.
         if !self.blocked.write().await.insert(conv.clone()) {
             return Err(anyhow!("already blocking {conv}"));
         }
@@ -468,8 +473,8 @@ impl Daemon {
     }
 
     /// Lift a block: the network first (a failure keeps the block), then the store and the
-    /// set that drops the chat's events. The chat is not recreated here; the adapter
-    /// announces it again with its next message or listing.
+    /// set that drops the chat's events. This function does not make the chat again. The
+    /// adapter announces it again with its next message or listing.
     async fn unblock(&self, conv: ConvId) -> Result<Response> {
         let stored = self.store.blocked_conversations().await?;
         if !stored.contains(&conv) {
@@ -516,8 +521,8 @@ impl Daemon {
         }
     }
 
-    /// A failed block gives the chat back, unless the store holds it as blocked already: then
-    /// it was blocked for real and stays out.
+    /// A failed block gives the chat back, unless the store holds it as blocked already. Then
+    /// the block is real, and the chat stays out.
     async fn take_back(&self, conv: &ConvId) {
         let stored = self.store.blocked_conversations().await;
         if !stored.is_ok_and(|blocked| blocked.contains(conv)) {
@@ -534,8 +539,8 @@ impl Daemon {
         );
     }
 
-    /// The network block outlasted the action timeout: hide the chat now and settle the block
-    /// when the adapter answers.
+    /// The network block outlasted the action timeout. Hide the chat now. Settle the block
+    /// after the adapter answers.
     async fn block_in_background(&self, conv: ConvId, rx: oneshot::Receiver<Result<bool>>) {
         self.hide(&conv).await;
         let Some(this) = self.this.upgrade() else {
@@ -563,8 +568,9 @@ impl Daemon {
         self.broadcast(conv.account.clone(), Push::Log(line));
     }
 
-    /// The stored message about to be reacted to, edited or deleted. Sends still in the outbox
-    /// are refused (they have no network id yet), and with `own_only` other people's messages.
+    /// The stored message that the user reacts to, edits or deletes. This function refuses
+    /// sends still in the outbox (they have no network id yet). With `own_only`, it also
+    /// refuses other people's messages.
     async fn target(&self, message_id: &str, own_only: bool) -> Result<Message> {
         let Some(m) = self.store.message(message_id).await? else {
             return Err(anyhow!("unknown message {message_id}"));
@@ -578,8 +584,8 @@ impl Daemon {
         Ok(m)
     }
 
-    /// A message action the user waits for: one stuck network call is reported as a transient
-    /// error instead of blocking the TUI; the adapter emits the resulting event itself.
+    /// A message action that the user waits for. The daemon reports one stuck network call as a
+    /// transient error and does not block the TUI. The adapter emits the resulting event itself.
     pub(super) async fn adapter_action<T>(
         &self,
         account: &str,
@@ -649,8 +655,9 @@ impl Daemon {
     }
 
     /// The local marker always moves. What the user read here and the network does not have
-    /// yet goes to the adapter for the read sync on our own devices; the senders are told only
-    /// with `read_receipts = "on_open"`. Nothing owed, nothing sent (`receipts.rs`).
+    /// yet goes to the adapter for the read sync on our own devices. The senders get a receipt
+    /// only with `read_receipts = "on_open"`. If nothing is owed, nothing goes out
+    /// (`receipts.rs`).
     async fn mark_read(&self, conv: ConvId, upto_ts: i64) -> Result<()> {
         let owed = self.store.mark_read(&conv, upto_ts).await?;
         if let Some(owed) = owed

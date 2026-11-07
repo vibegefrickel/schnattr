@@ -1,8 +1,8 @@
-//! The always-on process: owns adapters and the store, serves the TUI over the local socket,
-//! and drains the outbox so sends survive being offline.
+//! The always-on process. It owns the adapters and the store, and it serves the TUI over the
+//! local socket. It drains the outbox, so sends survive a time offline.
 //!
-//! `events` merges what adapters report into the store, `outbox` queues and retries sends,
-//! `handler` answers IPC requests from the TUI and the CLI, `supervisor` restarts adapters.
+//! `events` merges what adapters report into the store. `outbox` queues and retries sends.
+//! `handler` answers IPC requests from the TUI and the CLI. `supervisor` restarts adapters.
 
 mod deleted;
 mod events;
@@ -65,31 +65,34 @@ pub struct Daemon {
     shutdown: Notify,
     /// One wake-up handle per account for the outbox worker.
     outbox_wake: HashMap<String, Arc<Wake>>,
-    /// Conversations whose stored row changed and is pushed by `flush_touched`.
+    /// Conversations whose stored row changed. `flush_touched` pushes them.
     touched: tokio::sync::Mutex<HashSet<crate::model::ConvId>>,
     touched_notify: Notify,
-    /// Accounts whose stale conversations are being deleted in the background.
+    /// Accounts whose stale conversations a background task deletes now.
     sweeping: Arc<std::sync::Mutex<HashSet<String>>>,
     /// Pinned or drafted chats that the network no longer lists, each logged once per run.
     kept_logged: Arc<std::sync::Mutex<HashSet<crate::model::ConvId>>>,
     /// Per account, the network ids that mean us (`Event::Identity`).
     own_ids: RwLock<HashMap<String, BTreeSet<String>>>,
-    /// Conversations the user blocked: whatever an adapter still says about them is dropped.
+    /// Conversations that the user blocked. The daemon drops all that an adapter still says
+    /// about them.
     blocked: RwLock<HashSet<crate::model::ConvId>>,
-    /// Chats the user deleted, with the time they were deleted up to: older content from the
-    /// network is dropped, a newer message brings the chat back (`deleted.rs`).
+    /// Chats that the user deleted, with the time that the delete reaches up to. The daemon
+    /// drops older content from the network. A newer message brings the chat back
+    /// (`deleted.rs`).
     deleted: RwLock<HashMap<crate::model::ConvId, i64>>,
-    /// The latest announcement of a deleted chat that is not back: its row once it is.
+    /// The latest announcement of a deleted chat that is not back. After the chat comes back,
+    /// it becomes the row of the chat.
     parked: tokio::sync::Mutex<HashMap<crate::model::ConvId, crate::model::Conversation>>,
-    /// Merges (`from`, `into`) that the store holds and whose pushes did not go out yet: a
+    /// Merges (`from`, `into`) that the store holds and whose pushes did not go out yet. A
     /// retry after a busy store finds nothing to merge and still owes them (`merge.rs`).
     merges_due: tokio::sync::Mutex<HashSet<(crate::model::ConvId, crate::model::ConvId)>>,
     /// Receipts that came before their message, oldest first, by message id (`events.rs`).
     early_receipts: std::sync::Mutex<IndexMap<String, crate::model::Delivery>>,
-    /// Accounts logged out in this run: events still queued from their adapter are dropped
-    /// until `Request::ResumeAccount` starts it again.
+    /// Accounts that the user logged out in this run. The daemon drops events still queued from
+    /// their adapter until `Request::ResumeAccount` starts it again.
     logged_out: RwLock<HashSet<String>>,
-    /// Runs the core tasks; one of them gone stops the daemon.
+    /// Runs the core tasks. When one of them is gone, the daemon stops.
     watchdog: Arc<watchdog::Watchdog>,
 }
 
@@ -114,7 +117,7 @@ pub async fn run(paths: Paths, cfg: Config) -> Result<()> {
     serve(paths, cfg, &build, load_contacts()).await
 }
 
-/// The first load of macOS Contacts; `serve` starts the watched reload after it.
+/// The first load of macOS Contacts. `serve` starts the watched reload after it.
 async fn load_contacts() -> Arc<adapters::contacts::Contacts> {
     let contacts = first_contacts_load(adapters::contacts::Contacts::load()).await;
     tracing::info!(
@@ -124,7 +127,7 @@ async fn load_contacts() -> Arc<adapters::contacts::Contacts> {
     Arc::new(contacts)
 }
 
-/// A corrupt Contacts database must not stop the daemon at each start: a panicking first load
+/// A corrupt Contacts database must not stop the daemon at each start. A panicking first load
 /// gives an empty book, and the reload tries again at its next check.
 async fn first_contacts_load(
     load: impl Future<Output = adapters::contacts::Contacts>,
@@ -142,8 +145,8 @@ async fn first_contacts_load(
         })
 }
 
-/// The daemon's life from lock to shutdown; the adapter builder and the contacts are passed in
-/// so tests run it without networks and without the real address book.
+/// The daemon's life from lock to shutdown. The caller gives the adapter builder and the
+/// contacts, so tests run it without networks and without the real address book.
 async fn serve(
     paths: Paths,
     cfg: Config,
@@ -209,7 +212,7 @@ async fn serve(
         dispatcher,
     };
     shutdown(&daemon, sd_tx, tasks).await;
-    // A non-zero exit; the TUI's reconnect starts a fresh daemon.
+    // A non-zero exit. The TUI's reconnect starts a fresh daemon.
     failed.map_or(Ok(()), |reason| Err(anyhow!("stopped: {reason}")))
 }
 
@@ -299,8 +302,8 @@ async fn stored_chats(store: &Store, cfg: &Config) -> Result<HashMap<String, Arc
     Ok(stored)
 }
 
-/// The own ids that each configured account reported before, so content is filed under `ME`
-/// from the first event on, before the adapter reports its ids again.
+/// The own ids that each configured account reported before. So the daemon files content under
+/// `ME` from the first event on, before the adapter reports its ids again.
 async fn stored_own_ids(store: &Store, cfg: &Config) -> Result<HashMap<String, BTreeSet<String>>> {
     let mut own = HashMap::new();
     for account in cfg.accounts.keys() {
@@ -312,8 +315,8 @@ async fn stored_own_ids(store: &Store, cfg: &Config) -> Result<HashMap<String, B
     Ok(own)
 }
 
-/// Start one supervised adapter per account; networks without an adapter are listed as errors
-/// so the TUI can say why they are missing.
+/// Start one supervised adapter per account. List networks without an adapter as errors, so
+/// the TUI can say why they are missing.
 fn build_accounts(
     cfg: &Config,
     paths: &Paths,
@@ -378,7 +381,7 @@ fn build_accounts(
     built
 }
 
-/// New contacts show up without a daemon restart; the databases change rarely, so a slow
+/// New contacts show up without a daemon restart. The databases change rarely, so a slow
 /// mtime check is enough.
 async fn reload_contacts(contacts: Arc<adapters::contacts::Contacts>) {
     run_contacts_checks(CONTACTS_CHECK, || {
@@ -396,8 +399,8 @@ async fn reload_contacts(contacts: Arc<adapters::contacts::Contacts>) {
 /// How often the contacts reload looks at the modification times of the databases.
 const CONTACTS_CHECK: Duration = Duration::from_secs(300);
 
-/// Run `step` after each `period`; a panicking step (a corrupt Contacts database) is logged
-/// and the next period tries again, so only a panic of the loop itself reaches the watchdog.
+/// Run `step` after each `period`. Log a panicking step (a corrupt Contacts database), and let
+/// the next period try again. So only a panic of the loop itself reaches the watchdog.
 #[expect(clippy::infinite_loop, reason = "runs for the daemon's lifetime")]
 async fn run_contacts_checks<F, Step>(period: Duration, mut step: F)
 where
@@ -415,7 +418,7 @@ where
     }
 }
 
-/// A database that panics at each check must not fill the log: a new panic text logs at
+/// A database that panics at each check must not fill the log. A new panic text logs at
 /// `error`, the same text again at `debug`, and a good check forgets the text.
 fn report_reload_panic(last: &mut Option<String>, panic: Option<&str>) {
     let Some(text) = panic else {
@@ -431,8 +434,8 @@ fn report_reload_panic(last: &mut Option<String>, panic: Option<&str>) {
 }
 
 /// Start the watched background tasks: the event dispatcher, the debounced conversation push,
-/// housekeeping and one outbox worker per account. Returns the dispatcher, which ends once
-/// every adapter drops its sender.
+/// housekeeping and one outbox worker per account. Return the dispatcher. It ends after every
+/// adapter drops its sender.
 fn spawn_background(
     daemon: &Arc<Daemon>,
     mut ev_rx: mpsc::Receiver<AdapterEvent>,
@@ -460,8 +463,8 @@ struct BackgroundTasks {
     dispatcher: tokio::task::JoinHandle<Option<()>>,
 }
 
-/// Stop adapters first, so presage and `WhatsApp` finish their store writes before we exit; a
-/// stuck adapter is abandoned after five seconds rather than blocking shutdown.
+/// Stop adapters first, so presage and `WhatsApp` finish their store writes before we exit.
+/// Abandon a stuck adapter after five seconds, so it does not block the shutdown.
 async fn shutdown(daemon: &Daemon, sd_tx: watch::Sender<bool>, tasks: BackgroundTasks) {
     for a in daemon.adapters.values() {
         let _ = a.cmds.send(Command::Shutdown).await;
@@ -473,7 +476,7 @@ async fn shutdown(daemon: &Daemon, sd_tx: watch::Sender<bool>, tasks: Background
                 tracing::warn!("adapter supervisor panicked: {e}");
             }
         }
-        // A panic or an error was reported by the watchdog already.
+        // The watchdog reported a panic or an error already.
         if let Err(e) = tasks.server.await {
             tracing::warn!("ipc server: {e}");
         }
@@ -487,8 +490,8 @@ async fn shutdown(daemon: &Daemon, sd_tx: watch::Sender<bool>, tasks: Background
     let _ = std::fs::remove_file(daemon.paths.socket());
 }
 
-/// How long a starting daemon waits for the lock of one on its way out: the old process keeps
-/// `daemon.lock` while its adapters stop, after its socket is already gone.
+/// How long a starting daemon waits for the lock of a daemon on its way out. The old process
+/// keeps `daemon.lock` while its adapters stop, after its socket is already gone.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// Refuse to start next to a running daemon: two of them both open the protocol stores
@@ -543,9 +546,9 @@ pub(crate) fn lock_is_held(paths: &Paths) -> Result<bool> {
     }
 }
 
-/// The pid that the holder of `daemon.lock` wrote; `None` for an empty or unreadable file. It is
-/// only current while [`lock_is_held`]. A daemon of a build before this pid writes nothing and
-/// leaves the pid of an earlier daemon, which can name an unrelated process by now.
+/// The pid that the holder of `daemon.lock` wrote. An empty or unreadable file gives `None`.
+/// The pid is current only while [`lock_is_held`]. A daemon of a build before this pid writes
+/// nothing. It leaves the pid of an earlier daemon, which can name an unrelated process by now.
 pub(crate) fn lock_holder(paths: &Paths) -> Option<u32> {
     std::fs::read_to_string(paths.lock_file())
         .ok()?
@@ -574,7 +577,7 @@ fn lock_file(file: std::fs::File, path: &std::path::Path) -> Result<Option<std::
 }
 
 impl Daemon {
-    /// Push to every connected client; nobody listening is fine.
+    /// Push to every connected client. A push without a listener is fine.
     pub(super) fn broadcast(&self, account: impl Into<String>, push: Push) {
         let account = account.into();
         let _ = self
@@ -587,7 +590,7 @@ impl Daemon {
         let _ = self.bcast.send(Pushed::Resync);
     }
 
-    /// Push the stored row of `conv` to every client; nothing when the row is gone.
+    /// Push the stored row of `conv` to every client. A row that is gone pushes nothing.
     pub(super) async fn push_conversation(&self, conv: &crate::model::ConvId) -> Result<()> {
         if let Some(c) = self.store.conversation(conv).await? {
             self.broadcast(conv.account.clone(), Push::Conversation(c));
@@ -625,7 +628,7 @@ impl Daemon {
         answer(account, rx.await)
     }
 
-    /// Hand a command to the account's adapter; the answer arrives on the returned channel.
+    /// Hand a command to the account's adapter. The answer arrives on the returned channel.
     pub(super) async fn send_command<T>(
         &self,
         account: &str,
@@ -645,7 +648,7 @@ impl Daemon {
     }
 }
 
-/// An adapter's answer; a dropped reply channel (adapter stopped mid-request) is a failure.
+/// An adapter's answer. A dropped reply channel (adapter stopped mid-request) is a failure.
 fn answer<T>(account: &str, received: Result<Result<T>, oneshot::error::RecvError>) -> Result<T> {
     received.map_err(|e| anyhow!("adapter {account} dropped the request: {e}"))?
 }

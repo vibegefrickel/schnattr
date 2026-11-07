@@ -46,7 +46,7 @@ pub(super) trait Transport {
     fn contents(&self) -> &SqliteStore;
     async fn to_contact(&mut self, sid: ServiceId, body: ContentBody, ts: u64) -> Result<()>;
     async fn to_group(&mut self, key: &[u8; 32], body: ContentBody, ts: u64) -> Result<()>;
-    /// Upload a file, flagged as a voice note when `voice` is set.
+    /// Upload a file. When `voice` is set, flag the file as a voice note.
     async fn upload(&mut self, path: &Path, voice: bool) -> Result<Vec<AttachmentPointer>>;
     /// Fetch an attachment on demand into the media cache.
     async fn download(&self, ctx: &AdapterContext, att: &Attachment) -> Result<PathBuf>;
@@ -81,8 +81,8 @@ impl Transport for Mgr {
 }
 
 /// A transport whose message sends go out one at a time, and its clones share the turn. A file
-/// send on a task of its own and a receipt from the command loop must not encrypt to one
-/// recipient at the same time: both load the same session and store a different chain step.
+/// send on its own task and a receipt from the command loop must not encrypt to one
+/// recipient at the same time. Both load the same session and store a different chain step.
 /// Uploads and downloads do not touch a session, so they run without the turn.
 #[derive(Clone)]
 pub(super) struct OneAtATime<M> {
@@ -128,7 +128,7 @@ impl<M: Transport> Transport for OneAtATime<M> {
     }
 }
 
-/// A recipient Signal does not know (unregistered) is not reached by trying again.
+/// A retry does not reach a recipient that Signal does not know (unregistered).
 pub(super) fn refusal<S>(err: presage::Error<S>) -> anyhow::Error
 where
     S: std::error::Error + Send + Sync + 'static,
@@ -145,7 +145,8 @@ where
 }
 
 /// Read receipts to each sender (only with `notify_senders`), then the read sync to our own
-/// other devices. One failed send does not stop the rest. The failures are reported at the end.
+/// other devices. One failed send does not stop the rest. The function reports the failures at
+/// the end.
 pub(super) async fn send_read_receipts(
     manager: &mut impl Transport,
     me: Uuid,
@@ -183,8 +184,8 @@ pub(super) async fn send_read_receipts(
     failures.into_result()
 }
 
-/// The receipt sends that failed. A transient failure keeps the whole range owed. Recipients
-/// that refuse for good (unregistered) are named in a permanent error after the rest went out.
+/// The receipt sends that failed. A transient failure keeps the whole range owed. After the
+/// rest went out, a permanent error names the recipients that refuse permanently (unregistered).
 #[derive(Default)]
 struct Failures {
     transient: usize,
@@ -219,7 +220,7 @@ impl Failures {
     }
 }
 
-/// One read receipt for `timestamps` to `sender`. Unparsable senders are skipped.
+/// One read receipt for `timestamps` to `sender`. The function skips unparsable senders.
 async fn send_receipt(
     manager: &mut impl Transport,
     sender: &str,
@@ -253,7 +254,7 @@ pub(super) fn receipts_by_sender(receipts: &[Receipt]) -> BTreeMap<String, Vec<u
     by_sender
 }
 
-/// The read sync for our other devices. It addresses senders by ACI, so PNIs are left out.
+/// The read sync for our other devices. It addresses senders by ACI, so it leaves PNIs out.
 pub(super) fn read_syncs(by_sender: &BTreeMap<String, Vec<u64>>) -> Vec<sync_message::Read> {
     by_sender
         .iter()
@@ -269,9 +270,9 @@ pub(super) fn read_syncs(by_sender: &BTreeMap<String, Vec<u64>>) -> Vec<sync_mes
         .collect()
 }
 
-/// The sent timestamp for a queued send: Signal names a message by it, so the outbox's key
-/// (the enqueue time) makes a send repeated after a timeout the same message, not a second
-/// one. A key of 0 (direct calls, tests) means now.
+/// The sent timestamp for a queued send. Signal names a message by it. So the key of the
+/// outbox (the enqueue time) makes a send that repeats after a timeout the same message, not a
+/// second one. A key of 0 (direct calls, tests) means now.
 pub(super) fn sent_at(key: i64) -> u64 {
     u64::try_from(key)
         .ok()
@@ -343,7 +344,7 @@ pub(super) fn text_message(
     }
 }
 
-/// Our sent message as the store keeps it, under the id the network will echo back.
+/// Our sent message as the store keeps it, under the id that the network will echo back.
 pub(super) fn sent_echo(
     account: &str,
     conv: &ConvId,
@@ -369,7 +370,8 @@ pub(super) fn sent_echo(
 }
 
 /// Group messages must carry the group context. presage only fans the message out to the
-/// members. Without it, recipients see a 1:1 message and own devices drop the sync transcript.
+/// members. Without it, recipients see a 1:1 message, and our own devices discard the sync
+/// transcript.
 pub(super) async fn group_context(store: &SqliteStore, thread: &Thread) -> Option<GroupContextV2> {
     let Thread::Group(key) = thread else {
         return None;
@@ -401,7 +403,7 @@ async fn send_body(
     Ok(())
 }
 
-/// The quote for a reply: Signal addresses the quoted message by its sent timestamp, which is
+/// The quote for a reply. Signal addresses the quoted message by its sent timestamp, which is
 /// the network id at the end of our message id.
 pub(super) fn quote_of(reply_to: Option<&str>) -> Option<data_message::Quote> {
     reply_to
@@ -419,7 +421,7 @@ pub(super) async fn send_file(
     ctx: &AdapterContext,
     file: SendFile,
 ) -> Result<()> {
-    // A conversation we can never send to must not cost an upload first.
+    // A conversation that we can never send to must not cost an upload first.
     thread_of(&file.conv)?;
     let voice = common::voice_send(&file.path, file.voice, Container::Mp4, "signal").await;
     let pointers = manager.upload(&file.path, voice.is_some()).await?;
@@ -447,7 +449,7 @@ pub(super) fn with_duration(mut echo: Event, voice: Option<&VoiceInfo>) -> Event
 }
 
 /// Tell our own devices about a message-request action on `conv`, as a tap in the app does.
-/// `Block` blocks the contact or group on the primary device, `Accept` lifts a block. A
+/// `Block` blocks the contact or group on the primary device. `Accept` lifts a block. A
 /// linked device has no other way to block. The primary applies it to the whole account.
 pub(super) async fn message_request(
     manager: &mut impl Transport,
@@ -494,8 +496,8 @@ pub(super) async fn message_request(
 /// Tell our own devices to delete `conv` for us, as a delete in the app does. The `DeleteForMe`
 /// sync names the conversation and its newest messages (author and sent timestamp), so the
 /// devices find how far to delete. The other members keep their copy. presage applies no such
-/// sync, so this builds it by hand like the read sync. Without a message to name, nothing is
-/// sent and the answer is `false`.
+/// sync, so this builds it by hand like the read sync. Without a message to name, the function
+/// sends nothing, and the answer is `false`.
 pub(super) async fn delete_for_me(
     manager: &mut impl Transport,
     me: Uuid,
@@ -560,15 +562,15 @@ fn addressable(me: Uuid, m: &Message) -> Option<AddressableMessage> {
     })
 }
 
-/// The group identifier Signal names a group by in syncs, derived from its master key.
+/// The group identifier that Signal names a group by in syncs, derived from its master key.
 fn group_identifier(master_key: &[u8; 32]) -> Vec<u8> {
     GroupSecretParams::derive_from_master_key(GroupMasterKey::new(*master_key))
         .get_group_identifier()
         .to_vec()
 }
 
-/// The sent timestamp a reaction, edit or delete addresses: the network id at the end of our
-/// message id. Anything else is a wrong id and not worth a retry.
+/// The sent timestamp that a reaction, edit or delete addresses: the network id at the end of
+/// our message id. Anything else is a wrong id and not worth a retry.
 pub(super) fn target_timestamp(message_id: &str) -> Result<u64> {
     common::network_id(message_id)
         .and_then(|s| s.parse::<u64>().ok())
@@ -580,10 +582,11 @@ fn thread_of(conv: &ConvId) -> Result<Thread> {
     parse_remote(&conv.remote).map_err(permanent)
 }
 
-/// Who wrote the message at `target`: the presage store first (our own messages carry our ACI
-/// there), else `sender_id`, the stored author that the daemon names (`ME` for ours). A new link
-/// starts an empty presage store, and the daemon keeps the older messages. Signal rejects
-/// reactions and votes without an author. A store error stays an error, so the outbox tries again.
+/// Who wrote the message at `target`. The presage store comes first (our own messages carry
+/// our ACI there), else `sender_id`, the stored author that the daemon names (`ME` for ours). A
+/// new link starts an empty presage store, and the daemon keeps the older messages. Signal
+/// rejects reactions and votes without an author. A store error stays an error, so the outbox
+/// tries again.
 pub(super) async fn stored_author(
     store: &SqliteStore,
     thread: &Thread,
@@ -734,7 +737,7 @@ pub(super) async fn vote(
     Ok(())
 }
 
-/// Send an edit of our message and echo it as the incoming edit would be.
+/// Send an edit of our message. Echo it in the shape of an incoming edit.
 pub(super) async fn edit(
     manager: &mut impl Transport,
     ctx: &AdapterContext,
@@ -780,7 +783,7 @@ pub(super) fn edit_echo(
         .map_or_else(Vec::new, |dm| convert::edit_message(ctx, own, target, dm))
 }
 
-/// Delete our message for everyone and echo the tombstone.
+/// Delete our message for everyone. Then echo the tombstone.
 pub(super) async fn delete(
     manager: &mut impl Transport,
     ctx: &AdapterContext,

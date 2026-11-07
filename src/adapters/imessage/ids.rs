@@ -16,7 +16,8 @@ pub(super) fn message_id(ctx: &AdapterContext, chat: &ChatRow, guid: &str) -> St
     common::message_id(&ctx.account, &chat.identifier, guid)
 }
 
-/// A chat.db time in unix milliseconds; saturating, a corrupt row must not panic the import.
+/// A chat.db time in unix milliseconds. The math saturates, because a corrupt row must not
+/// panic the import.
 pub fn apple_to_unix_ms(raw: i64) -> i64 {
     if raw == 0 {
         return 0;

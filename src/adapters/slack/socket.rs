@@ -1,9 +1,10 @@
-//! Socket Mode: a fresh `apps.connections.open` URL per connection, every envelope acknowledged
-//! at once, events deduplicated by id and handled in order beside the socket. A refresh Slack
-//! announces is met by opening the next connection before the old one goes; a silent socket is
-//! replaced; every fresh connection wakes the catch-up (`import.rs`). Connections that die young
-//! back off 5 s / 15 s / 60 s; one that lived a minute starts over. A drop or a failed connect
-//! after a sleep of the Mac logs at `debug` (see AGENTS.md, Slack).
+//! Socket Mode. Each connection gets a fresh `apps.connections.open` URL. The adapter
+//! acknowledges every envelope at once, removes duplicate events by id and handles the events
+//! in order beside the socket. When Slack announces a refresh, the adapter opens the next
+//! connection before the old one goes. The adapter replaces a silent socket. Every fresh
+//! connection wakes the catch-up (`import.rs`). Connections that end within a minute back off
+//! 5 s / 15 s / 60 s. After a connection that lived a minute, the backoff starts over. A drop
+//! or a failed connect after a sleep of the Mac logs at `debug` (see AGENTS.md, Slack).
 
 use std::{
     collections::VecDeque,
@@ -32,23 +33,23 @@ use crate::{
 
 /// A websocket ping this often keeps the connection and its watchdog going.
 const PING_EVERY: Duration = Duration::from_secs(30);
-/// No frame for this long: the connection is dead (laptop sleep, lost network).
+/// If no frame arrives for this long, the connection is dead (laptop sleep, lost network).
 const SILENCE: Duration = Duration::from_secs(90);
-/// How long connecting and Slack's `hello` can take.
+/// How long the connect and the `hello` of Slack can take.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// A connection that lived this long was a good one: the backoff starts over after it.
 const STABLE: Duration = Duration::from_secs(60);
-/// The wall clock ran on this much further than the monotonic clock: the Mac slept.
+/// If the wall clock ran this much further than the monotonic clock, the Mac slept.
 const ASLEEP: Duration = Duration::from_secs(30);
 /// The failed attempts after a lost connection that a wake can explain: the first attempt and
 /// its retry.
 const WAKE_ATTEMPTS: u32 = 2;
-/// Event ids remembered against Slack's retries.
+/// The event ids that the adapter remembers against the retries of Slack.
 pub(super) const SEEN_EVENTS: NonZeroUsize = NonZeroUsize::new(2000).unwrap();
-/// Events waiting for the handler.
+/// The events that wait for the handler.
 const EVENT_QUEUE: usize = 256;
-/// Acknowledged events that wait for room in the full queue at most; past this, frames stay
-/// unread until the handler catches up.
+/// The most acknowledged events that wait for room in the full queue. Past this count, frames
+/// stay unread until the handler catches up.
 pub(super) const WAITING_MAX: usize = 2000;
 const LINK_DISABLED: &str = "Slack turned Socket Mode off for the app; turn it on again under \
                              Socket Mode in the app's settings";
@@ -79,13 +80,13 @@ struct Payload {
 pub(super) enum Action {
     /// The connection is up.
     Hello,
-    /// Send `ack` back at once, then handle `event` (none for retries already handled and
-    /// envelopes without one).
+    /// Send `ack` back at once. Then handle `event`. `event` is `None` for a retry that the
+    /// adapter handled already and for an envelope without an event.
     Envelope {
         ack: String,
         event: Option<EventJson>,
     },
-    /// Slack closes this connection soon (`warning`, `refresh_requested`): open the next one
+    /// Slack closes this connection soon (`warning`, `refresh_requested`). Open the next one
     /// first.
     Refresh(String),
     /// Socket Mode is off for the app (`link_disabled`).
@@ -93,12 +94,13 @@ pub(super) enum Action {
     Ignore,
 }
 
-/// The answer that tells Slack an envelope arrived; without it Slack sends the event again.
+/// The answer that tells Slack that an envelope arrived. Without it, Slack sends the event again.
 pub(super) fn ack(envelope_id: &str) -> String {
     serde_json::json!({ "envelope_id": envelope_id }).to_string()
 }
 
-/// Read one text frame; every envelope is acknowledged, an event only handled the first time.
+/// Read one text frame. The adapter acknowledges every envelope and handles an event only the
+/// first time.
 pub(super) fn action(text: &str, seen: &mut Dedup) -> Action {
     let Ok(envelope) = serde_json::from_str::<Envelope>(text) else {
         tracing::debug!("slack: not a Socket Mode frame ({} bytes)", text.len());
@@ -128,8 +130,8 @@ pub(super) fn action(text: &str, seen: &mut Dedup) -> Action {
     }
 }
 
-/// Event ids handled lately: Slack sends an event again (with `retry_attempt`) when the ack
-/// came late, under the same id.
+/// The event ids that the adapter handled lately. When the ack came late, Slack sends an event
+/// again (with `retry_attempt`) under the same id.
 #[derive(Debug)]
 pub(super) struct Dedup(LruCache<String, ()>);
 
@@ -140,7 +142,7 @@ impl Default for Dedup {
 }
 
 impl Dedup {
-    /// Whether `id` is seen for the first time; events without an id always are.
+    /// Whether `id` is new. An event without an id always counts as new.
     pub(super) fn first(&mut self, id: &str) -> bool {
         if id.is_empty() {
             return true;
@@ -154,7 +156,7 @@ impl Dedup {
 }
 
 /// What the connections of the live side share: the event ids seen, and the acknowledged events
-/// that wait for room in the queue of the handler. Both outlive a connection, so a refresh loses
+/// that wait for room in the handler queue. Both outlive a connection, so a refresh loses
 /// no event that Slack counts as delivered.
 #[derive(Debug, Default)]
 pub(super) struct Inbox {
@@ -164,7 +166,7 @@ pub(super) struct Inbox {
 
 /// One Socket Mode connection as frames: the websocket, or a script in tests.
 pub(super) trait Socket: Send {
-    /// The next frame; `None` once the connection is closed.
+    /// The next frame. It is `None` after the connection closed.
     async fn recv(&mut self) -> Option<Result<Frame>>;
     async fn send(&mut self, frame: Frame) -> Result<()>;
 }
@@ -182,7 +184,8 @@ impl Socket for WebSocket {
 /// Where connections come from.
 pub(super) trait Link {
     type Socket: Socket;
-    /// Wait until the next connection can be opened; before [`Link::connect`] and its timeout.
+    /// Wait until the adapter can open the next connection. This wait comes before
+    /// [`Link::connect`] and its timeout.
     async fn pace(&self) {}
     async fn connect(&self) -> Result<Self::Socket>;
     /// The wall clock. Tests move it forward to stand for a sleep of the Mac.
@@ -191,7 +194,8 @@ pub(super) trait Link {
     }
 }
 
-/// Slack's: a single-use URL from `apps.connections.open` (app token), then the websocket.
+/// The link of Slack: a single-use URL from `apps.connections.open` (app token), then the
+/// websocket.
 pub(super) struct Slack<'a>(pub(super) &'a Api);
 
 impl Link for Slack<'_> {
@@ -214,8 +218,8 @@ impl Link for Slack<'_> {
     }
 }
 
-/// A new connection once Slack has said `hello` on it; frames before that are left to Slack's
-/// retries. The rate limit's wait comes first, outside the timeout.
+/// A new connection after Slack said `hello` on it. The adapter leaves frames before the
+/// `hello` to the retries of Slack. The wait of the rate limit comes first, outside the timeout.
 pub(super) async fn open<L: Link>(link: &L) -> Result<L::Socket> {
     link.pace().await;
     let opening = async {
@@ -245,14 +249,14 @@ pub(super) enum SocketEnd<S> {
     /// Closed, broken or silent: the next one is a fresh connection. `slept` tells that the Mac
     /// slept since the last frame.
     Lost { reason: String, slept: bool },
-    /// Slack's refresh: the next connection is up already, nothing was missed.
+    /// The refresh of Slack. The next connection is up already, and the adapter missed nothing.
     Refreshed(S),
-    /// Socket Mode was turned off.
+    /// Socket Mode is off now.
     Disabled,
 }
 
 impl<S> SocketEnd<S> {
-    /// The connection is gone at `now`; `alive` is the time of its last frame.
+    /// The connection is gone at `now`. `alive` is the time of its last frame.
     fn lost(reason: String, alive: Clocks, now: Clocks) -> Self {
         Self::Lost {
             reason,
@@ -305,7 +309,7 @@ pub(super) struct Wake {
 }
 
 impl Wake {
-    /// The attempts start at `wall`; `slept` tells that the Mac slept before them.
+    /// The attempts start at `wall`. `slept` tells that the Mac slept before them.
     pub(super) fn new(slept: bool, wall: SystemTime) -> Self {
         Self {
             slept,
@@ -342,8 +346,8 @@ enum Flow {
 
 /// Serve one connection: frames in, pings out, the silence watchdog, and the next connection
 /// as soon as Slack announces a refresh. Only frames from Slack show that the connection lived
-/// on: a ping that we send after a wake does not. Events go to the queue as it has room, so a
-/// slow handler never stops the pings.
+/// on: a ping that we send after a wake does not. Events go to the queue while it has room, so
+/// a slow handler never stops the pings.
 pub(super) async fn serve_socket<L: Link>(
     link: &L,
     mut socket: L::Socket,
@@ -384,7 +388,7 @@ pub(super) async fn serve_socket<L: Link>(
                         room.send(event);
                     }
                 }
-                // Fails only while the adapter stops.
+                // This fails only while the adapter stops.
                 Err(_closed) => inbox.waiting.clear(),
             },
             _ = ping.tick() => {
@@ -397,7 +401,7 @@ pub(super) async fn serve_socket<L: Link>(
             }
             opened = upcoming(&mut next) => match opened {
                 Ok(new) => return SocketEnd::Refreshed(new),
-                // This one goes on until Slack closes it; then a fresh one follows.
+                // This one goes on until Slack closes it. Then a fresh one follows.
                 Err(e) => {
                     tracing::warn!("slack: Socket Mode refresh: {e:#}");
                     next = None;
@@ -407,7 +411,7 @@ pub(super) async fn serve_socket<L: Link>(
     }
 }
 
-/// The next connection once it is up; never while none is being opened.
+/// The next connection after it is up. The future stays pending while no connection opens.
 async fn upcoming<F: Future + Unpin>(next: &mut Option<F>) -> F::Output {
     match next {
         Some(opening) => opening.await,
@@ -415,8 +419,8 @@ async fn upcoming<F: Future + Unpin>(next: &mut Option<F>) -> F::Output {
     }
 }
 
-/// Acknowledge an envelope at once and keep its event for the queue; what the frame means for
-/// the connection.
+/// Acknowledge an envelope at once and keep its event for the queue. Return what the frame
+/// means for the connection.
 async fn on_frame<S: Socket>(
     socket: &mut S,
     frame: Option<Result<Frame>>,
@@ -446,10 +450,10 @@ async fn on_frame<S: Socket>(
 }
 
 impl State {
-    /// Socket Mode until Slack refuses the app token or turns Socket Mode off: failed
-    /// connections are retried with backoff, refreshes overlap, and every fresh connection
+    /// Socket Mode until Slack refuses the app token or turns Socket Mode off. The adapter
+    /// retries failed connections with backoff, refreshes overlap, and every fresh connection
     /// wakes the catch-up of what the socket missed. `Connected` stands for a socket that said
-    /// hello; the Web API alone does not bring live updates.
+    /// hello, because the Web API alone does not bring live updates.
     pub(super) async fn live<L: Link>(self: &Arc<Self>, link: &L) -> Ended {
         let (queue, events) = mpsc::channel(EVENT_QUEUE);
         let _worker = AbortOnDrop(tokio::spawn(Arc::clone(self).work(events)));
@@ -464,7 +468,8 @@ impl State {
                 Some(socket) => socket,
                 None => match self.connect(link, &mut failures, after_sleep).await {
                     Ok(socket) => {
-                        // Taken before any event of the new connection can move a cursor.
+                        // The adapter takes this mark before any event of the new connection
+                        // can move a cursor.
                         lock(&self.coverage).connected();
                         self.reconnected.notify_one();
                         self.ctx.emit(Event::State(ConnState::Connected)).await;
@@ -488,10 +493,11 @@ impl State {
         }
     }
 
-    /// A lost connection that lived [`STABLE`] is followed at once and starts the backoff
-    /// over; one that died young counts as a failure, so a flapping link is not hammered.
-    /// A drop after a sleep comes at each wake of the Mac: it is no failure, and its log line
-    /// is `debug`. `lived` is monotonic, so it does not count the sleep.
+    /// After a lost connection that lived [`STABLE`], the next connection follows at once, and
+    /// the backoff starts over. A connection that ended before [`STABLE`] counts as a failure,
+    /// so the adapter does not flood a flapping link with attempts. A drop after a sleep comes
+    /// at each wake of the Mac. It is no failure, and its log line is `debug`. `lived` is
+    /// monotonic, so it does not count the sleep.
     pub(super) async fn after_lost(
         &self,
         reason: &str,
@@ -522,9 +528,9 @@ impl State {
         }
     }
 
-    /// A fresh connection, retried with backoff while failures are transient (`failures` runs
-    /// on across connections); how the live side ends when they are not. `after_sleep` tells that
-    /// the Mac slept before the first attempt.
+    /// A fresh connection. The adapter retries with backoff while the failures are transient
+    /// (`failures` runs on across connections). When a failure is not transient, the result is
+    /// how the live side ends. `after_sleep` tells that the Mac slept before the first attempt.
     async fn connect<L: Link>(
         &self,
         link: &L,

@@ -1,5 +1,6 @@
-//! Helpers shared by the network adapters. The topics live in submodules and are re-exported
-//! here, so callers write `common::x`; the small helpers without a topic of their own follow.
+//! Helpers that the network adapters share. The topics are in submodules, and this module
+//! re-exports them, so callers write `common::x`. The small helpers without a topic of their own
+//! follow.
 
 mod commands;
 mod ids;
@@ -16,7 +17,7 @@ use std::{
 
 use anyhow::{Context as _, Result};
 
-/// The default mute refusal, which daemon and TUI tests compare against.
+/// The default mute refusal. The daemon and TUI tests compare against it.
 #[cfg(test)]
 pub use commands::CANNOT_MUTE;
 pub use commands::{Commands, Reply, Run, report_stopped, run_commands};
@@ -36,7 +37,7 @@ pub use reactions::{lower_unlisted, unlisted_reactors};
 pub use unavailable::{drain, not_linked, unavailable_until, wait_for_login};
 pub use voice::{Container, VoiceInfo, voice_send, waveform_64, waveform_telegram};
 
-/// Lock a std mutex, tolerating a poisoned one (the data is a plain cache).
+/// Lock a std mutex, and accept a poisoned one (the data is a plain cache).
 pub fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -71,12 +72,13 @@ impl NameCache {
         }
     }
 
-    /// Drop one entry so the next lookup resolves it again (a placeholder got a real name).
+    /// Remove one entry, so that the next lookup resolves it again (a placeholder got a real
+    /// name).
     pub fn forget(&self, key: &str) {
         lock(&self.0).remove(key);
     }
 
-    /// Drop everything (a contacts sync replaced the source of names).
+    /// Remove everything (a contacts sync replaced the source of names).
     pub fn clear(&self) {
         lock(&self.0).clear();
     }
@@ -89,16 +91,16 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// A sender-chosen timestamp clamped to a day into the future: Signal names messages by the
-/// sender's clock, and a far-future value pins a chat to the top and swallows the unread
-/// count for good.
+/// A sender-chosen timestamp, clamped to a day into the future. Signal names messages by the
+/// clock of the sender. A far-future value pins a chat to the top and hides the unread count
+/// for good.
 pub fn clamp_future(ts_ms: i64) -> i64 {
     const DAY: i64 = 24 * 60 * 60 * 1000;
     ts_ms.min(crate::model::now_ms() + DAY)
 }
 
-/// Run a blocking write off the runtime threads; a failure is logged under `what` and
-/// otherwise ignored (the next write carries the same state).
+/// Run a blocking write off the runtime threads. The function logs a failure under `what` and
+/// otherwise ignores it (the next write carries the same state).
 pub async fn blocking_or_warn(
     what: impl std::fmt::Display,
     f: impl FnOnce() -> Result<()> + Send + 'static,
@@ -121,8 +123,8 @@ pub fn reconnect_backoff(failures: u32) -> Duration {
 
 /// Replace `path` atomically (temporary file, fsync, rename) with an owner-only file: session
 /// and account files hold keys or tokens from the first byte on. Each write has a temporary
-/// name of its own ([`temporary_path`]), so two writers of one path cannot clash. Stale
-/// temporary files next to `path` are removed first.
+/// name of its own ([`temporary_path`]), so two writers of one path cannot clash. The function
+/// first removes stale temporary files next to `path`.
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
     if let Some(parent) = path.parent() {
@@ -152,8 +154,8 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 /// of the media cache is plain ASCII letters and digits.
 const TEMPORARY_SUFFIX: &str = ".schnattr-part";
 
-/// A name of its own beside `path` (`.<name>.<pid>.<counter>.schnattr-part`), so two writers of
-/// one path never write into each other and each one renames a whole file into place. The
+/// A name of its own beside `path` (`.<name>.<pid>.<counter>.schnattr-part`). Two writers of
+/// one path then never write into each other, and each one renames a whole file into place. The
 /// leading dot and the fixed suffix keep the name apart from every cached or state file.
 fn temporary_path(path: &Path) -> PathBuf {
     static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
@@ -186,7 +188,7 @@ pub fn is_temporary_name(file_name: &str) -> bool {
 }
 
 /// Remove the temporary files in `dir` whose final name `of` accepts and that are older than a
-/// minute: a crash between create and rename left them. A younger one belongs to a writer that
+/// minute. A crash between create and rename left them. A younger one belongs to a writer that
 /// is still at work.
 fn remove_stale_temporaries(dir: &Path, of: impl Fn(&str) -> bool) {
     const STALE: Duration = Duration::from_secs(60);
@@ -208,7 +210,7 @@ fn remove_stale_temporaries(dir: &Path, of: impl Fn(&str) -> bool) {
     }
 }
 
-/// The JSON state file at `path`; `None` when there is none yet.
+/// The JSON state file at `path`. It is `None` while there is no file yet.
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -224,9 +226,10 @@ pub fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     write_private(path, &serde_json::to_vec(value)?)
 }
 
-/// reqwest is built without a TLS crypto provider of its own (`rustls-no-provider`, the feature
-/// set libsignal-service locks) and panics without a process default: make ring that default.
-/// Idempotent; libsignal-service installs the same provider and ignores an existing one.
+/// The build of reqwest has no TLS crypto provider of its own (`rustls-no-provider`, the
+/// feature set that libsignal-service locks). Without a process default, reqwest panics. Make
+/// ring that default. The call is idempotent. libsignal-service installs the same provider and
+/// ignores an existing one.
 pub fn install_tls_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }

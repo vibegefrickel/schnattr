@@ -45,7 +45,8 @@ impl Library {
     }
 }
 
-/// The name of the cached file, after it is checked to be a quarantined copy in the cache.
+/// The name of the cached file, after the test makes sure that it is a quarantined copy in the
+/// cache.
 fn cached_name(library: &Library, path: &Path) -> String {
     assert!(path.starts_with(&library.media), "{}", path.display());
     assert_eq!(std::fs::read(path).unwrap(), CONTENT);
@@ -57,7 +58,7 @@ fn cached_name(library: &Library, path: &Path) -> String {
     path.file_name().unwrap().to_str().unwrap().to_owned()
 }
 
-/// The temporary files of `common::PartFile` left in the media cache.
+/// The temporary files of `common::PartFile` that stay in the media cache.
 fn parts(library: &Library) -> Vec<String> {
     std::fs::read_dir(&library.media)
         .unwrap()
@@ -196,7 +197,7 @@ async fn a_download_copies_nothing_from_outside_the_messages_library() {
     assert!(is_permanent(&err), "{err:#}");
     assert!(!library.media.exists(), "nothing is copied");
 
-    // A link inside the library that points outside is refused as well.
+    // The adapter also refuses a link inside the library that points outside.
     let link = library.root.join("Attachments/ab/link.pdf");
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     att.remote_ref = Some(link.to_string_lossy().into_owned());

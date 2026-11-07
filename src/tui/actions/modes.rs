@@ -21,11 +21,11 @@ use crate::tui::{
 /// `1`..`6` in react mode.
 pub const QUICK_REACTIONS: [&str; 6] = ["❤️", "👍", "👎", "😂", "‼️", "❓"];
 
-/// How long a status line stays in the composer border.
+/// How long a notice stays in the omnibox and the status bar.
 pub const STATUS_SHOWN_FOR: Duration = Duration::from_secs(10);
 
-/// From the tick: drop a question no longer shown, clear a notice after `STATUS_SHOWN_FOR`
-/// (never a question or an alert); true when it cleared one.
+/// From the tick: drop a question that is no longer shown, and clear a notice after
+/// `STATUS_SHOWN_FOR` (never a question or an alert). When it clears one, it returns true.
 pub fn expire_status(app: &mut App, now: Instant) -> bool {
     drop_hidden_question(app);
     // "Connecting" stays until the first conversation list or its failure replaces it.
@@ -53,8 +53,8 @@ pub fn expire_status(app: &mut App, now: Instant) -> bool {
     }
 }
 
-/// Switch the composer into `mode` with `text` prefilled and the cursor at its end. Plain
-/// writing's draft is saved first: it comes back when the mode ends.
+/// Switch the composer into `mode` with `text` prefilled and the cursor at its end. This saves
+/// the draft of plain writing first. When the mode ends, the draft comes back.
 pub(super) fn enter_mode(app: &mut App, mode: ComposerMode, text: &str) {
     drafts::save(app);
     app.composer.mode = mode;
@@ -70,7 +70,7 @@ pub(super) fn finish_mode(app: &mut App) {
     app.focus = Focus::Timeline;
 }
 
-/// Esc in the composer: a mode is dropped with its text and the draft comes back; plain
+/// Esc in the composer: a mode goes away with its text, and the draft comes back. Plain
 /// writing keeps its text and drops the reply target.
 pub fn cancel_mode(app: &mut App) {
     if app.composer.mode == ComposerMode::Write {
@@ -110,7 +110,7 @@ pub fn start_react(app: &mut App) {
     enter_mode(app, ComposerMode::React { message_id }, "");
 }
 
-/// `e`: edit the selected message; only our own text can change.
+/// `e`: edit the selected message. Only our own text can change.
 pub fn start_edit(app: &mut App) {
     let Some(m) = app.timeline.selected_message() else {
         return;
@@ -123,7 +123,7 @@ pub fn start_edit(app: &mut App) {
     enter_mode(app, ComposerMode::Edit { message_id }, &body);
 }
 
-/// The selected message as a question; a notice when it is not ours to delete.
+/// The selected message as a question. When the message is not ours to delete, a notice.
 pub fn delete_ask(app: &mut App) -> Option<Ask> {
     let m = app.timeline.selected_message()?;
     if !m.from_me || m.kind == MsgKind::Deleted {
@@ -133,7 +133,7 @@ pub fn delete_ask(app: &mut App) -> Option<Ask> {
     Some(Ask::DeleteMessage(m.id.clone()))
 }
 
-/// Put a question on the status line; the next key answers it.
+/// Put a question on the status line. The next key answers it.
 pub fn ask(app: &mut App, mut q: Question) {
     q.shown = q.prompt(app);
     app.status.text.clone_from(&q.shown);
@@ -162,9 +162,9 @@ pub fn logout_ask(app: &mut App) -> Option<Ask> {
     })
 }
 
-/// `y` after `:logout`, as `schnattr logout` does it: the daemon revokes the device where the
-/// network can, stops the adapter and removes the account's chats and files; the Keychain items
-/// go from here. The config section stays.
+/// `y` after `:logout`, as `schnattr logout` does it. The daemon revokes the device where the
+/// network can, stops the adapter and removes the chats and files of the account. The TUI
+/// deletes the Keychain items here. The config section stays.
 fn confirm_logout(app: &App, account: String) {
     let network = app
         .accounts
@@ -234,8 +234,8 @@ pub fn block_ask(app: &mut App) -> Option<Ask> {
     app.selected_conv().map(|c| Ask::Block(c.id.clone()))
 }
 
-/// A notice or alert replaced the question on the status line: no key can answer a question
-/// that is not shown, so it is dropped.
+/// A notice or alert replaced the question on the status line. No key can answer a question
+/// that is not shown, so this function drops it.
 pub fn drop_hidden_question(app: &mut App) {
     if app
         .status
@@ -268,7 +268,7 @@ fn confirm_block(app: &App, conv: ConvId) {
         });
 }
 
-/// The selected conversation as a delete question; a notice when its network keeps chats.
+/// The selected conversation as a delete question. When its network keeps chats, a notice.
 pub fn delete_conversation_ask(app: &mut App) -> Option<Ask> {
     let c = app.selected_conv()?;
     if !c.network.can_delete_chats() {
@@ -279,7 +279,7 @@ pub fn delete_conversation_ask(app: &mut App) -> Option<Ask> {
 }
 
 /// `y` after `:delete` in the list. The daemon removes the conversation and pushes that to every
-/// client; the status line says what the network did.
+/// client. The status line says what the network did.
 fn confirm_delete_conversation(app: &App, conv: ConvId) {
     let account = conv.account.clone();
     let req = Request::DeleteConversation { conv };
@@ -292,7 +292,7 @@ fn confirm_delete_conversation(app: &App, conv: ConvId) {
         });
 }
 
-/// The status line after a chat delete; a failed network delete stays as an alert.
+/// The status line after a chat delete. A failed network delete stays as an alert.
 fn conversation_deleted(account: &str, network: NetworkDelete) -> Msg {
     match network {
         NetworkDelete::Done => Msg::Status(format!("Chat deleted, here and on {account}")),
@@ -319,8 +319,8 @@ fn target_conv(app: &App) -> Option<&Conversation> {
     }
 }
 
-/// `:mute`: mute or unmute the selected (sidebar) or open (timeline) conversation on its network;
-/// the daemon pushes the row back once the network took it, or the refusal becomes the status.
+/// `:mute`: mute or unmute the selected (sidebar) or open (timeline) conversation on its network.
+/// When the network takes it, the daemon pushes the row back. Else the refusal becomes the status.
 pub fn toggle_mute(app: &App) {
     let Some(c) = target_conv(app) else { return };
     let (conv, muted) = (c.id.clone(), !c.muted);
@@ -335,7 +335,8 @@ pub fn toggle_mute(app: &App) {
         });
 }
 
-/// `:pin`: pin or unpin like `:mute` mutes; the daemon stores it and the pushed row moves in the list.
+/// `:pin`: pin or unpin, as `:mute` mutes. The daemon stores it, and the pushed row moves in the
+/// list.
 pub fn toggle_pin(app: &App) {
     let Some(c) = target_conv(app) else { return };
     let (conv, pinned) = (c.id.clone(), !c.pinned);
@@ -346,7 +347,8 @@ pub fn toggle_pin(app: &App) {
         });
 }
 
-/// `:read-all`: every conversation of the current tab read, locally only; no receipts go out.
+/// `:read-all`: mark every conversation of the current tab read, locally only. No receipts go
+/// out.
 pub fn mark_all_read(app: &App) {
     let accounts: Vec<Option<String>> = match app.tab {
         None => vec![None],

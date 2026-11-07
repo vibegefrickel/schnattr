@@ -60,7 +60,7 @@ async fn housekeeping_keeps_every_message_and_only_evicts_media_for_the_cap() {
     assert!(old_file.exists() && new_file.exists() && avatar.exists());
     assert_eq!(h.daemon.store.counts().await.unwrap().1, 27);
 
-    // A cap of zero evicts both files and detaches both attachments; the messages stay.
+    // A cap of zero evicts both files and detaches both attachments. The messages stay.
     let summary = h.daemon.trim_media_cache(0).await.unwrap();
     assert_eq!(
         (summary.evicted_files, summary.detached_attachments),
@@ -265,7 +265,7 @@ async fn the_dispatcher_stores_events_until_every_sender_is_gone() {
     let dispatcher = spawn_background(&h.daemon, rx);
     let m = incoming("signal:+49:1", "signal:+49", 10, "hi");
     tx.send(from("signal", Event::Message(m))).await.unwrap();
-    // An unknown account fails to dispatch; the loop logs and carries on.
+    // An unknown account fails to dispatch. The loop logs and continues.
     let lost = incoming("nobody:+1:1", "nobody:+1", 10, "lost");
     tx.send(from("nobody", Event::Message(lost))).await.unwrap();
     drop(tx);
@@ -324,7 +324,7 @@ async fn housekeeping_steps_copy_the_store_once_a_day_and_keep_working() {
     if today() == start {
         assert_eq!(copies(), 1, "a second run the same day writes none");
     }
-    // These two only log; they must leave the store and the media files alone.
+    // These two only log. They must leave the store and the media files alone.
     let media = h.daemon.paths.media_dir("signal");
     std::fs::create_dir_all(&media).unwrap();
     std::fs::write(media.join("1-0-a.bin"), b"x").unwrap();

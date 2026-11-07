@@ -1,6 +1,6 @@
-//! The paced background backfill: every conversation walked back to its first message, threads
-//! included, the most recently active first. Its progress lives in `slack.json`, so a restart
-//! resumes where it stopped (written a few seconds after a change, by one saver task).
+//! The paced background backfill. It walks every conversation back to its first message,
+//! threads included, the most recently active first. Its progress is in `slack.json`, so a
+//! restart resumes where it stopped. One saver task writes the file a few seconds after a change.
 
 use std::{
     cmp::Reverse,
@@ -27,13 +27,14 @@ use crate::{
 
 /// How often a finished backfill looks for conversations that appeared since.
 const BACKFILL_IDLE: Duration = Duration::from_mins(5);
-/// Pause after a failed step before it is tried again.
+/// The pause after a failed step before the backfill tries it again.
 const RETRY_PAUSE: Duration = Duration::from_secs(30);
-/// Failures in a row before a conversation is left for the next pass.
+/// The failures in a row before the backfill leaves a conversation for the next pass.
 const RETRIES: u32 = 3;
-/// Threads per conversation whose activity is kept for the re-check after time away.
+/// The threads per conversation whose activity the backfill keeps for the re-check after time
+/// away.
 const ACTIVE_KEPT: usize = 10;
-/// Threads with a reply this close before the newest message seen are asked again.
+/// The backfill asks again the threads with a reply this close before the newest message seen.
 const RECHECK_WINDOW_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 
 /// Whether two gaps neither overlap nor touch.
@@ -55,8 +56,8 @@ pub(super) enum Step {
 }
 
 impl Progress {
-    /// What a start-up page brought. On the first start it is where the backfill continues; a
-    /// page that does not reach back to the newest message seen before leaves a gap.
+    /// What a start-up page brought. On the first start, the backfill continues from it. A page
+    /// that does not reach back to the newest message seen before leaves a gap.
     pub(super) fn imported(&mut self, page: &HistoryPage) {
         self.unreadable = false;
         if !self.newest.is_empty() {
@@ -82,17 +83,17 @@ impl Progress {
         self.saw(&newest);
     }
 
-    /// A page of `gap` arrived: the gap shrinks to what lies below the page, or is closed. The
-    /// gap is found by overlap, because a catch-up can merge it into a larger one while the page
-    /// is on its way; the parts of the larger gap that the page did not fill stay.
+    /// A page of `gap` arrived. The gap shrinks to what lies below the page, or it closes. The
+    /// backfill finds the gap by overlap, because a catch-up can merge it into a larger one
+    /// while the page is on its way. The parts of the larger gap that the page did not fill stay.
     pub(super) fn gap_filled(&mut self, gap: &Gap, page: &HistoryPage) {
         self.queue_threads(page);
         let Some(index) = self.gaps.iter().position(|g| !apart(g, gap)) else {
             return;
         };
         let held = self.gaps.remove(index);
-        // The page is the newest part of the gap: it fills down to its oldest message, or the
-        // whole gap when it is the last page.
+        // The page is the newest part of the gap: it fills down to its oldest message. When it
+        // is the last page, it fills the whole gap.
         let reached = match page.bounds() {
             Some((_, oldest)) if page.has_more && is_newer(&gap.before, &oldest) => oldest,
             _ => gap.after.clone(),
@@ -113,8 +114,8 @@ impl Progress {
         self.gaps.splice(index..index, rest);
     }
 
-    /// An older page arrived: the walk continues below it, or the first message is reached. A
-    /// page that brought nothing older is the end too.
+    /// An older page arrived. The walk continues below it, or the walk reached the first
+    /// message. A page that brought nothing older is the end too.
     pub(super) fn walked_back(&mut self, page: &HistoryPage) {
         self.queue_threads(page);
         match page.bounds() {
@@ -151,9 +152,9 @@ impl Progress {
         (!self.complete).then(|| Step::Older(self.oldest.clone()))
     }
 
-    /// A catch-up page cannot be fetched: what came after the newest message seen until
-    /// `until` is a gap for the backfill. A gap that overlaps or touches it becomes part of it,
-    /// so repeated failures leave one stretch to fill.
+    /// The adapter cannot fetch a catch-up page. What came after the newest message seen until
+    /// `until` is then a gap for the backfill. A gap that overlaps or touches it becomes part of
+    /// it, so repeated failures leave one stretch to fill.
     pub(super) fn missed(&mut self, until: &str) {
         if self.newest.is_empty() || !is_newer(until, &self.newest) {
             return;
@@ -177,8 +178,8 @@ impl Progress {
         self.gaps.push(gap);
     }
 
-    /// A reply at `ts` in the thread under `parent` (or the parent's `latest_reply`); only the
-    /// [`ACTIVE_KEPT`] most recently active threads are kept.
+    /// A reply at `ts` in the thread under `parent` (or the `latest_reply` of the parent). The
+    /// backfill keeps only the [`ACTIVE_KEPT`] most recently active threads.
     pub(super) fn thread_activity(&mut self, parent: &str, ts: &str) {
         let latest = self.active.entry(parent.to_owned()).or_default();
         if is_newer(ts, latest) {
@@ -196,7 +197,7 @@ impl Progress {
     }
 
     /// Ask again the threads that had replies shortly before the newest message seen, from
-    /// their newest reply on: replies to them while we were away appear in no history page.
+    /// their newest reply on. Replies to them while we were away appear in no history page.
     fn recheck_threads(&mut self) {
         let Some(newest) = ts_to_ms(&self.newest) else {
             return;
@@ -226,8 +227,8 @@ impl Progress {
         }
     }
 
-    /// `ts` was seen: the newest message and the activity move up to it. The conversation is
-    /// readable again.
+    /// The adapter saw `ts`. The newest message and the activity move up to it. The
+    /// conversation is readable again.
     pub(super) fn saw(&mut self, ts: &str) {
         self.unreadable = false;
         if is_newer(ts, &self.newest) {
@@ -262,8 +263,9 @@ pub(super) struct Pass {
 }
 
 impl Pass {
-    /// After a failed step in `channel`: how long to wait before trying again, or `None` when the
-    /// conversation is left for the next pass (at once for errors a retry cannot fix).
+    /// After a failed step in `channel`: how long to wait before the next try. When the backfill
+    /// leaves the conversation for the next pass, the result is `None`. This happens at once
+    /// for errors that a retry cannot fix.
     pub(super) fn failed(&mut self, channel: &str, e: &anyhow::Error) -> Option<Duration> {
         if !is_permanent(e) && self.failures < RETRIES {
             self.failures += 1;
@@ -277,7 +279,8 @@ impl Pass {
 
 impl State {
     /// Walk every conversation back to its first message, the most recent first, one paced
-    /// step at a time; runs until the adapter stops and picks up conversations that appear later.
+    /// step at a time. This runs until the adapter stops, and it picks up conversations that
+    /// appear later.
     pub(super) async fn backfill(&self) {
         loop {
             let pass = self.backfill_pass().await;
@@ -289,7 +292,7 @@ impl State {
                     pass.messages
                 );
             }
-            // New conversations and a catch-up's gaps and threads wake it early.
+            // New conversations and the gaps and threads of a catch-up wake it early.
             tokio::select! {
                 () = tokio::time::sleep(BACKFILL_IDLE) => {}
                 () = self.wake.notified() => {}
@@ -321,7 +324,7 @@ impl State {
         }
     }
 
-    /// A failed step of `channel`: an unreadable conversation waits for the next start, other
+    /// A failed step of `channel`. An unreadable conversation waits for the next start. Other
     /// failures wait for a retry or for the next pass.
     async fn step_failed(&self, pass: &mut Pass, channel: &str, e: &anyhow::Error) {
         let account = &self.ctx.account;
@@ -335,7 +338,7 @@ impl State {
         }
     }
 
-    /// One step of `channel`'s backfill; how many messages it brought.
+    /// One step of the backfill of `channel`. The result is how many messages it brought.
     async fn backfill_step(&self, channel: &str, step: Step) -> Result<usize> {
         let page = match &step {
             Step::Gap(gap) => {
@@ -375,8 +378,8 @@ impl State {
         Ok(messages)
     }
 
-    /// The replies of the thread under `parent` (only those after `after` unless it is empty),
-    /// page by page; how many messages they were.
+    /// The replies of the thread under `parent`, page by page. If `after` is not empty, the
+    /// function fetches only the replies after it. The result is how many messages they were.
     async fn import_thread(&self, channel: &str, parent: &str, after: &str) -> Result<usize> {
         let mut cursor = String::new();
         let mut imported = 0;
@@ -410,8 +413,8 @@ impl State {
         }
     }
 
-    /// Change `channel`'s progress (started for a known conversation that has none yet);
-    /// whether its history is complete afterwards.
+    /// Change the progress of `channel` (a known conversation without progress gets a start).
+    /// The result tells whether its history is complete afterwards.
     pub(super) fn update(&self, channel: &str, change: impl FnOnce(&mut Progress)) -> bool {
         let known = lock(&self.known).contains(channel);
         let mut file = lock(&self.file);
@@ -427,8 +430,8 @@ impl State {
         progress.complete
     }
 
-    /// Mark `channel` unreadable when a history request answered `channel_not_found`. Then the
-    /// backfill and the catch-up do not ask for it. Whether `e` was that answer.
+    /// When a history request answered `channel_not_found`, mark `channel` unreadable. Then the
+    /// backfill and the catch-up do not ask for it. The result tells whether `e` was that answer.
     pub(super) fn mark_unreadable(&self, channel: &str, e: &anyhow::Error) -> bool {
         let not_found = slack_error(e).is_some_and(|s| s.code == "channel_not_found");
         if not_found {
@@ -464,7 +467,7 @@ impl State {
     }
 
     /// Write `slack.json` now, off the runtime threads, one write at a time and always the
-    /// newest state; a failure costs refetched pages.
+    /// newest state. A failure costs refetched pages.
     pub(super) async fn flush(self: &Arc<Self>) {
         let state = Arc::clone(self);
         let what = format!("{}: save progress", self.ctx.account);
@@ -477,7 +480,8 @@ impl State {
     }
 }
 
-/// A thread that cannot be fetched any more: its parent is gone or the code says no retry helps.
+/// A thread that the adapter cannot fetch any more. Its parent is gone, or the code says that
+/// no retry helps.
 fn gone(e: &anyhow::Error) -> bool {
     slack_error(e).is_some_and(|s| s.code == "thread_not_found") || (is_permanent(e) && !is_auth(e))
 }

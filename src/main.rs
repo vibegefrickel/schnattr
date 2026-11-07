@@ -18,7 +18,8 @@ mod tui;
 #[expect(unsafe_code, reason = "umask has no safe std wrapper")]
 fn main() -> anyhow::Result<()> {
     // Everything this process writes (stores, sessions, logs, media) is private to the user.
-    // SAFETY: umask only sets the process file-mode mask; called before any thread exists.
+    // SAFETY: umask only sets the process file-mode mask. `main` calls it before any thread
+    // exists.
     unsafe { libc::umask(0o077) };
     // Pin the build id before anything can replace the executable (see `ipc::build_id`).
     ipc::build_id();

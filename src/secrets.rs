@@ -1,8 +1,8 @@
 //! Secrets (API hashes, tokens) live in the macOS login Keychain, never in config files.
 //!
-//! Access goes through `/usr/bin/security`: items it creates trust that stable system binary,
-//! so they stay readable after every rebuild of schnattr without a new permission prompt.
-//! Values are passed on stdin (`security -i`), never on a command line.
+//! Access goes through `/usr/bin/security`. The items that it creates trust that stable system
+//! binary. So they stay readable after every rebuild of schnattr without a new permission
+//! prompt. schnattr passes values on stdin (`security -i`), never on a command line.
 
 use std::{
     io::Write as _,
@@ -16,12 +16,13 @@ use crate::macos;
 const SECURITY: &str = "/usr/bin/security";
 const SERVICE: &str = "schnattr";
 
-/// Keychain account name for a secret of a schnattr account, for example `telegram.api_hash`.
+/// The Keychain account name for a secret of a schnattr account, for example
+/// `telegram.api_hash`.
 pub fn key(account: &str, name: &str) -> String {
     format!("{account}.{name}")
 }
 
-/// The secret under `key`; `None` when the Keychain has no such item.
+/// The secret under `key`. If the Keychain has no such item, `None`.
 pub fn get(key: &str) -> Result<Option<String>> {
     get_with(SECURITY, key)
 }
@@ -36,7 +37,8 @@ fn get_with(program: &str, key: &str) -> Result<Option<String>> {
     lookup_result(out.status.code(), &out.stdout, &out.stderr)
 }
 
-/// The secret from `find-generic-password -w`'s exit code and output; `None` when there is none.
+/// The secret from the exit code and the output of `find-generic-password -w`. Without a
+/// secret, `None`.
 fn lookup_result(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Option<String>> {
     match code {
         Some(0) => Ok(Some(
@@ -52,12 +54,13 @@ fn lookup_result(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Opti
     }
 }
 
-/// Store `value` under `key`, replacing an older item.
+/// Store `value` under `key`. The new item replaces an older item.
 pub fn set(key: &str, value: &str) -> Result<()> {
     run_interactive(SECURITY, &add_command(key, value)?)
 }
 
-/// The `security -i` line that stores `value` under `key`, replacing an older item.
+/// The `security -i` line that stores `value` under `key`. The new item replaces an older
+/// item.
 fn add_command(key: &str, value: &str) -> Result<String> {
     if value.contains(['\n', '\r']) {
         bail!("secret must be a single line");
@@ -71,8 +74,8 @@ fn add_command(key: &str, value: &str) -> Result<String> {
     ))
 }
 
-/// Removes the item under `key`. `false` when there was none, an error when the Keychain
-/// refused (locked, denied), so the caller can say that the secret is still there.
+/// Remove the item under `key`. Without an item, `false`. If the Keychain refused (locked,
+/// denied), an error, so that the caller can say that the secret is still there.
 pub fn delete(key: &str) -> Result<bool> {
     delete_with(SECURITY, key)
 }
@@ -100,7 +103,8 @@ fn delete_result(code: Option<i32>, stderr: &[u8]) -> Result<bool> {
     }
 }
 
-/// Run one `security -i` line through `program`: the value goes on stdin, not on a command line.
+/// Run one `security -i` line through `program`. The value goes on stdin, not on a command
+/// line.
 fn run_interactive(program: &str, command: &str) -> Result<()> {
     let mut child = Command::new(program)
         .arg("-i")
@@ -118,8 +122,8 @@ fn run_interactive(program: &str, command: &str) -> Result<()> {
     write_result(out.status.success(), &String::from_utf8_lossy(&out.stderr))
 }
 
-/// `security -i` exits 0 even when a command failed; its diagnostics start with the tool name
-/// or carry an errSec code. Matching a bare "error" rejects keys containing it.
+/// `security -i` exits 0 also for a command that failed. Its diagnostics start with the tool
+/// name or carry an errSec code. A match on a bare "error" rejects keys that contain it.
 fn write_result(success: bool, stderr: &str) -> Result<()> {
     let failed = stderr
         .lines()

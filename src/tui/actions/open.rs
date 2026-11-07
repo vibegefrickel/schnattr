@@ -15,7 +15,7 @@ use crate::tui::{
     tasks::{self, Msg, Page},
 };
 
-/// Sidebar movement opens the selected conversation once no further key arrived for this long.
+/// When no further key arrives for this long, sidebar movement opens the selected conversation.
 pub const OPEN_DEBOUNCE: Duration = Duration::from_millis(80);
 
 /// Open the conversation under the sidebar cursor and fetch its newest history page.
@@ -30,9 +30,9 @@ pub fn open_selected(app: &mut App) {
     open_conversation(app, conv, None);
 }
 
-/// A click on the notification of `conv`: leave whatever covers the chat (help, finder,
-/// search, command line, a question) and open it ready to write, as the finder does. False when
-/// the list has no such chat.
+/// A click on the notification of `conv`. Leave whatever covers the chat (help, finder,
+/// search, command line, a question). Open the chat ready to write, as the finder does. If the
+/// list has no such chat, it returns false.
 pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
     // A recording keeps its chat: only enter or esc ends it.
     if app.records() {
@@ -48,10 +48,10 @@ pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
     open_anywhere(app, conv)
 }
 
-/// Open `conv` ready to write, from any tab. The chat opens before the list is asked for its
-/// row: a Signal contact without a message is hidden from the list until it is the open chat
-/// (`app::is_empty_contact`), and the finder shows such a chat. False when the list has no such
-/// chat.
+/// Open `conv` ready to write, from any tab. The chat opens before the TUI asks the list for its
+/// row. The list hides a Signal contact without a message until it is the open chat
+/// (`app::is_empty_contact`). The finder shows such a chat. If the list has no such chat, it
+/// returns false.
 pub fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
     let Some(network) = app.convs.iter().find(|c| &c.id == conv).map(|c| c.network) else {
         return false;
@@ -64,15 +64,15 @@ pub fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
     }
     app.pending_open = None;
     app.sidebar_sel = app.position_of(conv).unwrap_or(0);
-    // A chat just opened has no messages yet (its history page marks it read on arrival);
-    // this only marks a chat that was open already.
+    // A chat that just opened has no messages yet (its history page marks it read on arrival).
+    // This only marks a chat that was open already.
     mark_read(app);
     app.focus = Focus::Composer;
     true
 }
 
-/// Open the selection, unless the finder covers the list: its highlight is a match, not a
-/// choice, so the open waits until the finder is left.
+/// Open the selection, unless the finder covers the list. The highlight of the finder is a
+/// match, not a choice, so the open waits until the user leaves the finder.
 fn open_selected_or_defer(app: &mut App) {
     if app.find.is_some() {
         app.pending_open = Some(Instant::now());
@@ -81,8 +81,9 @@ fn open_selected_or_defer(app: &mut App) {
     }
 }
 
-/// From the event loop tick: open the selection once the debounce has elapsed; true if it did.
-/// While finding it stays pending, so esc opens the restored selection, not a match.
+/// From the event loop tick: open the selection after the debounce. If it opens it, it returns
+/// true. While the finder is open, the open stays pending, so esc opens the restored selection,
+/// not a match.
 pub fn flush_pending_open(app: &mut App, now: Instant) -> bool {
     if app.find.is_some()
         || app
@@ -102,8 +103,8 @@ pub fn reopen(app: &mut App) {
     }
 }
 
-/// Close the open chat (gone from the list): empty timeline, the focus back on the list; the
-/// chat now under the selection opens after the usual debounce.
+/// Close the open chat (gone from the list): empty timeline, the focus back on the list. The
+/// chat that is now under the selection opens after the usual debounce.
 pub fn close_open(app: &mut App) {
     if let Some(conv) = app.open.take() {
         drafts::forget(app, &conv);
@@ -119,9 +120,9 @@ pub fn close_open(app: &mut App) {
     }
 }
 
-/// `from` joined `into` (the network re-keyed the chat): the selection, the remembered tab
-/// selections, an unsaved draft and the open chat (at `into`'s newest page) go with it. False,
-/// and nothing changed, when `into` is not listed.
+/// `from` joined `into` (the network re-keyed the chat). The selection, the remembered tab
+/// selections, an unsaved draft and the open chat (at the newest page of `into`) go with it. If
+/// `into` is not listed, it returns false and changes nothing.
 pub fn follow_merge(app: &mut App, from: &ConvId, into: &ConvId) -> bool {
     if !app.convs.iter().any(|c| &c.id == into) {
         return false;
@@ -142,8 +143,9 @@ pub fn follow_merge(app: &mut App, from: &ConvId, into: &ConvId) -> bool {
     true
 }
 
-/// Hits in `from` name ids that are gone: a search on screen is asked again (they are under
-/// `into` now), one being edited only loses them; a search in `from` searches `into`.
+/// Hits in `from` name ids that are gone. The TUI asks a search on screen again (the hits are
+/// under `into` now). A search that the user edits only loses them. A search in `from` searches
+/// `into`.
 fn follow_merge_in_search(app: &mut App, from: &ConvId, into: &ConvId) {
     let Some(s) = app.search.as_mut() else {
         return;
@@ -163,10 +165,10 @@ fn follow_merge_in_search(app: &mut App, from: &ConvId, into: &ConvId) {
     }
 }
 
-/// A fresh conversation list arrived: an open chat it no longer has is closed and the selection
-/// goes to the first chat; one it still has gets a draft the daemon missed again and is fetched
-/// again when `reopen_open` asks for that (after a resync); with no chat open, the selection
-/// opens.
+/// A fresh conversation list arrived. If the list no longer has the open chat, the chat closes
+/// and the selection goes to the first chat. If the list still has it, the chat gets a draft
+/// that the daemon missed again. When `reopen_open` asks for that (after a resync), the TUI
+/// fetches the chat again. With no chat open, the selection opens.
 pub fn after_reload(app: &mut App, reopen_open: bool) {
     let open_gone = app
         .open
@@ -186,14 +188,14 @@ pub fn after_reload(app: &mut App, reopen_open: bool) {
     }
 }
 
-/// Open `conv` at its newest page, or with `around` (a search hit's time) at the page ending
-/// there; newer pages follow as the view is scrolled down.
+/// Open `conv` at its newest page. With `around` (the time of a search hit), open the page that
+/// ends there. Newer pages follow as the user scrolls the view down.
 pub(super) fn open_conversation(app: &mut App, conv: ConvId, around: Option<i64>) {
-    // A jump belongs to the page it was asked with; a plain open of another chat drops it.
+    // A jump belongs to the page that it was asked with. A plain open of another chat drops it.
     if around.is_none() {
         app.timeline.jump_to = None;
     }
-    // Taken now: the daemon's count drops to 0 once the history page marks the chat read.
+    // Taken now. When the history page marks the chat read, the count of the daemon drops to 0.
 
     app.timeline.unread_at_open = app
         .convs
@@ -208,8 +210,8 @@ pub(super) fn open_conversation(app: &mut App, conv: ConvId, around: Option<i64>
     app.timeline.line_cache.clear();
     app.timeline.cursor = 0;
     app.timeline.top_line = None;
-    // A reaction, vote or edit targets a message of the conversation being left; a path to attach
-    // still applies, and so does an edit when the same chat is only reopened (Resync).
+    // A reaction, vote or edit targets a message of the conversation that the user leaves. A path
+    // to attach still applies. When the same chat only opens again (Resync), an edit also applies.
     if !same_conversation
         && matches!(
             app.composer.mode,
@@ -281,7 +283,7 @@ pub fn load_older(app: &mut App) {
 }
 
 /// Fetch the page after the newest loaded message (`j` at the bottom) while the view does not
-/// reach the newest; after a failure the next `j` asks again.
+/// reach the newest. After a failure, the next `j` asks again.
 pub fn load_newer(app: &mut App) {
     if app.timeline.loading_newer || app.timeline.newest_reached {
         return;
@@ -314,7 +316,8 @@ pub fn load_newer(app: &mut App) {
 }
 
 /// `j` / `k` in a message taller than the chat: scroll it by half a screen while some of it is
-/// hidden in that direction. False when nothing is hidden there, so the key moves the cursor.
+/// hidden in that direction. If nothing is hidden there, it returns false, so the key moves the
+/// cursor.
 pub fn scroll_tall_message(app: &mut App, down: bool) -> bool {
     let (above, below) = app.timeline.hidden_rows;
     let hidden = if down { below } else { above };
@@ -341,8 +344,8 @@ pub fn step_up(app: &mut App) {
     }
 }
 
-/// `j` / ctrl+d: the cursor `n` messages down; already at the bottom of a view that does not
-/// reach the newest message, the next page comes in.
+/// `j` / ctrl+d: the cursor `n` messages down. If the cursor is at the bottom of a view that does
+/// not reach the newest message, the next page comes in.
 pub fn step_down(app: &mut App, n: usize) {
     let last = app.timeline.last_index();
     if app.timeline.cursor >= last {
@@ -351,7 +354,7 @@ pub fn step_down(app: &mut App, n: usize) {
     app.timeline.cursor = (app.timeline.cursor + n).min(last);
 }
 
-/// `G`: the newest message; a view that does not reach it opens the newest page instead.
+/// `G`: the newest message. If the view does not reach it, the newest page opens instead.
 pub fn to_newest(app: &mut App) {
     if app.timeline.newest_reached {
         app.timeline.cursor = app.timeline.last_index();
@@ -360,8 +363,8 @@ pub fn to_newest(app: &mut App) {
     }
 }
 
-/// Tell the daemon everything up to the newest loaded message has been read. The daemon
-/// decides whether the network gets read receipts; the local marker always moves.
+/// Tell the daemon that the user read everything up to the newest loaded message. The daemon
+/// decides whether the network gets read receipts. The local marker always moves.
 pub fn mark_read(app: &App) {
     let (Some(conv), Some(last)) = (app.open.clone(), app.timeline.messages.last()) else {
         return;
@@ -379,7 +382,7 @@ pub fn reload(app: &mut App) {
     app.status.text = "Reloading…".into();
 }
 
-/// The account states again: a resync means that pushes of state changes were dropped.
+/// The account states again: a resync means that the TUI missed pushes of state changes.
 pub fn reload_accounts(app: &App) {
     app.tasks.request_or_report(
         Request::Accounts,

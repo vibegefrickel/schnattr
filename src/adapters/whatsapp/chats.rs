@@ -17,12 +17,12 @@ use crate::{
     model::{ConvId, Message, redact},
 };
 
-/// Report the newest incoming message as spam, block the sender (or leave the group) and delete
-/// the chat on every linked device up to the newest message, so our own later replies go too.
-/// A refused report does not stop the block, and once blocked or left a failed delete only
-/// costs the cleanup on other devices, so a retry never stalls on it. Answers `false` for a
-/// contact `WhatsApp` cannot block (no LID mapping, bots, broadcasts): reported and deleted, the
-/// daemon only hides it.
+/// Report the newest incoming message as spam. Block the sender, or leave the group. Then
+/// delete the chat on every linked device up to the newest message, so our own later replies
+/// go too. A refused report does not stop the block. After the block or the leave, a failed
+/// delete only costs the cleanup on other devices, so a retry never stalls on it. If
+/// `WhatsApp` cannot block the contact (no LID mapping, bots, broadcasts), the answer is
+/// `false`. Then we report and delete the chat, and the daemon only hides it.
 pub(super) async fn block(
     client: &Arc<Client>,
     state: &State,
@@ -56,9 +56,9 @@ pub(super) async fn block(
     Ok(blocked)
 }
 
-/// Delete the chat for us on every linked device, up to its newest message (in a group named
-/// with that message's author as the group addresses it); the others keep their copy, and the
-/// pictures saved on the phone stay.
+/// Delete the chat for us on every linked device, up to its newest message. In a group, the
+/// delete names that message with its author as the group addresses it. The others keep their
+/// copy, and the pictures that the phone saved stay.
 pub(super) async fn delete_chat(
     client: &Arc<Client>,
     state: &State,
@@ -83,7 +83,7 @@ pub(super) async fn delete_chat(
         .map_err(|e| anyhow!("delete chat: {e}"))
 }
 
-/// Lift a block on a contact; a left group has none to lift.
+/// Lift a block on a contact. A group that we left has none to lift.
 pub(super) async fn unblock(client: &Arc<Client>, conv: &ConvId) -> Result<bool> {
     let jid: Jid = conv
         .remote
@@ -100,8 +100,8 @@ pub(super) async fn unblock(client: &Arc<Client>, conv: &ConvId) -> Result<bool>
 }
 
 /// Mute forever or unmute through app state, which the phone and other devices follow. The
-/// index names the chat the way the phone does (`wire_chat`: LID on a LID-migrated account),
-/// else the phone files the mute under a chat it does not show.
+/// index names the chat the way the phone does (`wire_chat`: LID on a LID-migrated account).
+/// If not, the phone files the mute under a chat that it does not show.
 pub(super) async fn set_muted(client: &Client, conv: &ConvId, muted: bool) -> Result<()> {
     let jid: Jid = conv
         .remote
@@ -117,7 +117,8 @@ pub(super) async fn set_muted(client: &Client, conv: &ConvId, muted: bool) -> Re
     done.map_err(|e| anyhow!("{}: {e}", if muted { "mute" } else { "unmute" }))
 }
 
-/// Leave a group or block a contact; `false` when `WhatsApp` cannot block the contact.
+/// Leave a group or block a contact. When `WhatsApp` cannot block the contact, the result is
+/// `false`.
 async fn cut_off(client: &Client, jid: &Jid) -> Result<bool> {
     if is_group(jid) {
         return match client.groups().leave(jid.clone()).await {
@@ -138,8 +139,8 @@ async fn cut_off(client: &Client, jid: &Jid) -> Result<bool> {
     }
 }
 
-/// A leave refused because we are no longer a member (403, whatsmeow's `ErrNotInGroup`) or the
-/// group is gone (404) has nothing left to do.
+/// The server can refuse a leave because we are no longer a member (403, whatsmeow's
+/// `ErrNotInGroup`) or because the group is gone (404). Then nothing is left to do.
 pub(super) fn already_left(err: &GroupError) -> bool {
     matches!(
         err,
@@ -150,7 +151,7 @@ pub(super) fn already_left(err: &GroupError) -> bool {
     )
 }
 
-/// The chat delete up to `m`, as WA Web and whatsmeow send it: `WhatsApp` counts seconds and
+/// The chat delete up to `m`, as WA Web and whatsmeow send it. `WhatsApp` counts seconds and
 /// names the newest message by its key, so other devices delete exactly what we saw. Our own
 /// messages carry no participant in that key (whatsmeow's `BuildMessageKey`).
 pub(super) fn delete_range(
@@ -165,7 +166,7 @@ pub(super) fn delete_range(
 }
 
 /// The report of `m`, as its stanza arrived: from the chat, in a group with its participant
-/// (resolved by the caller, see `State::group_author`).
+/// (the caller resolves it, see `State::group_author`).
 pub(super) fn spam_report(
     chat: &Jid,
     m: &Message,

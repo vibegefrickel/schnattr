@@ -20,11 +20,11 @@ impl Store {
     }
 
     /// A message from the event loop, in one write transaction (one commit per message, where
-    /// an import stores thousands): a placeholder chat when `m`'s is unknown, the row merged
-    /// with the stored one (`merge(new, old)`), so a download or the media pruner changing it
-    /// meanwhile is not overwritten, the chat's activity moved to it and its `unlisted` mark
-    /// cleared, and for our own message the read marker up to it (nobody answers without
-    /// reading). Returns what was stored.
+    /// an import stores thousands). If the chat of `m` is unknown, the store adds a placeholder
+    /// chat. The row merges with the stored one (`merge(new, old)`), so the store does not
+    /// overwrite a change that a download or the media pruner made meanwhile. The activity of
+    /// the chat moves to the message, and its `unlisted` mark goes. For our own message, the
+    /// read marker moves up to it (nobody answers without reading). Returns what was stored.
     pub async fn store_message(
         &self,
         m: Message,
@@ -60,7 +60,7 @@ impl Store {
 
     /// Read, change and write one message inside one write transaction, so concurrent
     /// updaters (the dispatcher, a download, the pruner) never lose each other's change.
-    /// `change` returns whether the row is to be written. `None` for an unknown id.
+    /// `change` returns whether to write the row. For an unknown id, returns `None`.
     pub async fn update_message(
         &self,
         id: &str,
@@ -89,8 +89,9 @@ impl Store {
         row.as_ref().map(parse_message).transpose()
     }
 
-    /// Messages of `account` whose stored form contains `needle`: a coarse filter (callers check
-    /// the fields), plain text rather than a LIKE pattern so ids with `_` or `%` match literally.
+    /// Messages of `account` whose stored form contains `needle`. This is a coarse filter, and
+    /// the callers match the fields. It uses plain text rather than a LIKE pattern, so ids with
+    /// `_` or `%` match literally.
     pub async fn messages_mentioning(&self, account: &str, needle: &str) -> Result<Vec<Message>> {
         let rows =
             sqlx::query("SELECT data FROM messages WHERE account = ? AND instr(data, ?) > 0")
@@ -101,7 +102,7 @@ impl Store {
         parse_messages(&rows)
     }
 
-    /// Chronological page ending before `before_ts` (exclusive), newest page when None.
+    /// Chronological page that ends before `before_ts` (exclusive). For None, the newest page.
     pub async fn history(
         &self,
         conv: &ConvId,
@@ -123,11 +124,11 @@ impl Store {
     }
 
     /// A full page ends inside a run of equal timestamps (albums, imports with second
-    /// resolution): add the rest of that run, so the next page's `ts` cursor skips nothing.
-    /// The run is read in the page's direction (`older`: by descending `seq`, as `history`
-    /// pages) and capped at `EDGE_RUN_MAX` rows beyond the page: Signal senders choose their
-    /// timestamps, and a flood on one otherwise makes every page as large as the flood.
-    /// Paging skips the rest of such a run.
+    /// resolution). Add the rest of that run, so the `ts` cursor of the next page skips nothing.
+    /// The run is read in the direction of the page (`older`: by descending `seq`, as `history`
+    /// pages). It is capped at `EDGE_RUN_MAX` rows beyond the page, because Signal senders
+    /// choose their timestamps. Without the cap, a flood on one timestamp makes every page as
+    /// large as the flood. Paging skips the rest of such a run.
     async fn complete_edge(
         &self,
         conv: &ConvId,
@@ -179,10 +180,10 @@ impl Store {
         Ok(out)
     }
 
-    /// Search over message bodies in `scope`, newest first; every whitespace-separated token
+    /// Search over message bodies in `scope`, newest first. Every whitespace-separated token
     /// must occur, also inside words. Tokens of three or more characters go through the trigram
-    /// index (case and accents folded); shorter ones cannot form a trigram and filter with LIKE,
-    /// which folds case for ASCII only.
+    /// index (case and accents folded). Shorter tokens cannot form a trigram and filter with
+    /// LIKE, which folds case for ASCII only.
     pub async fn search(
         &self,
         query: &str,
@@ -208,8 +209,9 @@ impl Store {
         } else {
             "messages_fts f JOIN messages m ON m.seq = f.rowid"
         };
-        // The hits are sorted and cut by key alone; only the `limit` rows kept are read whole
-        // (sorting every matching JSON row of a common word costs more than the search).
+        // The query sorts and cuts the hits by key alone. Only the `limit` rows that it keeps
+        // are read whole. A sort of every matching JSON row of a common word costs more than
+        // the search.
         let sql = format!(
             "SELECT data FROM messages WHERE seq IN
                (SELECT m.seq FROM {from} WHERE {conditions} ORDER BY m.ts DESC, m.seq DESC LIMIT ?)
@@ -237,8 +239,8 @@ impl Store {
         upto_ts: i64,
         limit: usize,
     ) -> Result<Vec<Receipt>> {
-        // The newest `limit` only: a receipt pass sends that many, the older ones are given
-        // up anyway, and a long-owed range must not load a whole chat.
+        // Only the newest `limit`: a receipt pass sends that many, and the older ones are given
+        // up anyway. A long-owed range must not load a whole chat.
         let rows = sqlx::query(
             "SELECT data FROM messages WHERE conv = ? AND from_me = 0 AND ts > ? AND ts <= ?
              ORDER BY ts DESC LIMIT ?",
@@ -261,7 +263,7 @@ impl Store {
         Ok(receipts)
     }
 
-    /// Messages with an attachment cached at one of `paths`: the index on `has_local` names the
+    /// Messages with an attachment cached at one of `paths`. The index on `has_local` names the
     /// rows that hold a cached path at all, and the parsed message decides.
     pub async fn messages_with_local_paths(
         &self,
@@ -326,8 +328,9 @@ pub(super) fn parse_message(row: &sqlx::sqlite::SqliteRow) -> Result<Message> {
     serde_json::from_str(&row.get::<String, _>("data")).map_err(anyhow::Error::from)
 }
 
-/// The stored row of `m`, parsed. A row that no longer parses (a shape this build cannot read)
-/// gives way to `m`, logged, so the new message is not lost with it.
+/// The stored row of `m`, parsed. A row that no longer parses (a shape that this build cannot
+/// read) gives way to `m` with a log line. The store then does not lose the new message with
+/// it.
 fn readable(row: &sqlx::sqlite::SqliteRow, m: &Message) -> Option<Message> {
     parse_message(row)
         .inspect_err(|e| {
@@ -355,8 +358,8 @@ fn scope_filter(scope: &SearchScope) -> Result<(Option<&'static str>, Option<Str
     })
 }
 
-/// FTS5 query with every token as a quoted phrase: a substring match under the trigram
-/// tokenizer, and FTS operators (`*`, `OR`, `-`) in user input stay literal text.
+/// FTS5 query with every token as a quoted phrase. A phrase is a substring match under the
+/// trigram tokenizer, and FTS operators (`*`, `OR`, `-`) in user input stay literal text.
 fn match_phrases(tokens: &[&str]) -> String {
     tokens
         .iter()

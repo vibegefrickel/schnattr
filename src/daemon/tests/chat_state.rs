@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// A fake Signal adapter answering one `Command::SetMuted` per entry of `answers`; the flags
-/// it was asked for.
+/// A fake Signal adapter that answers one `Command::SetMuted` per entry of `answers`. Returns
+/// the flags that the daemon asked it for.
 fn answer_mutes(
     h: &mut Harness,
     answers: Vec<anyhow::Result<()>>,
@@ -170,7 +170,7 @@ async fn set_pinned_stores_the_flag_pushes_the_conversation_and_survives_the_ada
     let pushed = expect_push(&mut h.pushes, |e| matches!(e, Push::Conversation(_)));
     assert!(matches!(pushed, Push::Conversation(c) if c.pinned && c.id == id));
 
-    // The adapter re-announces the chat unpinned; the pin stays and goes out with the row.
+    // The adapter re-announces the chat unpinned. The pin stays and goes out with the row.
     h.daemon
         .event("signal", Event::Conversation(conv("signal:+49")))
         .await;
@@ -201,8 +201,8 @@ async fn set_pinned_stores_the_flag_pushes_the_conversation_and_survives_the_ada
     no_command(&mut h.commands);
 }
 
-/// Announce `conv` from the Telegram account with the network's mute (`None`: unreported);
-/// the stored mute the daemon pushes back.
+/// Announce `conv` from the Telegram account with the mute of the network (`None`:
+/// unreported). Returns the stored mute that the daemon pushes back.
 async fn announce_muted(h: &mut Harness, conv: &ConvId, network_muted: Option<bool>) -> bool {
     let mut c = Conversation::new(conv.clone(), Network::Telegram, ConvKind::Dm, "Bea");
     c.network_muted = network_muted;
@@ -239,7 +239,8 @@ async fn a_network_that_reports_mute_overrides_the_stored_one_on_every_announce(
     );
 }
 
-/// Announce `c` from the `WhatsApp` account; the picture of the row the daemon pushes back.
+/// Announce `c` from the `WhatsApp` account. Returns the picture of the row that the daemon
+/// pushes back.
 async fn announce_avatar(h: &mut Harness, c: Conversation) -> Option<PathBuf> {
     let id = c.id.clone();
     h.daemon.event("whatsapp", Event::Conversation(c)).await;
@@ -311,7 +312,7 @@ async fn set_draft_stores_pushes_and_reaches_a_reconnecting_client() {
     let pushed = expect_push(&mut h.pushes, |e| matches!(e, Push::Conversation(_)));
     assert!(matches!(&pushed, Push::Conversation(c) if c.draft.is_some()));
 
-    // Last write wins; an empty one drops it and is pushed too.
+    // The last write wins. An empty one drops it, and the daemon pushes that too.
     assert!(matches!(
         h.daemon.handle(set_draft(&id, "", None)).await,
         Response::Ok

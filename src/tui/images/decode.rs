@@ -1,5 +1,5 @@
-//! Reading pictures off disk: EXIF orientation, downsizing, and macOS converting the formats
-//! `image` cannot read.
+//! Reading pictures off disk: EXIF orientation, downsizing, and the macOS conversion of the
+//! formats that `image` cannot read.
 
 use std::{
     path::{Path, PathBuf},
@@ -9,13 +9,13 @@ use std::{
 
 use image::DynamicImage;
 
-/// Pictures are kept no larger than this edge: a timeline never needs more pixels than that,
-/// and a 1200² RGBA bitmap is about 5.5 MB instead of 23 MB at 2400².
+/// The decoder keeps pictures no larger than this edge. A timeline never needs more pixels than
+/// that, and a 1200² RGBA bitmap is about 5.5 MB instead of 23 MB at 2400².
 pub(super) const MAX_DECODE_PX: u32 = 1200;
-/// Decoders refuse sources above this edge; `sips` then downsizes them for us.
+/// Decoders refuse sources above this edge. Then `sips` downsizes them for us.
 const MAX_SOURCE_PX: u32 = 12_000;
 
-/// Read, turn upright and downsize one picture; HEIC and friends are converted by macOS into
+/// Read, turn upright and downsize one picture. macOS converts HEIC and similar formats into
 /// `thumb_dir` once.
 pub(super) fn decode(thumb_dir: &Path, path: &Path) -> Option<DynamicImage> {
     let img = match decode_upright(path) {
@@ -63,8 +63,8 @@ fn sips_output(thumb_dir: &Path, path: &Path) -> PathBuf {
     ))
 }
 
-/// Let macOS turn a format `image` cannot read (HEIC …) into a picture, cached by source path.
-/// `QuickLook` keeps HEIC's own orientation, which `sips` ignores; `sips` is the fallback.
+/// Let macOS turn a format that `image` cannot read (HEIC …) into a picture, cached by source
+/// path. `QuickLook` keeps the orientation of HEIC, which `sips` ignores. `sips` is the fallback.
 fn convert_with_macos(thumb_dir: &Path, path: &Path) -> Option<PathBuf> {
     convert_with(thumb_dir, path, "qlmanage", "sips")
 }
@@ -87,12 +87,12 @@ fn convert_with(
         .or_else(|| sips(sips_program, path, &out, CONVERTER_TIMEOUT))
 }
 
-/// `QuickLook` and `sips` can hang on files that they cannot handle; each gets this long.
+/// `QuickLook` and `sips` can hang on files that they cannot handle. Each gets this long.
 /// `sips` takes over from a `QuickLook` that ran out of time.
 const CONVERTER_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Run `cmd` (output discarded) and wait at most `limit`; a process still running then is
-/// killed and counts as failed.
+/// Run `cmd` (output discarded) and wait at most `limit`. If the process still runs then, the
+/// function kills it, and the run counts as failed.
 fn finishes_within(mut cmd: Command, limit: Duration) -> bool {
     let Ok(mut child) = cmd
         .stdin(std::process::Stdio::null())
@@ -118,7 +118,8 @@ fn finishes_within(mut cmd: Command, limit: Duration) -> bool {
     }
 }
 
-/// `qlmanage` thumbnails into a scratch directory (it names the file itself), then moved to `out`.
+/// `qlmanage` thumbnails into a scratch directory (it names the file itself). Then the function
+/// moves the file to `out`.
 fn quicklook(program: &str, path: &Path, out: &Path) -> Option<PathBuf> {
     let scratch = out.with_extension("ql");
     std::fs::create_dir_all(&scratch).ok()?;
@@ -140,7 +141,7 @@ fn quicklook(program: &str, path: &Path, out: &Path) -> Option<PathBuf> {
     moved.map(|()| out.to_path_buf())
 }
 
-/// `sips` into `out` as PNG; it keeps the pixels as stored, which is fine where `QuickLook`
+/// `sips` into `out` as PNG. It keeps the pixels as stored, and that is enough where `QuickLook`
 /// failed.
 fn sips(program: &str, path: &Path, out: &Path, limit: Duration) -> Option<PathBuf> {
     let mut cmd = Command::new(program);
@@ -371,7 +372,7 @@ mod tests {
         assert_eq!(convert_with(&thumbs, &source, &spy, &spy), Some(out));
         assert!(!marker.exists(), "served from the cache");
 
-        // QuickLook first when it works: sips is not asked.
+        // When QuickLook works, it runs first, and sips does not run.
         let other = dir.path().join("other.heic");
         std::fs::write(&other, b"other").unwrap();
         let ql = fake_converter(dir.path(), "ql", QUICKLOOK_WRITES_PNG);

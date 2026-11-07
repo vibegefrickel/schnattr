@@ -1,5 +1,6 @@
-//! Deleting a chat (`:delete` in the list): forgotten here under a marker, deleted for us on the
-//! network where it can be done, and kept out afterwards. See AGENTS.md, Chat actions.
+//! The delete of a chat (`:delete` in the list). The daemon forgets the chat under a marker,
+//! deletes it for us on the network where the network can, and keeps it out afterwards. See
+//! AGENTS.md, Chat actions.
 
 use anyhow::{Result, anyhow};
 use tokio::sync::oneshot;
@@ -14,14 +15,14 @@ use crate::{
     model::{ConvId, Conversation, Message, MsgKind},
 };
 
-/// How many of a chat's newest messages the network delete names: Signal's other devices find
+/// How many of a chat's newest messages the network delete names. Signal's other devices find
 /// the end of the conversation by them.
 const NEWEST_NAMED: usize = 5;
 
 impl Daemon {
-    /// Forget the chat, then ask the network; the chat is gone here whatever the network says.
-    /// The user's delete, under a marker; `Store::delete_conversation` is the hard delete
-    /// without one.
+    /// Forget the chat, then ask the network. The chat is gone here, whatever the network says.
+    /// This is the user's delete, under a marker. `Store::delete_conversation` is the hard
+    /// delete without one.
     pub(super) async fn delete_conversation(&self, conv: ConvId) -> Result<Response> {
         // A delete here alone differs from the network.
         if let Some(stored) = self.store.conversation(&conv).await?
@@ -35,10 +36,10 @@ impl Daemon {
         Ok(Response::ConversationDeleted { network })
     }
 
-    /// Drop the chat's rows under a marker at its newest time and hide it from clients; returns
-    /// its newest messages the network knows (queued sends have no network id and go with it).
-    /// The marker is set under the guard `dispatch` holds, so an event in flight is stored
-    /// first and deleted with the rest.
+    /// Drop the chat's rows under a marker at its newest time and hide it from clients. Return
+    /// its newest messages that the network knows (queued sends have no network id and go with
+    /// it). This function sets the marker under the guard that `dispatch` holds. So the store
+    /// holds an event in flight first, and deletes it with the rest.
     async fn forget_conversation(&self, conv: &ConvId) -> Result<Vec<Message>> {
         let mut deleted = self.deleted.write().await;
         let Some(stored) = self.store.conversation(conv).await? else {
@@ -55,8 +56,8 @@ impl Daemon {
         self.store.forget_conversation(conv, upto).await?;
         deleted.insert(conv.clone(), upto);
         drop(deleted);
-        // The row as it was names the chat if it comes back before the network lists it
-        // again (in this run: parked chats are not kept over a restart).
+        // If the chat comes back before the network lists it again, the row as it was names
+        // the chat. This holds in this run only, because parked chats do not survive a restart.
         self.parked.lock().await.insert(conv.clone(), stored);
         self.hide(conv).await;
         Ok(newest_on_network(history, &conv.account)
@@ -64,8 +65,8 @@ impl Daemon {
             .collect())
     }
 
-    /// The network's part, waited for up to the action timeout; a slower network finishes in
-    /// the background, where a failure is logged.
+    /// The network's part. The daemon waits for it up to the action timeout. A slower network
+    /// finishes in the background, and the daemon logs a failure there.
     async fn delete_on_network(&self, conv: ConvId, newest: Vec<Message>) -> NetworkDelete {
         let sent = self
             .send_command(&conv.account, |reply| Command::DeleteConversation {
@@ -85,7 +86,7 @@ impl Daemon {
         outcome(&conv, answer(&conv.account, received))
     }
 
-    /// A late answer of the network; a failure reaches the log and the clients' log stream.
+    /// A late answer of the network. A failure reaches the log and the clients' log stream.
     fn finish_in_background(&self, conv: ConvId, rx: oneshot::Receiver<Result<bool>>) {
         let Some(this) = self.this.upgrade() else {
             return;
@@ -98,11 +99,11 @@ impl Daemon {
         });
     }
 
-    /// Whether an event about a deleted chat gets through: content newer than the delete does.
-    /// An announcement of the chat waits (parked) until such a message brings it back. A
-    /// tombstone or an edit stamped with its own time changes a message that the store perhaps
-    /// no longer holds: it gets through only for a message that the store holds, so it never
-    /// brings the chat back by itself.
+    /// Whether an event about a deleted chat gets through. Content newer than the delete gets
+    /// through. An announcement of the chat waits (parked) until such a message brings it back.
+    /// A tombstone or an edit stamped with its own time changes a message that the store
+    /// perhaps no longer holds. It gets through only for a message that the store holds, so it
+    /// never brings the chat back by itself.
     pub(super) async fn past_delete(&self, ev: &AdapterEvent, upto: i64) -> Result<bool> {
         Ok(match &ev.event {
             Event::Message(m) if m.ts <= upto => false,
@@ -117,8 +118,9 @@ impl Daemon {
         })
     }
 
-    /// A chat that is back, or announced with activity after the delete, is stored as usual;
-    /// otherwise its announcement is kept for the message that brings it back.
+    /// The store holds a chat that is back, or that an announcement shows with activity after
+    /// the delete, as usual. The daemon keeps the announcement of any other chat for the
+    /// message that brings it back.
     async fn announced(&self, c: &Conversation, upto: i64) -> Result<bool> {
         if c.last_activity > upto || self.store.conversation(&c.id).await?.is_some() {
             self.parked.lock().await.remove(&c.id);
@@ -128,8 +130,9 @@ impl Daemon {
         Ok(false)
     }
 
-    /// A newer message brings the chat back: named as last announced, not by a placeholder.
-    /// The parked row goes only once the store holds the chat, so a retry still finds it.
+    /// A newer message brings the chat back, with the name of the last announcement and not a
+    /// placeholder. The parked row goes only after the store holds the chat, so a retry still
+    /// finds it.
     async fn unpark(&self, account: &str, conv: &ConvId) -> Result<()> {
         let Some(c) = self.parked.lock().await.get(conv).cloned() else {
             return Ok(());
@@ -147,13 +150,13 @@ impl Daemon {
     }
 }
 
-/// A tombstone, or an edit carrying the time of the edit instead of the message's (WhatsApp):
-/// its time says nothing about when the message it changes was written.
+/// A tombstone, or an edit that carries the time of the edit instead of the message's
+/// (`WhatsApp`). Its time says nothing about the time of the message that it changes.
 fn undated(m: &Message) -> bool {
     m.kind == MsgKind::Deleted || m.edited_at == Some(m.ts)
 }
 
-/// The network's answer as clients see it; a failure is logged here once.
+/// The network's answer as clients see it. This function logs a failure once.
 fn outcome(conv: &ConvId, answer: Result<bool>) -> NetworkDelete {
     match answer {
         Ok(true) => NetworkDelete::Done,

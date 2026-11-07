@@ -123,7 +123,7 @@ fn five_bit_values_pack_little_endian() {
     assert_eq!(pack_5_bits(&[1, 1]), [0x21, 0x00]);
     assert_eq!(pack_5_bits(&[0, 31]), [0xe0, 0x03]);
     assert_eq!(pack_5_bits(&[0, 0, 31]), [0x00, 0x7c]);
-    // Higher bits than 5 are dropped.
+    // The packing removes the bits above the fifth.
     assert_eq!(pack_5_bits(&[0xff]), [0x1f]);
 }
 

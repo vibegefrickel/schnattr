@@ -74,14 +74,14 @@ impl FileSession {
         self.dirty.store(true, Ordering::SeqCst);
     }
 
-    /// Write the session if it changed since the last flush (atomic rename, mode 0600).
+    /// If the session changed since the last flush, write it (atomic rename, mode 0600).
     pub fn flush(&self) -> Result<()> {
         if !self.dirty.swap(false, Ordering::SeqCst) {
             return Ok(());
         }
         let res = self.write();
         if res.is_err() {
-            // Keep the change pending, otherwise a failed write silently loses the auth key.
+            // Keep the change pending. If not, a failed write loses the auth key in silence.
             self.dirty.store(true, Ordering::SeqCst);
         }
         res
@@ -144,7 +144,7 @@ impl Session for FileSession {
 
     fn cache_peer(&self, peer: PeerInfo) -> BoxFuture<'_, Result<(), FileSessionError>> {
         Box::pin(async move {
-            // Every message carries its peers; only a real change can dirty the file.
+            // Every message carries its peers. Only a real change can mark the file as dirty.
             let changed = {
                 let mut data = self.lock();
                 if let Some(known) = data.peer_infos.get_mut(&peer.id()) {

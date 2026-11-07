@@ -95,8 +95,8 @@ pub fn handle_msg(app: &mut App, msg: Msg) {
     }
 }
 
-/// An older page goes in front, the newest end is trimmed. An empty page ends the paging even
-/// when the daemon says older rows remain: there is nothing to page on from.
+/// An older page goes in front, and the TUI trims the newest end. Even when the daemon says that
+/// older rows remain, an empty page ends the paging: there is nothing to page on from.
 fn prepend_older_page(app: &mut App, messages: Vec<Message>, more: bool) {
     app.timeline.loading_older = false;
     // Live messages can arrive in between: keep only truly older rows.
@@ -117,8 +117,8 @@ fn prepend_older_page(app: &mut App, messages: Vec<Message>, more: bool) {
     app.timeline.trim_messages();
 }
 
-/// A newer page goes behind; the last one (the daemon has no newer rows) reaches the newest,
-/// so live messages are appended again.
+/// A newer page goes behind. The last one (the daemon has no newer rows) reaches the newest, so
+/// the TUI appends live messages again.
 fn append_newer_page(app: &mut App, messages: Vec<Message>, more: bool) {
     app.timeline.loading_newer = false;
     let page: Vec<_> = messages
@@ -131,7 +131,7 @@ fn append_newer_page(app: &mut App, messages: Vec<Message>, more: bool) {
     mark_read_if_watching(app);
 }
 
-/// A page shown while the terminal has focus and no search is open is read; otherwise
+/// While the terminal has focus and no search is open, a page that shows is read. Else
 /// `FocusGained` catches up, as for live messages.
 fn mark_read_if_watching(app: &App) {
     if app.terminal_focused && app.search.is_none() {
@@ -139,8 +139,9 @@ fn mark_read_if_watching(app: &App) {
     }
 }
 
-/// The page ending at a search hit: the cursor on the hit, its newer neighbours requested
-/// right away. Nothing up to the hit any more (deleted since): the newest page instead.
+/// The page that ends at a search hit: the cursor on the hit, and the TUI asks for its newer
+/// neighbours right away. If nothing up to the hit is left (deleted since), the newest page
+/// comes instead.
 fn show_page_around(app: &mut App, messages: Vec<Message>, more: bool) {
     let jump = app.timeline.jump_to.take();
     if messages.is_empty() {
@@ -154,7 +155,7 @@ fn show_page_around(app: &mut App, messages: Vec<Message>, more: bool) {
     load_newer(app);
 }
 
-/// The newest page of a chat just opened: the cursor goes to the search hit being jumped to,
+/// The newest page of a chat that just opened. The cursor goes to the search hit of the jump,
 /// else to the first message that was unread (marked "new"), else to the bottom.
 fn show_newest_page(app: &mut App, messages: Vec<Message>, more: bool) {
     app.timeline.replace_page(messages, more);
@@ -174,9 +175,9 @@ fn show_newest_page(app: &mut App, messages: Vec<Message>, more: bool) {
     mark_read_if_watching(app);
 }
 
-/// An older `page` goes in front while the marker is only the oldest loaded message: it moves
-/// to the first unread one, counted from this page alone (live messages that arrived since
-/// opening shift a count over the whole list).
+/// An older `page` goes in front while the marker is only the oldest loaded message. The marker
+/// moves to the first unread one, counted from this page alone. Live messages that arrived
+/// since the open shift a count over the whole list.
 fn move_unread_marker(app: &mut App, page: &[Message]) {
     if app.timeline.unread_beyond == 0 {
         return;
@@ -187,8 +188,8 @@ fn move_unread_marker(app: &mut App, page: &[Message]) {
     app.timeline.unread_beyond = unread_before(page, app.timeline.unread_beyond);
 }
 
-/// A chat is gone (blocked, deleted elsewhere), and its draft with it. When it was open, the
-/// chat now under the selection opens after the usual debounce; a search keeps the focus.
+/// A chat is gone (blocked, deleted elsewhere), and its draft with it. If it was open, the chat
+/// that is now under the selection opens after the usual debounce. A search keeps the focus.
 fn on_conversation_removed(app: &mut App, conv: &ConvId) {
     let was_open = app.open.as_ref() == Some(conv);
     app.update_convs(|convs| convs.retain(|c| &c.id != conv));
@@ -201,8 +202,8 @@ fn on_conversation_removed(app: &mut App, conv: &ConvId) {
 pub fn handle_push(app: &mut App, pushed: Pushed) {
     match pushed {
         Pushed::Account(push) => handle_account_push(app, push),
-        // The daemon dropped pushes for us: fetch everything again. The open chat is fetched
-        // once the list confirms it still exists (after a logout it can be gone).
+        // The daemon dropped pushes for us: fetch everything again. When the list shows that the
+        // open chat still exists, the TUI fetches it (after a logout it can be gone).
         Pushed::Resync => {
             app.reopen_after_reload = true;
             reload_conversations(app);
@@ -212,8 +213,8 @@ pub fn handle_push(app: &mut App, pushed: Pushed) {
     }
 }
 
-/// The account list from the daemon replaces ours, and the status line follows each state: an
-/// error stays as an alert, a connected account loses its old alerts.
+/// The account list from the daemon replaces ours, and the status line follows each state. An
+/// error stays as an alert. A connected account loses its old alerts.
 pub fn apply_accounts(app: &mut App, accounts: Vec<Account>) {
     for a in &accounts {
         show_state(app, &a.id, &a.state);
@@ -285,25 +286,26 @@ fn handle_account_push(app: &mut App, push: AccountPush) {
         }
         // Log lines stay in daemon.log.
         Push::Log(_)
-        // Pairing is shown by `schnattr login`; the account's state change follows.
+        // `schnattr login` shows the pairing. The state change of the account follows.
         | Push::LoginCode { .. }
         | Push::Linked
         | Push::LoginFailed(_) => {}
     }
 }
 
-/// A new or changed message: into the timeline when its chat is open, else a notification.
+/// A new or changed message. When its chat is open, it goes into the timeline. Else it becomes
+/// a notification.
 fn on_message(app: &mut App, m: &Message) {
     let is_open = app.open.as_ref() == Some(&m.conv);
-    // Unread count and ordering arrive with the daemon's Conversation push that follows
-    // every message; computing them here is a guess.
+    // Unread count and ordering arrive with the Conversation push of the daemon that follows
+    // every message. A computation of them here is a guess.
     let conv = app.convs.iter().find(|c| c.id == m.conv);
     let muted = conv.is_some_and(|c| c.muted);
     if conv.is_none() {
         reload_conversations(app);
     }
     let now = now_ms();
-    // A changed message was seen when it came first.
+    // The user saw a changed message at its first arrival.
     let changed = is_open && app.timeline.messages.iter().any(|x| x.id == m.id);
     let in_view = is_open && app.timeline.upsert_message(m.clone());
     // A view away from the newest messages does not show it.
@@ -322,7 +324,7 @@ fn on_message(app: &mut App, m: &Message) {
             notify::notification(app, &m.conv, &title, &body).map(|n| (n, title, body))
         }
     {
-        // In tests, the notification is recorded, never shown.
+        // In tests, the TUI records the notification and never shows it.
         #[cfg(test)]
         {
             let (_, title, body) = notification;
@@ -333,13 +335,14 @@ fn on_message(app: &mut App, m: &Message) {
     }
 }
 
-/// Only someone else's recent (last minute), unmuted message that the user has not seen yet.
+/// Only a recent (last minute), unmuted message of someone else that the user did not see yet.
 pub(super) fn should_notify(m: &Message, now: i64, muted: bool, unseen: bool) -> bool {
     let fresh = m.ts > now - NOTIFY_WINDOW_MS;
     !m.from_me && fresh && !muted && unseen
 }
 
-/// Title and body of the notification for `m`; the sender is named unless it is the chat.
+/// Title and body of the notification for `m`. The notification names the sender, unless the
+/// sender is the chat.
 pub(super) fn notification_text(app: &App, m: &Message) -> (String, String) {
     let title = app.conv_title(&m.conv);
     let preview = if !app.cfg.notification_preview {

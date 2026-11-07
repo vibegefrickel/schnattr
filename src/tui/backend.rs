@@ -14,9 +14,9 @@ use ratatui::{
     layout::{Position, Size},
 };
 
-/// A backend that writes the trailing cells of a wide character first, then the character: a
-/// terminal that draws it wide covers them, one that draws it narrow keeps the blanks, and the
-/// cell after it always gets its own cursor move.
+/// A backend that writes the trailing cells of a wide character first, then the character. A
+/// terminal that draws it wide covers them. A terminal that draws it narrow keeps the blanks.
+/// The cell after it always gets its own cursor move.
 pub struct WideCells<B>(pub B);
 
 impl<B: Backend> Backend for WideCells<B> {
@@ -72,8 +72,8 @@ impl<B: Backend> Backend for WideCells<B> {
     }
 }
 
-/// Move the trailing cells that follow a wide cell in `cells` in front of it, so that nothing
-/// is printed where the terminal's cursor after the wide cell is uncertain.
+/// Move the trailing cells that follow a wide cell in `cells` in front of it. Then nothing
+/// goes where the cursor of the terminal after the wide cell is uncertain.
 fn trailing_first(cells: &mut [(u16, u16, &Cell)]) {
     let mut i = 0;
     while i < cells.len() {
@@ -106,8 +106,8 @@ mod tests {
         tui::{App, events::handle_push, ui},
     };
 
-    /// A terminal as Kitty and Ghostty behave: a grapheme takes its unicode width (`❤️`
-    /// is two cells), the cursor moves past it, and a write into half of a wide character
+    /// A terminal as Kitty and Ghostty behave. A grapheme takes its unicode width (`❤️`
+    /// is two cells), and the cursor moves past it. A write into half of a wide character
     /// blanks all of it. It reads cursor moves (`CSI row;col H`) and ignores other sequences.
     struct Screen {
         rows: Vec<Vec<String>>,
@@ -164,7 +164,7 @@ mod tests {
             self.cursor.0 = x + width;
         }
 
-        /// The wide character that covers column `col` of the cursor's row, blanked.
+        /// The wide character that covers column `col` of the row of the cursor, blanked.
         fn blank_wide_at(&mut self, col: usize) {
             let row = &mut self.rows[self.cursor.1];
             let mut head = col;
@@ -187,7 +187,7 @@ mod tests {
         }
     }
 
-    /// The rows of `buffer` as a terminal shows them: a wide cell hides the cells it covers.
+    /// The rows of `buffer` as a terminal shows them: a wide cell hides the cells that it covers.
     fn text_of(buffer: &Buffer) -> Vec<String> {
         (0..buffer.area.height)
             .map(|y| {
@@ -203,8 +203,8 @@ mod tests {
             .collect()
     }
 
-    /// What the terminal shows after `frames` are drawn one after the other, as `Terminal::draw`
-    /// does it: each frame as the diff to the one before.
+    /// What the terminal shows after the test draws `frames` one after the other, as
+    /// `Terminal::draw` does it. Each frame is the diff to the one before.
     fn shown(frames: &[Buffer], wide_cells: bool) -> Vec<String> {
         let area = frames[0].area;
         let mut screen = Screen::new(area.width, area.height);
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn crossterm_alone_shifts_the_cells_after_a_heart_that_replaces_text() {
         let frames = [line("Alice  12:03"), line("❤️ me")];
-        // When ratatui fixes its diff, this fails: then delete `WideCells`.
+        // When ratatui fixes its diff, this fails. Then delete `WideCells`.
         assert_ne!(shown(&frames, false), text_of(&frames[1]));
     }
 
@@ -255,8 +255,8 @@ mod tests {
     const OURS: usize = 2;
 
     /// A Telegram group of many short messages with hearts, scrolled to the top. Message
-    /// `OURS` carries our own heart only, so its reaction line goes when we take it back, and
-    /// the rows below it move up by one.
+    /// `OURS` carries our own heart only. When we take it back, its reaction line goes, and the
+    /// rows below it move up by one.
     fn group_with_hearts() -> (tempfile::TempDir, App) {
         let (dir, mut app) = crate::tui::tests::fixture();
         app.accounts = vec![Account {

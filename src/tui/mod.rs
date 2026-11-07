@@ -1,5 +1,5 @@
 //! The terminal UI: a thin client of the daemon. It renders what the daemon pushes and sends
-//! requests back; it never computes state of its own (unread counts, delivery, read markers).
+//! requests back. It never computes state of its own (unread counts, delivery, read markers).
 //! See AGENTS.md, Layout, for the modules.
 
 mod actions;
@@ -53,7 +53,7 @@ const KEYBOARD_FLAGS: crossterm::event::KeyboardEnhancementFlags =
     crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
 
 pub fn run(paths: Paths, cfg: Config) -> Result<()> {
-    // Must happen while the process is still single-threaded.
+    // This must happen while the process is still single-threaded.
     let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
     let rt = tokio::runtime::Runtime::new()?;
     let (tasks, msg_rx) = Tasks::unconnected();
@@ -150,7 +150,7 @@ fn show_connecting(app: &mut App) {
     app.status.notice(events::CONNECTING);
 }
 
-/// A quit or a failure while the first connect runs waits for it: a connect that already asked
+/// A quit or a failure while the first connect runs waits for it. A connect that already asked
 /// an older daemon to stop then also starts the new one. `start.rs` limits each of its waits.
 async fn finish_connect(first: tokio::task::JoinHandle<Result<Connection>>) {
     match first.await {
@@ -211,7 +211,7 @@ struct Link {
 }
 
 impl Link {
-    /// No connection yet. The closed placeholder channel is never read without a client.
+    /// No connection yet. Nothing reads the closed placeholder channel without a client.
     fn connecting() -> Self {
         let (_, pushes) = mpsc::channel(1);
         Self {
@@ -250,7 +250,7 @@ fn reconnect_failed(app: &mut App, e: &anyhow::Error) {
 }
 
 /// The first connection of `run`. A newer daemon at start-up means that this binary is the old
-/// one: a restart of the same file finds the same daemon, so the text names the way out.
+/// one. A restart of the same file finds the same daemon, so the text names the way out.
 async fn connect_at_start(paths: &Paths) -> Result<Client> {
     ensure_daemon(paths).await.map_err(|e| {
         if e.is::<start::NewerDaemon>() {
@@ -264,8 +264,8 @@ async fn connect_at_start(paths: &Paths) -> Result<Client> {
     })
 }
 
-/// The answers of a reconnect applied: accounts and conversations replaced, the open chat
-/// fetched again (or the first one opened).
+/// Apply the answers of a reconnect: replace the accounts and the conversations. Then fetch the
+/// open chat again (or open the first one).
 fn apply_load(app: &mut App, accounts: Response, convs: Response) {
     if let Response::Accounts(a) = accounts {
         // An account that failed before this TUI connected (no Full Disk Access) still says why.
@@ -297,7 +297,8 @@ fn on_terminal_event_while_connecting(app: &mut App, ev: &CEvent) {
     }
 }
 
-/// One terminal event: keys, pastes into the composer or the finder, focus changes, clicks on the tabs.
+/// One terminal event: keys, pastes into the composer or the finder, focus changes, clicks on
+/// the tabs.
 fn on_terminal_event(app: &mut App, ev: CEvent) {
     match ev {
         CEvent::Key(key) if key.kind != KeyEventKind::Release => keys::handle_key(app, key),
@@ -329,7 +330,7 @@ fn on_terminal_event(app: &mut App, ev: CEvent) {
 }
 
 /// The periodic tick: count a recording, expire status lines, open a debounced sidebar
-/// selection, save a resting draft; true when any of it changed what is on screen.
+/// selection, save a resting draft. When any of it changed what is on screen, it returns true.
 fn on_tick(app: &mut App, now: Instant) -> bool {
     let mut redraw = actions::tick_recording(app, now);
     redraw |= actions::flush_pending_open(app, now);
@@ -339,8 +340,8 @@ fn on_tick(app: &mut App, now: Instant) -> bool {
     redraw
 }
 
-/// Terminal events read on a thread of their own: crossterm's `read` blocks. A read error ends
-/// the thread, and the loop quits with it: without the reader, no key can quit.
+/// Terminal events, read on a thread of their own: the `read` of crossterm blocks. A read error
+/// ends the thread, and the loop quits with it: without the reader, no key can quit.
 fn read_terminal_events() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
     let (key_tx, key_rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
@@ -367,10 +368,10 @@ fn read_terminal_events() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
 
 /// The terminal reader stops reading (`read_terminal_events`) …
 static READER_PAUSED: AtomicBool = AtomicBool::new(false);
-/// … and says so, so nothing it already polled is in flight when a picker starts.
+/// … and says so. Then nothing that it already polled is in flight at the start of a picker.
 static READER_IDLE: AtomicBool = AtomicBool::new(false);
 
-/// Hold the terminal reader; gives up waiting after half a second.
+/// Hold the terminal reader. It gives up the wait after half a second.
 fn pause_reader() {
     READER_IDLE.store(false, Ordering::SeqCst);
     READER_PAUSED.store(true, Ordering::SeqCst);
@@ -386,9 +387,9 @@ fn resume_reader() {
     READER_PAUSED.store(false, Ordering::SeqCst);
 }
 
-/// Run a file picker in the real terminal: the TUI lets go of it (no raw mode, normal screen,
-/// no mouse/paste/focus reporting, reader paused), the picker runs, and everything comes back
-/// whatever the picker did; the caller redraws in full.
+/// Run a file picker in the real terminal. The TUI lets go of the terminal (no raw mode, normal
+/// screen, no mouse/paste/focus reporting, reader paused), and the picker runs. Then everything
+/// comes back, whatever the picker did. The caller redraws in full.
 fn run_picker(args: &[String]) -> Result<()> {
     use crossterm::{event as ce, execute, terminal as ct};
     let (program, rest) = args.split_first().context("empty attach_picker command")?;

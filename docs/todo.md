@@ -6,17 +6,18 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ### Next session (from 2026-11-07)
 
-1. Install the build of `main` (`just install`) and run the "TUI of 2026-11-07" checks below.
-   On 2026-11-07 the status bar, the omnibox, the chat list, the chat header, the pictures
-   and the day rules changed, and the adapters now announce group members as names. No one
-   has seen this in a real terminal yet. Restart the daemon once, so the member names come.
-   For full-size WhatsApp group pictures at once, stop the daemon and delete the WhatsApp
-   `avatars/` cache and `pictures.json` (see the WhatsApp checks).
-2. Continue the live checks. On 2026-11-03 the maintainer did the TUI checks, the Signal
-   checks with a partner, the voice message in mpv, the Signal send with Wi-Fi off, and the
-   `:delete` refusals of iMessage and Slack. iMessage and Telegram "Every network" were
-   skipped for now. The next groups in order: Slack (alone), Signal extras (`:block`,
-   `:delete`, a member's edit, an old iMessage read), WhatsApp (needs a partner), then the rest.
+1. Install the build of `main` (`just install`) and run the "TUI of 2026-11-07" checks below. On
+   2026-11-07 the status bar, the omnibox, the chat list, the chat header, the pictures and the day
+   rules changed. The adapters now announce group members as names. Nobody looked at these changes
+   in a real terminal yet. Restart the daemon once, so the member names come. For full-size WhatsApp
+   group pictures at once, stop the daemon. Then delete the WhatsApp `avatars/` cache and
+   `pictures.json` (see the WhatsApp checks).
+2. Continue the live checks. On 2026-11-03 the maintainer did the TUI checks and the Signal checks
+   with a partner. The maintainer also tested the voice message in mpv, the Signal send with Wi-Fi
+   off, and the `:delete` refusals of iMessage and Slack. The maintainer skipped iMessage and
+   Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
+   extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
+   partner) and the rest.
 3. On 2026-11-07 the tree has 1 348 tests and `just check` passes. The last coverage run, on
    2026-11-04, gave 94.9 % of the lines (see "Known limits"). The tarball is reproducible.
    The first start of a store from before version 10 copies it to `before-v9.db` and
@@ -31,22 +32,22 @@ The review of 2026-11-07 found these items. Do them in this order.
 
 1. The header member rows show no names on Signal, WhatsApp and Telegram.
    `header::Senders::name` passes a participant through only on iMessage. Since `7e27425`,
-   the other adapters store names, so a name that is not a sender id stays out, and row 3
+   the other adapters store names. So a name that is not a sender id stays out, and row 3
    shows only `N participants`. Let the stored names through on every network. Keep the id
    lookup for a stored row from before the names. Add a header test with a Signal group of
    names. Update the doc comment of `Senders::name` and the comment "Telegram lists no
    names" in `header.rs`.
 2. The status bar tabs can push the icons and the time off the bar below about 75 columns.
    `status::draw_bar` gives `tabs` a rect that starts after the mode block but keeps the full
-   bar width, and it keeps no room for the icons. Give the rect the width that is left after
+   bar width. It keeps no room for the icons. Give the rect the width that is left after
    the mode block and the icons. Add a test that the icons stay at 40 columns with five
    networks.
 3. A click on the spare bottom row of the list opens a chat that is not drawn. With an odd
    list height, `draw_pictured_list` leaves one empty row, but `Hits::list` still holds it.
    Make the hit rect end at the last drawn chat.
-4. On a chat area of 3 to 5 rows, the header picture can draw over the rule and the
-   timeline (`header::header_avatar` sizes for `HEADER_ROWS`, not for the given height).
-   `draw_stand_in` uses the real height already.
+4. On a chat area of 3 to 5 rows, the header picture can draw over the rule and the timeline.
+   `header::header_avatar` sizes for `HEADER_ROWS`, not for the given height. `draw_stand_in` uses
+   the real height already.
 5. Small items:
    - The list and the header do not pass titles through `format::one_line`. A tab or a
      newline in a title can move the pill or the icons by one column.
@@ -58,13 +59,13 @@ The review of 2026-11-07 found these items. Do them in this order.
    - An unresolved WhatsApp LID member shows as raw digits that look like a phone number.
      Signal shows a `short_id` in that case.
    - Slack logs `channel_not_found` at `warn` on each start for a chat that already has the
-     mark `unreadable` (the Slackbot DM, 68 lines in the log). Log it at `debug` when the
-     mark is set already.
+     mark `unreadable` (the Slackbot DM, 68 lines in the log). If the mark is set already,
+     log it at `debug`.
 
 ### Live checks
 
-schnattr is not published. The maintainer is the only user, on one Mac. A store from an older
-build is refused. In that case, start again or restore a backup.
+schnattr is not published. The maintainer is the only user, on one Mac. schnattr migrates a store
+from version 7 or later and refuses an older one. In that case, start again or restore a backup.
 
 Do the checks with a build of the current `main` (`just run`). When an item works, tick it. If an
 item fails, write the problem under it.
@@ -76,7 +77,7 @@ item fails, write the problem under it.
 - [ ] When `daemon.log` grows past 10 MB, it moves to `daemon.log.1`. The log grows about 2 MB
       in 15 days, so this takes about 2 months.
 - [ ] `:logout`: use it only on an account that you can link again. Select a chat of the
-      account, type `:logout` and answer `y`. The omnibox says what the network did. The
+      account. Type `:logout` and answer `y`. The omnibox says what the network did. The
       chats of the account go away, and the tab shows "not linked". Then run
       `schnattr login <account>`.
 - [x] `ctrl+b` hides the list and shows it again.
@@ -88,7 +89,7 @@ item fails, write the problem under it.
 - [x] The first start of a build with store version 8 migrates the version 7 store and writes
       `backups/before-v8.db`. The log has one line for it. Delete that file by hand after this
       check.
-- [ ] Pin a Telegram or Slack chat, then leave or archive it on the phone. The list dims the
+- [ ] Pin a Telegram or Slack chat. Then leave or archive it on the phone. The list dims the
       chat with the marker, the header says "not on Telegram any more", and enter shows the
       refusal. After an unpin, the chat goes away at once.
 
@@ -100,35 +101,34 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] The status bar sits directly under the list and the chat. The mode block changes color
       with the mode (NORMAL red, INSERT green, FILTER and SEARCH blue, COMMAND yellow). The
       tabs follow the mode block, and the current tab is bold on a dark gray ground, not a
-      colored block. At the right: the chat, the unread total, the clock, then the bell and
-      the daemon icon at the edge. Two spaces set the parts apart, no dots.
+      colored block. At the right are the chat, the unread total and the clock, then the bell
+      and the daemon icon at the edge. Two spaces set the parts apart, not dots.
 - [ ] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
-- [ ] The pane without the focus is dimmed. Pictures stay bright.
-- [ ] On every tab, each chat has two rows: the picture or the generated stand-in (a colored
-      disc with one person, two for a group) at the left, the name with the unread pill at
-      the right on the first row, and `󰭹  4 days ago` with the marker icons at the right
-      edge below it. The second row of the selected chat stays readable, with and without
+- [ ] The TUI dims the pane without the focus. Pictures stay bright.
+- [ ] On every tab, each chat has two rows. The picture or the generated stand-in (a colored
+      disc with one person, two for a group) is at the left. The first row has the name, with
+      the unread pill at the right. The second row has `󰭹  4 days ago`, with the marker icons
+      at the right edge. The second row of the selected chat stays readable, with and without
       the focus, and its network glyph has no colored block there. The finder (`f`) keeps
       one row per chat.
-- [ ] The list takes three tenths of the width, at least 36 columns and at most half. At 80,
-      120, 160 and 220 columns, the names and the ages are cut with `…` where they do not
-      fit, and the pill and the icons stay at the right edge.
-- [ ] The chat header has four rows with the picture or the generated stand-in: the name,
-      the same second row as in the list with the red details (read-only, gone) before the
-      icons, and for a group `38 participants: …` over two rows with the most recent writer
-      first. Below 24 columns of chat area, the header is one row.
-- [ ] The member rows name every member, not only the writers: a WhatsApp group (the family
+- [ ] The list takes three tenths of the width, at least 36 columns and at most half. At 80, 120,
+      160 and 220 columns, the TUI cuts the names and the ages with `…` where they do not fit. The
+      pill and the icons stay at the right edge.
+- [ ] The chat header has four rows with the picture or the generated stand-in. Row 1 is the
+      name. Row 2 is the same second row as in the list, with the red details (read-only,
+      gone) before the icons. For a group, rows 3 and 4 show `38 participants: …` with the
+      most recent writer first. Below 24 columns of chat area, the header is one row.
+- [ ] The member rows name every member, not only the writers. Test a WhatsApp group (the family
       group has 12 members), a Signal group and a small Telegram group, each after one daemon
       restart. The count is the full count. Nobody appears as a raw id. The daemon log has no
       FLOOD_WAIT and no Signal rate-limit line after the start.
-- [ ] The stand-in in Kitty: the corners of the disc show the terminal background, the colors
-      are muted and differ between chats, and the disc stays whole on the selected row and in
-      a dimmed pane. Two chats with the same title on one tab both show their disc.
-- [ ] A chat with a picture shows it in the list and in the header at the same time, and both
-      stay while you move through the list. A small picture (a WhatsApp preview) fills its
-      box.
+- [ ] The stand-in in Kitty: the corners of the disc show the terminal background. The colors are
+      muted and differ between chats. The disc stays whole on the selected row and in a dimmed pane.
+      Two chats with the same title on one tab both show their disc.
+- [ ] A chat with a picture shows it in the list and in the header at the same time. Both stay while
+      you move through the list. A small picture (a WhatsApp preview) fills its box.
 - [ ] The timeline shows a dim rule with the day above the first message of each day of the
       last week (`Today`, `Yesterday`, `last Tuesday`). An older day has no rule. A chat with
       more than 30 loaded messages on one recent day gets a rule for each hour
@@ -137,6 +137,11 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] `:notify` silences the notifications of this run: the bell shows `quiet`, and a message
       shows no notification. `:notify` again brings them back.
 - [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
+- [ ] `o` on a message with one picture, and on a PDF: Quick Look opens at once, and esc
+      closes it. The TUI keeps the keys after that.
+- [ ] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. `o` on
+      a message with several pictures opens phewr in a new Ghostty window with only these
+      pictures. Without `gallery`, Quick Look shows the set with arrows.
 
 #### Signal keep-alive (one day with the current build)
 
@@ -168,7 +173,7 @@ any more: the history starts with the squash of 2026-11-04.
 
 #### WhatsApp send id
 
-- [ ] Send a message, and cut the network before the message gets its tick. Let the outbox send
+- [ ] Send a message. Cut the network before the message gets its tick. Let the outbox send
       it again. The other side gets the message once.
 
 #### Every network
@@ -177,7 +182,7 @@ Do these checks on Signal, iMessage, Telegram, WhatsApp and Slack. iMessage cann
 delete or reply.
 
 - [x] Signal: send a file (`a`), react, edit, delete. The other side sees our read receipt.
-- [x] Signal: edit a message in schnattr, then restart the daemon. The edit stays (the import
+- [x] Signal: edit a message in schnattr. Then restart the daemon. The edit stays (the import
       used to list the edit before its original and lost it).
 - [x] Signal: open a voice message with `o`. mpv plays it (`[open]` in the config), and Music
       does not get it.
@@ -209,8 +214,8 @@ delete or reply.
 
 #### Telegram
 
-- [x] A new chat from a stranger, without a restart of the daemon: `:block` in the list works,
-      and the chat goes away here and on the phone.
+- [x] A new chat from a stranger, without a restart of the daemon: `:block` in the list works. The
+      chat goes away here and on the phone.
 - [ ] Read a chat in schnattr that the phone shows with a dot ("marked as unread"). The dot
       goes away on the phone.
 - [ ] Log out and log in again. Test the QR login, the 2FA password, the dialogs and a send. The
@@ -218,7 +223,7 @@ delete or reply.
 - [ ] The reactions of other people show in a direct chat, a small group and a big group
       ("+N more"). A reaction that someone takes back goes away.
 - [ ] Use `:delete`. The history also goes away on Telegram.
-- [ ] Send a message, and cut the network before the answer arrives. Let the outbox retry. The
+- [ ] Send a message. Cut the network before the answer arrives. Let the outbox retry. The
       other side gets the message once. The echo arrives, or the catch-up brings the message
       after a `RANDOM_ID_DUPLICATE` answer.
 - [ ] Send two files from one picker batch with a reply target. Both arrive, as replies.
@@ -230,7 +235,7 @@ delete or reply.
 - [ ] Chat pictures arrive a few minutes after the daemon starts, also for groups. A changed
       picture updates. A group picture fills the header box. Until the build of 2026-11-07,
       the adapter fetched the 96 px preview. To get the full pictures at once, stop the
-      daemon and delete `~/Library/Caches/schnattr/media/whatsapp/avatars/` and
+      daemon. Then delete `~/Library/Caches/schnattr/media/whatsapp/avatars/` and
       `~/Library/Application Support/schnattr/accounts/whatsapp/pictures.json`.
 - [ ] Use `:delete`. The chat also goes away on the phone.
 - [ ] Use `:block` on a contact. The phone shows the block. Use `:block` on a group. We leave
@@ -254,18 +259,18 @@ delete or reply.
 - [x] Close the lid for a night on battery. The next morning, the log has no `info` or `warn`
       Socket Mode lines for the short wakes. The catch-up brought the missed messages.
       Night of 2026-11-02: passed. A catch-up request in a dark wake without network still logs
-      at `warn` ("catch-up of …: connection error"). Lower that to `debug` like the Socket Mode
-      drop after a sleep, if it stays noisy.
+      at `warn` ("catch-up of …: connection error"). If it stays noisy, lower that to `debug` like
+      the Socket Mode drop after a sleep.
 
 ## Release
 
-The release is postponed to Q1 2027 at the earliest. The maintainer tests schnattr until the end
-of 2026. Until then, the maintainer only pushes the source to Codeberg for the dotfiles install
-(`just install`). Do not start the steps below before that date unless the maintainer asks for
-it.
+The maintainer postponed the release to Q1 2027 at the earliest. The maintainer tests schnattr until
+the end of 2026. Until then, the maintainer only pushes the source to Codeberg for the dotfiles
+install (`just install`). Unless the maintainer asks for it, do not start the steps below before
+that date.
 
-The release is prepared locally. Nothing is published. `just render` builds the universal binary
-and writes the formula and the installer into `dist/`.
+The maintainer prepares the release locally. The preparation publishes nothing. `just render` builds
+the universal binary and writes the formula and the installer into `dist/`.
 
 1. On Codeberg, create the empty repositories `schnattr`, `homebrew-tap` and `pages` under
    `webgefrickel`.
@@ -273,28 +278,30 @@ and writes the formula and the installer into `dist/`.
    `export CODEBERG_TOKEN=...`.
 3. Add a DNS CNAME record: `schnattr.webgefrickel.de` → `webgefrickel.codeberg.page`. Read the
    Codeberg Pages documentation for the current records.
-4. Run `git remote add origin git@codeberg.org:webgefrickel/schnattr.git` and push `main`.
+4. Run `git remote add origin git@codeberg.org:webgefrickel/schnattr.git`. Then push `main`.
 5. Clone `homebrew-tap` and `pages` next to this repository.
 6. Add `Formula/.gitkeep` to the tap. Add `.domains` with `schnattr.webgefrickel.de` to pages.
    Commit and push both repositories once.
-7. Rewrite the status text for 0.1.0 in README.md ("Install", the "not published" lines),
-   AGENTS.md ("What this is") and this file: schnattr is published from then on. The README
-   goes into the release asset. Commit and push the release preparation, then run
-   `just release`. If a step fails, run it again: each step looks first and continues.
+7. Rewrite the status text for 0.1.0 in README.md ("Install", the "not published" lines), AGENTS.md
+   ("What this is") and this file. From then on, the maintainer publishes schnattr. The README goes
+   into the release asset. Commit and push the release preparation. Then run `just release`. If a
+   step fails, run it again: each step looks first and continues.
 8. Make sure that the release and its asset are on Codeberg.
 9. On a clean macOS account, run
    `curl -fsSL https://schnattr.webgefrickel.de/install.sh | sh`.
-10. Run `brew tap webgefrickel/tap https://codeberg.org/webgefrickel/homebrew-tap.git`,
+10. Run these commands in order:
+    `brew tap webgefrickel/tap https://codeberg.org/webgefrickel/homebrew-tap.git`,
     `brew install webgefrickel/tap/schnattr`, `brew test schnattr` and
     `brew audit --strict webgefrickel/tap/schnattr`.
 11. Without Full Disk Access, the iMessage account and `schnattr doctor` tell you what to grant.
 
-Autostart at login (`brew services`) is not part of 0.1.0. macOS holds the Full Disk Access
-grant of a daemon that launchd starts against the `schnattr` binary, not against the terminal
-app that the README and `schnattr doctor` name. A later release can add a `service` block with
-its own permission text, and the doctor must then test the daemon process, not its own.
+Autostart at login (`brew services`) is not part of 0.1.0. When launchd starts a daemon, macOS holds
+its Full Disk Access grant against the `schnattr` binary. macOS does not hold it against the
+terminal app that the README and `schnattr doctor` name. A later release can add a `service` block
+with its own permission text, and the doctor must then test the daemon process, not its own.
 
-After 0.1.0, a change to the store needs a migration step (AGENTS.md, "Store schema").
+Each change to the store needs a migration step (AGENTS.md, "Store schema"). This rule applies now,
+and it applies after 0.1.0.
 
 ### Before each release
 
@@ -302,13 +309,13 @@ There is no CI. Do these steps on the maintainer machine.
 
 1. Look for a newer presage revision. If there is one, examine the safety-number hook again.
    See "Known limits". Take a new revision only after the one-day Signal keep-alive watch of
-   the current one passed, so that one watch tests one change. Before a new revision, read its
-   `presage-store-sqlite/migrations`: a new migration makes the step one-way, because an older
+   the current one passed. Then one watch tests one change. Before a new revision, read its
+   `presage-store-sqlite/migrations`. A new migration makes the step one-way, because an older
    build refuses a store that a newer build opened. Keep a copy of `accounts/signal/signal.db`
    from before the first start.
 2. Look for newer versions of whatsapp-rust and grammers. Read their changelogs for protocol
    changes. Run `just outdated` and `just deny`.
-3. Run `just check`, then `schnattr doctor`. Send and receive one message on each network.
+3. Run `just check`. Then run `schnattr doctor`. Send and receive one message on each network.
 
 ## Network limits
 
@@ -319,25 +326,25 @@ There is no CI. Do these steps on the maintainer machine.
 
 ## Known limits
 
-- The member rows of the chat header have gaps. Telegram channels and supergroups give the
-  count only (the adapter never calls `channels.getParticipants`). A Telegram group that a
-  live update shows for the first time in a run gets its names at the next start. A WhatsApp
-  group from the history sync right after a pairing gets its names at the next run; one
-  `get_participating()` after the sync would fill them in one request. A Signal member
-  without a contact, a Contacts entry or a stored profile shows as a short id until a
-  message of that member resolves the profile.
+- The member rows of the chat header have gaps. Telegram channels and supergroups give the count
+  only (the adapter never calls `channels.getParticipants`). A Telegram group that a live update
+  shows for the first time in a run gets its names at the next start. A WhatsApp group from the
+  history sync right after a pairing gets its names at the next run. One `get_participating()` call
+  after the sync can fill them in one request. A Signal member without a contact, a Contacts entry
+  or a stored profile shows as a short id. This lasts until a message of that member resolves the
+  profile.
 - Contacts photos that only iCloud holds do not show. The address book database marks them as
   `ZIMAGETYPE = 'PHOTO'` without data. Only the Contacts framework loads them. schnattr reads
   the database only.
-- A Telegram delete of a message that the adapter does not remember gets lost. After a
-  start, the adapter remembers the newest messages of each chat only. A fix needs the daemon:
-  it must drop a tombstone for an id that it does not hold, and `merge_message` must keep
-  `from_me` and the sender of the stored row for a tombstone. Then the adapter can emit a
-  channel tombstone without memory. A private-chat delete carries no chat, so the daemon must
-  find the row by account and network id.
-- Signal message rows that a sender clock more than one day ahead named by the clamped time can
-  have a duplicate under the sent time. Such a row has an id time that differs from its `ts`.
-  Delete the row with the clamped id.
+- A Telegram delete of a message that the adapter does not remember gets lost. After a start, the
+  adapter remembers the newest messages of each chat only. A fix needs the daemon. The daemon must
+  ignore a tombstone for an id that it does not hold. `merge_message` must keep `from_me` and the
+  sender of the stored row for a tombstone. Then the adapter can emit a channel tombstone without
+  memory. A private-chat delete carries no chat, so the daemon must find the row by account and
+  network id.
+- Some Signal message rows have an id with the clamped time, because the clock of the sender was
+  more than one day ahead. These rows can have a duplicate under the sent time. Such a row has an id
+  time that differs from its `ts`. Delete the row with the clamped id.
 - Slack:
   - On an Enterprise Grid org, the `team_id` of a user is the home workspace of the user. It is
     not always the workspace of `auth.test`.
@@ -351,8 +358,8 @@ There is no CI. Do these steps on the maintainer machine.
   - In a workspace with 10 000 members, the chat list waits about 6 minutes for `users.list`. If
     you see this, list the chats first.
 - When the first fetch of media from before the link of an account (the history sync) failed,
-  schnattr does not fetch it again. schnattr does not retry and does not ask for a re-upload. `o` tries one
-  download. An expired file shows the error, for example HTTP 403.
+  schnattr does not fetch it again. schnattr does not retry and does not ask for a re-upload. `o`
+  tries one download. An expired file shows the error, for example HTTP 403.
 - WhatsApp sends DM read receipts to the chat in the 1:1 namespace of the account. That is the
   LID after the migration, like the sends of the library. Reaction keys and the read sync to our
   own devices still use the stored phone JID. If reactions or the read state of the phone are
@@ -360,7 +367,7 @@ There is no CI. Do these steps on the maintainer machine.
 - whatsapp-rust 0.7 gives DM receipts of our own devices (`read-self`) without a chat, so
   schnattr ignores them. The reads of the phone in DMs come through the app-state read sync.
 - Signal does not show safety-number changes until presage exposes them. In presage `aeaedf9`
-  (checked 2026-10-30), `is_trusted_identity` returns true without a signal under
+  (examined 2026-10-30), `is_trusted_identity` returns true without a signal under
   `OnNewIdentity::Trust`, and the new store hooks are for groups only. Look again at each presage
   update. A `Received` variant or a store hook is enough.
 - Signal profile pictures of contacts do not refresh. The pinned presage revision returns its
@@ -378,7 +385,7 @@ There is no CI. Do these steps on the maintainer machine.
 
   A fake `Transport` for Signal or a fake WhatsApp client can reach more of these paths. That is
   test infrastructure, not a coverage pass.
-- Lints to examine again when the toolchain changes:
+- When the toolchain changes, examine these lints again:
   - `unreachable_pub`: a binary crate has hundreds of `pub` items, and a change helps no reader.
   - `missing_const_for_fn`.
   - `future_not_send`: Signal runs on a `LocalSet` by design.

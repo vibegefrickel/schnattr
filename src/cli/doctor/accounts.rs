@@ -17,8 +17,9 @@ pub(super) fn file_state(p: &Path, id: &str) -> String {
 }
 
 /// [`file_state`] for a SQLite store, which also says whether `linked` found a link.
-/// A store the daemon holds locked reads as unknown, not as unlinked.
-/// `linked` is only evaluated when the file exists, so a missing store never hits sqlx.
+/// A store that the daemon holds locked reads as unknown, not as unlinked.
+/// The function evaluates `linked` only for a file that exists, so a missing store never hits
+/// sqlx.
 async fn linked_state<Fut>(p: &Path, id: &str, linked: impl FnOnce() -> Fut) -> String
 where
     Fut: Future<Output = Result<bool>>,
@@ -85,7 +86,7 @@ pub(super) async fn account_lines(
     }
 }
 
-/// Tokens, `slack.json` and the scopes it records; all offline.
+/// Tokens, `slack.json` and the scopes that it records. All of it is offline.
 fn slack_lines(paths: &Paths, id: &str, probes: &Probes) -> Vec<String> {
     let present = |token: &Option<String>| {
         if token.is_some() {
@@ -121,7 +122,7 @@ fn slack_lines(paths: &Paths, id: &str, probes: &Probes) -> Vec<String> {
     out
 }
 
-/// The granted scopes of account `id` against the manifest's.
+/// The granted scopes of account `id` against the scopes of the manifest.
 fn scope_line(id: &str, granted: &[String]) -> String {
     let missing = adapters::slack::missing_scopes(granted);
     let all = adapters::slack::USER_SCOPES.len();
