@@ -239,7 +239,8 @@ async fn group_messages_land_in_the_group_with_its_title_and_members() {
     let events = live(&manager, &ctx, &names, &data(UUID, 1_800, group_dm("hi"))).await;
     let c = conversation(&events[0]);
     assert_eq!((c.kind, c.title.as_str()), (ConvKind::Group, "Climbing"));
-    assert_eq!(c.participants, [UUID, OWN]);
+    assert_eq!(c.participants, [short_id(UUID)], "names without us");
+    assert_eq!(c.participants_count, Some(2));
     assert!(c.avatar.is_none(), "group without picture");
     assert_eq!(message(&events[1]).id, format!("signal:{remote}:1800"));
 }

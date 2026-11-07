@@ -22,7 +22,7 @@ use super::{IMPORT_PER_CHAT, State, convert::to_message, ids::is_saved_messages}
 use crate::{
     adapter::Event,
     adapters::common::{self, lock},
-    model::{ConvId, ConvKind, Message},
+    model::{ConvId, Message},
 };
 
 /// A dialogs page is retried this often before the listing is given up.
@@ -110,9 +110,7 @@ impl State {
         let peer_ref = dialog.peer_ref();
         let (read_in, read_out, muted) = dialog_info(&dialog.raw);
         let mut conv = self.conversation(peer, muted);
-        if conv.kind == ConvKind::Group && conv.participants_count.is_none() {
-            conv.participants_count = self.fetch_count(client, peer, &peer_ref).await;
-        }
+        self.members_for(client, peer, &peer_ref, &mut conv).await;
         if conv.avatar.is_none() {
             conv.avatar = self.fetch_avatar(client, peer, &peer_ref).await;
         }

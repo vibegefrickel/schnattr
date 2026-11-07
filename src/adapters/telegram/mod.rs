@@ -67,8 +67,11 @@ struct State {
     /// Sender names by user id, for reactors: reaction updates name no one.
     names: common::NameCache,
     known: StdMutex<HashSet<i64>>,
-    /// Member counts fetched for channels/supergroups (dialogs do not carry them).
-    counts: StdMutex<HashMap<i64, u32>>,
+    /// Members fetched this run: names of small groups, counts of channels and supergroups
+    /// (dialogs do not carry them).
+    members: StdMutex<HashMap<i64, names::Members>>,
+    /// Small groups whose members the paced pass after the import fetches.
+    members_queue: StdMutex<Vec<names::Due>>,
     /// Our own user id, for grammers' "self" placeholder peer id.
     me: i64,
     /// How far the history backfill got per chat, persisted beside the session.
@@ -99,7 +102,8 @@ impl State {
             titles: StdMutex::default(),
             names: common::NameCache::default(),
             known: StdMutex::default(),
-            counts: StdMutex::default(),
+            members: StdMutex::default(),
+            members_queue: StdMutex::default(),
             me,
             backfill,
             downloading: StdMutex::default(),
@@ -372,14 +376,15 @@ async fn serve(
     Ok(())
 }
 
-/// The start-up import and then the history backfill run beside the event loop; live updates
-/// and commands must not wait for them. Both stop with the connection.
+/// The start-up import, then the history backfill beside the paced member pass of the small
+/// groups, run beside the event loop; live updates and commands must not wait for them. All
+/// stop with the connection.
 fn spawn_import(state: Arc<State>, client: Client) -> common::AbortOnDrop {
     common::AbortOnDrop(tokio::spawn(async move {
         if let Err(e) = state.import(&client).await {
             tracing::warn!("telegram import: {e:#}");
         }
-        state.backfill(&client).await;
+        tokio::join!(state.backfill(&client), state.fetch_queued_members(&client));
     }))
 }
 

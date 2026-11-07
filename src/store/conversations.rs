@@ -310,7 +310,8 @@ impl Store {
 }
 
 /// Insert or update the row of `c` (`Store::upsert_conversation`). An announce means that the
-/// network lists the chat again, so it clears `unlisted`.
+/// network lists the chat again, so it clears `unlisted`. A group announce without members keeps
+/// the stored names: the adapter did not read the member list in this run.
 pub(super) async fn write_conversation<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     c: &Conversation,
@@ -321,7 +322,8 @@ pub(super) async fn write_conversation<'e>(
          ON CONFLICT(id) DO UPDATE SET
            title = excluded.title,
            kind = excluded.kind,
-           participants = excluded.participants,
+           participants = CASE WHEN excluded.kind = 'group' AND excluded.participants = '[]'
+             THEN conversations.participants ELSE excluded.participants END,
            last_activity = MAX(conversations.last_activity, excluded.last_activity),
            muted = COALESCE(?8, conversations.muted),
            can_send = excluded.can_send,

@@ -11,7 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use whatsapp_rust::{
-    GroupMetadata,
+    GroupMetadata, GroupParticipant,
     features::{ContactError, ProfilePicture},
     http::HttpRequest,
     prelude::*,
@@ -64,36 +64,45 @@ impl State {
     ) -> Conversation {
         let jid: Option<Jid> = chat_key.parse().ok();
         let group = jid.as_ref().is_some_and(is_group);
-        let (title, participants) = match &jid {
+        let (title, members) = match &jid {
             Some(jid) if group => self.group_description(client, jid, chat_key, fresh).await,
-            _ => (self.name_for(chat_key, push_name), Vec::new()),
+            _ => (self.name_for(chat_key, push_name), Members::default()),
         };
         let kind = if group { ConvKind::Group } else { ConvKind::Dm };
         let mut c = Conversation::new(self.conv(chat_key), self.ctx.network, kind, title);
-        c.participants = participants;
+        c.participants = members.names;
+        c.participants_count = members.count;
         c.avatar = self.avatar(chat_key);
         c
     }
 
     /// Cached title, else the group metadata (remembered for next time), else a placeholder.
-    /// A failed refresh keeps the cached title rather than blanking a known group.
+    /// A failed refresh keeps the cached title rather than blanking a known group. The members
+    /// of this run come with a cached title, because an announce replaces the stored members.
     async fn group_description(
         &self,
         client: Live<'_>,
         jid: &Jid,
         chat_key: &str,
         fresh: bool,
-    ) -> (String, Vec<String>) {
+    ) -> (String, Members) {
         let cached = self.names.get(chat_key);
+        let known = self
+            .members
+            .lock()
+            .await
+            .get(chat_key)
+            .cloned()
+            .unwrap_or_default();
         if !fresh && let Some(title) = &cached {
-            return (title.clone(), Vec::new());
+            return (title.clone(), known);
         }
         let fallback = || {
             (
                 cached
                     .clone()
                     .unwrap_or_else(|| GROUP_PLACEHOLDER.to_owned()),
-                Vec::new(),
+                known.clone(),
             )
         };
         let Some(client) = client else {
@@ -102,25 +111,126 @@ impl State {
         let Ok(meta) = client.groups().get_metadata(jid).await else {
             return fallback();
         };
-        let (title, participants) = describe_group(&meta);
-        self.names.remember(chat_key, &title);
-        (title, participants)
+        let numbers = self.member_numbers(client, &meta).await;
+        let own: Vec<String> = [client.pn(), client.lid()]
+            .into_iter()
+            .flatten()
+            .map(|own| own.to_non_ad_string())
+            .collect();
+        let description = self.describe_group(&meta, &numbers, &own);
+        self.names.remember(chat_key, &description.0);
+        self.members
+            .lock()
+            .await
+            .insert(chat_key.to_owned(), description.1.clone());
+        description
+    }
+
+    /// The phone number of each LID member, by the user part of the LID: from this run, the
+    /// metadata or the LID store of the session, so that the member gets the contact name of
+    /// the number. The pairs stay out of `lid_to_pn`: a learned pair emits a merge, and a group
+    /// of hundreds of members must not cost hundreds of merges. A message under a LID still
+    /// merges through `canon_live`.
+    async fn member_numbers(
+        &self,
+        client: &Client,
+        meta: &GroupMetadata,
+    ) -> HashMap<String, String> {
+        let mut numbers = HashMap::new();
+        for p in &meta.participants {
+            let jids = || [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()].into_iter();
+            let Some(lid) = jids()
+                .flatten()
+                .find(|jid| jid.is_lid())
+                .map(Jid::to_non_ad)
+            else {
+                continue;
+            };
+            let known = self.lid_to_pn.lock().await.get(lid.user_base()).cloned();
+            let named = || {
+                jids()
+                    .flatten()
+                    .find(|jid| jid.server.carries_phone_number())
+                    .map(|pn| pn.user_base().to_owned())
+            };
+            let number = match known.or_else(named) {
+                Some(number) => number,
+                None => match client.get_lid_pn_entry(&lid).await {
+                    Ok(Some(entry)) => entry.phone_number.to_string(),
+                    _ => continue,
+                },
+            };
+            numbers.insert(lid.user_base().to_owned(), number);
+        }
+        numbers
+    }
+
+    /// Title (the placeholder for an empty subject) and the member names without our own ids
+    /// (`own`, bare JIDs), with the full member count, from group metadata.
+    pub(super) fn describe_group(
+        &self,
+        meta: &GroupMetadata,
+        numbers: &HashMap<String, String>,
+        own: &[String],
+    ) -> (String, Members) {
+        let title = if meta.subject.trim().is_empty() {
+            GROUP_PLACEHOLDER.to_owned()
+        } else {
+            meta.subject.clone()
+        };
+        let names = meta
+            .participants
+            .iter()
+            .filter(|p| !is_own(p, own))
+            .map(|p| self.name_for(&member_key(p, numbers), push_name_of(p)))
+            .collect();
+        let count = u32::try_from(meta.participants.len()).ok();
+        (title, Members { names, count })
     }
 }
 
-/// Title (the placeholder for an empty subject) and member keys from group metadata.
-pub(super) fn describe_group(meta: &GroupMetadata) -> (String, Vec<String>) {
-    let title = if meta.subject.trim().is_empty() {
-        GROUP_PLACEHOLDER.to_owned()
-    } else {
-        meta.subject.clone()
-    };
-    let participants = meta
-        .participants
-        .iter()
-        .map(|p| p.jid.to_non_ad_string())
-        .collect();
-    (title, participants)
+/// The members of a group as an announce carries them: names without ourselves, and the full
+/// count with ourselves.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Members {
+    pub(super) names: Vec<String>,
+    pub(super) count: Option<u32>,
+}
+
+/// Whether a member is our own account, by any of its JIDs.
+fn is_own(p: &GroupParticipant, own: &[String]) -> bool {
+    [Some(&p.jid), p.phone_number.as_ref(), p.lid.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|jid| own.contains(&jid.to_non_ad_string()))
+}
+
+/// The chat key of a member: its phone-number JID when the metadata or a known LID pair names
+/// one (`numbers`, by the user part of the LID), so that a contact name applies, else its bare
+/// JID.
+fn member_key(p: &GroupParticipant, numbers: &HashMap<String, String>) -> String {
+    let jid = p.jid.to_non_ad();
+    if jid.is_lid() {
+        if let Some(pn) = p
+            .phone_number
+            .as_ref()
+            .filter(|pn| pn.server.carries_phone_number())
+        {
+            return pn.to_non_ad_string();
+        }
+        if let Some(pn) = numbers.get(jid.user_base()) {
+            return Jid::pn(pn.as_str()).to_non_ad_string();
+        }
+    }
+    jid.to_non_ad_string()
+}
+
+/// The name that the server or the member gives for a member, a stand-in for a push name.
+fn push_name_of(p: &GroupParticipant) -> Option<&str> {
+    p.details
+        .as_ref()
+        .and_then(|d| d.display_name.as_deref())
+        .or(p.username.as_deref())
 }
 
 /// A checked picture is asked for again after a week; a `PictureUpdate` asks at once.

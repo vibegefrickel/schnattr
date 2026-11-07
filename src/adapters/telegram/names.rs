@@ -1,12 +1,17 @@
 //! Titles, display names, member counts and pictures of chats and users.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
-use grammers_client::{Client, peer::Peer, tl};
+use grammers_client::{
+    Client,
+    peer::{Peer, User},
+    tl,
+};
 use grammers_session::types::PeerRef;
 
 use super::State;
 use crate::{
+    adapter::Event,
     adapters::common::{self, lock},
     model::{ConvKind, Conversation},
 };
@@ -62,6 +67,17 @@ fn own_count(p: &Peer) -> Option<u32> {
     }
 }
 
+/// The id of a small group, which answers `messages.getFullChat` with its member list.
+fn small_group_id(p: &Peer) -> Option<i64> {
+    match p {
+        Peer::Group(g) => match &g.raw {
+            tl::enums::Chat::Chat(c) => Some(c.id),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Channels and megagroups: both are `channel` on the wire and answer `channels.getFullChannel`.
 fn is_channel_like(p: &Peer) -> bool {
     match p {
@@ -104,7 +120,9 @@ impl State {
             Peer::Channel(c) => c.raw.creator || c.admin_rights().is_some(),
             _ => true,
         };
-        conv.participants_count = own_count(p).or_else(|| lock(&self.counts).get(&chat).copied());
+        let members = lock(&self.members).get(&chat).cloned().unwrap_or_default();
+        conv.participants_count = own_count(p).or(members.count);
+        conv.participants = members.names;
         conv.avatar = self.avatar_path(p).filter(|p| p.exists());
         conv
     }
@@ -147,38 +165,145 @@ impl State {
         }
     }
 
-    /// Member count of a channel or megagroup from `channels.getFullChannel`.
-    pub(super) async fn fetch_count(
+    /// Whether the import asks the network for the members: once per run for a small group,
+    /// and for a channel or megagroup whose dialog has no count.
+    pub(super) fn members_due(&self, p: &Peer, conv: &Conversation) -> bool {
+        conv.kind == ConvKind::Group
+            && !lock(&self.members).contains_key(&self.chat_of(p.id()))
+            && (conv.participants_count.is_none() || small_group_id(p).is_some())
+    }
+
+    /// The members of a group for its import: a channel or megagroup without a count asks
+    /// `channels.getFullChannel` at once, as before. A small group waits for the paced pass
+    /// after the import, so a start with many groups costs no burst of requests.
+    pub(super) async fn members_for(
         &self,
         client: &Client,
         p: &Peer,
         peer_ref: &PeerRef,
-    ) -> Option<u32> {
-        if !is_channel_like(p) {
-            return None;
+        conv: &mut Conversation,
+    ) {
+        if !self.members_due(p, conv) {
+            return;
         }
-        let full = client
-            .invoke(&tl::functions::channels::GetFullChannel {
-                channel: tl::enums::InputChannel::from(peer_ref),
-            })
-            .await
-            .ok()?;
-        let count = full_count(full)?;
-        lock(&self.counts).insert(self.chat_of(p.id()), count);
-        Some(count)
+        if small_group_id(p).is_some() {
+            lock(&self.members_queue).push(Due {
+                peer: p.clone(),
+                peer_ref: *peer_ref,
+            });
+        } else if let Some(members) = self.fetch_members(client, p, peer_ref).await {
+            conv.participants = members.names;
+            conv.participants_count = members.count.or(conv.participants_count);
+        }
+    }
+
+    /// Fetch the members of each queued small group, one group at a time with `MEMBERS_PACE`
+    /// before each request, and announce the group with its names. A failed fetch announces
+    /// nothing, so the store keeps the names of an earlier run.
+    pub(super) async fn fetch_queued_members(&self, client: &Client) {
+        let queued = std::mem::take(&mut *lock(&self.members_queue));
+        for due in queued {
+            tokio::time::sleep(MEMBERS_PACE).await;
+            if self
+                .fetch_members(client, &due.peer, &due.peer_ref)
+                .await
+                .is_none()
+            {
+                tracing::debug!(
+                    "telegram: no member list for {}",
+                    self.chat_of(due.peer.id())
+                );
+                continue;
+            }
+            let conv = self.conversation(&due.peer, None);
+            self.ctx.emit(Event::Conversation(conv)).await;
+        }
+    }
+
+    /// The members of a group from its full chat: names and count of a small group
+    /// (`messages.getFullChat`), the count only of a channel or megagroup
+    /// (`channels.getFullChannel`), so that a large group costs no member listing.
+    pub(super) async fn fetch_members(
+        &self,
+        client: &Client,
+        p: &Peer,
+        peer_ref: &PeerRef,
+    ) -> Option<Members> {
+        let full = if is_channel_like(p) {
+            client
+                .invoke(&tl::functions::channels::GetFullChannel {
+                    channel: tl::enums::InputChannel::from(peer_ref),
+                })
+                .await
+        } else {
+            client
+                .invoke(&tl::functions::messages::GetFullChat {
+                    chat_id: small_group_id(p)?,
+                })
+                .await
+        };
+        let members = self.full_members(client, full.ok()?)?;
+        lock(&self.members).insert(self.chat_of(p.id()), members.clone());
+        Some(members)
+    }
+
+    /// Members from a full chat: channels carry the count, small groups list their members.
+    pub(super) fn full_members(
+        &self,
+        client: &Client,
+        full: tl::enums::messages::ChatFull,
+    ) -> Option<Members> {
+        let tl::enums::messages::ChatFull::Full(full) = full;
+        match full.full_chat {
+            tl::enums::ChatFull::ChannelFull(f) => Some(Members {
+                names: Vec::new(),
+                count: Some(to_count(f.participants_count?)),
+            }),
+            tl::enums::ChatFull::Full(f) => {
+                self.small_group_members(client, &f.participants, &full.users)
+            }
+            tl::enums::ChatFull::CommunityFull(_) => None,
+        }
+    }
+
+    /// The names of the members of a small group without ourselves, and the count with us.
+    /// A member without a user object in the answer is counted and not named.
+    fn small_group_members(
+        &self,
+        client: &Client,
+        participants: &tl::enums::ChatParticipants,
+        users: &[tl::enums::User],
+    ) -> Option<Members> {
+        let tl::enums::ChatParticipants::Participants(list) = participants else {
+            return None;
+        };
+        let names = list
+            .participants
+            .iter()
+            .map(tl::enums::ChatParticipant::user_id)
+            .filter(|&id| id != self.me)
+            .filter_map(|id| users.iter().find(|u| u.id() == id))
+            .map(|u| self.user_name(&Peer::User(User::from_raw(client, u.clone()))))
+            .collect();
+        let count = u32::try_from(list.participants.len()).ok();
+        Some(Members { names, count })
     }
 }
 
-/// Member count from a full chat: channels carry it, small groups list their participants.
-pub(super) fn full_count(full: tl::enums::messages::ChatFull) -> Option<u32> {
-    let tl::enums::messages::ChatFull::Full(full) = full;
-    let count = match full.full_chat {
-        tl::enums::ChatFull::ChannelFull(f) => f.participants_count,
-        tl::enums::ChatFull::Full(f) => match f.participants {
-            tl::enums::ChatParticipants::Participants(p) => Some(p.participants.len() as i32),
-            tl::enums::ChatParticipants::Forbidden(_) => None,
-        },
-        tl::enums::ChatFull::CommunityFull(_) => None,
-    }?;
-    Some(to_count(count))
+/// Pause before each member request of the paced pass: a start with many small groups must not
+/// run into `FLOOD_WAIT`.
+pub(super) const MEMBERS_PACE: Duration = Duration::from_secs(2);
+
+/// A small group that waits for the paced member pass.
+pub(super) struct Due {
+    pub(super) peer: Peer,
+    pub(super) peer_ref: PeerRef,
+}
+
+/// The members of a group as an announce carries them: names without ourselves (small groups
+/// only) and the full count with ourselves.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct Members {
+    pub(super) names: Vec<String>,
+    pub(super) count: Option<u32>,
 }

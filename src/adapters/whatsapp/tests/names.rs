@@ -47,30 +47,84 @@ async fn contacts_app_names_beat_push_names() {
     );
 }
 
-#[test]
-fn group_metadata_gives_title_and_members() {
-    let member = |jid| GroupParticipant {
+#[tokio::test]
+async fn group_metadata_gives_title_and_member_names_without_us() {
+    let (st, _rx, _d) = state();
+    let member = |jid, phone_number, username: Option<&str>| GroupParticipant {
         jid,
-        phone_number: None,
+        phone_number,
         lid: None,
-        username: None,
+        username: username.map(Into::into),
         participant_type: ParticipantType::Member,
         details: None,
     };
+    st.ctx.contacts.insert("+49 170 00 000", "Bea Contact");
+    st.ctx.contacts.insert("+49 170 00 001", "Carl Contact");
+    st.ctx.contacts.insert("+49 170 00 002", "Dora Contact");
     let mut meta = GroupMetadata {
         subject: "Climbing".into(),
-        participants: vec![member(Jid::pn("4917000000")), member(Jid::lid("111222"))],
+        participants: vec![
+            member(Jid::pn("4917000000"), None, None),
+            member(Jid::lid("111222"), Some(Jid::pn("4917000001")), None),
+            member(Jid::lid("333444"), None, None),
+            member(Jid::lid("555666"), None, Some("Eve Push")),
+            member(Jid::lid("777888"), None, None),
+            member(Jid::pn("4917000009"), None, None),
+            member(Jid::lid("999000"), None, None),
+        ],
         ..Default::default()
     };
+    let numbers = HashMap::from([("333444".to_owned(), "4917000002".to_owned())]);
+    let own = [
+        "4917000009@s.whatsapp.net".to_owned(),
+        "999000@lid".to_owned(),
+    ];
+    let (title, members) = st.describe_group(&meta, &numbers, &own);
+    assert_eq!(title, "Climbing");
     assert_eq!(
-        describe_group(&meta),
-        (
-            "Climbing".to_owned(),
-            vec![CHAT.to_owned(), "111222@lid".to_owned()]
-        )
+        members,
+        Members {
+            names: [
+                "Bea Contact",
+                "Carl Contact",
+                "Dora Contact",
+                "Eve Push",
+                "777888"
+            ]
+            .map(String::from)
+            .to_vec(),
+            count: Some(7),
+        },
+        "a number from the metadata or a known LID pair names the member, never a raw JID"
     );
     meta.subject = "  ".into();
-    assert_eq!(describe_group(&meta).0, "(group)");
+    assert_eq!(st.describe_group(&meta, &numbers, &own).0, "(group)");
+}
+
+#[tokio::test]
+async fn an_announce_with_a_cached_title_keeps_the_members_of_this_run() {
+    let (st, _rx, _d) = state();
+    let group = Jid::group("123-456").to_non_ad_string();
+    st.names.remember(&group, "Climbing");
+    let conv = st.conversation(None, &group, None, false).await;
+    assert_eq!(
+        (conv.participants.len(), conv.participants_count),
+        (0, None)
+    );
+    let members = Members {
+        names: vec!["Bea Contact".to_owned()],
+        count: Some(2),
+    };
+    st.members.lock().await.insert(group.clone(), members);
+    for fresh in [false, true] {
+        let conv = st.conversation(None, &group, None, fresh).await;
+        assert_eq!(
+            (conv.title.as_str(), conv.participants_count),
+            ("Climbing", Some(2)),
+            "fresh: {fresh}"
+        );
+        assert_eq!(conv.participants, ["Bea Contact"], "fresh: {fresh}");
+    }
 }
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;

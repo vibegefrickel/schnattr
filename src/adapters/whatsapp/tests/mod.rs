@@ -34,7 +34,7 @@ use super::{
         save_media,
     },
     names::{
-        Picture, Pictures, describe_failure, describe_group, has_picture, is_due, picture_path,
+        Members, Picture, Pictures, describe_failure, has_picture, is_due, picture_path,
         rate_limited,
     },
     receipts::{read_range, receipt_batches},
@@ -87,6 +87,7 @@ fn state_with_queue() -> (
         known: Mutex::new(HashSet::new()),
         origins: Mutex::new(LruCache::new(send::ORIGIN_CACHE)),
         pictures,
+        members: Mutex::new(HashMap::new()),
     });
     (st, rx, queue, dir)
 }

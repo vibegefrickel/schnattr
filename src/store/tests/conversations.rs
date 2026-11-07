@@ -140,6 +140,33 @@ async fn a_picture_goes_only_when_the_network_removes_it() {
 }
 
 #[tokio::test]
+async fn a_group_announce_without_members_keeps_the_stored_names() {
+    let (_dir, store) = temp_store().await;
+    let id: ConvId = "telegram:-7".parse().unwrap();
+    let names = async |c: Conversation| {
+        store.put_row(&c).await;
+        store.stored_row(&id).await.participants
+    };
+    let group = |participants: &[&str]| Conversation {
+        kind: ConvKind::Group,
+        participants: participants.iter().map(ToString::to_string).collect(),
+        ..conv("telegram:-7")
+    };
+    assert_eq!(names(group(&["Anna", "Bea"])).await, ["Anna", "Bea"]);
+    assert_eq!(
+        names(group(&[])).await,
+        ["Anna", "Bea"],
+        "no member list in this run"
+    );
+    assert_eq!(names(group(&["Anna"])).await, ["Anna"], "a new list wins");
+    let direct = Conversation {
+        kind: ConvKind::Dm,
+        ..group(&[])
+    };
+    assert!(names(direct).await.is_empty(), "a direct chat lists nobody");
+}
+
+#[tokio::test]
 async fn pins_are_the_users_alone() {
     let (_dir, store) = temp_store().await;
     let id: ConvId = "signal:alice".parse().unwrap();

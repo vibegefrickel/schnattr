@@ -106,24 +106,42 @@ async fn contact_of(manager: &Mgr, id: &ServiceId) -> Option<Contact> {
 /// Contact name, else macOS Contacts by phone number, else the Signal profile name, else phone.
 async fn lookup_name(manager: &Mgr, ctx: &AdapterContext, id: &ServiceId) -> Option<String> {
     let contact = contact_of(manager, id).await;
-    if let Some(c) = &contact
-        && !c.name.trim().is_empty()
-    {
-        return Some(c.name.clone());
-    }
-    let phone = contact
-        .as_ref()
-        .and_then(|c| c.phone_number.as_ref())
-        .map(ToString::to_string);
-    if let Some(p) = &phone
-        && let Some(n) = ctx.contacts.name_for(p)
-    {
+    if let Some(n) = contact_or_address_book_name(ctx, contact.as_ref()) {
         return Some(n);
     }
     if let Some(n) = profile_name_for(manager, id).await {
         return Some(n);
     }
-    phone
+    contact.and_then(|c| c.phone_number).map(|p| p.to_string())
+}
+
+/// The contact name, else the macOS Contacts name by the phone number of the contact.
+fn contact_or_address_book_name(ctx: &AdapterContext, contact: Option<&Contact>) -> Option<String> {
+    let contact = contact?;
+    if !contact.name.trim().is_empty() {
+        return Some(contact.name.clone());
+    }
+    ctx.contacts
+        .name_for(&contact.phone_number.as_ref()?.to_string())
+}
+
+/// The name of a group member from the local stores only: the contact name, the macOS Contacts
+/// name, else the stored profile under the key that the group shares. The start-up import
+/// describes every group before `Connected`, so a member must not cost a profile fetch.
+async fn stored_member_name(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    id: &ServiceId,
+    key: ProfileKey,
+) -> Option<String> {
+    let contact = contact_of(manager, id).await;
+    if let Some(n) = contact_or_address_book_name(ctx, contact.as_ref()) {
+        return Some(n);
+    }
+    match manager.store().profile(id.raw_uuid(), key).await {
+        Ok(Some(profile)) => profile_name(&profile),
+        _ => None,
+    }
 }
 
 /// The contact's Signal profile name (what the phone shows for people who hide their number).
@@ -226,16 +244,42 @@ pub(super) async fn describe_thread(
                 });
             let mut conv = Conversation::new(id, ctx.network, ConvKind::Group, title);
             if let Some(g) = &group {
-                conv.participants = g
-                    .members
-                    .iter()
-                    .map(|m| ServiceId::from(m.aci).service_id_string())
-                    .collect();
+                conv.participants = member_names(manager, ctx, names, me, g).await;
+                conv.participants_count = u32::try_from(g.members.len()).ok();
                 group_avatar(manager, ctx, key, g).await.apply(&mut conv);
             }
             conv
         }
     }
+}
+
+/// The names of the members of a group without ourselves, so the header can list them. A name
+/// that this run knows or that the local stores hold, else the short id. A short id is not
+/// cached, so a message of the member still resolves the full name.
+async fn member_names(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    names: &Names,
+    me: Uuid,
+    group: &Group,
+) -> Vec<String> {
+    let mut found = Vec::with_capacity(group.members.len());
+    for member in &group.members {
+        let id = ServiceId::from(member.aci);
+        if id.raw_uuid() == me {
+            continue;
+        }
+        let key = id.service_id_string();
+        if let Some(name) = names.by_id.get(&key) {
+            found.push(name);
+        } else if let Some(name) = stored_member_name(manager, ctx, &id, member.profile_key).await {
+            names.by_id.remember(&key, &name);
+            found.push(name);
+        } else {
+            found.push(short_id(&key));
+        }
+    }
+    found
 }
 
 /// A conversation's picture as the cache holds it: `removed` when the network dropped one we

@@ -70,6 +70,8 @@ struct State {
     /// An older message falls back to its stored sender.
     origins: Mutex<LruCache<String, send::Origin>>,
     pictures: names::Pictures,
+    /// The members of each group whose metadata this run read, by chat key.
+    members: Mutex<HashMap<String, names::Members>>,
 }
 
 const NOT_AVAILABLE: &str = "WhatsApp account is not available";
@@ -93,6 +95,7 @@ impl Run for WhatsappAdapter {
             known: Mutex::new(HashSet::new()),
             origins: Mutex::new(LruCache::new(send::ORIGIN_CACHE)),
             pictures,
+            members: Mutex::new(HashMap::new()),
         });
         let (stop_tx, mut stop_rx) = mpsc::unbounded_channel();
         let store = open_store(&self.store_path).await?;

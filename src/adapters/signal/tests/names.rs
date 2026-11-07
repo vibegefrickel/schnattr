@@ -167,6 +167,50 @@ async fn pictures_are_fetched_once_and_then_read_from_the_media_cache() {
     assert_eq!(grp.avatar, Some(cached_group));
 }
 
+#[tokio::test]
+async fn group_members_are_named_from_the_local_stores_without_us() {
+    const PROFILED: &str = "c0ffee00-2222-4222-8333-444455556666";
+    const UNKNOWN: &str = "c0ffee00-3333-4222-8333-444455556666";
+    let (ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    let mut store = manager.store().clone();
+    let members = [UUID, OWN, BOB, PROFILED, UNKNOWN];
+    store
+        .save_group(GROUP_KEY, group("Climbing", "", &members))
+        .await
+        .unwrap();
+    save_contact(&manager, &contact(UUID, "Alice", None, Vec::new())).await;
+    let bob = contact(BOB, " ", Some("+4915100000002"), Vec::new());
+    save_contact(&manager, &bob).await;
+    ctx.contacts.insert("+4915100000002", "Bob Book");
+    let profile = Profile {
+        name: Some(ProfileName {
+            given_name: "Carol".into(),
+            family_name: None,
+        }),
+        ..Default::default()
+    };
+    // The group fixture shares the key `[1; 32]` for each member.
+    let key = ProfileKey::create([1u8; 32]);
+    store
+        .save_profile(uuid(PROFILED), key, profile)
+        .await
+        .unwrap();
+    let names = Names::default();
+    let grp = describe_thread(&manager, &ctx, &names, own(), &Thread::Group(GROUP_KEY)).await;
+    assert_eq!(
+        grp.participants,
+        ["Alice", "Bob Book", "Carol", &short_id(UNKNOWN)],
+        "names in member order, the short id without a stored name"
+    );
+    assert_eq!(grp.participants_count, Some(5), "the count includes us");
+    let unknown = aci(UNKNOWN).service_id_string();
+    assert!(
+        names.by_id.get(&unknown).is_none(),
+        "a short id is not cached, so a message of the member still resolves the name"
+    );
+}
+
 #[test]
 fn picture_files_are_named_after_the_version() {
     let a = version_name("g-ab", "groups/one");

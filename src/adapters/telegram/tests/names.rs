@@ -137,7 +137,11 @@ fn conversations_carry_kind_rights_counts_and_avatars() {
     let mut mega = raw_channel(456, "Big");
     mega.megagroup = true;
     mega.photo = chat_photo(99);
-    st.counts.lock().unwrap().insert(CHANNEL, 1200);
+    let counted = Members {
+        names: Vec::new(),
+        count: Some(1200),
+    };
+    st.members.lock().unwrap().insert(CHANNEL, counted);
     let peer = chat_peer(&client, mega);
     let path = st.avatar_path(&peer).unwrap();
     assert_eq!(
@@ -170,9 +174,9 @@ async fn avatars_and_counts_degrade_quietly_without_telegram() {
         "no picture"
     );
     assert_eq!(
-        st.fetch_count(&client, &bea, &peer_ref).await,
+        st.fetch_members(&client, &bea, &peer_ref).await,
         None,
-        "users have no count"
+        "users have no members"
     );
 
     let mut u = named(CHAT, "Bea");
@@ -206,25 +210,31 @@ async fn avatars_and_counts_degrade_quietly_without_telegram() {
     let mut mega = raw_channel(456, "Big");
     mega.megagroup = true;
     let mega = chat_peer(&client, mega);
-    assert_eq!(st.fetch_count(&client, &mega, &peer_ref).await, None);
+    assert_eq!(st.fetch_members(&client, &mega, &peer_ref).await, None);
     let mut news = raw_channel(456, "News");
     news.broadcast = true;
     let news = chat_peer(&client, news);
-    assert_eq!(st.fetch_count(&client, &news, &peer_ref).await, None);
-    assert!(st.counts.lock().unwrap().is_empty());
+    assert_eq!(st.fetch_members(&client, &news, &peer_ref).await, None);
+    let crew = chat_peer(&client, raw_chat(7, "Crew", 3));
+    assert_eq!(st.fetch_members(&client, &crew, &peer_ref).await, None);
+    assert!(st.members.lock().unwrap().is_empty());
 }
 
-fn chat_full(full_chat: tl::enums::ChatFull) -> tl::enums::messages::ChatFull {
+fn chat_full(
+    full_chat: tl::enums::ChatFull,
+    users: Vec<tl::enums::User>,
+) -> tl::enums::messages::ChatFull {
     tl::types::messages::ChatFull {
         full_chat,
         chats: Vec::new(),
-        users: Vec::new(),
+        users,
     }
     .into()
 }
 
 #[test]
-fn member_counts_come_from_full_chats() {
+fn small_groups_give_member_names_and_channels_the_count_only() {
+    let (st, client, _rx, _dir) = harness();
     let mut channel: tl::types::ChannelFull = decode(|b| {
         0u32.serialize(b);
         0u32.serialize(b);
@@ -238,9 +248,18 @@ fn member_counts_come_from_full_chats() {
         Vec::<tl::enums::BotInfo>::new().serialize(b);
         0i32.serialize(b);
     });
-    assert_eq!(full_count(chat_full(channel.clone().into())), None);
+    let full = |full_chat, users| st.full_members(&client, chat_full(full_chat, users));
+    assert_eq!(full(channel.clone().into(), Vec::new()), None);
     channel.participants_count = Some(42);
-    assert_eq!(full_count(chat_full(channel.into())), Some(42));
+    let users = vec![named(1, "Anna").into()];
+    assert_eq!(
+        full(channel.into(), users),
+        Some(Members {
+            names: Vec::new(),
+            count: Some(42)
+        }),
+        "a channel or megagroup lists nobody"
+    );
 
     let small = |participants: tl::enums::ChatParticipants| -> tl::types::ChatFull {
         decode(|b| {
@@ -251,7 +270,8 @@ fn member_counts_come_from_full_chats() {
             notify(None).serialize(b);
         })
     };
-    let members = (1..=3)
+    let members = [1, 2, 3, ME]
+        .into_iter()
         .map(|user_id| {
             tl::types::ChatParticipantCreator {
                 user_id,
@@ -268,7 +288,20 @@ fn member_counts_come_from_full_chats() {
         }
         .into(),
     );
-    assert_eq!(full_count(chat_full(listed.into())), Some(3));
+    // The third member has no user object in the answer.
+    let users = vec![
+        named(1, "Anna").into(),
+        named(ME, "Myself").into(),
+        named(2, "Bea").into(),
+    ];
+    assert_eq!(
+        full(listed.into(), users),
+        Some(Members {
+            names: vec!["Anna".to_owned(), "Bea".to_owned()],
+            count: Some(4)
+        }),
+        "names without us, the count with us"
+    );
     let hidden = small(
         tl::types::ChatParticipantsForbidden {
             chat_id: 7,
@@ -276,7 +309,70 @@ fn member_counts_come_from_full_chats() {
         }
         .into(),
     );
-    assert_eq!(full_count(chat_full(hidden.into())), None);
+    assert_eq!(full(hidden.into(), Vec::new()), None);
+}
+
+#[test]
+fn small_groups_are_asked_for_their_members_once_per_run() {
+    let (st, client, _rx, _dir) = harness();
+    let crew = chat_peer(&client, raw_chat(7, "Crew", 3));
+    let conv = st.conversation(&crew, None);
+    assert!(st.members_due(&crew, &conv), "the dialog has no names");
+    let names = vec!["Anna".to_owned(), "Bea".to_owned()];
+    let members = Members {
+        names: names.clone(),
+        count: Some(3),
+    };
+    st.members.lock().unwrap().insert(-7, members);
+    let conv = st.conversation(&crew, None);
+    assert!(!st.members_due(&crew, &conv), "fetched once");
+    assert_eq!(
+        (conv.participants, conv.participants_count),
+        (names, Some(3))
+    );
+
+    let mut news = raw_channel(456, "News");
+    news.broadcast = true;
+    news.participants_count = Some(10);
+    let counted = chat_peer(&client, news.clone());
+    let conv = st.conversation(&counted, None);
+    assert!(
+        !st.members_due(&counted, &conv),
+        "the dialog carries the count"
+    );
+    news.participants_count = None;
+    let uncounted = chat_peer(&client, news);
+    let conv = st.conversation(&uncounted, None);
+    assert!(
+        st.members_due(&uncounted, &conv),
+        "a channel without a count"
+    );
+    let dm = user(&client, named(CHAT, "Bea"));
+    assert!(!st.members_due(&dm, &st.conversation(&dm, None)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn small_groups_wait_for_the_paced_member_pass() {
+    let (st, client, mut rx, _dir) = harness();
+    let peer_ref = PeerRef {
+        id: PeerId::chat(7).unwrap(),
+        auth: PeerAuth::from_hash(0),
+    };
+    let crew = chat_peer(&client, raw_chat(7, "Crew", 3));
+    let mut conv = st.conversation(&crew, None);
+    st.members_for(&client, &crew, &peer_ref, &mut conv).await;
+    assert!(conv.participants.is_empty(), "the import does not wait");
+    assert_eq!(conv.participants_count, Some(3), "the dialog count stays");
+    assert_eq!(st.members_queue.lock().unwrap().len(), 1, "queued");
+
+    let started = tokio::time::Instant::now();
+    st.fetch_queued_members(&client).await;
+    assert!(started.elapsed() >= MEMBERS_PACE, "paced");
+    assert!(st.members_queue.lock().unwrap().is_empty());
+    assert!(
+        drain_events(&mut rx).is_empty(),
+        "a failed fetch announces nothing, so the stored names stay"
+    );
 }
 
 #[tokio::test]
