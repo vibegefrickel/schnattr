@@ -28,39 +28,17 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ### Code
 
-The review of 2026-11-07 found these items. Do them in this order.
+The items of the review of 2026-11-07 are done (commit `5844bdd`). Do these cleanups in this
+order:
 
-1. The header member rows show no names on Signal, WhatsApp and Telegram.
-   `header::Senders::name` passes a participant through only on iMessage. Since `7e27425`,
-   the other adapters store names. So a name that is not a sender id stays out, and row 3
-   shows only `N participants`. Let the stored names through on every network. Keep the id
-   lookup for a stored row from before the names. Add a header test with a Signal group of
-   names. Update the doc comment of `Senders::name` and the comment "Telegram lists no
-   names" in `header.rs`.
-2. The status bar tabs can push the icons and the time off the bar below about 75 columns.
-   `status::draw_bar` gives `tabs` a rect that starts after the mode block but keeps the full
-   bar width. It keeps no room for the icons. Give the rect the width that is left after
-   the mode block and the icons. Add a test that the icons stay at 40 columns with five
-   networks.
-3. A click on the spare bottom row of the list opens a chat that is not drawn. With an odd
-   list height, `draw_pictured_list` leaves one empty row, but `Hits::list` still holds it.
-   Make the hit rect end at the last drawn chat.
-4. On a chat area of 3 to 5 rows, the header picture can draw over the rule and the timeline.
-   `header::header_avatar` sizes for `HEADER_ROWS`, not for the given height. `draw_stand_in` uses
-   the real height already.
-5. Small items:
-   - The list and the header do not pass titles through `format::one_line`. A tab or a
-     newline in a title can move the pill or the icons by one column.
-   - The doc comment at `app.rs:183` says "two on a network tab". The list has two rows on
-     every tab.
-   - The Telegram member pass (`names::fetch_queued_members`) does not wait out a
-     `FLOOD_WAIT` over 60 s, as the backfill does. It then fails each remaining group of
-     the run. The store keeps the names, so nothing is lost.
-   - An unresolved WhatsApp LID member shows as raw digits that look like a phone number.
-     Signal shows a `short_id` in that case.
-   - Slack logs `channel_not_found` at `warn` on each start for a chat that already has the
-     mark `unreadable` (the Slackbot DM, 68 lines in the log). If the mark is set already,
-     log it at `debug`.
+1. Split the largest files as pure code motion: the Telegram and Signal command methods out of
+   `send.rs`, `tui/ui/timeline.rs` into a `timeline/` directory, `daemon/events.rs` and
+   `daemon/handler.rs` by topic, and the pure helpers out of `tui/app.rs`. Rewrite the
+   comments that tell the history of an incident, mostly in `tui/images.rs`. One heavy worker
+   does this work.
+2. Shrink AGENTS.md to about 400 lines: the rules, the gotchas and the layout. The details of
+   the look of the TUI move to section 5 of `docs/plan.md`. The README keeps the view of the
+   user.
 
 ### Live checks
 
@@ -137,6 +115,8 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] `:notify` silences the notifications of this run: the bell shows `quiet`, and a message
       shows no notification. `:notify` again brings them back.
 - [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
+- [ ] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
+      whole. Fewer tabs show, and `H` and `L` still reach every tab.
 - [ ] `o` on a message with one picture, and on a PDF: Quick Look opens at once, and esc
       closes it. The TUI keeps the keys after that.
 - [ ] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. `o` on

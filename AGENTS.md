@@ -458,8 +458,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     connection state of its network (All is always green). The current one is bold on the
     dark gray ground of a selected chat row (`Color::DarkGray`, as the selected row of the
     unfocused list). It is never reverse video, because reverse video puts a block in the
-    state color next to the mode block. The bar and the mouse hits leave out a tab that does
-    not fit the width. `H` and `L` still reach it. `App::hits.tabs` holds the rects.
+    state color next to the mode block. The tabs get the width that the mode block, the icons
+    of the run and the date and time leave, so the time and the icons stay whole while the bar
+    has room. The bar and the mouse hits leave out a tab that does not fit. `H` and `L` still
+    reach it. With text icons and five networks, 2 tabs show at 60 columns and none at 40.
+    `App::hits.tabs` holds the rects.
   - The middle sits in the center of the room that the sides leave. It shows the status text
     first, while the omnibox cannot show it (the user types an input there). Then it shows the
     hint of the mode. The hint is one of these:
@@ -548,7 +551,9 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     - the faint dark on the gray selection of the focused list
     - the lighter gray on the dark gray ground of the selected chat in the unfocused list
   - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
-    `TITLE_MIN_COLS`). The picture, or the generated stand-in, is at the left. Next to it:
+    `TITLE_MIN_COLS`) and has 6 rows or more (four rows, the rule and one timeline row). Else
+    the header has one row, so a picture never draws over the rule. The picture, or the
+    generated stand-in, is at the left. Next to it:
     - Row 1: the name, bold. The header shows no unread pill.
     - Row 2: the same second row as in the list, in `dim()`. The red details (`read-only`,
       `not on <Network> any more`) sit at the right side, before the marker icons.
@@ -559,9 +564,12 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
       of the members without ourselves on iMessage, Signal, WhatsApp and small Telegram
       groups, and `Conversation::participants_count` the full count. Telegram channels and
       supergroups show the count only. A Signal member without a name in the local stores
-      shows as a short id. A stored row from before the names can still hold ids. An id
-      takes the name of its loaded messages (`Message::sender_id`), and the TUI never shows
-      it raw. The next announce replaces it.
+      shows as a short id, and so does a WhatsApp LID without a name. A stored row from
+      before the names can still hold ids. An id takes the name of its loaded messages
+      (`Message::sender_id`), and the TUI never shows it raw (`header::is_network_id`: a
+      WhatsApp JID on `s.whatsapp.net`, `lid` or `c.us`, or a Signal ACI or PNI in the shape
+      of a UUID). A name with an `@`, such as a Telegram `@username` or an iMessage e-mail
+      handle, is a name. The next announce replaces a stored id.
 
     If the chat area is not wide enough, the header has one row: the name first, then the second row
     and the details. When the room is short, the details go first, then the icons
@@ -948,7 +956,8 @@ Ids:
   `names::fetch_queued_members`). A failed fetch announces nothing, and the store keeps the names of
   an earlier run. A small group that a live update shows for the first time in a run gets its pass
   at the next start. Channels and supergroups give the count only (`channels.getFullChannel`), never
-  a member list.
+  a member list. The pass waits out a `FLOOD_WAIT` over the limit of grammers, as the backfill
+  does (`through_floods`, `members_wait`), and then continues. Another error skips the group.
 
 ### WhatsApp
 
@@ -971,7 +980,9 @@ Ids:
   the session (`names::member_numbers`), for the name only. This writes no `lid_to_pn` entry and
   emits no merge. So a message under a LID still merges through `canon_live`. Right after a
   pairing, the history sync remembers the group titles first, so those groups get their names
-  at the next run.
+  at the next run. A LID without a contact name, a Contacts name or a push name shows as
+  `common::short_id`, as on Signal (`name_for`). This applies to member rows, direct chat
+  titles and message senders.
 
 ### iMessage
 
@@ -1016,7 +1027,8 @@ Ids:
   connect and `users.info`.
 - A chat whose history request answers `channel_not_found` gets the mark `unreadable` in
   `slack.json` (the Slackbot DM does this). The backfill and the catch-up skip it. The start-up
-  import asks one time on each start. A page or a live message removes the mark.
+  import asks one time on each start. It logs `channel_not_found` at `warn` the first time and
+  at `debug` for a chat that a start before marked. A page or a live message removes the mark.
 - After a sleep of the Mac, the Socket Mode drop and the first connect failure and its retry
   log at `debug`. Later failures log at `warn`, so a real outage stays visible.
 
@@ -1058,6 +1070,7 @@ Ids:
   - Clicks and the wheel cancel a pending `:delete` / `:block` question.
   - The positions come from `App::hits`. Each draw fills it with the list and result offsets
     and the rect of each visible message.
+  - A click on the spare row under the last chat of the list does nothing.
   - Native text selection needs shift+drag.
 - **`H` / `L` switch tabs**, because herdr owns meh+h/l.
 - **`m` records a voice message** (`actions/record.rs`, `tui/voice.rs`).
