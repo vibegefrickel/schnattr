@@ -66,12 +66,15 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
 - [ ] The pane without the focus is dimmed. Pictures stay bright.
-- [ ] On a network tab, each chat has two rows: the picture or the generated stand-in (a
-      colored disc with one person, two for a group) at the left, the age in words below the
-      title (`3 hours ago`, `yesterday`). The age and the markers of the selected chat stay
-      readable, with and without the focus.
-- [ ] The chat header has four rows with the picture or the generated stand-in. The title and
-      the details sit next to it. Below 24 columns of chat area, the header is one row.
+- [ ] On every tab, each chat has two rows: the picture or the generated stand-in (a colored
+      disc with one person, two for a group) at the left, the name alone on the first row,
+      and below it the markers, the age in words and the network (`󰏫  4 days ago on 󰭹`)
+      with the unread pill at the right edge. The second row of the selected chat stays
+      readable, with and without the focus. The finder (`f`) keeps one row per chat.
+- [ ] The chat header has four rows with the picture or the generated stand-in: the name,
+      the same second row as in the list, the red details (read-only, gone) and for a group
+      `38 participants: …` with the most recent writer first. Below 24 columns of chat
+      area, the header is one row.
 - [ ] The stand-in in Kitty: the corners of the disc show the terminal background, the colors
       are muted and differ between chats, and the disc stays whole on the selected row and in
       a dimmed pane. Two chats with the same title on one tab both show their disc.
@@ -266,6 +269,11 @@ There is no CI. Do these steps on the maintainer machine.
 
 ## Known limits
 
+- The member row of the chat header names every member only on iMessage. On Signal and
+  WhatsApp, `Conversation::participants` holds ids, so the row names only the members that
+  wrote a loaded message, and counts the rest. Telegram has a count and no members. A full
+  list needs the adapters to store names: Signal from the contacts and profiles, WhatsApp
+  from the push names, Telegram from `channels.getParticipants`.
 - Contacts photos that only iCloud holds do not show. The address book database marks them as
   `ZIMAGETYPE = 'PHOTO'` without data. Only the Contacts framework loads them. schnattr reads
   the database only.

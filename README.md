@@ -312,6 +312,12 @@ and the date and time, and at its edge the bell of the notifications and the lin
 daemon. The chat list and the chat fill the rest of the screen. The one without the focus is
 dimmed.
 
+Each chat in the list has two rows: its picture and its name, then the markers for a draft,
+a pin and a mute, how long ago it was active, the network and the number of unread messages.
+This is the same on the All tab and on a network tab. The chat finder (`f`) lists one row per
+chat. The chat header repeats the two rows and adds the state of the chat and, for a group,
+the number of members and their names, the most recent writer first.
+
 - `j` / `k` and `g` / `G` move in the chat list. The selected chat opens.
 - `u` opens the next chat with unread messages in the current tab. It skips muted chats.
 - `x` reacts to a message. `1` to `6` select ❤️ 👍 👎 😂 ‼️ ❓, or you type an emoji. The same

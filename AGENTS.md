@@ -507,22 +507,36 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
   - `App::tab` filters `App::sidebar_items()`. `sidebar_sel` is an index into that filtered
     list. Use `App::selected_conv()`, never `app.convs[sidebar_sel]`.
   - `App::tab_selection` remembers the chat of each tab.
-  - On a network tab, the list shows two rows per chat (`sidebar::draw_pictured_list`): the
-    picture of the chat in four columns at the left, the title with the unread pill, and the
-    age of the newest activity in words below (`format::age`: `just now`, `3 hours ago`,
-    `yesterday`, `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`). While a chat has
-    no picture, or its decode runs, a generated picture sits in the box
+  - Each tab shows two rows per chat (`sidebar::draw_pictured_list`). The picture of the
+    chat, or its generated stand-in, is in four columns at the left. The first row is the
+    name only: bold while unread, dimmed while the network no longer lists the chat. The
+    second row is `chat_row::second_row`: the markers (draft, pin, mute, gone), the age of
+    the newest activity in words (`format::age`: `just now`, `3 hours ago`, `yesterday`,
+    `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`), then `on` and the network
+    glyph (`on signal` with text icons), for example `󰏫  4 days ago on 󰭹`. The unread pill
+    is at the right edge of the second row. A short row is cut from its end. While a chat
+    has no picture, or its decode runs, a generated picture sits in the box
     (`images/stand_in.rs`): a disc in a muted color from the hash of the title, with a
     person for a direct chat and two persons for a group. It fills the box like a real
-    picture. The All tab and the finder keep one row per chat. `Hits::list_row_height` maps
-    the mouse. The list scrolls so that the selected chat is the last one shown.
-  - Secondary text of the list (the age, the markers, the title of a gone chat) follows
+    picture. The finder keeps one row per chat with the network marker and the group marker
+    (`sidebar::draw_list`). `Hits::list_row_height` maps the mouse. The list scrolls so that
+    the selected chat is the last one shown.
+  - Secondary text of the list (the second row, the title of a gone chat) follows
     `sidebar::secondary`: dim, faint on the reverse video of the selected chat in the
     focused list, the lighter gray on the dark gray ground of the selected chat in the
     unfocused list.
   - The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
-    `TITLE_MIN_COLS`): the picture, or the generated stand-in, at the left, the title and
-    the details next to it. Else one row.
+    `TITLE_MIN_COLS`). The picture, or the generated stand-in, is at the left. Next to it
+    are the name (bold), the same second row as in the list (`chat_row::second_row`), the
+    details (`read-only`, `not on <Network> any more`, red), and for a group the members
+    (`header::members`: `38 participants: …`). The header shows no unread pill. In the
+    member row, the newest sender among the loaded messages comes first, and the row is cut
+    with `…`. `Conversation::participants` holds names on iMessage and ids on Signal and
+    WhatsApp. An id takes the name of its loaded messages (`Message::sender_id`) and is
+    never shown raw, so on Signal and WhatsApp the row names only the members that wrote a
+    loaded message and counts the rest. Telegram groups show the count only. Without
+    details, the members move up one row. Else the header has one row: the name, the second
+    row and the details.
   - The timeline draws a dim rule with the day above the first message of each day
     (`timeline::Rules`, `format::day_label`: `Today`, `Yesterday`, the weekday within six
     days, `12 March`, `12 March 2025`). A day with more than 30 loaded messages
@@ -669,9 +683,10 @@ src/tui/images/stand_in.rs  the generated picture of a chat without one (disc an
 src/tui/format.rs           timestamps, emoji style, one_line (control characters to spaces)
 src/tui/compose.rs          composer editing: cursor, grapheme backspace, word delete
 src/tui/ui/mod.rs           layout, colours, the divider, the dimmed pane, one file per widget:
-                            sidebar (the list), header, timeline, status (the status bar with
-                            the network tabs), composer (the omnibox: draft, inputs, status
-                            text), search, help
+                            sidebar (the list), header, chat_row (the second row of a chat,
+                            shared by the list and the header), timeline, status (the status
+                            bar with the network tabs), composer (the omnibox: draft, inputs,
+                            status text), search, help
 src/tui/tests/mod.rs        headless render tests: the fixtures, the fake daemon, shared helpers
 src/tui/tests/<topic>.rs    the tests by topic (basics, chat_actions, render, events, keys,
                             event_loop, answers, tabs, commands, navigation, drafts, search,

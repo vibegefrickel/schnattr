@@ -269,14 +269,16 @@ Naming: user-facing text says "chat". Code says "conversation".
 - Each tab remembers its selected chat (`App::tab_selection`).
 - The color of a tab shows the connection state of its network. All is always green. The
   current tab is bold on the dark gray ground of a selected row.
-- A row in the chat list shows a group marker, the title, markers for draft, pin and mute, and
-  the unread count. An unread title is bold. On a network tab, each chat has two rows: its
-  picture (or a generated stand-in) at the left, and the age of its newest activity in words
-  under the title. The timeline marks each day with a rule, and each hour in a busy chat.
+- Each chat in the list has two rows on every tab: its picture (or a generated stand-in) at
+  the left, the name on the first row, bold while unread, and on the second row the markers
+  for draft, pin and mute, the age of its newest activity in words, the network and the
+  unread count. The chat header starts with the same two rows. The finder keeps one row per
+  chat. The timeline marks each day with a rule, and each hour in a busy chat.
 
 The right column has three parts:
 
-1. The chat header: the picture, the title, the member count and the state.
+1. The chat header: the picture, the name, the second row of the list, the state and the
+   members of a group.
 2. The timeline: our own messages are on the right. One empty row stays between the last
    message and the status bar, and one under the chat list.
 3. The status bar, directly under the chat and the list, over the full width.
