@@ -3,6 +3,7 @@
 //! frame later, when its `Msg::ImageReady` has been applied.
 
 mod decode;
+mod stand_in;
 
 use std::{
     num::NonZeroUsize,
@@ -19,7 +20,10 @@ use tokio::sync::mpsc;
 
 use self::decode::decode;
 use super::tasks::Msg;
-use crate::model::{Attachment, ConvId};
+use crate::{
+    adapters::common::fnv1a,
+    model::{Attachment, ConvId},
+};
 
 /// Decoded bitmaps held in memory; the least recently drawn is dropped first.
 const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(48).unwrap();
@@ -47,10 +51,32 @@ pub fn list_avatar_key(conv: &ConvId) -> String {
 /// remember the file's stamp (see `File`).
 const AVATAR_PREFIX: &str = "avatar:";
 
+/// The cache key of the generated picture of a chat without one, in the header. The kind and
+/// the hash of the title pick the picture, so a rename gets a new key and nothing has to
+/// forget the old one.
+pub fn stand_in_key(group: bool, title: &str) -> String {
+    format!("{STAND_IN_PREFIX}{}", stand_in_name(group, title))
+}
+
+/// The cache key of the generated picture in the list: its own entry, for the reason of
+/// `list_avatar_key`.
+pub fn list_stand_in_key(group: bool, title: &str) -> String {
+    format!("{STAND_IN_PREFIX}list:{}", stand_in_name(group, title))
+}
+
+/// The part of a stand-in key that names the picture: the kind and the hash of the title.
+fn stand_in_name(group: bool, title: &str) -> String {
+    let kind = if group { "group" } else { "direct" };
+    format!("{kind}:{:016x}", fnv1a(title.as_bytes()))
+}
+
+/// Generated pictures have no file: they are built on the UI thread when first drawn.
+const STAND_IN_PREFIX: &str = "stand-in:";
+
 /// A chat picture fills its box, also when the file is smaller than the box (a `WhatsApp`
-/// preview is 96 px). A message picture is never enlarged.
+/// preview is 96 px), and so does its generated stand-in. A message picture is never enlarged.
 fn resize_of(key: &str) -> Resize {
-    if key.starts_with(AVATAR_PREFIX) {
+    if key.starts_with(AVATAR_PREFIX) || key.starts_with(STAND_IN_PREFIX) {
         Resize::Scale(Some(FilterType::Triangle))
     } else {
         Resize::Fit(None)
@@ -160,20 +186,51 @@ impl ImageCache {
         if max_cols < 2 || max_rows < 1 {
             return None;
         }
+        let entry = self.load(key, path)?;
+        let size = (entry.width_px, entry.height_px);
+        Some(self.cells(key, size, max_cols, max_rows))
+    }
+
+    /// Like `size_for_path`, for the generated picture of a chat without one. The first ask
+    /// builds it: it is small and needs no worker. `key` comes from `stand_in_key` or
+    /// `list_stand_in_key` with the same `group` and `title`.
+    pub fn size_for_stand_in(
+        &mut self,
+        key: &str,
+        group: bool,
+        title: &str,
+        max_cols: u16,
+        max_rows: u16,
+    ) -> Option<(u16, u16)> {
+        if max_cols < 2 || max_rows < 1 {
+            return None;
+        }
+        if !self.entries.contains(key) {
+            self.insert_decoded(key.to_owned(), Some(stand_in::picture(group, title)));
+        }
+        let slot = self.entries.get_mut(key)?;
+        slot.last_used = Instant::now();
+        let State::Ready(entry) = &slot.state else {
+            return None;
+        };
+        let size = (entry.width_px, entry.height_px);
+        Some(self.cells(key, size, max_cols, max_rows))
+    }
+
+    /// The cells a picture of `size` pixels under `key` takes in `max_cols`×`max_rows`.
+    fn cells(&self, key: &str, size: (u32, u32), max_cols: u16, max_rows: u16) -> (u16, u16) {
         let font = self.picker.font_size();
         let (fw, fh) = (u32::from(font.width).max(1), u32::from(font.height).max(1));
-        let enlarge = matches!(resize_of(key), Resize::Scale(_));
-        let entry = self.load(key, path)?;
         let (w, h) = fit_cells(
-            (entry.width_px, entry.height_px),
+            size,
             (u32::from(max_cols) * fw, u32::from(max_rows) * fh),
             (fw, fh),
-            enlarge,
+            matches!(resize_of(key), Resize::Scale(_)),
         );
-        Some((
+        (
             w.clamp(1, u32::from(max_cols)) as u16,
             h.clamp(1, u32::from(max_rows)) as u16,
-        ))
+        )
     }
 
     pub fn render_path(
@@ -183,9 +240,18 @@ impl ImageCache {
         path: &Path,
         area: Rect,
     ) {
-        if self.load(key, path).is_none() {
-            return;
+        if self.load(key, path).is_some() {
+            self.draw(frame, key, area);
         }
+    }
+
+    /// Draw the generated picture that `size_for_stand_in` built under `key`.
+    pub fn render_stand_in(&mut self, frame: &mut ratatui::Frame<'_>, key: &str, area: Rect) {
+        self.draw(frame, key, area);
+    }
+
+    /// Draw the decoded picture under `key`, when there is one.
+    fn draw(&mut self, frame: &mut ratatui::Frame<'_>, key: &str, area: Rect) {
         if let Some(Slot {
             state: State::Ready(entry),
             ..
@@ -568,6 +634,39 @@ mod tests {
         assert!(!cache.is_pending(&list), "gone until the list asks again");
         assert_eq!(cache.size_for_path(&list, &small, 4, 2), None);
         assert!(cache.is_pending(&list));
+    }
+
+    #[test]
+    fn a_chat_without_a_picture_gets_a_generated_one_in_each_place_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let (header, list) = (
+            stand_in_key(true, "Family"),
+            list_stand_in_key(true, "Family"),
+        );
+        assert_ne!(header, list, "each place keeps its own Kitty id");
+        assert_ne!(header, stand_in_key(false, "Family"), "the kind picks it");
+        assert_ne!(
+            header,
+            stand_in_key(true, "Family 2"),
+            "a rename gets a new one"
+        );
+        assert!(matches!(resize_of(&header), Resize::Scale(_)));
+        assert!(matches!(resize_of(&list), Resize::Scale(_)));
+        let font = cache.picker.font_size();
+        let (fw, fh) = (u32::from(font.width), u32::from(font.height));
+        let square = |rows: u32, max_cols: u32| ((rows * fh).div_ceil(fw).min(max_cols)) as u16;
+        assert_eq!(
+            cache.size_for_stand_in(&header, true, "Family", 8, 4),
+            Some((square(4, 8), 4)),
+            "built on the first ask, square, as tall as the box"
+        );
+        assert_eq!(
+            cache.size_for_stand_in(&list, true, "Family", 4, 2),
+            Some((square(2, 4), 2))
+        );
+        assert!(rx.try_recv().is_err(), "no decode worker");
+        assert!(!cache.is_pending(&header) && !cache.is_pending(&list));
     }
 
     #[test]

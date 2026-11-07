@@ -1,6 +1,6 @@
 //! Conversation list on the left: network marker (All tab only), group marker, title, draft,
 //! pinned and muted markers, unread. On a network tab, each chat has two rows: its picture
-//! (or a stand-in glyph) next to the title, and the age of its newest activity below.
+//! (or its generated stand-in) next to the title, and the age of its newest activity below.
 
 use std::path::PathBuf;
 
@@ -23,7 +23,7 @@ use crate::{
         App, Focus,
         app::Hits,
         format::{age, display_width, truncate_width},
-        images::list_avatar_key,
+        images::{list_avatar_key, list_stand_in_key},
     },
 };
 
@@ -61,7 +61,11 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
 struct Entry {
     key: String,
     avatar: Option<PathBuf>,
+    /// The key of the generated picture, drawn while the chat has no picture.
+    stand_in_key: String,
     group: bool,
+    /// The whole title, for the color of the generated picture.
+    name: String,
     title: Line<'static>,
     unread: String,
     when: String,
@@ -157,7 +161,9 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     Entry {
         key: list_avatar_key(&c.id),
         avatar: c.avatar.clone(),
+        stand_in_key: list_stand_in_key(c.kind == ConvKind::Group, &c.title),
         group: c.kind == ConvKind::Group,
+        name: c.title.clone(),
         title: Line::from(vec![
             Span::raw(kind),
             Span::styled(title, title_style),
@@ -169,48 +175,38 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     }
 }
 
-/// The picture of the chat in its box, centered; the stand-in glyph while there is none or
-/// the decode runs, so the titles line up.
+/// The picture of the chat in its box, centered; the generated stand-in while there is none
+/// or the decode runs, so the titles line up.
 fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect) {
     let placed = entry.avatar.as_ref().and_then(|path| {
         let (cols, rows) = app
             .images
             .size_for_path(&entry.key, path, area.width, area.height)?;
-        let at = Rect::new(
-            area.x + (area.width - cols) / 2,
-            area.y + (area.height - rows) / 2,
-            cols,
-            rows,
-        );
-        app.images.render_path(f, &entry.key, path, at);
+        app.images
+            .render_path(f, &entry.key, path, centered(area, cols, rows));
         Some(())
     });
-    if placed.is_none() {
-        draw_stand_in(f, app.cfg.icons, entry.group, area);
+    if placed.is_some() {
+        return;
+    }
+    let key = &entry.stand_in_key;
+    if let Some((cols, rows)) =
+        app.images
+            .size_for_stand_in(key, entry.group, &entry.name, area.width, area.height)
+    {
+        app.images
+            .render_stand_in(f, key, centered(area, cols, rows));
     }
 }
 
-/// The stand-in for a missing picture, centered in its box: a person for a direct chat, the
-/// group glyph for a group, dim. A nerd glyph takes two cells, so it starts one left of the
-/// middle.
-pub(super) fn draw_stand_in(f: &mut Frame<'_>, icons: Icons, group: bool, area: Rect) {
-    let glyph = match (icons, group) {
-        (Icons::Nerd, false) => "\u{F0004}", // md-account
-        (Icons::Nerd, true) => "\u{F000E}",  // md-account_multiple
-        (Icons::Text, false) => "o",
-        (Icons::Text, true) => "#",
-    };
-    let cols = if icons == Icons::Nerd { 2 } else { 1 };
-    if area.width < cols || area.height == 0 {
-        return;
-    }
-    let at = Rect::new(
-        area.x + (area.width - cols) / 2,
-        area.y + (area.height - 1) / 2,
-        cols,
-        1,
-    );
-    f.render_widget(Paragraph::new(Span::styled(glyph, dim())), at);
+/// A box of `cols`×`rows` in the middle of `area`, as a picture sits in its place.
+pub(super) fn centered(area: Rect, cols: u16, rows: u16) -> Rect {
+    Rect::new(
+        area.x + area.width.saturating_sub(cols) / 2,
+        area.y + area.height.saturating_sub(rows) / 2,
+        cols.min(area.width),
+        rows.min(area.height),
+    )
 }
 
 /// The unread count as a pill on the right edge.

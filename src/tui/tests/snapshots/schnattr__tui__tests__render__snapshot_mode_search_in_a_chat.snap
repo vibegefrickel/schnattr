@@ -2,10 +2,10 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
-󰭹 Alice Example                   3 │           󰭹 Alice Example                                     
- 󰀎 Family                          │    󰀄                                                          
-󰭹 󰀎 Very long group name that…   12 │                                                               
-                                    │                                                               
+󰭹 Alice Example                   3 │   ▄▄▄▄    󰭹 Alice Example                                     
+ 󰀎 Family                          │   ▄▄▄▄                                                        
+󰭹 󰀎 Very long group name that…   12 │  ▄▄▄▄▄▄                                                       
+                                    │  ▀▀▀▀▀▀                                                       
                                     │───────────────────────────────────────────────────────────────
                                     │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
                                     │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   

@@ -1,5 +1,7 @@
 //! Network tabs and the status text.
 
+use ratatui::layout::Rect;
+
 use super::*;
 
 /// The first rendered line containing `text`, cut to the sidebar's 36 columns.
@@ -65,22 +67,27 @@ fn a_network_tab_lists_only_its_chats_without_network_markers() {
     assert_eq!(ids, ["signal:alice", "signal:g:abcd"]);
     let signal = render(&mut app, 100, 30);
     assert!(!signal.contains("Family"), "{signal}");
-    // Two rows per chat: the stand-in for the picture that is not there (a person, the group
-    // glyph for a group), the title, and below it the age of the newest activity in words.
+    // Two rows per chat: the generated picture for the one that is not there (a person, two
+    // for a group), the title next to it, and below it the age of the newest activity in words.
     let lines: Vec<&str> = signal.lines().collect();
+    let next_to_the_picture = |line: &str| line.chars().skip(5).collect::<String>();
+    let buf = render_buffer(&mut app, 100, 30);
+    let direct = picture_colors(&buf, Rect::new(0, 0, 4, 2));
+    let group = picture_colors(&buf, Rect::new(0, 2, 4, 2));
     assert!(
-        lines[0].trim_start().starts_with('\u{F0004}') && lines[0].contains("Alice Example"),
+        !direct.is_empty() && next_to_the_picture(lines[0]).starts_with("Alice Example"),
         "{signal}"
     );
     assert_eq!(
-        sidebar_row(&signal, "yesterday").trim(),
+        next_to_the_picture(&sidebar_row(&signal, "yesterday")).trim(),
         "yesterday",
         "{signal}"
     );
     assert!(
-        lines[2].trim_start().starts_with('\u{F000E}') && lines[2].contains("Very long group name"),
+        !group.is_empty() && next_to_the_picture(lines[2]).contains("Very long group name"),
         "{signal}"
     );
+    assert_ne!(direct, group, "a person, and two for a group");
     assert_eq!(app.hits.list_row_height, 2);
     insta::assert_snapshot!(signal);
 }
@@ -121,20 +128,25 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     actions::select_tab(&mut app, Some(Network::Signal));
     let pictured = |app: &mut App| {
         let buf = render_buffer(app, 100, 30);
-        (0..4).any(|x| matches!(buf[(x, 0)].bg, ratatui::style::Color::Rgb(..)))
+        picture_colors(&buf, Rect::new(0, 0, 4, 2))
     };
-    assert!(!pictured(&mut app), "the block until the decode is done");
+    let stand_in = pictured(&mut app);
+    assert!(
+        !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR),
+        "the generated picture until the decode is done"
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
         while fake.settle(&mut app).await == 0 {}
     })
     .await
     .unwrap();
-    assert!(pictured(&mut app), "the picture in the first two rows");
-    let s = render(&mut app, 100, 30);
-    assert!(!s.lines().next().unwrap().contains('\u{F0004}'), "{s}");
+    assert!(
+        pictured(&mut app).iter().all(|c| *c == PNG_COLOR),
+        "the picture replaced the generated one in the first two rows"
+    );
     // The All tab keeps one row per chat, without pictures.
     actions::select_tab(&mut app, None);
-    assert!(!pictured(&mut app));
+    assert!(picture_colors(&render_buffer(&mut app, 100, 30), Rect::new(0, 0, 4, 1)).is_empty());
     assert_eq!(app.hits.list_row_height, 1);
 }
 
@@ -402,9 +414,15 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
             && !above_the_bar.contains('┴'),
         "no divider without a list:\n{s}"
     );
+    let buf = render_buffer(&mut app, 100, 30);
     assert!(
-        lines[0].trim_start().starts_with("󰭹 Alice Example")
-            && lines[1].starts_with("    \u{F0004}"),
+        lines[0]
+            .chars()
+            .skip(10)
+            .collect::<String>()
+            .starts_with(" 󰭹 Alice Example")
+            && picture_colors(&buf, Rect::new(0, 0, 1, 4)).is_empty()
+            && !picture_colors(&buf, Rect::new(1, 0, 8, 4)).is_empty(),
         "the header at the left edge, on the first row, with the stand-in in its box:\n{s}"
     );
     assert!(!s.contains("Family"), "the list is gone:\n{s}");

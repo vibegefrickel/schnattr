@@ -16,7 +16,7 @@ use crate::{
     model::{ConvKind, Conversation},
     tui::{
         App,
-        images::{ImageCache, avatar_key},
+        images::{ImageCache, avatar_key, stand_in_key},
     },
 };
 
@@ -25,7 +25,7 @@ use crate::{
 const HEADER_ROWS: u16 = 4;
 /// The widest a header picture gets.
 const AVATAR_MAX_COLS: u16 = 12;
-/// The box of the stand-in glyph: a square picture of four rows.
+/// The box of the generated stand-in: a square picture of four rows.
 const STAND_IN_COLS: u16 = 8;
 /// A picture is shown only with this much room beside it for the title: Kitty cannot clip,
 /// so one wider than the header draws over the border and the list.
@@ -63,7 +63,6 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
         .as_ref()
         .filter(|_| room)
         .and_then(|c| header_avatar(&mut app.images, c));
-    let group = conv.is_some_and(|c| c.kind == ConvKind::Group);
     let header_h = if room { HEADER_ROWS } else { 1 };
     let [header, rule, timeline] = Layout::vertical([
         Constraint::Length(header_h),
@@ -74,8 +73,10 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
 
     let text_area = match &avatar {
         Some(avatar) => draw_avatar(f, &mut app.images, avatar, header),
-        None if room => draw_stand_in(f, app.cfg.icons, group, header),
-        None => header,
+        None => match conv.filter(|_| room) {
+            Some(c) => draw_stand_in(f, &mut app.images, c, header),
+            None => header,
+        },
     };
     let lines = match &conv {
         Some(c) => header_lines(app.cfg.icons, c, header_h == 1),
@@ -123,15 +124,23 @@ fn draw_avatar(
     )
 }
 
-/// The stand-in glyph where the picture would be; returns the rest of the header, for the text.
-fn draw_stand_in(f: &mut Frame<'_>, icons: Icons, group: bool, header: Rect) -> Rect {
+/// The generated picture where the real one would be, centered in its box; returns the rest
+/// of the header, for the text.
+fn draw_stand_in(
+    f: &mut Frame<'_>,
+    images: &mut ImageCache,
+    c: &Conversation,
+    header: Rect,
+) -> Rect {
+    let group = c.kind == ConvKind::Group;
+    let key = stand_in_key(group, &c.title);
+    let area = Rect::new(header.x + 1, header.y, STAND_IN_COLS, header.height);
+    if let Some((cols, rows)) =
+        images.size_for_stand_in(&key, group, &c.title, area.width, area.height)
+    {
+        images.render_stand_in(f, &key, sidebar::centered(area, cols, rows));
+    }
     let used = STAND_IN_COLS + 2;
-    sidebar::draw_stand_in(
-        f,
-        icons,
-        group,
-        Rect::new(header.x + 1, header.y, STAND_IN_COLS, header.height),
-    );
     Rect::new(
         header.x + used,
         header.y,

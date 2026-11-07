@@ -1,6 +1,8 @@
 //! Snapshots (insta), the modes on the status bar and the command line, the header and the
 //! rendering details.
 
+use ratatui::layout::Rect;
+
 use super::*;
 
 // ---------------------------------------------------------------------------------------------
@@ -758,14 +760,16 @@ async fn the_header_shows_picture_members_and_read_only() {
     app.convs[1].avatar = Some(png(dir.path(), "family.png", 40, 40));
     app.convs[1].participants_count = Some(5);
     app.open = Some(family);
-    // Four header rows from the start: the stand-in glyph of a group where the picture goes,
-    // the title and the details on the first two rows next to it.
+    // Four header rows from the start: the generated picture of a group where the picture
+    // goes, the title and the details on the first two rows next to it.
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
-    let chat_side = |line: &str| line.split('│').nth(1).unwrap_or_default().to_owned();
+    let divider = lines[1].chars().position(|c| c == '│').unwrap();
+    let header_box = Rect::new(u16::try_from(divider).unwrap() + 2, 0, 12, 4);
+    let stand_in = picture_colors(&render_buffer(&mut app, 120, 30), header_box);
     assert!(
-        chat_side(lines[1]).contains('\u{F000E}') && lines[0].contains("Family"),
-        "the stand-in until the picture is decoded:\n{s}"
+        !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR) && lines[0].contains("Family"),
+        "the generated picture until the picture is decoded:\n{s}"
     );
     assert!(lines[1].contains("5 participants  ·  read-only"), "{s}");
     assert!(lines[4].contains("│───"), "the rule under four rows:\n{s}");
@@ -780,9 +784,10 @@ async fn the_header_shows_picture_members_and_read_only() {
         lines[0].contains("Family") && lines[1].contains("5 participants  ·  read-only"),
         "title and details on two rows next to the picture:\n{s}"
     );
+    let decoded = picture_colors(&render_buffer(&mut app, 120, 30), header_box);
     assert!(
-        !chat_side(lines[1]).contains('\u{F000E}'),
-        "the picture replaced the stand-in:\n{s}"
+        !decoded.is_empty() && decoded.iter().all(|c| *c == PNG_COLOR),
+        "the picture replaced the generated one:\n{s}"
     );
     // Too narrow for picture and title (the chat area under 24 columns): no picture, because
     // Kitty cannot clip it.
@@ -822,22 +827,18 @@ async fn a_removed_picture_leaves_the_header_and_the_cache() {
     })
     .await
     .unwrap();
-    let pictured = |app: &mut App| {
-        render_buffer(app, 120, 30)
-            .content
-            .iter()
-            .any(|c| matches!(c.bg, ratatui::style::Color::Rgb(..)))
-    };
+    let colors =
+        |app: &mut App| picture_colors(&render_buffer(app, 120, 30), Rect::new(0, 0, 120, 30));
+    let pictured = |app: &mut App| colors(app).contains(&PNG_COLOR);
     assert!(pictured(&mut app), "the picture is shown");
 
     let mut cleared = app.convs[1].clone();
     cleared.avatar = None;
     daemon_push(&mut app, "imessage", Push::Conversation(cleared.clone()));
     assert!(!pictured(&mut app), "no picture once removed");
-    let s = render(&mut app, 120, 30);
     assert!(
-        s.lines().nth(1).unwrap().contains('\u{F000E}'),
-        "the stand-in is back:\n{s}"
+        !colors(&mut app).is_empty(),
+        "the generated picture is back"
     );
 
     // A new picture at the old path is decoded afresh, not taken from the cache.

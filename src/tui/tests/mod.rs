@@ -303,7 +303,7 @@ fn daemon_push(app: &mut App, account: &str, push: Push) {
 /// A small picture on disk.
 fn png(dir: &std::path::Path, name: &str, w: u32, h: u32) -> std::path::PathBuf {
     let path = dir.join(name);
-    image::RgbImage::from_pixel(w, h, image::Rgb([200, 30, 30]))
+    image::RgbImage::from_pixel(w, h, image::Rgb(PNG_COLOR.into()))
         .save(&path)
         .unwrap();
     path
@@ -412,6 +412,25 @@ fn render_buffer(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
     terminal.draw(|f| ui::draw(f, app)).unwrap();
     terminal.backend().buffer().clone()
+}
+
+/// The colour that `png` paints its pictures with.
+const PNG_COLOR: (u8, u8, u8) = (200, 30, 30);
+
+/// The `Rgb` colours of the cells in `area`: halfblocks draws a picture with them, the
+/// generated stand-in too, and the rest of the UI uses none.
+fn picture_colors(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> Vec<(u8, u8, u8)> {
+    let mut colors = Vec::new();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            for color in [buf[(x, y)].fg, buf[(x, y)].bg] {
+                if let ratatui::style::Color::Rgb(r, g, b) = color {
+                    colors.push((r, g, b));
+                }
+            }
+        }
+    }
+    colors
 }
 
 /// Where `tab` was drawn by the last render.
