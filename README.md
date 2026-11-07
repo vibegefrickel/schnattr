@@ -305,10 +305,11 @@ If you skip step 1, unlink the devices on each phone by hand. To delete the Keyc
 You type everything in the last line, as in vim: messages, the chat finder (`f`), the message
 search (`/`) and commands (`:`). That line also shows the messages of schnattr and its
 questions. A long message grows the line upwards. The status bar above it starts with the
-network tabs, then the mode: `NORMAL`, `INSERT`, `EDIT`, `REACT`, `ATTACH`, `FILTER`, `SEARCH`,
-`COMMAND` or `CONFIRM`. Then it shows what the mode works on, for example the message that you
-reply to. At its right edge, it shows the chat, the number of unread messages and the date and
-time. The chat list and the chat fill the rest of the screen. The one without the focus is
+mode: `NORMAL`, `INSERT`, `EDIT`, `REACT`, `ATTACH`, `FILTER`, `SEARCH`, `COMMAND` or
+`CONFIRM`. Then come the network tabs. The middle shows what the mode works on, for example
+the message that you reply to. At the right, it shows the chat, the number of unread messages
+and the date and time, and at its edge the bell of the notifications and the link to the
+daemon. The chat list and the chat fill the rest of the screen. The one without the focus is
 dimmed.
 
 - `j` / `k` and `g` / `G` move in the chat list. The selected chat opens.

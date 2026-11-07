@@ -431,7 +431,7 @@ async fn vote_prefills_our_pick_and_sends_the_typed_numbers() {
     let s = render(&mut app, 140, 30);
     assert!(
         s.contains(
-            "vote, numbers: Lunch where? · enter votes, empty takes back · 1 Pizza · 2 Sushi · 3 Tacos"
+            "vote, numbers: Lunch where?  enter votes, empty takes back  1 Pizza  2 Sushi  3 Tacos"
         ),
         "{s}"
     );
@@ -439,7 +439,7 @@ async fn vote_prefills_our_pick_and_sends_the_typed_numbers() {
     // drops.
     let short = render(&mut app, 128, 30);
     assert!(
-        short.contains("empty takes back · 1 Pizza · 2 Sushi") && !short.contains("3 Tacos"),
+        short.contains("empty takes back  1 Pizza  2 Sushi") && !short.contains("3 Tacos"),
         "the last options drop first, the keys stay:\n{short}"
     );
     handle_key(&mut app, ctrl('u'));

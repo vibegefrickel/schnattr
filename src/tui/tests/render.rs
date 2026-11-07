@@ -403,7 +403,7 @@ fn the_hint_follows_the_mode_block_and_the_command_hint_lists_matches_live() {
     app.focus = Focus::Timeline;
     press(&mut app, ":re");
     let s = render(&mut app, 100, 30);
-    assert!(s.contains("read-all · reload"), "{s}");
+    assert!(s.contains("read-all  reload"), "{s}");
 }
 
 #[test]
@@ -446,8 +446,8 @@ fn the_omnibox_grows_from_the_bottom_under_the_status_bar_at_every_size() {
             "{width}x{height}: the bar right over it:\n{s}"
         );
         assert!(
-            bar.trim_end().ends_with("22:13"),
-            "{width}x{height}: the time at the right edge: {bar}"
+            bar.trim_end().ends_with("22:13  \u{F009A}  \u{F0318}"),
+            "{width}x{height}: the time, then the icons at the right edge: {bar}"
         );
         assert!(
             app.hits.main.height >= 1,
@@ -542,22 +542,22 @@ fn the_middle_of_the_bar_is_centered_and_the_icons_are_green_or_red() {
             .unwrap()
     };
     let (at, right) = (find(hint), find(" Signal:"));
-    // After the tabs: the gap of three cells, then the two icons of three cells each.
-    let icons_end = usize::from(app.hits.tabs.last().map(|(r, _)| r.right()).unwrap()) + 9;
-    let before = at - icons_end;
+    // The middle sits between the tabs and the right edge.
+    let tabs_end = usize::from(app.hits.tabs.last().map(|(r, _)| r.right()).unwrap());
+    let before = at - tabs_end;
     let after = right - at - hint.chars().count();
     assert!(
         before.abs_diff(after) <= 1,
         "centered: {before} before, {after} after\n{bar}"
     );
 
-    // The icons are always there: green while fine, red when not.
+    // The icons sit at the right edge, always: green while fine, red when not. Each takes
+    // three cells, the glyph in the middle.
     let icon_colors = |app: &mut App| {
         let buf = render_buffer(app, 120, 30);
         let bar: String = (0..120).map(|x| buf[(x, 28)].symbol().to_owned()).collect();
         let cells: Vec<&str> = bar.split("").filter(|c| !c.is_empty()).collect();
-        let after_tabs = usize::from(app.hits.tabs.last().map(|(r, _)| r.right()).unwrap());
-        let (bell, daemon) = (after_tabs + 4, after_tabs + 7);
+        let (bell, daemon) = (120 - 5, 120 - 2);
         let x = |i: usize| u16::try_from(i).unwrap();
         (
             (cells[bell].to_owned(), buf[(x(bell), 28)].fg),
@@ -575,7 +575,14 @@ fn the_middle_of_the_bar_is_centered_and_the_icons_are_green_or_red() {
         (("\u{F009B}".into(), Red), ("\u{F0319}".into(), Red))
     );
     app.cfg.icons = crate::config::Icons::Text;
-    assert!(render(&mut app, 120, 30).contains("    quiet  no daemon "));
+    let s = render(&mut app, 120, 30);
+    assert!(
+        s.lines()
+            .nth(28)
+            .unwrap()
+            .ends_with("22:13  quiet  no daemon "),
+        "the icons after the time, at the right edge:\n{s}"
+    );
 }
 
 #[test]

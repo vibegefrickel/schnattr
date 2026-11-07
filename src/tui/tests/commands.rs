@@ -307,7 +307,7 @@ fn the_command_line_takes_the_bottom_row_and_the_cursor() {
     assert!(input.starts_with("❯ :re"), "{input}");
     assert!(lines[28].contains(" COMMAND "), "{}", lines[28]);
     assert!(
-        lines[28].contains(" Queued  read-all · reload "),
+        lines[28].contains(" Queued  read-all  reload "),
         "the notice that the omnibox cannot show, as a group of its own, then the candidates: {}",
         lines[28]
     );
@@ -601,36 +601,36 @@ fn notify_flips_the_run_against_the_config_and_the_bell_shows_the_difference() {
         .unwrap()
         .to_owned();
     assert!(
-        bar.starts_with(" NORMAL ") && bar.contains("    \u{F009B} "),
-        "the crossed bell after the tabs: {bar}"
+        bar.starts_with(" NORMAL ") && bar.ends_with(" \u{F009B}  \u{F0318} "),
+        "the crossed bell at the right edge: {bar}"
     );
     app.cfg.icons = crate::config::Icons::Text;
-    assert!(render(&mut app, 100, 30).contains("    quiet  daemon "));
+    assert!(render(&mut app, 100, 30).contains(" quiet  daemon \n"));
     command(&mut app, "notify");
     assert_eq!(app.notifications, Notifications::Auto, "back to the config");
     assert_eq!(app.status.text, "notifications on");
-    assert!(render(&mut app, 100, 30).contains("    notify  daemon "));
+    assert!(render(&mut app, 100, 30).contains(" notify  daemon \n"));
 
     // Off in the config: `:notify` allows them for this run, with a ringing bell.
     app.cfg.icons = crate::config::Icons::Nerd;
     app.cfg.notifications = Notifications::Off;
     app.notifications = Notifications::Off;
     assert!(
-        render(&mut app, 100, 30).contains("    \u{F009B} "),
+        render(&mut app, 100, 30).contains(" \u{F009B}  \u{F0318} \n"),
         "crossed"
     );
     command(&mut app, "notify");
     assert_eq!(app.notifications, Notifications::Auto);
     assert_eq!(app.status.text, "notifications on until you quit");
     assert!(
-        render(&mut app, 100, 30).contains("    \u{F009A} "),
+        render(&mut app, 100, 30).contains(" \u{F009A}  \u{F0318} \n"),
         "ringing"
     );
     command(&mut app, "notify");
     assert_eq!(app.notifications, Notifications::Off);
     assert_eq!(app.status.text, "notifications off");
     assert!(
-        render(&mut app, 100, 30).contains("    \u{F009B} "),
+        render(&mut app, 100, 30).contains(" \u{F009B}  \u{F0318} \n"),
         "crossed again"
     );
 }

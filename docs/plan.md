@@ -267,7 +267,8 @@ Naming: user-facing text says "chat". Code says "conversation".
 - A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. The tab
   state is not saved.
 - Each tab remembers its selected chat (`App::tab_selection`).
-- The color of a tab shows the connection state of its network. All is always green.
+- The color of a tab shows the connection state of its network. All is always green. The
+  current tab is bold on the dark gray ground of a selected row.
 - A row in the chat list shows a group marker, the title, markers for draft, pin and mute, and
   the unread count. An unread title is bold. On a network tab, each chat has two rows: its
   picture (or a generated stand-in) at the left, and the age of its newest activity in words
@@ -281,9 +282,11 @@ The right column has three parts:
 3. The status bar, directly under the chat and the list, over the full width.
 
 The bottom of the screen follows vim. The status bar has the mode block at its left edge, the
-hint of the mode after it, and the chat, the unread total and the date and time at its right
-edge. Under it, the omnibox holds every input: the draft, which grows with its text, the input
-of `:`, `/` and `f`, and the status text (`StatusLine`) while nothing is typed.
+tabs after it, the hint of the mode in the middle, the chat, the unread total and the date and
+time at the right, and the bell and the daemon link at its right edge. No dividers: two spaces
+set the parts apart. Under it, the omnibox holds every input: the draft, which grows with its
+text, the input of `:`, `/` and `f`, and the status text (`StatusLine`) while nothing is
+typed.
 
 The parts share one line instead of boxes: the divider between the list and the chat. There
 is no outer frame and no top row. The pane without the focus is dimmed.

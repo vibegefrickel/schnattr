@@ -123,7 +123,7 @@ async fn the_mode_block_counts_the_seconds_and_the_draft_stays() {
     assert!(!actions::tick_recording(&mut app, Instant::now()));
     let screen = render(&mut app, 100, 30);
     assert!(screen.contains(" ● 0:07 "), "{screen}");
-    assert!(screen.contains("enter sends · esc cancels"), "{screen}");
+    assert!(screen.contains("enter sends  esc cancels"), "{screen}");
     assert!(
         screen.contains("half a thought"),
         "the draft stays: {screen}"

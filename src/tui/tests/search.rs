@@ -20,9 +20,9 @@ fn slash_searches_the_tab_from_the_list_and_the_chat_from_the_chat() {
         };
         assert_eq!(scope(&app), Some(want), "{focus:?}");
         let label = if in_conversation {
-            "in Alice Example · enter searches"
+            "in Alice Example  enter searches"
         } else {
-            "all chats · enter searches"
+            "all chats  enter searches"
         };
         assert!(render(&mut app, 100, 30).contains(label), "{focus:?}");
         handle_key(&mut app, key(KeyCode::Esc));
@@ -33,7 +33,7 @@ fn slash_searches_the_tab_from_the_list_and_the_chat_from_the_chat() {
     app.focus = Focus::Sidebar;
     press(&mut app, "/");
     assert_eq!(scope(&app), Some(SearchScope::Network(Network::Imessage)));
-    assert!(render(&mut app, 100, 30).contains("iMessage · enter searches"));
+    assert!(render(&mut app, 100, 30).contains("iMessage  enter searches"));
     handle_key(&mut app, key(KeyCode::Esc));
 
     // The timeline without an open chat searches its tab.

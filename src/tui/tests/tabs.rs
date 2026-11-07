@@ -370,7 +370,7 @@ fn the_wheel_moves_the_list_or_chat_under_the_pointer() {
 }
 
 #[test]
-fn tabs_show_the_connection_state_and_the_current_one_reversed() {
+fn tabs_show_the_connection_state_and_the_current_one_on_the_selection_ground() {
     use ratatui::style::{Color, Modifier};
     let (_dir, mut app) = fixture();
     let buf = render_buffer(&mut app, 100, 30);
@@ -385,11 +385,21 @@ fn tabs_show_the_connection_state_and_the_current_one_reversed() {
         "All looks like a connected network"
     );
     assert_eq!(cell(Some(Network::Imessage)).fg, Color::Red);
-    assert!(cell(None).modifier.contains(Modifier::REVERSED));
+    assert_eq!(
+        cell(None).bg,
+        Color::DarkGray,
+        "the ground of a selected row"
+    );
+    assert!(cell(None).modifier.contains(Modifier::BOLD));
+    assert!(
+        !cell(None).modifier.contains(Modifier::REVERSED),
+        "no block"
+    );
+    assert_eq!(cell(Some(Network::Signal)).bg, Color::Black, "the bar");
     assert!(
         !cell(Some(Network::Signal))
             .modifier
-            .contains(Modifier::REVERSED)
+            .contains(Modifier::BOLD)
     );
     assert_eq!(cell(None).symbol(), "\u{F0AC}", "a globe for All");
 }
@@ -465,9 +475,9 @@ fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
     assert_eq!(app.hits.tabs.len(), 5, "{s}");
     assert!(app.hits.tabs.iter().all(|(r, _)| r.y == 28), "{s}");
     assert!(
-        lines[28]
-            .starts_with(" NORMAL  all  signal  imessage  whatsapp  telegram     notify  daemon "),
-        "{s}"
+        lines[28].starts_with(" NORMAL  all  signal  imessage  whatsapp  telegram ")
+            && lines[28].ends_with(" notify  daemon "),
+        "the tabs after the mode, the icons at the right edge:\n{s}"
     );
     assert!(lines[0].contains("Alice Example"), "the list on top:\n{s}");
     // At 40 columns the last tab has no room and is left out; `H` and `L` still reach it.

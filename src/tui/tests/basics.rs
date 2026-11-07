@@ -145,7 +145,7 @@ fn search_and_composer_views_render() {
     let s = render(&mut app, 100, 30);
     assert!(s.contains("❯ hello"), "the query in the omnibox: {s}");
     assert!(
-        s.contains("all chats · ") && s.contains(" results · enter opens"),
+        s.contains("all chats  ") && s.contains(" results  enter opens"),
         "{s}"
     );
     assert!(s.contains("Alice Example"));

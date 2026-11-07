@@ -30,5 +30,5 @@ expression: "render(&mut app, 100, 30)"
                                     │                                   ✗ failed  16 Nov 2023 22:13 
                                     │                                               message deleted 
                                     │                                                               
- COMMAND     󰭹         󰂚  󰌘            read-all · reload             15 unread · Thu 16 Nov 22:13 
+ COMMAND     󰭹       read-all  reload    Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
 ❯ :re

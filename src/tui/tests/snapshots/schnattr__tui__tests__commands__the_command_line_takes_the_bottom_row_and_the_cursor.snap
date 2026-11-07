@@ -30,5 +30,5 @@ expression: s
                                     │                                   ✗ failed  16 Nov 2023 22:13 
                                     │                                               message deleted 
                                     │                                                               
- COMMAND     󰭹         󰂚  󰌘        Queued  read-all · reload         15 unread · Thu 16 Nov 22:13 
+ COMMAND     󰭹               Queued  read-all  reload           15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
 ❯ :re

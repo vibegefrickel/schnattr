@@ -446,15 +446,11 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     for CONFIRM).
   - The network tabs (`status::tabs`): All (a globe) and one tab per network, in the order
     of the config file, each one space wide on both sides. A tab has the color of the
-    connection state of its network (All is always green), and the current one is reversed
-    and bold. A tab that does not fit the width is left out of the bar and of the mouse
+    connection state of its network (All is always green). The current one is bold on the
+    dark gray ground of a selected chat row (`Color::DarkGray`, as the selected row of the
+    unfocused list), never reverse video: a block in the state color would sit next to the
+    mode block. A tab that does not fit the width is left out of the bar and of the mouse
     hits; `H` and `L` still reach it. `App::hits.tabs` holds the rects.
-  - A gap of three cells (one below 60 columns), then the icons of the run (`status::icons`),
-    always there, green while fine and red when not:
-    - the bell of the notifications of this run (`App::notifications`): `󰂚` (`notify`) while
-      they go out, `󰂛` (`quiet`) while `:notify` or the config silenced them
-    - the daemon link (`App::daemon_linked`): `󰌘` (`daemon`), or `󰌙` (`no daemon`) before
-      the first connect and while a reconnect runs (`tui::Link`)
   - The middle, centered in the room that the sides leave: the status text first, while the
     omnibox cannot show it (an input is typed there), then the hint of the mode. The hint is
     one of these:
@@ -465,11 +461,19 @@ Adapter tests use the helpers in `src/adapter.rs`: `test_context`, `drain_events
     - the commands that match the typed prefix
 
     When the room is short, the parts drop from the end, so the status text stays.
-  - The right edge, in the main text color (`Color::White`): the open or selected chat with
-    its network (`Signal: Alice`), the
-    unread total of the unmuted chats (only when it is not zero) and the date and time
-    (`Thu 16 Nov 22:13`, from `App::now`, which the tests pin). When the middle does not fit
-    whole, the groups drop from the left. The time stays whole as long as the bar has room.
+  - The right side, in the main text color (`Color::White`): the open or selected chat with
+    its network (`Signal: Alice`), the unread total of the unmuted chats (only when it is not
+    zero) and the date and time (`Thu 16 Nov 22:13`, from `App::now`, which the tests pin).
+    When the middle does not fit whole, the groups drop from the left. The time stays whole
+    as long as the bar has room.
+  - The right edge: the icons of the run (`status::icons`), always there, green while fine
+    and red when not:
+    - the bell of the notifications of this run (`App::notifications`): `󰂚` (`notify`) while
+      they go out, `󰂛` (`quiet`) while `:notify` or the config silenced them
+    - the daemon link (`App::daemon_linked`): `󰌘` (`daemon`), or `󰌙` (`no daemon`) before
+      the first connect and while a reconnect runs (`tui::Link`)
+  - The parts of the hint and the groups of the right side are set apart by two spaces
+    (`status::SEPARATOR`). The bar has no dividers.
   - `StatusLine::notice` lines (`app.status`, gray) go away after 10 s
     (`actions::expire_status`), but not while a `:delete` / `:block` question waits.
   - `StatusLine::alert` lines (red: failed requests, `Msg::Error`, login hints) stay. When an
@@ -1006,7 +1010,7 @@ Ids:
   - A chat that cannot send refuses `m` (`actions::send::refusal`). Without ffmpeg on the
     PATH, `m` shows the install hint.
   - RECORD shows `● 0:07` in red in the mode block (`●7` below 60 columns), and the hint in
-    the status bar says `enter sends · esc cancels`.
+    the status bar says `enter sends  esc cancels`.
   - Enter and the 5-minute limit (`voice::LIMIT`, also `-t 300`) send SIGINT. A thread then
     waits up to 5 s for the end of the file. The mode shows `■ 0:07 stopping` while it waits,
     and the thread sends the result back as `Msg::RecordingStopped`. ffmpeg exits with 255

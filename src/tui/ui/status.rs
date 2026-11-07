@@ -1,8 +1,9 @@
 //! The status bar, right under the chat list and the chat, as the status line of vim. From
-//! left to right: the mode block, the network tabs, a gap, the icons of the run (the bell
-//! of the notifications, the daemon link; green or red), then centered the status text while
-//! the omnibox cannot show it and the hint of the mode, and at the right edge the chat, the
-//! unread total and the date and time.
+//! left to right: the mode block, the network tabs, then centered the status text while the
+//! omnibox cannot show it and the hint of the mode, at the right the chat, the unread total
+//! and the date and time, and at the right edge the icons of the run (the bell of the
+//! notifications, the daemon link; green or red). Parts are set apart by two spaces, never
+//! by a divider.
 
 use ratatui::{
     Frame,
@@ -27,8 +28,8 @@ use crate::{
     },
 };
 
-/// Separates the parts of the hint and the groups at the right edge.
-const SEPARATOR: &str = " · ";
+/// Separates the parts of the hint and the groups at the right edge: room, no divider.
+const SEPARATOR: &str = "  ";
 
 /// How many characters of the replied-to message or of the poll question the hint shows.
 const REPLY_PREVIEW_CHARS: usize = 30;
@@ -36,8 +37,8 @@ const REPLY_PREVIEW_CHARS: usize = 30;
 /// How many cells of the title of the chat the right edge shows.
 const TITLE_CELLS: usize = 40;
 
-/// The bar, left to right: the mode block, the tabs, a gap, the icons of the run, the
-/// middle (the status text, then the hint) centered in the free room, and the right edge. The
+/// The bar, left to right: the mode block, the tabs, the middle (the status text, then the
+/// hint) centered in the free room, the right edge and the icons of the run at the end. The
 /// right edge gives up its groups from the left when the middle does not fit whole, and keeps
 /// the time whole as long as the bar has room. Returns where the tabs landed, for the mouse.
 pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
@@ -47,11 +48,10 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
         .x
         .saturating_add(u16::try_from(block.width()).unwrap_or(u16::MAX));
     let (tabs, hits) = tabs(app, Rect::new(tabs_from, area.y, area.width, 1));
+    let icons = icons(app);
     let mut spans = vec![block];
     spans.extend(tabs);
-    spans.push(Span::raw(gap(area.width)));
-    spans.extend(icons(app));
-    let used: usize = spans.iter().map(Span::width).sum();
+    let used: usize = spans.iter().chain(&icons).map(Span::width).sum();
     let width = usize::from(area.width).saturating_sub(used);
     let status = status_part(app);
     let hint = hint(app, mode);
@@ -79,20 +79,12 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
     spans.extend(middle);
     spans.push(Span::raw(" ".repeat(free - free / 2)));
     spans.push(Span::styled(right, Style::default().fg(Color::White)));
+    spans.extend(icons);
     f.render_widget(Paragraph::new(Line::from(spans)).style(bar()), area);
     hits
 }
 
-/// The room between the tabs and the icons of the run: three cells, one on a narrow screen.
-fn gap(width: u16) -> &'static str {
-    if width < super::NARROW_BELOW {
-        " "
-    } else {
-        "   "
-    }
-}
-
-/// The icons of the run after the gap, always there, green while all is as usual and red
+/// The icons of the run at the right edge, always there, green while all is as usual and red
 /// when not: the bell of the notifications, then the daemon link. Each nerd glyph gets its
 /// trailing space, as the tabs do.
 fn icons(app: &App) -> Vec<Span<'static>> {
@@ -121,7 +113,8 @@ fn state(fine: bool) -> Style {
 }
 
 /// One tab for All, then one per network, in the color of the connection state of the network;
-/// the current one reversed. A tab that does not fit the width is left out.
+/// the current one bold on the dark gray ground of a selected row. A tab that does not fit
+/// the width is left out.
 fn tabs(app: &App, area: Rect) -> (Vec<Span<'static>>, Vec<(Rect, Option<Network>)>) {
     let mut spans = Vec::new();
     let mut hits = Vec::new();
@@ -139,9 +132,9 @@ fn tabs(app: &App, area: Rect) -> (Vec<Span<'static>>, Vec<(Rect, Option<Network
         };
         let mut style = Style::default().fg(color);
         if tab == app.tab {
-            style = style
-                .bg(Color::Reset)
-                .add_modifier(Modifier::REVERSED | Modifier::BOLD);
+            // The ground of the selected chat row in the unfocused list, not reverse video:
+            // a block in the state color would sit next to the block of the mode.
+            style = style.bg(Color::DarkGray).add_modifier(Modifier::BOLD);
         }
         spans.push(Span::styled(label, style));
         hits.push((Rect::new(x, area.y, w, 1), tab));
@@ -456,8 +449,8 @@ mod tests {
     #[test]
     fn the_middle_drops_its_last_parts_first_and_then_cuts() {
         let p = parts(&["scope", "enter opens", "esc closes"]);
-        assert_eq!(fit_parts(&p, 40), " scope · enter opens · esc closes ");
-        assert_eq!(fit_parts(&p, 24), " scope · enter opens ");
+        assert_eq!(fit_parts(&p, 40), " scope  enter opens  esc closes ");
+        assert_eq!(fit_parts(&p, 24), " scope  enter opens ");
         assert_eq!(fit_parts(&p, 6), " sco… ");
         assert_eq!(fit_parts(&[], 40), "");
     }
@@ -467,9 +460,9 @@ mod tests {
         let g = parts(&["Signal: Alice", "3 unread", "Thu 16 Nov 22:13"]);
         assert_eq!(
             fit_right(g.clone(), 60),
-            " Signal: Alice · 3 unread · Thu 16 Nov 22:13 "
+            " Signal: Alice  3 unread  Thu 16 Nov 22:13 "
         );
-        assert_eq!(fit_right(g.clone(), 30), " 3 unread · Thu 16 Nov 22:13 ");
+        assert_eq!(fit_right(g.clone(), 30), " 3 unread  Thu 16 Nov 22:13 ");
         assert_eq!(fit_right(g.clone(), 20), " Thu 16 Nov 22:13 ");
         assert_eq!(fit_right(g, 10), " Thu 16… ");
     }
