@@ -15,7 +15,7 @@
 
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{self, Write},
 };
 
@@ -107,6 +107,9 @@ struct Stored {
 #[derive(Debug)]
 pub(crate) struct Screen {
     stored: HashMap<u32, Stored>,
+    /// The pictures that the terminal can still store after a clear: a terminal that kept them
+    /// through a focus loss still needs their delete. They count for no budget.
+    maybe_stored: HashSet<u32>,
     /// The sum of the bytes in `stored`.
     stored_bytes: usize,
     /// The cells by picture id and placement id.
@@ -130,6 +133,7 @@ impl Screen {
     pub(crate) fn with_budget(budget: usize) -> Self {
         Self {
             stored: HashMap::new(),
+            maybe_stored: HashSet::new(),
             stored_bytes: 0,
             placed: HashMap::new(),
             size: None,
@@ -153,7 +157,9 @@ impl Screen {
         self.updates += 1;
         let mut bytes = Vec::new();
         for &id in deleted {
-            if self.forget(id) {
+            let stored = self.forget(id);
+            let maybe_stored = self.maybe_stored.remove(&id);
+            if stored || maybe_stored {
                 delete_picture(&mut bytes, id);
             }
         }
@@ -191,21 +197,31 @@ impl Screen {
 
     /// The app cleared the screen, for example after a program ran in the terminal. The next
     /// update sends and places every picture again.
+    /// The terminal can still hold the pictures, so their ids move to `maybe_stored`, and a later
+    /// delete still reaches them.
     pub(crate) fn cleared(&mut self) {
-        self.stored.clear();
+        self.maybe_stored
+            .extend(self.stored.drain().map(|(id, _)| id));
         self.stored_bytes = 0;
         self.placed.clear();
     }
 
     /// Deletes every stored picture, so the terminal frees its memory when the app quits.
     pub(crate) fn delete_all(&mut self, out: &mut impl Write) -> io::Result<()> {
-        let mut ids: Vec<u32> = self.stored.keys().copied().collect();
+        let mut ids: Vec<u32> = self
+            .stored
+            .keys()
+            .chain(&self.maybe_stored)
+            .copied()
+            .collect();
         ids.sort_unstable();
+        ids.dedup();
         let mut bytes = Vec::new();
         for id in ids {
             delete_picture(&mut bytes, id);
         }
         self.cleared();
+        self.maybe_stored.clear();
         write_update(out, &bytes)
     }
 
@@ -228,6 +244,7 @@ impl Screen {
                 return false;
             };
             transmit(bytes, id, &picture);
+            self.maybe_stored.remove(&id);
             let size = stored_size(&picture);
             self.stored_bytes += size;
             self.stored.insert(

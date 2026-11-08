@@ -263,3 +263,33 @@ fn the_quit_deletes_every_stored_picture() {
     );
     assert_eq!(screen.stored_bytes(), 0);
 }
+
+#[test]
+fn a_picture_from_before_a_clear_still_gets_its_delete() {
+    let mut screen = Screen::default();
+    let cells = Rect::new(0, 0, 4, 2);
+    update(&mut screen, &[(7, cells), (8, cells)], &[]);
+    screen.cleared();
+    let after = update(&mut screen, &[(8, cells)], &[7]);
+    assert!(
+        after.contains("a=d,d=I,i=7,"),
+        "the terminal can still hold 7: {after:?}"
+    );
+    assert!(
+        after.contains("a=t,f=24,t=d,s=2,v=2,i=8,"),
+        "8 goes out again"
+    );
+    assert!(
+        !update(&mut screen, &[], &[7]).contains("i=7"),
+        "one delete is enough"
+    );
+    screen.cleared();
+    let mut out = Vec::new();
+    screen.delete_all(&mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("a=d,d=I,i=8,"),
+        "the quit deletes it too: {out:?}"
+    );
+    assert_eq!(out.matches("a=d").count(), 1);
+}
