@@ -1,7 +1,8 @@
 # The shared screen frame: refactor plan
 
-Status: draft of 2026-11-08. No phase started yet. The `dim-pictures` worker of schnattr is
-merged (`23dacb3`), and the chat gallery is merged (`2378517`).
+Status: phase 1 is done (`995ff3f`, 2026-11-08). The frame is in `src/tui/frame/` of schnattr.
+Phase 2 is next. The file list of `frame/` in the code is the current interface. The sketch below
+was the target before phase 1.
 
 schnattr and youtr draw the same screen: a list pane with two-row entries, a main pane with a
 header, one divider line, a dimmed pane without the focus, a status bar and a help box. Both
@@ -98,8 +99,10 @@ both:
   `unsafe_code`.
 - Every item is `pub(crate)` or `pub(super)`, never `pub`, because youtr fails on `unreachable_pub`.
 - Names are full words: `frame`, not `f`. youtr has no short names in its `clippy.toml`.
-- The frame imports only `ratatui`, `ratatui-image` (`FontSize`), `unicode-width` and `std`. It
-  imports no `chrono`, no `time`, no `insta` and no type of either app.
+- The frame imports only `ratatui`, `ratatui-image` (`FontSize`), `unicode-width`,
+  `unicode-segmentation` and `std`. It imports no `chrono`, no `time`, no `insta` and no type of
+  either app. `truncate_width` cuts by grapheme, so it needs `unicode-segmentation`. Phase 3 adds
+  `unicode-segmentation = "1"` to the `Cargo.toml` of youtr.
 - The inputs are plain view structs, for example `EntryView` and `BarView`. The frame reads no app
   state.
 - The tests use `TestBackend` and plain asserts, because youtr has no `insta`. The snapshots of
@@ -199,8 +202,8 @@ schnattr owns the sync. youtr has no recipe that names schnattr.
 - `just check` in youtr computes the sha256 of its frame files and compares it with `SOURCE`.
   A local edit in youtr then fails `just check`. The error text tells the reader to change the
   master copy and to sync it.
-- The doc of `frame/mod.rs` says in both copies: "This module is a copy. Change the master copy,
-  then run the sync."
+- The doc of `frame/mod.rs` says in both copies: "Two projects share this module. Change it only
+  in the master copy, then run the sync."
 - A fix that starts in youtr goes into the master copy first. Then the sync copies it back.
 - The maintainer commits the synced copy in youtr. The sync changes no git state.
 

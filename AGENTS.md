@@ -208,6 +208,9 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   `app::Mode`, and the drawing code picks the input, the hint and the mode block only from it. The
   widgets draw no frames. Only the help overlay is a box.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
+- **The frame (`tui/frame/`) knows no app type.** `ui/` fills its view structs and stores the
+  returned rectangles in `App::hits`. Change the frame only as the master copy
+  (`docs/frame-refactor.md`).
 - **Network tabs are a view only.** The daemon knows nothing about tabs. `App::tab` filters
   `App::sidebar_items()`, and `sidebar_sel` is an index into that filtered list. Use
   `App::selected_conv()`, never `app.convs[sidebar_sel]`.
@@ -262,7 +265,9 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
                   short tokens), read_markers.rs, drafts.rs, outbox.rs, merge.rs, tests/
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
-                  actions/ (what keys do, gallery.rs), ui/ (one file per widget, timeline/),
+                  frame/ (the shared screen frame: split, lines, entry, header, bar, help, text,
+                  Pictures, the master copy of the copy in youtr), actions/ (what keys do,
+                  gallery.rs), ui/ (one file per widget, pictures.rs, timeline/),
                   images.rs, keys.rs, events.rs, tasks.rs, start.rs, backend.rs, command.rs, find.rs,
                   drafts.rs, voice.rs, attach.rs, notify.rs, format.rs, compose.rs, tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
@@ -412,8 +417,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   place (`dimmed_list_avatar_key`, `dimmed_list_stand_in_key`). One decode makes the normal and
   the dimmed entry (`ImageCache::insert_decoded`), and `trim` counts the pair as one entry.
 - **The cells cannot dim a picture**, because the terminal draws it over them. So the list draws
-  a dimmed copy while it is dimmed (`ui::list_dimmed`): alpha × 0.5 (`images::DIMMED_ALPHA`), at
-  most 128 px. The dim shows only where the protocol keeps alpha (Kitty, iTerm2), not in Sixel.
+  a dimmed copy while it is dimmed (`frame::Shade::Dimmed`, mapped by
+  `ui::pictures::ChatPicture`): alpha × 0.5 (`images::DIMMED_ALPHA`), at most 128 px. The dim shows only where the protocol keeps alpha (Kitty, iTerm2), not in Sixel.
 - **The image cache never decodes for the layout** (`ImageCache::sizes`, `MAX_DECODES`). Avatars use
   `load`, because adapters rewrite their file in place.
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).

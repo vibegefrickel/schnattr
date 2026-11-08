@@ -264,7 +264,7 @@ it acts.
 
 - One line instead of boxes divides the screen into three parts (`ui::draw`):
   1. The chat list and the chat, from the first row down to the status bar. One plain vertical line
-     divides them (`ui::draw_divider`, dimmed, no joints). The rule under the chat header stops at
+     divides them (`frame::divider`, dimmed, no joints). The rule under the chat header stops at
      that line.
   2. The status bar: one row over the full width, directly under the list and the chat
      (`ui/status.rs`).
@@ -274,14 +274,14 @@ it acts.
 - The right column holds the chat header and the timeline. Our own messages are on the right. The
   timeline and the list keep one empty row over the status bar (`header::draw_main`,
   `sidebar::draw`).
-- The TUI dims the pane without the focus (`ui::dim_pane`, `Modifier::DIM` on each cell). It dims
+- The TUI dims the pane without the focus (`frame::dim_pane`, `Modifier::DIM` on each cell). It dims
   the list while the chat or the composer has the focus, and the chat while the list has it. With
   the list hidden, the TUI dims nothing. The cells cannot dim a picture, so the list draws a dimmed
   copy of each picture and stand-in (alpha × 0.5, at most 128 px, no second decode). The dim shows
   in Kitty and iTerm2, not in Sixel. The header and message pictures stay bright. The lines have no
   focus color.
-- Below 60 columns (`ui::NARROW_BELOW`, `ui::Split::Above`), the list sits above the chat. It takes
-  a third of the height over the full width, and one dimmed horizontal line divides it from the
+- Below 60 columns (`frame::NARROW_BELOW`, `frame::Split::Above`), the list sits above the
+  chat. It takes a third of the height over the full width, and one dimmed horizontal line divides it from the
   chat. The keys stay the same.
 - `ctrl+b` hides the chat list (`App::show_list`, `actions::toggle_list`). Then the TUI shows no
   list and no divider. The chat and the composer take the width, or the full height in the narrow
@@ -381,7 +381,7 @@ it acts.
   - the lighter gray on the dark gray ground of the selected chat in the unfocused list
 - The list dims a chat that the network no longer lists (`Conversation::unlisted`) and puts a marker
   after the others (`ui::unlisted_marker`, ` (gone)` in text icons).
-- The list takes three tenths of the width (`ui::sidebar_width`), at least 36 columns and never more
+- The list takes three tenths of the width (`frame::list_width`), at least 36 columns and never more
   than half, with no other cap. It scrolls so that the selected chat is the last one shown.
 - A chat without a picture, or with a picture that still decodes, shows a generated picture
   (`images/stand_in.rs`). It is a disc in a muted color from the hash of the title. It shows a
