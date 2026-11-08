@@ -306,6 +306,10 @@ The steps:
    each pixel by 0.5 and goes out as RGBA. The transparent corners of the stand-ins stay
    transparent.
 7. Keep the message pictures of schnattr (`Fit`, large sizes) in the budget.
+8. Round the corners of the channel and chat pictures and of the stand-ins: an alpha mask with a
+   radius of 10 % of the side and a soft edge of about 1 px. The dimmed copy takes the mask
+   first. Grid thumbnails and message pictures keep hard corners. schnattr has the mask in
+   `images.rs` since 2026-11-08 (decision of the maintainer). The engine takes it over.
 
 Done when:
 

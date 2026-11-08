@@ -7,9 +7,8 @@ expression: screen
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
 ▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
-▀▀▀▄ 󰭹  yesterday                   │ ❤️  me                                                         
+▀▀▀▄ 󰭹  yesterday                   │     ───────────────────── Yesterday ─────────────────────     
                                     │                                                               
-                                    │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 
                                     │                                                    reply with 
@@ -23,7 +22,8 @@ expression: screen
                                     │ look                                                          
                                     │ loading picture…                                              
                                     │                                                               
-                                    │ ─────────────────────────── Today ─────────────────────────── 
+                                    │     ─────────────────────── Today ───────────────────────     
+                                    │                                                               
                                     │ Alice  16 Nov 2023 22:13                                      
                                     │ renamed the group                                             
                                     │                                                               

@@ -9,7 +9,7 @@ use ratatui::{
 use super::{
     Item, ItemKind, Layout, Measured, Picture,
     message::{reaction_lines, text_lines},
-    rules::Rules,
+    rules::{DAY_RULE_ROWS, Rules},
     text_width_for,
 };
 use crate::{
@@ -47,7 +47,8 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
         let reaction_rows = rows_of(reactions.len());
         let fixed = text_lines
             .saturating_add(reaction_rows)
-            .saturating_add(1 + u16::from(marked) + u16::from(rule.is_some()));
+            .saturating_add(1 + u16::from(marked))
+            .saturating_add(if rule.is_some() { DAY_RULE_ROWS } else { 0 });
         let image_rows = picture_rows(m, viewport, fixed);
         let (pictures, grid_height) = measure_grid(&mut app.images, m, width, image_rows);
         let cards = rows_of(m.attachments.len() - pictures.len());
@@ -61,7 +62,7 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
         let ruled = rule.is_some();
         if let Some(label) = rule {
             items.push(Item {
-                height: 1,
+                height: DAY_RULE_ROWS,
                 kind: ItemKind::Rule(label),
             });
         }

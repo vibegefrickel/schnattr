@@ -8,14 +8,13 @@ expression: "render(&mut app, 100, 30)"
 ▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
 ▀▀▀▄ 󰭹  yesterday                   │                                                               
-                                    │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 
                                     │                                                    reply with 
                                     │                                                      multiple 
                                     │                                                         lines 
                                     │                                                               
-                                    │ ──────────────────────────── new ──────────────────────────── 
+                                    │     ──────────────────────── new ────────────────────────     
                                     │ Alice  15 Nov 2023 22:13                                      
                                     │ ▣ invoice.pdf 120.6 KB (not downloaded)                       
                                     │                                                               
@@ -23,7 +22,8 @@ expression: "render(&mut app, 100, 30)"
                                     │ look                                                          
                                     │ loading picture…                                              
                                     │                                                               
-                                    │ ─────────────────────────── Today ─────────────────────────── 
+                                    │     ─────────────────────── Today ───────────────────────     
+                                    │                                                               
                                     │ Alice  16 Nov 2023 22:13                                      
                                     │ renamed the group                                             
                                     │                                                               

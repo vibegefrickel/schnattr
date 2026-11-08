@@ -1,7 +1,7 @@
 //! The dim rules of the timeline: the day, and the hour in a busy day, above the first message
 //! of it.
 
-use ratatui::{layout::Alignment, widgets::Paragraph};
+use ratatui::{Frame, layout::Alignment, layout::Rect, widgets::Paragraph};
 
 use crate::{
     model::Message,
@@ -14,8 +14,31 @@ use crate::{
 /// A day with more loaded messages than this gets a rule at each hour too.
 const BUSY_DAY: usize = 30;
 
-/// A dim rule across the timeline with `label` in its middle.
-pub(super) fn rule(width: u16, label: &str) -> Paragraph<'static> {
+/// The empty columns at each side of a rule, so the rule does not touch the dividers.
+const RULE_MARGIN: u16 = 4;
+
+/// The rows of a day rule: the rule and one empty line under it. The empty line over it is the
+/// gap after the message before.
+pub(super) const DAY_RULE_ROWS: u16 = 2;
+
+/// Draw a rule with `label` in the first row of `area`, inside the margin. `clip_top` is the
+/// number of rows above `area` that scrolled away: then the rule row is gone, and nothing draws.
+pub(super) fn draw_rule(f: &mut Frame<'_>, area: Rect, label: &str, clip_top: u16) {
+    if clip_top > 0 || area.height == 0 {
+        return;
+    }
+    let margin = if area.width > 4 * RULE_MARGIN {
+        RULE_MARGIN
+    } else {
+        0
+    };
+    let width = area.width - 2 * margin;
+    let row = Rect::new(area.x + margin, area.y, width, 1);
+    f.render_widget(rule(width, label), row);
+}
+
+/// A dim rule across `width` columns with `label` in its middle.
+fn rule(width: u16, label: &str) -> Paragraph<'static> {
     let sides = usize::from(width).saturating_sub(display_width(label));
     let (left, right) = ("─".repeat(sides / 2), "─".repeat(sides - sides / 2));
     Paragraph::new(format!("{left}{label}{right}"))

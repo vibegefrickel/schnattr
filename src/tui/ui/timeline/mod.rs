@@ -19,7 +19,7 @@ use crate::{
 
 use layout::{measure, scroll};
 use message::{Shown, draw_message};
-use rules::rule;
+use rules::draw_rule;
 
 /// Own messages are right-aligned and use at most this share of the width, as the Signal app does.
 const OWN_WIDTH_PERCENT: u16 = 75;
@@ -148,8 +148,8 @@ fn render(
                     .style(dim()),
                 rect,
             ),
-            ItemKind::NewMarker => f.render_widget(rule(width, " new "), rect),
-            ItemKind::Rule(label) => f.render_widget(rule(width, &format!(" {label} ")), rect),
+            ItemKind::NewMarker => draw_rule(f, rect, " new ", clip_top),
+            ItemKind::Rule(label) => draw_rule(f, rect, &format!(" {label} "), clip_top),
             ItemKind::Message { idx, layout } => {
                 let selected = focused && *idx == app.timeline.cursor;
                 app.hits.messages.push((rect, *idx));

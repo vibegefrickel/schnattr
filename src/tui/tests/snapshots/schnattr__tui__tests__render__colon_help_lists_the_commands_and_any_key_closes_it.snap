@@ -7,8 +7,8 @@ expression: "render(&mut app, 80, 24)"
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                   
 ▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                   
 ▄▄▄▄┌ schnattr commands ────────────────────────────────────────────────────┐───
-▀▀▀▄│ :block     report the chat in the list as spam, block it, delete it   │le 
-    │ :delete    delete the chat in the list, or your message in a chat     │es 
+▀▀▀▄│ :block     report the chat in the list as spam, block it, delete it   │es 
+    │ :delete    delete the chat in the list, or your message in a chat     │   
     │ :help      show this list                                             │   
     │ :logout    log out of the chat's account and remove its data here     │   
     │ :mute      mute or unmute the chat on its network                     │   
@@ -17,7 +17,7 @@ expression: "render(&mut app, 80, 24)"
     │ :read-all  mark every chat of the tab as read                         │   
     │ :reload    load the chat list again                                   │   
     │                                                                       │   
-    │ :delete, :block and :logout ask first. Press y to confirm.            │── 
+    │ :delete, :block and :logout ask first. Press y to confirm.            │   
     │ Any other key cancels.                                                │   
     │ With ! (:delete!, :block!, :logout!), they run at once.               │   
     │ tab completes a name, esc closes the command line.                    │   

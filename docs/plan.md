@@ -420,7 +420,9 @@ it acts.
   (`timeline::rules::Rules`, `format::day_label`: `Today`, `Yesterday`, `last Monday` within six
   days). An older day gets no rule, because each message shows its date. A recent day with more than
   30 loaded messages (`timeline::rules::BUSY_DAY`) gets a rule at each hour with messages
-  (`Today, 14:00`). The rules take the clock of `App::now`. The time of each message
+  (`Today, 14:00`). A day rule has one empty line over it (the gap after the message before) and
+  one under it (`DAY_RULE_ROWS`). It keeps 4 empty columns at each side (`RULE_MARGIN`), and so
+  does the `new` rule. The rules take the clock of `App::now`. The time of each message
   (`format::fmt_when`) takes the clock of the system.
 - A message taller than the chat keeps the view inside it (`ui::timeline::layout::keep_in_view`).
   From above, the view shows its start. From below, it shows its end. While rows of it are hidden,

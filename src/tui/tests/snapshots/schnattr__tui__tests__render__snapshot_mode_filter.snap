@@ -7,9 +7,8 @@ expression: "render(&mut app, 100, 30)"
  󰀎 Family                          │  ▄▄▄▄▄▄                                                       
                                     │  ▀▀▀▀▀▀                                                       
                                     │───────────────────────────────────────────────────────────────
-                                    │ ❤️  me                                                         
+                                    │     ───────────────────── Yesterday ─────────────────────     
                                     │                                                               
-                                    │ ───────────────────────── Yesterday ───────────────────────── 
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 
                                     │                                                    reply with 
@@ -23,7 +22,8 @@ expression: "render(&mut app, 100, 30)"
                                     │ look                                                          
                                     │ loading picture…                                              
                                     │                                                               
-                                    │ ─────────────────────────── Today ─────────────────────────── 
+                                    │     ─────────────────────── Today ───────────────────────     
+                                    │                                                               
                                     │ Alice  16 Nov 2023 22:13                                      
                                     │ renamed the group                                             
                                     │                                                               
