@@ -125,16 +125,13 @@ fn draw_divider(f: &mut Frame<'_>, split: Split) {
 
 /// The pane without the focus is faint: the list while the chat or the composer has the focus,
 /// the chat while the list has it. With the list hidden there is one pane, and nothing to tell
-/// apart. Pictures are not dimmed: the terminal draws them over the cells.
+/// apart. The cells cannot dim a picture, because the terminal draws it over them. So the list
+/// draws the dimmed form of its pictures itself (`list_dimmed`).
 fn dim_pane(buf: &mut Buffer, app: &App, list: Rect, main: Rect) {
     if !app.show_list {
         return;
     }
-    let inactive = if app.focus == Focus::Sidebar {
-        main
-    } else {
-        list
-    };
+    let inactive = if list_dimmed(app) { list } else { main };
     let faint = Style::default().add_modifier(Modifier::DIM);
     for y in inactive.top()..inactive.bottom() {
         for x in inactive.left()..inactive.right() {
@@ -143,6 +140,12 @@ fn dim_pane(buf: &mut Buffer, app: &App, list: Rect, main: Rect) {
             }
         }
     }
+}
+
+/// Whether `dim_pane` dims the list: the list is on screen, and the chat or the composer has the
+/// focus. The list then draws the dimmed form of its pictures.
+fn list_dimmed(app: &App) -> bool {
+    app.show_list && app.focus != Focus::Sidebar
 }
 
 /// Three tenths of the width, at least 36 columns (room for every network tab and the two rows

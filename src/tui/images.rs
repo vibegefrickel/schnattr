@@ -52,12 +52,64 @@ pub fn avatar_key(conv: &ConvId) -> String {
 /// draw at another size transmits it again under the same id, and only the last placement
 /// shows. So each place keeps its own entry, with its own id.
 pub fn list_avatar_key(conv: &ConvId) -> String {
-    format!("{AVATAR_PREFIX}list:{conv}")
+    format!("{LIST_AVATAR_PREFIX}{conv}")
+}
+
+/// The cache key of the dimmed picture of a chat in the list, for the time when the list pane
+/// is dimmed. It is its own entry, so each Kitty image keeps one place and one size. The decode
+/// of `list_avatar_key` makes both entries (`insert_decoded`).
+pub fn dimmed_list_avatar_key(conv: &ConvId) -> String {
+    format!("{DIMMED_LIST_AVATAR_PREFIX}{conv}")
 }
 
 /// Avatars keep one fixed path per peer, and their files change in place. So their entries also
 /// remember the stamp of the file (see `File`).
 const AVATAR_PREFIX: &str = "avatar:";
+
+/// The start of `list_avatar_key`, inside `AVATAR_PREFIX`.
+const LIST_AVATAR_PREFIX: &str = "avatar:list:";
+
+/// The start of `dimmed_list_avatar_key`, inside `AVATAR_PREFIX`.
+const DIMMED_LIST_AVATAR_PREFIX: &str = "avatar:list-dimmed:";
+
+/// The other form of a list avatar: the dimmed key for the normal key, and the normal key for
+/// the dimmed key. One decode makes both, so they stay in the cache and leave it together.
+fn twin(key: &str) -> Option<String> {
+    if let Some(conv) = key.strip_prefix(LIST_AVATAR_PREFIX) {
+        return Some(format!("{DIMMED_LIST_AVATAR_PREFIX}{conv}"));
+    }
+    key.strip_prefix(DIMMED_LIST_AVATAR_PREFIX)
+        .map(|conv| format!("{LIST_AVATAR_PREFIX}{conv}"))
+}
+
+/// The factor for the alpha of each pixel of a dimmed list picture. The picture then blends
+/// into the background of the terminal, in a dark and in a light theme.
+const DIMMED_ALPHA: f32 = 0.5;
+
+/// The longest side of a dimmed list avatar, as large as the generated stand-in. The list box
+/// is about 40x40 px, and `Resize::Scale` fills it, so a full decode of 1200 px costs memory
+/// for no gain.
+const DIMMED_MAX_PX: u32 = stand_in::SIZE;
+
+/// `image` scaled down to fit `DIMMED_MAX_PX` with its aspect ratio. A smaller image stays as
+/// it is.
+fn smaller(image: &DynamicImage) -> DynamicImage {
+    if image.width() > DIMMED_MAX_PX || image.height() > DIMMED_MAX_PX {
+        image.thumbnail(DIMMED_MAX_PX, DIMMED_MAX_PX)
+    } else {
+        image.clone()
+    }
+}
+
+/// A copy of `image` with the alpha of each pixel multiplied by `DIMMED_ALPHA`. A transparent
+/// pixel stays transparent.
+fn dimmed(image: &DynamicImage) -> DynamicImage {
+    let mut pixels = image.to_rgba8();
+    for pixel in pixels.pixels_mut() {
+        pixel.0[3] = (f32::from(pixel.0[3]) * DIMMED_ALPHA).round() as u8;
+    }
+    DynamicImage::ImageRgba8(pixels)
+}
 
 /// The cache key of the generated picture of a chat without one, in the header. The kind and
 /// the hash of the title pick the picture. So a rename gets a new key, and nothing has to
@@ -72,6 +124,12 @@ pub fn list_stand_in_key(group: bool, title: &str) -> String {
     format!("{STAND_IN_PREFIX}list:{}", stand_in_name(group, title))
 }
 
+/// The cache key of the dimmed generated picture in the list, for the time when the list pane
+/// is dimmed. It is its own entry, for the reason of `dimmed_list_avatar_key`.
+pub fn dimmed_list_stand_in_key(group: bool, title: &str) -> String {
+    format!("{DIMMED_STAND_IN_PREFIX}{}", stand_in_name(group, title))
+}
+
 /// The part of a stand-in key that names the picture: the kind and the hash of the title.
 fn stand_in_name(group: bool, title: &str) -> String {
     let kind = if group { "group" } else { "direct" };
@@ -80,6 +138,9 @@ fn stand_in_name(group: bool, title: &str) -> String {
 
 /// Generated pictures have no file: the UI thread builds them at their first draw.
 const STAND_IN_PREFIX: &str = "stand-in:";
+
+/// The start of `dimmed_list_stand_in_key`, inside `STAND_IN_PREFIX`.
+const DIMMED_STAND_IN_PREFIX: &str = "stand-in:list-dimmed:";
 
 /// A chat picture fills its box, even from a file smaller than the box (a `WhatsApp`
 /// preview is 96 px). Its generated stand-in fills its box too. A message picture never grows.
@@ -235,7 +296,7 @@ impl ImageCache {
 
     /// Like `size_for_path`, for the generated picture of a chat without one. The first ask
     /// builds it: it is small and needs no worker. `key` comes from `stand_in_key` or
-    /// `list_stand_in_key` with the same `group` and `title`.
+    /// `list_stand_in_key` or `dimmed_list_stand_in_key` with the same `group` and `title`.
     pub fn size_for_stand_in(
         &mut self,
         key: &str,
@@ -248,7 +309,13 @@ impl ImageCache {
             return None;
         }
         if !self.entries.contains(key) {
-            self.insert_decoded(key.to_owned(), Some(stand_in::picture(group, title)));
+            let picture = stand_in::picture(group, title);
+            let picture = if key.starts_with(DIMMED_STAND_IN_PREFIX) {
+                dimmed(&picture)
+            } else {
+                picture
+            };
+            self.insert_decoded(key.to_owned(), Some(picture));
         }
         let slot = self.entries.get_mut(key)?;
         slot.last_used = Instant::now();
@@ -289,6 +356,27 @@ impl ImageCache {
         }
     }
 
+    /// Like `render_path` for a `list_avatar_key`, but it draws the dimmed form of the same
+    /// decode. The normal entry still compares the file and starts the decode. If there is no
+    /// dimmed form, it draws nothing and returns false: the list then draws the dimmed stand-in.
+    pub fn render_path_dimmed(
+        &mut self,
+        frame: &mut ratatui::Frame<'_>,
+        key: &str,
+        path: &Path,
+        area: Rect,
+    ) -> bool {
+        let loaded = self.load(key, path).is_some();
+        let Some(dimmed) = twin(key).filter(|dimmed| loaded && self.is_ready(dimmed)) else {
+            // The normal slot stays pinned while its decode runs or its dimmed form is missing.
+            self.mark_drawn(key);
+            return false;
+        };
+        self.mark_drawn(&dimmed);
+        self.draw(frame, &dimmed, area);
+        true
+    }
+
     /// Start a frame: what the last frame drew stays pinned through this one.
     pub fn begin_frame(&mut self) {
         self.frame += 1;
@@ -304,26 +392,55 @@ impl ImageCache {
 
     /// Drop the least recently used pictures beyond `MAX_ENTRIES` that are not on screen. The
     /// newest entry stays, because the draw asks for it now and its frame has no mark yet. So a
-    /// full screen keeps each new slot until its decode lands.
+    /// full screen keeps each new slot until its decode lands. A list avatar and its dimmed
+    /// form stay and go together, so a focus change finds the other form without a decode. The
+    /// two forms count as one entry, so a tall list does not push out the message pictures.
     fn trim(&mut self) {
-        let excess = self.entries.len().saturating_sub(MAX_ENTRIES.get());
+        let paired = self
+            .entries
+            .iter()
+            .filter(|(key, _)| self.is_paired_dimmed(key))
+            .count();
+        let excess = (self.entries.len() - paired).saturating_sub(MAX_ENTRIES.get());
         if excess == 0 {
             return;
         }
-        let frame = self.frame;
         let newest = self.entries.peek_mru().map(|(key, _)| key.clone());
         let victims: Vec<String> = self
             .entries
             .iter()
             .rev()
-            .filter(|(key, _)| Some(*key) != newest.as_ref())
-            .filter(|(_, slot)| slot.drawn == 0 || slot.drawn + 1 < frame)
+            .filter(|(key, _)| !self.pinned(key, newest.as_deref()))
+            .filter(|(key, _)| !self.is_paired_dimmed(key))
             .take(excess)
             .map(|(key, _)| key.clone())
             .collect();
         for key in victims {
             let _ = self.entries.pop(&key);
+            if let Some(twin) = twin(&key) {
+                let _ = self.entries.pop(&twin);
+            }
         }
+    }
+
+    /// Whether `key` is the dimmed form of a list avatar whose normal form is in the cache too.
+    /// `trim` counts and evicts the pair through the normal form.
+    fn is_paired_dimmed(&self, key: &str) -> bool {
+        key.starts_with(DIMMED_LIST_AVATAR_PREFIX)
+            && twin(key).is_some_and(|normal| self.entries.contains(&normal))
+    }
+
+    /// Whether `trim` keeps `key`: the newest entry or a picture that this frame or the last one
+    /// drew. A list avatar counts as pinned also while its other form is.
+    fn pinned(&self, key: &str, newest: Option<&str>) -> bool {
+        let held = |key: &str| {
+            Some(key) == newest
+                || self
+                    .entries
+                    .peek(key)
+                    .is_some_and(|slot| slot.drawn != 0 && slot.drawn + 1 >= self.frame)
+        };
+        held(key) || twin(key).is_some_and(|twin| held(&twin))
     }
 
     /// Draw the generated picture that `size_for_stand_in` built under `key`.
@@ -384,7 +501,24 @@ impl ImageCache {
     }
 
     /// Store a decoded picture under `key`: build the terminal protocol here, on the UI thread.
+    /// A list avatar also gets its dimmed form from the same bitmap, so no file decodes twice.
     pub fn insert_decoded(&mut self, key: String, image: Option<DynamicImage>) {
+        if key.starts_with(LIST_AVATAR_PREFIX)
+            && let Some(dimmed_key) = twin(&key)
+        {
+            match &image {
+                Some(img) => self.store(dimmed_key, Some(dimmed(&smaller(img)))),
+                None => {
+                    let _ = self.entries.pop(&dimmed_key);
+                }
+            }
+        }
+        self.store(key, image);
+    }
+
+    /// Put `image` under `key` as a new slot that keeps the file stamp and the draw mark of
+    /// the old slot.
+    fn store(&mut self, key: String, image: Option<DynamicImage>) {
         let state = image.map_or(State::Failed, |img| {
             State::Ready(Box::new(Entry {
                 width_px: img.width(),
@@ -550,18 +684,32 @@ impl ImageCache {
         self.forgotten.insert(key.to_owned(), self.decodes);
     }
 
-    /// Whether the cache holds the decoded picture under `key`, for the render tests.
-    #[cfg(test)]
+    /// Whether the cache holds the decoded picture under `key`.
     pub fn is_ready(&self, key: &str) -> bool {
         self.entries
             .peek(key)
             .is_some_and(|s| matches!(s.state, State::Ready(_)))
     }
 
-    /// Drop the picture of a chat in both places.
+    /// Whether the current frame drew `key`, for the render tests.
+    #[cfg(test)]
+    pub fn drawn_now(&self, key: &str) -> bool {
+        self.entries
+            .peek(key)
+            .is_some_and(|s| s.drawn == self.frame)
+    }
+
+    /// The number of decodes that the cache started, for the render tests.
+    #[cfg(test)]
+    pub fn decodes_started(&self) -> u64 {
+        self.decodes
+    }
+
+    /// Drop the picture of a chat in both places, and the dimmed form of the list.
     pub fn forget_avatar(&mut self, conv: &ConvId) {
         self.forget(&avatar_key(conv));
         self.forget(&list_avatar_key(conv));
+        self.forget(&dimmed_list_avatar_key(conv));
     }
 }
 
@@ -1039,5 +1187,200 @@ mod tests {
         assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
         assert!(!cache.entries.contains("k1"), "the oldest went");
         assert!(cache.entries.contains("first") && cache.entries.contains("new"));
+    }
+
+    #[test]
+    fn a_dimmed_picture_keeps_its_size_and_halves_the_alpha() {
+        let mut source = image::RgbaImage::from_pixel(30, 20, image::Rgba([200, 100, 50, 255]));
+        source.put_pixel(0, 0, image::Rgba([9, 9, 9, 0]));
+        source.put_pixel(1, 0, image::Rgba([9, 9, 9, 101]));
+        let out = dimmed(&DynamicImage::ImageRgba8(source)).to_rgba8();
+        assert_eq!(out.dimensions(), (30, 20), "the same size");
+        assert_eq!(
+            out.get_pixel(5, 5).0,
+            [200, 100, 50, 128],
+            "the color stays"
+        );
+        assert_eq!(out.get_pixel(0, 0).0[3], 0, "transparent stays transparent");
+        assert_eq!(out.get_pixel(1, 0).0[3], 51);
+        let opaque = dimmed(&DynamicImage::new_rgb8(4, 4)).to_rgba8();
+        assert!(
+            opaque.pixels().all(|pixel| pixel.0[3] == 128),
+            "a decode without alpha gets half"
+        );
+
+        let picture = stand_in::picture(true, "Family").to_rgba8();
+        let faint = dimmed(&DynamicImage::ImageRgba8(picture.clone())).to_rgba8();
+        assert_eq!(picture.get_pixel(0, 0).0[3], 0);
+        assert_eq!(
+            faint.get_pixel(0, 0).0[3],
+            0,
+            "the corners stay transparent"
+        );
+        let middle = stand_in::SIZE / 2;
+        assert_eq!(picture.get_pixel(middle, middle).0[3], 255);
+        assert_eq!(faint.get_pixel(middle, middle).0[3], 128);
+    }
+
+    #[test]
+    fn one_decode_of_a_list_avatar_makes_both_forms_and_forget_drops_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let path = png(dir.path(), "alice.png", 30, 20);
+        let conv = ConvId::new("signal", "alice");
+        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
+        assert_ne!(list, faint, "each form keeps its own Kitty id");
+        assert!(matches!(resize_of(&faint), Resize::Scale(_)));
+        assert_eq!(twin(&list), Some(faint.clone()));
+        assert_eq!(twin(&faint), Some(list.clone()));
+        assert_eq!(
+            twin(&avatar_key(&conv)),
+            None,
+            "the header has no dimmed form"
+        );
+
+        assert_eq!(cache.size_for_path(&list, &path, 4, 2), None);
+        finish_decode(&mut cache, &mut rx);
+        let size = |cache: &ImageCache, key: &str| match cache.entries.peek(key) {
+            Some(Slot {
+                state: State::Ready(entry),
+                ..
+            }) => Some((entry.width_px, entry.height_px)),
+            _ => None,
+        };
+        assert_eq!(size(&cache, &list), Some((30, 20)));
+        assert_eq!(
+            size(&cache, &faint),
+            Some((30, 20)),
+            "a small decode keeps its size"
+        );
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(10, 4)).unwrap();
+        terminal
+            .draw(|f| assert!(cache.render_path_dimmed(f, &list, &path, Rect::new(0, 0, 4, 2))))
+            .unwrap();
+        assert_eq!(cache.decodes, 1, "the dimmed form decodes nothing");
+        assert!(rx.try_recv().is_err());
+        assert_eq!(cache.entries.peek(&faint).unwrap().drawn, cache.frame);
+        assert_eq!(cache.entries.peek(&list).unwrap().drawn, 0, "not on screen");
+
+        cache.forget_avatar(&conv);
+        assert!(!cache.entries.contains(&list) && !cache.entries.contains(&faint));
+        cache.insert_decoded(list.clone(), None);
+        assert!(
+            !cache.entries.contains(&faint),
+            "a failed decode has no dimmed form"
+        );
+    }
+
+    #[test]
+    fn a_list_avatar_and_its_dimmed_form_stay_and_go_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, _rx) = cache(dir.path());
+        let img = || Some(DynamicImage::new_rgb8(2, 2));
+        let conv = ConvId::new("signal", "alice");
+        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
+        cache.insert_decoded(list.clone(), img());
+        cache.mark_drawn(&faint);
+        for i in 0..MAX_ENTRIES.get() {
+            cache.insert_decoded(format!("k{i}"), img());
+        }
+        assert!(
+            cache.entries.contains(&list) && cache.entries.contains(&faint),
+            "the dimmed form on screen keeps the normal form"
+        );
+        cache.begin_frame();
+        cache.begin_frame();
+        cache.insert_decoded("last".into(), img());
+        assert!(
+            !cache.entries.contains(&list) && !cache.entries.contains(&faint),
+            "off screen, both go together"
+        );
+        assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
+    }
+
+    #[test]
+    fn a_tall_list_counts_each_avatar_once_and_keeps_the_message_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, _rx) = cache(dir.path());
+        let img = || Some(DynamicImage::new_rgb8(2, 2));
+        let rows = MAX_ENTRIES.get() / 2 + 6;
+        let convs: Vec<ConvId> = (0..rows)
+            .map(|n| ConvId::new("signal", format!("peer{n}")))
+            .collect();
+        for conv in &convs {
+            cache.insert_decoded(list_avatar_key(conv), img());
+            cache.mark_drawn(&dimmed_list_avatar_key(conv));
+        }
+        let pictures = MAX_ENTRIES.get() - rows;
+        for i in 0..pictures {
+            cache.insert_decoded(format!("m{i}"), img());
+        }
+        assert_eq!(cache.entries.len(), 2 * rows + pictures, "nothing went");
+        assert!(
+            (0..pictures).all(|i| cache.entries.contains(&format!("m{i}"))),
+            "the message pictures stay off screen"
+        );
+        cache.insert_decoded("one more".into(), img());
+        assert!(
+            !cache.entries.contains("m0"),
+            "only the oldest picture goes"
+        );
+        assert!((1..pictures).all(|i| cache.entries.contains(&format!("m{i}"))));
+        assert!(convs.iter().all(|conv| {
+            cache.entries.contains(&list_avatar_key(conv))
+                && cache.entries.contains(&dimmed_list_avatar_key(conv))
+        }));
+    }
+
+    #[test]
+    fn a_list_avatar_without_its_dimmed_form_draws_nothing_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, _rx) = cache(dir.path());
+        let path = png(dir.path(), "alice.png", 30, 20);
+        let conv = ConvId::new("signal", "alice");
+        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
+        cache.insert_decoded(list.clone(), Some(DynamicImage::new_rgb8(30, 20)));
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(10, 4)).unwrap();
+        let mut drawn = false;
+        terminal
+            .draw(|f| drawn = cache.render_path_dimmed(f, &list, &path, Rect::new(0, 0, 4, 2)))
+            .unwrap();
+        assert!(drawn && cache.drawn_now(&faint));
+
+        cache.forget(&faint);
+        cache.begin_frame();
+        terminal
+            .draw(|f| drawn = cache.render_path_dimmed(f, &list, &path, Rect::new(0, 0, 4, 2)))
+            .unwrap();
+        assert!(!drawn, "the caller draws the dimmed stand-in");
+        assert!(cache.drawn_now(&list), "the normal form stays pinned");
+    }
+
+    #[test]
+    fn a_large_decode_gives_a_dimmed_copy_of_at_most_the_stand_in_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, _rx) = cache(dir.path());
+        let conv = ConvId::new("signal", "alice");
+        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
+        cache.insert_decoded(list.clone(), Some(DynamicImage::new_rgb8(1200, 600)));
+        let size = |key: &str| match cache.entries.peek(key) {
+            Some(Slot {
+                state: State::Ready(entry),
+                ..
+            }) => Some((entry.width_px, entry.height_px)),
+            _ => None,
+        };
+        assert_eq!(
+            size(&list),
+            Some((1200, 600)),
+            "the normal form stays whole"
+        );
+        assert_eq!(
+            size(&faint),
+            Some((DIMMED_MAX_PX, DIMMED_MAX_PX / 2)),
+            "at most 128 px on the long side, with the aspect ratio"
+        );
     }
 }

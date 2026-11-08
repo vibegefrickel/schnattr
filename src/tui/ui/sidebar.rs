@@ -15,7 +15,7 @@ use ratatui::{
 
 use super::{
     chat_row::{SecondRow, markers, spread},
-    dim, group_marker, network_color, network_label, selection,
+    dim, group_marker, list_dimmed, network_color, network_label, selection,
 };
 use crate::{
     model::{ConvKind, Conversation},
@@ -23,7 +23,7 @@ use crate::{
         App, Focus,
         app::Hits,
         format::{display_width, one_line, truncate_width},
-        images::{list_avatar_key, list_stand_in_key},
+        images::{dimmed_list_stand_in_key, list_avatar_key, list_stand_in_key},
     },
 };
 
@@ -62,8 +62,6 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
 struct Entry {
     key: String,
     avatar: Option<PathBuf>,
-    /// The key of the generated picture, drawn while the chat has no picture.
-    stand_in_key: String,
     group: bool,
     /// The whole title, for the color of the generated picture.
     name: String,
@@ -78,6 +76,7 @@ struct Entry {
 /// selected one stays in view, at the bottom when the list scrolled.
 fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usize {
     let focused = app.focus == Focus::Sidebar;
+    let dimmed = list_dimmed(app);
     let per_page = usize::from(list_area.height / PICTURE_ROWS).max(1);
     let offset = app.sidebar_sel.saturating_sub(per_page - 1);
     let text_width = usize::from(list_area.width.saturating_sub(PICTURE_COLS + 1));
@@ -107,7 +106,7 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
             Style::default().bg(Color::DarkGray)
         };
         f.render_widget(Paragraph::new("").style(style), text);
-        draw_picture(f, app, &entry, picture);
+        draw_picture(f, app, &entry, picture, dimmed);
         f.render_widget(
             Paragraph::new(entry.title).style(style),
             Rect { height: 1, ..text },
@@ -148,7 +147,6 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
     Entry {
         key: list_avatar_key(&c.id),
         avatar: c.avatar.clone(),
-        stand_in_key: list_stand_in_key(c.kind == ConvKind::Group, &c.title),
         group: c.kind == ConvKind::Group,
         name: c.title.clone(),
         title: spread(name, pill, width),
@@ -157,26 +155,37 @@ fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) ->
 }
 
 /// The picture of the chat in its box, centered; the generated stand-in while there is none
-/// or the decode runs, so the titles line up.
-fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect) {
+/// or the decode runs, so the titles line up. While the list pane is `dimmed`, both draw in
+/// their dimmed form, and a picture without its dimmed form shows the dimmed stand-in.
+fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect, dimmed: bool) {
     let placed = entry.avatar.as_ref().and_then(|path| {
         let (cols, rows) = app
             .images
             .size_for_path(&entry.key, path, area.width, area.height)?;
-        app.images
-            .render_path(f, &entry.key, path, centered(area, cols, rows));
+        let place = centered(area, cols, rows);
+        if dimmed {
+            return app
+                .images
+                .render_path_dimmed(f, &entry.key, path, place)
+                .then_some(());
+        }
+        app.images.render_path(f, &entry.key, path, place);
         Some(())
     });
     if placed.is_some() {
         return;
     }
-    let key = &entry.stand_in_key;
+    let key = if dimmed {
+        dimmed_list_stand_in_key(entry.group, &entry.name)
+    } else {
+        list_stand_in_key(entry.group, &entry.name)
+    };
     if let Some((cols, rows)) =
         app.images
-            .size_for_stand_in(key, entry.group, &entry.name, area.width, area.height)
+            .size_for_stand_in(&key, entry.group, &entry.name, area.width, area.height)
     {
         app.images
-            .render_stand_in(f, key, centered(area, cols, rows));
+            .render_stand_in(f, &key, centered(area, cols, rows));
     }
 }
 

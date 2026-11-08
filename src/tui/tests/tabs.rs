@@ -800,3 +800,72 @@ fn the_selected_name_is_bold_and_a_read_name_is_not() {
     assert!(bold(1), "the selected chat");
     assert!(!bold(0), "a read chat that is not selected");
 }
+
+#[tokio::test]
+async fn the_list_pictures_dim_with_the_list_pane_and_a_focus_change_decodes_nothing() {
+    use crate::tui::images::{
+        avatar_key, dimmed_list_avatar_key, dimmed_list_stand_in_key, list_avatar_key,
+        list_stand_in_key,
+    };
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let alice = conv("signal:alice");
+    let picture = png(dir.path(), "alice.png", 40, 40);
+    app.update_convs(|convs| {
+        if let Some(c) = convs.iter_mut().find(|c| c.id == alice) {
+            c.avatar = Some(picture);
+        }
+    });
+    let (normal, faint) = (list_avatar_key(&alice), dimmed_list_avatar_key(&alice));
+    let alice_stand_in = dimmed_list_stand_in_key(false, "Alice Example");
+    let (family, faint_family) = (
+        list_stand_in_key(true, "Family"),
+        dimmed_list_stand_in_key(true, "Family"),
+    );
+
+    // The chat has the focus, and the picture still decodes: its stand-in shows dimmed.
+    app.focus = Focus::Timeline;
+    render(&mut app, 100, 30);
+    assert!(app.images.is_pending(&normal));
+    assert!(app.images.drawn_now(&alice_stand_in) && app.images.drawn_now(&faint_family));
+    assert!(!app.images.drawn_now(&family));
+    for _ in 0..60 {
+        fake.settle(&mut app).await;
+        render(&mut app, 100, 30);
+        if app.images.is_ready(&normal) && app.images.is_ready(&avatar_key(&alice)) {
+            break;
+        }
+    }
+    assert!(
+        app.images.is_ready(&normal) && app.images.is_ready(&faint),
+        "one decode makes both forms"
+    );
+    render(&mut app, 100, 30);
+    assert!(app.images.drawn_now(&faint) && !app.images.drawn_now(&normal));
+    let decodes = app.images.decodes_started();
+
+    // The list gets the focus: the normal forms show at once.
+    app.focus = Focus::Sidebar;
+    render(&mut app, 100, 30);
+    assert!(app.images.drawn_now(&normal) && !app.images.drawn_now(&faint));
+    assert!(app.images.drawn_now(&family) && !app.images.drawn_now(&faint_family));
+
+    // The composer dims the list too, also in the narrow layout with the list above the chat.
+    app.focus = Focus::Composer;
+    render(&mut app, 50, 30);
+    assert!(app.images.drawn_now(&faint) && !app.images.drawn_now(&normal));
+    app.focus = Focus::Sidebar;
+    render(&mut app, 50, 30);
+    assert!(app.images.drawn_now(&normal) && !app.images.drawn_now(&faint));
+    assert_eq!(
+        app.images.decodes_started(),
+        decodes,
+        "a focus change decodes no file"
+    );
+    assert_eq!(fake.settle(&mut app).await, 0);
+
+    // A picture without its dimmed form shows the dimmed stand-in, never an empty box.
+    app.images.forget(&faint);
+    app.focus = Focus::Timeline;
+    render(&mut app, 100, 30);
+    assert!(app.images.drawn_now(&alice_stand_in) && !app.images.drawn_now(&faint));
+}
