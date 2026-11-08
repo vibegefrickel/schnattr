@@ -9,14 +9,13 @@ use ratatui::{
 use super::{
     lines::rule,
     pictures::{Pictures, Shade, place_stand_in_centered},
+    square_columns,
 };
 
 /// The rows of a header with a picture. Without a picture, the header has one row.
 pub(crate) const HEADER_ROWS: u16 = 4;
 /// The widest a header picture gets.
 const PICTURE_MAX_COLUMNS: u16 = 12;
-/// The box of the stand-in: a square picture of four rows.
-const STAND_IN_COLUMNS: u16 = 8;
 /// A picture is shown only with this much room beside it for the text: Kitty cannot clip,
 /// so a picture wider than the header draws over the divider and the list.
 const TEXT_MIN_COLUMNS: u16 = 10;
@@ -66,9 +65,11 @@ pub(crate) fn draw_header(
             beside(header, columns + 2)
         }
         (Some(picture), None) => {
-            let stand_in = Rect::new(header.x + 1, header.y, STAND_IN_COLUMNS, header.height);
+            // The box of the stand-in is square in cells of the font, as wide as a picture at most.
+            let columns = square_columns(picture.font_size(), HEADER_ROWS).min(PICTURE_MAX_COLUMNS);
+            let stand_in = Rect::new(header.x + 1, header.y, columns, header.height);
             place_stand_in_centered(frame, picture, Shade::Header, stand_in);
-            beside(header, STAND_IN_COLUMNS + 2)
+            beside(header, columns + 2)
         }
         (None, _) => header,
     };

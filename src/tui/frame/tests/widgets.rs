@@ -173,6 +173,46 @@ fn the_header_centers_the_stand_in_in_its_box_while_there_is_no_picture() {
 }
 
 #[test]
+fn the_stand_in_box_of_the_header_is_square_in_cells_of_the_font() {
+    let header_with = |width, height| {
+        let mut pictures = FakePictures {
+            font: Some(FontSize { width, height }),
+            ..FakePictures::default()
+        };
+        let mut areas = None;
+        drawn(40, 10, |frame| {
+            let picture: &mut dyn Pictures = &mut pictures;
+            areas = draw_header(frame, Some(picture), frame.area(), 6);
+        });
+        (areas.unwrap().text, pictures.placed)
+    };
+    assert_eq!(
+        header_with(16, 16),
+        (
+            Rect::new(6, 0, 34, 4),
+            vec![("stand-in", Shade::Header, Rect::new(1, 1, 4, 2))]
+        ),
+        "a square cell gives four columns"
+    );
+    assert_eq!(
+        header_with(8, 20),
+        (
+            Rect::new(12, 0, 28, 4),
+            vec![("stand-in", Shade::Header, Rect::new(4, 1, 4, 2))]
+        ),
+        "a cell of 2:5 gives ten columns"
+    );
+    assert_eq!(
+        header_with(6, 30),
+        (
+            Rect::new(14, 0, 26, 4),
+            vec![("stand-in", Shade::Header, Rect::new(5, 1, 4, 2))]
+        ),
+        "a tall cell stops at the twelve columns of a picture"
+    );
+}
+
+#[test]
 fn a_low_header_or_one_without_a_picture_has_one_row() {
     let mut pictures = FakePictures {
         size: Some((6, 4)),

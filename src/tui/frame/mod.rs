@@ -22,9 +22,7 @@ mod tests;
 
 pub(crate) use bar::{BarText, BarView, ModeView, SEPARATOR, draw_bar};
 pub(crate) use clock::until_next_minute;
-#[cfg(test)]
-pub(crate) use entry::square_columns;
-pub(crate) use entry::{ENTRY_ROWS, EntryView, draw_entry};
+pub(crate) use entry::{ENTRY_ROWS, EntryView, draw_entry, square_columns};
 pub(crate) use header::{HEADER_ROWS, draw_header};
 #[cfg(test)]
 pub(crate) use help::column_rows;
