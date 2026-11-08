@@ -352,9 +352,14 @@ fn header_line(m: &Message, offset: time::UtcOffset, selected: bool) -> Line<'st
             header.push(Span::styled("  (edited)", dim()));
         }
     }
-    let mut header_line = Line::from(header);
-    if selected {
-        header_line = header_line.style(selection());
+    if !selected {
+        return Line::from(header);
     }
-    header_line
+    // A span color wins over the line style. A green name or a dim time on the gray ground is
+    // unreadable, so each span takes the dark text of the selection and keeps its weight.
+    let dark = selection().fg.unwrap_or(Color::Black);
+    for span in &mut header {
+        span.style = span.style.fg(dark);
+    }
+    Line::from(header).style(selection())
 }

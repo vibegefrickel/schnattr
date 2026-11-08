@@ -256,51 +256,185 @@ Naming: user-facing text says "chat". Code says "conversation".
 
 ## 5. TUI and UX
 
-`README.md`, sections "Keys" and "How schnattr behaves", describes the TUI for users.
-`AGENTS.md`, section "TUI", has the rules for TUI code. This section gives the design.
+`README.md`, sections "Keys" and "How schnattr behaves", describes the TUI for users. `AGENTS.md`,
+section "TUI", has the rules for TUI code. This section gives the design: what the TUI shows and how
+it acts.
 
-### 5.1 Network tabs
+### 5.1 Layout
 
-- The tabs are the first group of the status bar. The chat list starts on the first row, in
-  the left column. `ctrl+b` hides the list. The chat and the composer then take the width.
-- The first tab is All (a globe). Then one tab follows for each network, in the order of the
-  config file.
-- A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. The TUI does
-  not save the tab state.
-- Each tab remembers its selected chat (`App::tab_selection`).
-- The color of a tab shows the connection state of its network. All is always green. The
-  current tab is bold on the dark gray ground of a selected row.
-- Each chat in the list has two rows on every tab. Its picture (or a generated stand-in) is at
-  the left. The first row has the name and the unread count, bold while unread or selected.
-  The second row has the network and the age of its newest activity in words. The markers for draft, pin and
-  mute are at its right edge. The chat header starts with the same two
-  rows and lists the members of a group over two rows. The list takes three tenths of the
-  width, at least 36 columns and at most half. The finder keeps one row per chat. The
-  timeline marks each day of the last week with a rule, and each hour in a busy chat.
+- One line instead of boxes divides the screen into three parts (`ui::draw`):
+  1. The chat list and the chat, from the first row down to the status bar. One plain vertical line
+     divides them (`ui::draw_divider`, dimmed, no joints). The rule under the chat header stops at
+     that line.
+  2. The status bar: one row over the full width, directly under the list and the chat
+     (`ui/status.rs`).
+  3. The omnibox: the last rows, as the command line of vim (`ui/composer.rs`).
+- There is no outer frame and no top row. The widgets draw no frames. Only the help overlay is a
+  box.
+- The right column holds the chat header and the timeline. Our own messages are on the right. The
+  timeline and the list keep one empty row over the status bar (`header::draw_main`,
+  `sidebar::draw`).
+- The TUI dims the pane without the focus (`ui::dim_pane`, `Modifier::DIM` on each cell). It dims
+  the list while the chat or the composer has the focus, and the chat while the list has it. With
+  the list hidden, the TUI dims nothing. The cells cannot dim a picture, so the list draws a dimmed
+  copy of each picture and stand-in (alpha × 0.5, at most 128 px, no second decode). The dim shows
+  in Kitty and iTerm2, not in Sixel. The header and message pictures stay bright. The lines have no
+  focus color.
+- Below 60 columns (`ui::NARROW_BELOW`, `ui::Split::Above`), the list sits above the chat. It takes
+  a third of the height over the full width, and one dimmed horizontal line divides it from the
+  chat. The keys stay the same.
+- `ctrl+b` hides the chat list (`App::show_list`, `actions::toggle_list`). Then the TUI shows no
+  list and no divider. The chat and the composer take the width, or the full height in the narrow
+  layout. A key that focuses the list shows it again (`keys::reveal_focused_list`), and so does `f`.
+  The TUI does not save the state.
+- The selected row of a focused pane (the list, the search results, the header of the selected
+  message) is `ui::selection`. It is `Color::Black` on `Color::Gray`, the dark of the palette on its
+  gray (slot 7), as herdr draws its active tab. It is never reverse video, which takes the bright
+  text color as the ground. Every letter on the selection is dark: the selected message header
+  drops the colors of its name, time and ticks there and keeps their weight. The selected row of
+  an unfocused list has the dark gray ground (`Color::DarkGray`).
 
-The right column has three parts:
+### 5.2 Omnibox and status bar
 
-1. The chat header: the picture, the name, the second row of the list, the state and the
-   members of a group.
-2. The timeline: our own messages are on the right. One empty row stays between the last
-   message and the status bar, and one under the chat list.
-3. The status bar, directly under the chat and the list, over the full width.
+- The omnibox holds every input. `App::mode()` gives the mode: NORMAL, INSERT, EDIT, REACT, VOTE,
+  RECORD, ATTACH, FILTER (`f`), SEARCH (`/`), COMMAND (`:`) or CONFIRM.
+- The omnibox shows one thing at a time (`composer::shown`), in this order:
+  1. A question (CONFIRM).
+  2. The input of FILTER, SEARCH or COMMAND (`❯ al`, `❯ hello`, `❯ :re`): one row, with the end of a
+     wide text in view. The draft stays in its state and comes back after esc or enter.
+  3. The status text (`StatusLine`), while the user does not type in the composer.
+  4. The draft of the open chat.
+- Each input row starts with `❯ ` in column 0. The omnibox has no left padding and one column of
+  right padding. Wrapped rows of a message start at column 2. In NORMAL, the draft is dim.
+- The draft grows the omnibox with its text, up to eight rows, and the chat keeps at least four rows
+  (`ui::draw`). The other inputs and the status text take one row. The omnibox has no line of its
+  own.
+- The ground of the status bar (`status::draw_bar`) is the black of the palette (`Color::Black`, one
+  step above the background in a theme). It is never the bright black that themes use for dim text.
+  The text on it is `Color::Gray`. From left to right, the bar shows these parts:
+  - The mode block: the background color of the terminal on the mode color, bold
+    (`status::mode_color`). Below 60 columns, the block is one letter (`?` for CONFIRM). The colors
+    follow a vim status line:
+    - red (the accent of a warm theme) for NORMAL
+    - light green for INSERT
+    - blue for FILTER and SEARCH
+    - yellow for COMMAND
+    - light cyan for EDIT, REACT, VOTE and ATTACH
+    - light red for CONFIRM and RECORD
+  - The network tabs (section 5.3).
+  - The middle, in the center of the room that the sides leave. While the user types an input in the
+    omnibox, it shows the status text first. When the room is short, the parts drop from the end, so
+    the status text stays. After the status text, the middle shows the hint of the mode:
+    - the reply, edit, react or attach title
+    - the vote title, its keys and the numbered options
+    - the search scope and the result count
+    - the filter matches
+    - the commands that match the typed prefix
+  - The right side, in `Color::White`, has three groups. The first is the open or selected chat with
+    its network (`Signal: Alice`). The second is the unread total of the unmuted chats (none at
+    zero). The third is the date and time (`Thu 16 Nov 22:13`, from `App::now`). When the middle
+    does not fit whole, the groups drop from the left. The time stays whole while the bar has room.
+  - The icons of the run at the right edge (`status::icons`), green while fine, else red. The bell
+    shows the notifications of this run (`App::notifications`): `󰂚` (`notify`), or `󰂛` (`quiet`)
+    after `:notify` or the config silenced them. The daemon link (`App::daemon_linked`) is `󰌘`
+    (`daemon`), or `󰌙` (`no daemon`) before the first connect and during a reconnect (`tui::Link`).
+  - Two spaces (`status::SEPARATOR`) divide the parts of the hint and the groups of the right side.
+    The bar has no dividers.
+- A notice (`StatusLine::notice`, gray) goes away after 10 s (`actions::expire_status`), but not
+  while a `:delete` or `:block` question waits. `events::CONNECTING` stays until the first chat list
+  arrives.
+- An alert (`StatusLine::alert`, red: failed requests, `Msg::Error`, login hints) stays. When an
+  account reports `ConnState::Connected`, `StatusLine::clear_account` removes its alerts. Esc in the
+  chat list, with nothing left to leave, removes either kind (`StatusLine::dismiss`).
+- A `Question` keeps the prompt that it showed (`Question::shown`), also after a rename of its chat.
+  When another line replaces a question, the question is gone.
 
-The bottom of the screen follows vim. The status bar has the mode block at its left edge and the
-tabs after it. The hint of the mode is in the middle. The chat, the unread total and the date
-and time are at the right. The bell and the daemon link are at its right edge. The bar has no
-dividers: two spaces set the parts apart. Under it, the omnibox holds every input: the draft,
-which grows with its text, and the input of `:`, `/` and `f`. While the user types nothing, the
-omnibox holds the status text (`StatusLine`).
+### 5.3 Network tabs and the chat list
 
-The parts share one line instead of boxes: the divider between the list and the chat. There
-is no outer frame and no top row. The TUI dims the pane without the focus.
+- The tabs are the first group of the status bar (`status::tabs`). The first tab is All (a globe).
+  Then one tab follows for each network, in the order of the config file. Each tab has one space on
+  both sides.
+- A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. Each tab
+  remembers its selected chat (`App::tab_selection`). The TUI does not save the tab state.
+- The color of a tab shows the connection state of its network. All is always green. The current tab
+  is bold on the dark gray ground of a selected row (`Color::DarkGray`). It is never reverse video,
+  because reverse video puts a block in the state color next to the mode block.
+- The tabs get the width that the mode block, the icons and the date and time leave. The bar and the
+  mouse hits (`App::hits.tabs`) leave out a tab that does not fit, and `H` and `L` still reach it.
+  With text icons and five networks, 2 tabs show at 60 columns and none at 40.
+- Each chat has two rows in the list (`sidebar::draw_pictured_list`):
+  - The picture of the chat, or its generated stand-in, takes four columns at the left.
+  - The first row is the name: bold while unread or selected, dim while the network no longer lists
+    the chat. The unread pill is at its right edge.
+  - The second row comes from `chat_row::SecondRow`, and `chat_row::spread` places it. It has the
+    network glyph in its color (`signal` with text icons) and two spaces. Then it has the age of the
+    newest activity in words (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`,
+    `3 weeks ago`, `4 months ago`, `1 year ago`). At its right edge, it has the markers (draft, pin,
+    mute, gone) and one column of padding, for example `󰭹  4 days ago … 󰏫 󰐃 `.
+  - On the gray selection of the focused list, the glyph has no color, because a colored glyph is a
+    colored block there (`SecondRow::of`, `plain`). A short row cuts the left text from its end and
+    keeps the pill and the markers.
+- The secondary text of the list (the second row, the title of a gone chat) follows
+  `sidebar::secondary`. It has one of three styles:
+  - dim
+  - the faint dark on the gray selection of the focused list
+  - the lighter gray on the dark gray ground of the selected chat in the unfocused list
+- The list dims a chat that the network no longer lists (`Conversation::unlisted`) and puts a marker
+  after the others (`ui::unlisted_marker`, ` (gone)` in text icons).
+- The list takes three tenths of the width (`ui::sidebar_width`), at least 36 columns and never more
+  than half, with no other cap. It scrolls so that the selected chat is the last one shown.
+- A chat without a picture, or with a picture that still decodes, shows a generated picture
+  (`images/stand_in.rs`). It is a disc in a muted color from the hash of the title. It shows a
+  person for a direct chat and two persons for a group. It fills the box like a real picture. It is
+  a 128x128 RGBA bitmap with transparent corners, without a file and without a decode worker.
+- The list hides Signal contacts without a message, because the contact sync of the phone makes a
+  chat of each contact (`app::list::is_empty_contact`). The finder and an open chat show them.
+- The finder (`f`) keeps one row per chat, with the network marker and the group marker
+  (`sidebar::draw_list`).
 
-### 5.2 Keymap (modal, no prefix key)
+### 5.4 Chat header and timeline
 
-schnattr runs inside herdr, so it uses no prefix key. herdr owns `meh+h` and `meh+l`, so `H` and
-`L` switch the tabs. The keys are modal, in the style of vim. The focus is the chat list, the
-timeline or the composer.
+- The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
+  `TITLE_MIN_COLS`). The area also needs 6 rows or more: four rows, the rule and one timeline row.
+  The picture, or the stand-in, is at the left. Next to it:
+  - Row 1: the name, bold. The header shows no unread pill.
+  - Row 2: the second row of the list, in `dim()`. The red details (`read-only`,
+    `not on <Network> any more`) sit at the right side, before the markers.
+  - Rows 3 and 4, for a group: the members (`header::members`: `38 participants: …`).
+- Else the header has one row, so a picture never draws over the rule. It shows the name, then the
+  second row and the details. When the room is short, the details go first, then the markers
+  (`header::right_side`).
+- The member rows hold whole names, the newest sender among the loaded messages first. They skip a
+  name that is wider than a row. When not all names show, `, …` follows the last name. A direct chat
+  has no member rows.
+- `Conversation::participants` holds the names of the members without ourselves on iMessage, Signal,
+  WhatsApp and small Telegram groups. `Conversation::participants_count` holds the full count.
+  Telegram channels and supergroups show the count only.
+- A Signal member without a name in the local stores shows as a short id, and so does a WhatsApp LID
+  without a name. A stored row from before the names can still hold ids. An id takes the name of its
+  loaded messages (`Message::sender_id`). The TUI never shows an id raw (`header::is_network_id`).
+  An id is a WhatsApp JID on `s.whatsapp.net`, `lid` or `c.us`, or a Signal ACI or PNI in the shape
+  of a UUID. A name with an `@`, such as a Telegram `@username` or an iMessage e-mail handle, is a
+  name. The next announce replaces a stored id.
+- The timeline draws a dim rule with the day above the first message of each recent day
+  (`timeline::rules::Rules`, `format::day_label`: `Today`, `Yesterday`, `last Monday` within six
+  days). An older day gets no rule, because each message shows its date. A recent day with more than
+  30 loaded messages (`timeline::rules::BUSY_DAY`) gets a rule at each hour with messages
+  (`Today, 14:00`). The rules take the clock of `App::now`. The time of each message
+  (`format::fmt_when`) takes the clock of the system.
+- A message taller than the chat keeps the view inside it (`ui::timeline::layout::keep_in_view`).
+  From above, the view shows its start. From below, it shows its end. While rows of it are hidden,
+  `j` and `k` scroll it by half a screen (`TimelineView::hidden_rows`,
+  `actions::scroll_tall_message`). Only then do they move the cursor.
+- A poll (`MsgKind::Poll`) shows the question, then one line per option (`✓ 2. text (count) names`,
+  `✓` and bold for our pick), then `poll · multiple choice · closed` in dim text. The timeline cuts
+  the names to the width, and control characters become spaces (`format::one_line`).
+
+### 5.5 Keymap (modal, no prefix key)
+
+schnattr runs inside herdr, so it uses no prefix key. herdr owns `meh+h` and `meh+l`, so `H` and `L`
+switch the tabs. The keys are modal, in the style of vim. The focus is the chat list, the timeline
+or the composer.
 
 The user types the search (`/`), the find (`f`) and the command line (`:`) in the omnibox. `?` shows
 the help overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", explains
@@ -313,55 +447,134 @@ them.
 | Timeline          | `j` / `k`, `ctrl+d` / `ctrl+u`, `g` / `G` move, `i` write, `r` reply, `x` react, `e` edit, `a` attach, `o` / enter open, `y` copy the text, `s` send again, `h` / esc back |
 | Composer          | enter send, `shift+enter` or `alt+enter` new line, `ctrl+w` delete a word, `ctrl+u` clear, esc leave |
 
-The commands are `:delete`, `:block`, `:mute`, `:notify`, `:pin`, `:read-all`, `:reload`,
-`:logout` and `:help`. A command that needs a decision asks `y/n`. The answer `!` skips the question.
+- The command line opens with `:` in the chat list or the chat, not in the composer, the finder or
+  the search (`App::command`, `CommandLine`). `actions::run_command` runs a command. `:help` lists
+  every command with `Command::about` (`ui/help.rs`, `HelpPage::Commands`).
+- The commands are `:delete`, `:block`, `:mute`, `:notify`, `:pin`, `:read-all`, `:reload`,
+  `:logout` and `:help`. `:delete`, `:block` and `:logout` ask `y/n` through a `Question`. `y`
+  answers yes in the focus of the question (`Question::focus`), and the answer `!` skips the
+  question.
+- `:notify` flips the notifications of this run (`App::notifications`, the mode that
+  `notify::notification` uses). It goes to off, or from off to `auto`, and back to the config value.
+  The TUI does not save the state.
+- `:logout` sends the same `Request::Logout` as `schnattr logout`. Then it deletes the Keychain
+  items of the account.
+- The mouse selects tabs, chats, messages and search results (`keys::handle_mouse`). A left click
+  can also move the focus to the chat or the composer. The wheel acts as `j` / `k` under the
+  pointer. While a search is open, it moves the results. A click on the spare row under the last
+  chat does nothing. Native text selection needs shift+drag.
+- A mouse action closes the command line, and clicks and the wheel cancel a pending question
+  (`keys::cancel_questions`). The positions come from `App::hits`: each draw fills it with the list
+  and result offsets and the rect of each visible message (`Hits::list_row_height`).
+- A search has a scope (`SearchScope`: all, network or conversation, from the focus and the tab).
+  The query is in the omnibox, and the scope and the result count are in the status bar. The results
+  fill the right pane under the chat header. When no chat is open, they fill the whole pane. A jump
+  to a result that the TUI did not load opens the page around it. In this detached timeline, `j` at
+  the bottom loads newer pages. Sending or `G` opens the newest page again.
 
-The mouse selects tabs, chats, messages and search results. The wheel scrolls under the pointer
-(`keys::handle_mouse`).
+### 5.6 Images
 
-### 5.3 Images
-
-- `ratatui-image` has its default features off (no chafa). At start, the TUI queries the
-  terminal (`Picker::from_query_stdio`), and the answer selects the protocol: Kitty, sixel or
-  iTerm2. If the query fails, the TUI draws pictures with half blocks.
+- `ratatui-image` has its default features off (no chafa). At start, the TUI queries the terminal
+  (`Picker::from_query_stdio`), and the answer selects the protocol: Kitty, sixel or iTerm2. If the
+  query fails, the TUI draws pictures with half blocks.
 - The maintainer tests only the Kitty graphics protocol in Ghostty. The code does not pin Kitty.
-- If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The
-  TUI limits the height of a picture, so a message always fits the viewport.
+- If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The TUI
+  limits the height of a picture, so a message always fits the viewport. The layout reserves at most
+  the decoded size, because `Resize::Fit` never enlarges a message picture.
+- A chat picture fills its box (`Resize::Scale`, `images::resize_of`), because a WhatsApp preview is
+  96 px. The stand-in fills its box too.
 - Decoding (`tui/images/decode.rs`) applies the EXIF orientation. HEIC goes through QuickLook
-  (`qlmanage`), with `sips` as the fallback.
-- Decodes run in the background. Each decode has a number, so a late decode never replaces a
-  newer one.
+  (`qlmanage`), with `sips` as the fallback, each with a limit of 10 s (`CONVERTER_TIMEOUT`). `sips`
+  alone loses the rotation of HEIC.
+- Decodes run in the background, at most two at a time, the newest request first. Each decode has a
+  number, so a late decode never replaces a newer one. A decode that panics counts as failed, and
+  the cache tries it again after 15 s.
 
-### 5.4 Video, audio, files, links
+### 5.7 Video, audio, files, links
 
-- There is no inline video or audio. Each attachment that is not a picture shows as a card with
-  its name, type and size.
-- `o` downloads missing files first. Then it opens all pictures of the message together: several
-  pictures with the `gallery` command when the config names one, else with the `[open]` opener
-  for their mime type. Without an opener, pictures and PDFs show in Quick Look, and the rest goes
-  to `open`. If the message has no pictures, `o` opens the first other attachment or link.
-- iMessage files open from their copy in the media cache.
+- There is no inline video or audio. Each attachment that is not a picture shows as a card with its
+  name, type and size. A card of audio with a known `duration_ms` shows `voice message 0:07`. Our
+  own file under `<cache>/voice/` without a length shows `voice message`.
+- `o` picks its opener in `actions::opening`. The first picture or video of the message that is
+  available opens (a `local_path` that exists, or a `remote_ref` to download), else the first
+  attachment, else the first link (`open`). A missing file downloads first.
+- An `[open]` entry for the mime type wins. For a message with pictures, it gets all pictures of
+  the message.
+- Else a picture or a video opens the gallery of the whole chat in the `gallery` command, with
+  that item selected (`actions/gallery.rs`). `Request::ChatMedia` gives the cached pictures and
+  videos of the chat over the full history (`Store::chat_media`, `model::MediaItem`). The TUI
+  writes `<cache>/gallery/<fnv1a of the chat id>/` with links `00001.<ext>`, … in chat order,
+  under a lock, through a temporary folder and a rename. The command gets the link of the opened
+  item. The gallery downloads no other file.
+- Every other file opens in Quick Look (`qlmanage -p`), and so do pictures and videos without
+  `gallery`. Quick Look gets all pictures of the message as one set.
+- The gallery starts detached, as each opener does. So a terminal viewer such as phewr needs its own
+  window (`open -na Ghostty.app --args -e …`). The daily housekeeping removes gallery folders older
+  than 24 hours (`prune::GALLERY_AGE`).
+- An `[open]` value is a command line. `actions::launch` splits it at whitespace (no quoting) and
+  puts its words before the file. The child gets null stdin, stdout and stderr, so a player never
+  reads the keys of the TUI or writes over its screen. It runs on after the TUI quits.
+- Downloaded attachments carry the quarantine attribute. Pictures and documents open as before, and
+  Gatekeeper examines an executable before it runs. iMessage files open from their copy in the media
+  cache, never from `~/Library/Messages`.
 - Telegram static stickers show as pictures. Animated stickers show as "<emoji> (sticker)".
 - `y` copies the message text to the clipboard (`pbcopy`).
 - `a` attaches files. It gives the terminal to an external picker (`attach_picker`, yazi by
-  default). Without a picker, the user types a path, and Tab completes it.
+  default):
+  1. `a` only sets `app.composer.pending_picker`.
+  2. The event loop runs `attach::run_pending`. Its `pick` (`tui::run_picker`) pauses the terminal
+     reader thread. The thread polls, so it can stop without taking the keys of the picker.
+  3. `run_picker` leaves raw mode, the alternate screen, mouse, paste and focus reporting. It runs
+     the picker and restores all of it.
+  4. The loop clears the screen and draws again.
 
-### 5.5 Notifications
+  Without a picker, the user types a path, and Tab completes it.
+- `m` records a voice message (`actions/record.rs`, `tui/voice.rs`):
+  - An `ffmpeg` child reads the default microphone (`-f avfoundation -i :default`) in the
+    background. It never takes the terminal. stdin and stdout are null, and stderr goes to a pipe
+    for the reason of a failure.
+  - WhatsApp and Telegram get Ogg Opus, mono, 48 kHz, 24 kbit/s. Signal, iMessage and Slack get AAC
+    in M4A, mono, 44.1 kHz (`aac_at`).
+  - The file is `<cache>/voice/<unix ms>.<ogg|m4a>`. The daily cap counts `voice/`, so a sent
+    recording stays as the file of our own echo until the cap takes it.
+  - A chat that cannot send refuses `m` (`actions::send::refusal`). Without ffmpeg on the PATH, `m`
+    shows the install hint.
+  - RECORD shows `● 0:07` in red in the mode block (`●7` below 60 columns), and the hint says
+    `enter sends  esc cancels`.
+  - Enter and the limit of 5 minutes (`voice::LIMIT`, also `-t 300`) send SIGINT. A thread then
+    waits up to 5 s for the end of the file, and the mode shows `■ 0:07 stopping`. The thread sends
+    the result back as `Msg::RecordingStopped`. ffmpeg exits with 255 after a SIGINT, and that
+    counts as a whole file. The file goes out as `Request::SendFile` with `voice: true`.
+  - Esc kills ffmpeg at once and deletes the file. A `Recording` that drops unsent and a quit do the
+    same.
+  - Every other key, the mouse, a paste and a notification click do nothing (`App::records`). The
+    draft stays.
+  - For a refused microphone (only the `AVFoundation` lines of stderr count), the TUI shows
+    `macos::microphone_hint`. The TUI never opens System Settings.
+- `v` on an open poll opens VOTE (`actions/vote.rs`) with our vote filled in. The user types option
+  numbers (spaces or commas), and enter sends `Request::Vote`. An empty input takes our vote back.
+  Digits are not quick picks, because a poll can have more than nine options. A wrong number, or
+  several numbers on a single-choice poll, keeps the mode open and sends nothing. When a poll closes
+  while VOTE is open, enter ends the mode.
+
+### 5.8 Notifications
 
 - The TUI sends the notifications (`tui/notify.rs`). While no TUI runs, there are none.
-- If terminal-notifier is installed, `notifications = "auto"` (the default) uses it. Otherwise,
-  it uses osascript. `"osascript"` always uses osascript. `"off"` shows none.
-- A click on a terminal-notifier notification brings the terminal to the front (`-activate`)
-  and runs `schnattr open <id>` (`-execute`).
-- The daemon passes `Request::OpenChat` on to the TUIs as `Push::OpenChat`, and the TUI opens
-  the chat.
-- Inside herdr, the TUI also focuses its herdr workspace and tab (`herdr workspace focus`,
-  `herdr tab focus`).
+- If terminal-notifier is installed, `notifications = "auto"` (the default) uses it. Otherwise, it
+  uses osascript. `"osascript"` always uses osascript. `"off"` shows none.
+- A click on a terminal-notifier notification brings the terminal to the front (`-activate`) and
+  runs `schnattr open <id>` (`-execute`).
+- The daemon passes `Request::OpenChat` on to the TUIs as `Push::OpenChat` and stores nothing.
+  `actions::open_chat` leaves the help, the finder, the search, the command line and a question.
+  Then it opens the chat with the focus on the composer.
+- Inside herdr, the TUI also focuses its herdr workspace and tab (`notify::show_this_tui`:
+  `herdr workspace focus` and `herdr tab focus`, with the ids from the environment of the TUI).
+  Without herdr, the TUI selects no terminal tab.
 - macOS files osascript notifications under Script Editor, so a click opens Script Editor. A
   notification without a click target is not possible.
 - `notification_preview = false` shows the sender only.
-- Only a message from another person that is less than 60 s old sends a notification. Muted
-  chats and the chat on screen get none.
+- Only a message from another person that is less than 60 s old sends a notification. Muted chats
+  and the chat on screen get none. A message notifies only on its first push.
 
 ## 6. Per-network adapter notes (priority order)
 

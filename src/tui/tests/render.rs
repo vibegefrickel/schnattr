@@ -1338,3 +1338,25 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     let s = render(&mut app, 100, 30);
     assert!(s.contains("(pinned) (gone) │"), "{s}");
 }
+
+#[test]
+fn the_selected_message_header_is_dark_text_on_the_gray_ground() {
+    use ratatui::style::Color;
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    let buf = render_buffer(&mut app, 100, 30);
+    let selected: Vec<_> = buf
+        .content()
+        .iter()
+        .filter(|cell| cell.bg == Color::Gray && cell.symbol().trim() != "")
+        .collect();
+    assert!(!selected.is_empty(), "a message header is selected");
+    assert!(
+        selected.iter().all(|cell| cell.fg == Color::Black),
+        "every letter of the selected header is dark: {:?}",
+        selected
+            .iter()
+            .map(|cell| (cell.symbol(), cell.fg))
+            .collect::<Vec<_>>()
+    );
+}
