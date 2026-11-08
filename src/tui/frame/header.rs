@@ -34,7 +34,8 @@ pub(crate) struct HeaderAreas {
 /// Draws the picture and the rule of a header in `area`, and returns the areas for the text
 /// and for the content below. The picture needs `HEADER_ROWS` rows and the rows below it, so a
 /// header lower than `min_height` gets one row without a picture: Kitty cannot clip. With no
-/// `picture`, the header has one row too. Below 8 x 3 cells, there is no header.
+/// `picture` or in a terminal without pictures, the header has one row too. Below 8 x 3 cells,
+/// there is no header.
 pub(crate) fn draw_header(
     frame: &mut Frame<'_>,
     picture: Option<&mut dyn Pictures>,
@@ -46,7 +47,7 @@ pub(crate) fn draw_header(
     }
     let room =
         area.width >= PICTURE_MAX_COLUMNS + 2 + TEXT_MIN_COLUMNS && area.height >= min_height;
-    let mut picture = picture.filter(|_| room);
+    let mut picture = picture.filter(|picture| room && picture.shows_pictures());
     let size = picture
         .as_mut()
         .and_then(|picture| picture.size(Shade::Header, PICTURE_MAX_COLUMNS, HEADER_ROWS));
@@ -61,14 +62,14 @@ pub(crate) fn draw_header(
     let text = match (picture, size) {
         (Some(picture), Some((columns, rows))) => {
             let cells = Rect::new(header.x + 1, header.y, columns, rows);
-            picture.place(frame, Shade::Header, cells);
+            picture.place(Shade::Header, cells);
             beside(header, columns + 2)
         }
         (Some(picture), None) => {
             // The box of the stand-in is square in cells of the font, as wide as a picture at most.
             let columns = square_columns(picture.font_size(), HEADER_ROWS).min(PICTURE_MAX_COLUMNS);
             let stand_in = Rect::new(header.x + 1, header.y, columns, header.height);
-            place_stand_in_centered(frame, picture, Shade::Header, stand_in);
+            place_stand_in_centered(picture, Shade::Header, stand_in);
             beside(header, columns + 2)
         }
         (None, _) => header,

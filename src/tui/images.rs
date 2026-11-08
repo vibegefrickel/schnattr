@@ -1,28 +1,35 @@
-//! Inline image thumbnails for the timeline through the Kitty graphics protocol (ratatui-image).
-//! Decoding happens off the render thread: a miss starts a worker, and the picture shows up a
-//! frame later, after the TUI applies its `Msg::ImageReady`.
+//! Pictures in the terminal: the decode of picture files off the render thread, the copies for
+//! the boxes of cells, and the placements of each frame for the picture engine of the frame
+//! (`frame::kitty`). A miss starts a worker, and the picture shows up a frame later, after the
+//! TUI applies its `Msg::ImageReady`. After each draw, `flush` sends the changes to the terminal.
 
+mod copies;
 mod corners;
 mod decode;
 mod stand_in;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::HashMap,
+    io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
 
 use image::DynamicImage;
-use image::imageops::FilterType;
 use lru::LruCache;
 use ratatui::layout::Rect;
-use ratatui_image::{FontSize, Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
+use ratatui_image::{
+    FontSize,
+    picker::{Picker, ProtocolType},
+};
 use tokio::sync::mpsc;
 
-use self::corners::round_corners;
+use self::copies::{BoxCopy, Kind};
 use self::decode::decode;
-use super::tasks::Msg;
+use super::{frame::kitty, tasks::Msg};
 use crate::{
     adapters::common::fnv1a,
     model::{Attachment, ConvId},
@@ -30,8 +37,13 @@ use crate::{
 
 /// Decoded bitmaps that the cache holds in memory beyond the ones on screen. The cache drops the
 /// least recently drawn bitmap first. It never drops a picture drawn in this frame or the last
-/// one, so a screen with more pictures holds them all.
+/// one, so a screen with more pictures holds them all. The list and the header share the entry
+/// of a chat picture.
 const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(48).unwrap();
+
+/// The copies of one picture: the header, the list, the dimmed list, and one more for a box
+/// that changed its size. The least recently placed copy goes first.
+const MAX_COPIES: usize = 4;
 
 /// Decodes that run at the same time. A photo of 12 megapixels takes about 50 MB while it
 /// decodes, and a chat can ask for dozens of pictures in one frame.
@@ -44,132 +56,42 @@ const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
 /// bad data).
 const RETRY_FAILED_AFTER: Duration = Duration::from_secs(15);
 
-/// The cache key of the picture of a chat in the header.
+/// The cache key of the picture of a chat, for the header and the list. Each box gets its own
+/// copy with its own Kitty id, because the engine places a copy without a scale.
 pub fn avatar_key(conv: &ConvId) -> String {
     format!("{AVATAR_PREFIX}{conv}")
-}
-
-/// The cache key of the picture of a chat in the list. The list and the header draw the picture
-/// at different sizes in one frame. One Kitty image cannot be placed at two sizes. Each
-/// draw at another size transmits it again under the same id, and only the last placement
-/// shows. So each place keeps its own entry, with its own id.
-pub fn list_avatar_key(conv: &ConvId) -> String {
-    format!("{LIST_AVATAR_PREFIX}{conv}")
-}
-
-/// The cache key of the dimmed picture of a chat in the list, for the time when the list pane
-/// is dimmed. It is its own entry, so each Kitty image keeps one place and one size. The decode
-/// of `list_avatar_key` makes both entries (`insert_decoded`).
-pub fn dimmed_list_avatar_key(conv: &ConvId) -> String {
-    format!("{DIMMED_LIST_AVATAR_PREFIX}{conv}")
 }
 
 /// Avatars keep one fixed path per peer, and their files change in place. So their entries also
 /// remember the stamp of the file (see `File`).
 const AVATAR_PREFIX: &str = "avatar:";
 
-/// The start of `list_avatar_key`, inside `AVATAR_PREFIX`.
-const LIST_AVATAR_PREFIX: &str = "avatar:list:";
-
-/// The start of `dimmed_list_avatar_key`, inside `AVATAR_PREFIX`.
-const DIMMED_LIST_AVATAR_PREFIX: &str = "avatar:list-dimmed:";
-
-/// The other form of a list avatar: the dimmed key for the normal key, and the normal key for
-/// the dimmed key. One decode makes both, so they stay in the cache and leave it together.
-fn twin(key: &str) -> Option<String> {
-    if let Some(conv) = key.strip_prefix(LIST_AVATAR_PREFIX) {
-        return Some(format!("{DIMMED_LIST_AVATAR_PREFIX}{conv}"));
-    }
-    key.strip_prefix(DIMMED_LIST_AVATAR_PREFIX)
-        .map(|conv| format!("{LIST_AVATAR_PREFIX}{conv}"))
-}
-
-/// The factor for the alpha of each pixel of a dimmed list picture. The picture then blends
-/// into the background of the terminal, in a dark and in a light theme.
-const DIMMED_ALPHA: f32 = 0.5;
-
-/// The longest side of a dimmed list avatar, as large as the generated stand-in. The list box
-/// is about 40x40 px, and `Resize::Scale` fills it, so a full decode of 1200 px costs memory
-/// for no gain.
-const DIMMED_MAX_PX: u32 = stand_in::SIZE;
-
-/// `image` scaled down to fit `DIMMED_MAX_PX` with its aspect ratio. A smaller image stays as
-/// it is.
-fn smaller(image: &DynamicImage) -> DynamicImage {
-    if image.width() > DIMMED_MAX_PX || image.height() > DIMMED_MAX_PX {
-        image.thumbnail(DIMMED_MAX_PX, DIMMED_MAX_PX)
-    } else {
-        image.clone()
-    }
-}
-
-/// The dimmed list form of a decoded chat picture: small, then faint. The decode worker gave it
-/// its rounded corners before, so the transparent corners stay transparent.
-fn dimmed_form(image: &DynamicImage) -> DynamicImage {
-    dimmed(&smaller(image))
-}
-
-/// A copy of `image` with the alpha of each pixel multiplied by `DIMMED_ALPHA`. A transparent
-/// pixel stays transparent.
-fn dimmed(image: &DynamicImage) -> DynamicImage {
-    let mut pixels = image.to_rgba8();
-    for pixel in pixels.pixels_mut() {
-        pixel.0[3] = (f32::from(pixel.0[3]) * DIMMED_ALPHA).round() as u8;
-    }
-    DynamicImage::ImageRgba8(pixels)
-}
-
-/// The bitmap that the cache keeps under `key`. A chat picture gets rounded corners, as the
-/// generated stand-in has them. A message picture keeps its hard corners. The decode worker
-/// calls it, and the dimmed copy takes the corners from its result.
-fn shaped(key: &str, image: DynamicImage) -> DynamicImage {
-    if key.starts_with(AVATAR_PREFIX) {
-        round_corners(image)
-    } else {
-        image
-    }
-}
-
-/// The cache key of the generated picture of a chat without one, in the header. The kind and
-/// the hash of the title pick the picture. So a rename gets a new key, and nothing has to
-/// forget the old one.
+/// The cache key of the generated picture of a chat without one, for the header and the list.
+/// The kind and the hash of the title pick the picture. So a rename gets a new key, and nothing
+/// has to forget the old one. Two chats with the same kind and title share the entry, and the
+/// engine places it twice.
 pub fn stand_in_key(group: bool, title: &str) -> String {
-    format!("{STAND_IN_PREFIX}{}", stand_in_name(group, title))
-}
-
-/// The cache key of the generated picture in the list: its own entry, for the reason of
-/// `list_avatar_key`.
-pub fn list_stand_in_key(group: bool, title: &str) -> String {
-    format!("{STAND_IN_PREFIX}list:{}", stand_in_name(group, title))
-}
-
-/// The cache key of the dimmed generated picture in the list, for the time when the list pane
-/// is dimmed. It is its own entry, for the reason of `dimmed_list_avatar_key`.
-pub fn dimmed_list_stand_in_key(group: bool, title: &str) -> String {
-    format!("{DIMMED_STAND_IN_PREFIX}{}", stand_in_name(group, title))
-}
-
-/// The part of a stand-in key that names the picture: the kind and the hash of the title.
-fn stand_in_name(group: bool, title: &str) -> String {
     let kind = if group { "group" } else { "direct" };
-    format!("{kind}:{:016x}", fnv1a(title.as_bytes()))
+    format!("{STAND_IN_PREFIX}{kind}:{:016x}", fnv1a(title.as_bytes()))
 }
 
 /// Generated pictures have no file: the UI thread builds them at their first draw.
 const STAND_IN_PREFIX: &str = "stand-in:";
 
-/// The start of `dimmed_list_stand_in_key`, inside `STAND_IN_PREFIX`.
-const DIMMED_STAND_IN_PREFIX: &str = "stand-in:list-dimmed:";
-
-/// A chat picture fills its box, even from a file smaller than the box (a `WhatsApp`
-/// preview is 96 px). Its generated stand-in fills its box too. A message picture never grows.
-fn resize_of(key: &str) -> Resize {
+/// A chat picture and its stand-in fill their box, even from a file smaller than the box (a
+/// `WhatsApp` preview is 96 px), and get rounded corners. A message picture never grows and
+/// keeps its hard corners.
+fn kind_of(key: &str) -> Kind {
     if key.starts_with(AVATAR_PREFIX) || key.starts_with(STAND_IN_PREFIX) {
-        Resize::Scale(Some(FilterType::Triangle))
+        Kind::Chat
     } else {
-        Resize::Fit(None)
+        Kind::Message
     }
 }
+
+/// The status line in a terminal without the Kitty graphics protocol.
+pub const NO_PICTURES: &str =
+    "Pictures need a terminal with the Kitty graphics protocol (Ghostty, Kitty, WezTerm).";
 
 /// What a picture file looked like at its decode: modification time and size.
 type File = Option<(SystemTime, u64)>;
@@ -183,6 +105,7 @@ fn file_stamp(path: &Path) -> File {
 }
 
 pub struct ImageCache {
+    /// The answer of the terminal query: the cell size in pixels and the graphics protocol.
     picker: Picker,
     entries: LruCache<String, Slot>,
     /// The pixel size of each message picture after its first decode. The layout reads it, so
@@ -204,6 +127,37 @@ pub struct ImageCache {
     decodes: u64,
     /// `decode`, and in tests a decoder that fails on purpose.
     decoder: Decoder,
+    /// The Kitty ids of the copies.
+    ids: Ids,
+    /// The places of the copies in the frame that the TUI draws now.
+    placements: kitty::Placements,
+    /// What the terminal holds already.
+    screen: kitty::Screen,
+    /// `take_notice` gave its notice in this run.
+    notice_given: bool,
+}
+
+/// The Kitty ids of the copies: the last id and the ids of the copies that left the cache. The
+/// next flush deletes them in the terminal.
+#[derive(Default)]
+struct Ids {
+    last: u32,
+    retired: Vec<u32>,
+}
+
+impl Ids {
+    /// A new id. The id 0 has no picture in the protocol.
+    fn next(&mut self) -> u32 {
+        self.last = self.last.wrapping_add(1).max(1);
+        self.last
+    }
+
+    /// The copies of `slot` leave the cache, so the terminal deletes them at the next flush.
+    fn retire(&mut self, slot: Slot) {
+        if let State::Ready(entry) = slot.state {
+            self.retired.extend(entry.copies.iter().map(|copy| copy.id));
+        }
+    }
 }
 
 /// One decode that waits for a worker.
@@ -233,23 +187,99 @@ enum State {
     /// Waiting for the decode with this number.
     Pending(u64),
     Failed,
-    /// Boxed: the protocol state is large next to the two marker variants.
+    /// Boxed: the bitmap and its copies are large next to the two marker variants.
     Ready(Box<Entry>),
 }
 
 struct Entry {
-    proto: StatefulProtocol,
     width_px: u32,
     height_px: u32,
-    /// The bitmap behind `proto`, so a test can read its pixels.
-    #[cfg(test)]
-    bitmap: DynamicImage,
+    /// The decoded bitmap, without corners. The copies for the boxes come from it.
+    source: DynamicImage,
+    /// The copies for the boxes that show the picture, each under its own Kitty id.
+    copies: Vec<BoxCopy>,
+}
+
+impl Entry {
+    /// A picture without copies yet.
+    fn new(source: DynamicImage) -> Self {
+        Self {
+            width_px: source.width(),
+            height_px: source.height(),
+            source,
+            copies: Vec::new(),
+        }
+    }
+
+    /// The Kitty id of the copy for a box of `size` pixels. The first ask makes the copy. A
+    /// dimmed copy comes from the bright copy of the same box, and the bright copy stays for
+    /// the next change of the focus.
+    fn copy_for(
+        &mut self,
+        (size, dimmed): ((u32, u32), bool),
+        kind: Kind,
+        frame: u64,
+        ids: &mut Ids,
+    ) -> u32 {
+        if let Some(copy) = self
+            .copies
+            .iter_mut()
+            .find(|copy| copy.size == size && copy.dimmed == dimmed)
+        {
+            copy.used = frame;
+            return copy.id;
+        }
+        let pixels = if dimmed {
+            let bright = self.copy_for((size, false), kind, frame, ids);
+            let faint = self
+                .copies
+                .iter()
+                .find(|copy| copy.id == bright)
+                .map(|copy| copies::dimmed(&copy.pixels));
+            faint.unwrap_or_else(|| copies::dimmed(&copies::boxed(&self.source, size, kind)))
+        } else {
+            copies::boxed(&self.source, size, kind)
+        };
+        let id = ids.next();
+        self.copies.push(BoxCopy {
+            size,
+            dimmed,
+            id,
+            pixels,
+            used: frame,
+        });
+        self.trim_copies(frame, ids);
+        id
+    }
+
+    /// Drops the least recently placed copies beyond `MAX_COPIES`. A copy of this frame stays.
+    fn trim_copies(&mut self, frame: u64, ids: &mut Ids) {
+        while self.copies.len() > MAX_COPIES {
+            let Some(oldest) = self
+                .copies
+                .iter()
+                .enumerate()
+                .filter(|(_, copy)| copy.used != frame)
+                .min_by_key(|(_, copy)| copy.used)
+                .map(|(index, _)| index)
+            else {
+                return;
+            };
+            ids.retired.push(self.copies.swap_remove(oldest).id);
+        }
+    }
 }
 
 impl ImageCache {
     pub fn new(picker: Picker, thumb_dir: PathBuf, tx: mpsc::UnboundedSender<Msg>) -> Self {
         if let Err(e) = std::fs::create_dir_all(&thumb_dir) {
             tracing::warn!("thumbnail dir {}: {e}", thumb_dir.display());
+        }
+        if picker.protocol_type() != ProtocolType::Kitty {
+            tracing::info!(
+                "The terminal does not answer for the Kitty graphics protocol, so schnattr \
+                 shows no pictures."
+            );
         }
         Self {
             picker,
@@ -263,7 +293,28 @@ impl ImageCache {
             tx,
             decodes: 0,
             decoder: decode,
+            ids: Ids::default(),
+            placements: kitty::Placements::default(),
+            screen: kitty::Screen::default(),
+            notice_given: false,
         }
+    }
+
+    /// Whether the terminal can show pictures. The engine speaks only the Kitty graphics
+    /// protocol. In another terminal, the cache gives no sizes, and the list and the header
+    /// draw no picture box (`frame::Pictures::shows_pictures`).
+    pub fn shows_pictures(&self) -> bool {
+        self.picker.protocol_type() == ProtocolType::Kitty
+    }
+
+    /// The notice for a terminal without pictures, once per run. `None` after the first call
+    /// and in a terminal that shows pictures.
+    pub fn take_notice(&mut self) -> Option<&'static str> {
+        if self.shows_pictures() || self.notice_given {
+            return None;
+        }
+        self.notice_given = true;
+        Some(NO_PICTURES)
     }
 
     /// Cells (cols, rows) for this attachment, fitted into `max_cols`×`max_rows` and never
@@ -281,9 +332,10 @@ impl ImageCache {
         self.size_for_path(&att.id, &path, max_cols, max_rows)
     }
 
-    pub fn render(&mut self, frame: &mut ratatui::Frame<'_>, att: &Attachment, area: Rect) {
+    /// Puts the picture of this attachment on `area` in this frame.
+    pub fn place(&mut self, att: &Attachment, area: Rect) {
         if let Some(path) = att.local_path.clone() {
-            self.render_path(frame, &att.id, &path, area);
+            self.place_path(&att.id, &path, area, false);
         }
     }
 
@@ -307,7 +359,7 @@ impl ImageCache {
         max_cols: u16,
         max_rows: u16,
     ) -> Option<(u16, u16)> {
-        if max_cols < 2 || max_rows < 1 {
+        if max_cols < 2 || max_rows < 1 || !self.shows_pictures() {
             return None;
         }
         // The file of an avatar changes in place, so it goes through `load`, which compares it.
@@ -322,8 +374,8 @@ impl ImageCache {
     }
 
     /// Like `size_for_path`, for the generated picture of a chat without one. The first ask
-    /// builds it: it is small and needs no worker. `key` comes from `stand_in_key` or
-    /// `list_stand_in_key` or `dimmed_list_stand_in_key` with the same `group` and `title`.
+    /// builds it: it is small and needs no worker. `key` comes from `stand_in_key` with the
+    /// same `group` and `title`.
     pub fn size_for_stand_in(
         &mut self,
         key: &str,
@@ -332,17 +384,11 @@ impl ImageCache {
         max_cols: u16,
         max_rows: u16,
     ) -> Option<(u16, u16)> {
-        if max_cols < 2 || max_rows < 1 {
+        if max_cols < 2 || max_rows < 1 || !self.shows_pictures() {
             return None;
         }
         if !self.entries.contains(key) {
-            let picture = stand_in::picture(group, title);
-            let picture = if key.starts_with(DIMMED_STAND_IN_PREFIX) {
-                dimmed(&picture)
-            } else {
-                picture
-            };
-            self.insert_decoded(key.to_owned(), Some(picture));
+            self.insert_decoded(key.to_owned(), Some(stand_in::picture(group, title)));
         }
         let slot = self.entries.get_mut(key)?;
         slot.last_used = Instant::now();
@@ -355,13 +401,12 @@ impl ImageCache {
 
     /// The cells a picture of `size` pixels under `key` takes in `max_cols`×`max_rows`.
     fn cells(&self, key: &str, size: (u32, u32), max_cols: u16, max_rows: u16) -> (u16, u16) {
-        let font = self.picker.font_size();
-        let (fw, fh) = (u32::from(font.width).max(1), u32::from(font.height).max(1));
+        let (fw, fh) = self.cell_pixels();
         let (w, h) = fit_cells(
             size,
             (u32::from(max_cols) * fw, u32::from(max_rows) * fh),
             (fw, fh),
-            matches!(resize_of(key), Resize::Scale(_)),
+            kind_of(key) == Kind::Chat,
         );
         (
             w.clamp(1, u32::from(max_cols)) as u16,
@@ -369,44 +414,85 @@ impl ImageCache {
         )
     }
 
-    pub fn render_path(
-        &mut self,
-        frame: &mut ratatui::Frame<'_>,
-        key: &str,
-        path: &Path,
-        area: Rect,
-    ) {
-        let loaded = self.load(key, path).is_some();
-        self.mark_drawn(key);
-        if loaded {
-            self.draw(frame, key, area);
-        }
+    /// The pixels of one cell, at least 1 x 1.
+    fn cell_pixels(&self) -> (u32, u32) {
+        let font = self.picker.font_size();
+        (u32::from(font.width).max(1), u32::from(font.height).max(1))
     }
 
-    /// Like `render_path` for a `list_avatar_key`, but it draws the dimmed form of the same
-    /// decode. The normal entry still compares the file and starts the decode. If there is no
-    /// dimmed form, it draws nothing and returns false: the list then draws the dimmed stand-in.
-    pub fn render_path_dimmed(
-        &mut self,
-        frame: &mut ratatui::Frame<'_>,
-        key: &str,
-        path: &Path,
-        area: Rect,
-    ) -> bool {
+    /// Puts the picture of the file `path` under `key` on `cells` in this frame, as the
+    /// `dimmed` copy for a list pane without the focus. Returns `false` while the picture has
+    /// no bitmap: the caller then places the stand-in.
+    pub fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
         let loaded = self.load(key, path).is_some();
-        let Some(dimmed) = twin(key).filter(|dimmed| loaded && self.is_ready(dimmed)) else {
-            // The normal slot stays pinned while its decode runs or its dimmed form is missing.
-            self.mark_drawn(key);
+        self.mark_drawn(key);
+        loaded && self.put(key, cells, dimmed)
+    }
+
+    /// Puts the generated picture that `size_for_stand_in` built under `key` on `cells` in this
+    /// frame.
+    pub fn place_stand_in(&mut self, key: &str, cells: Rect, dimmed: bool) {
+        self.mark_drawn(key);
+        self.put(key, cells, dimmed);
+    }
+
+    /// Puts the copy of the picture under `key` for `cells` into the placements of this frame.
+    /// The first place of a box makes its copy. Returns `false` while there is no bitmap.
+    fn put(&mut self, key: &str, cells: Rect, dimmed: bool) -> bool {
+        if cells.is_empty() || !self.shows_pictures() {
+            return false;
+        }
+        let (fw, fh) = self.cell_pixels();
+        let size = (u32::from(cells.width) * fw, u32::from(cells.height) * fh);
+        let frame = self.frame;
+        let Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) = self.entries.peek_mut(key)
+        else {
             return false;
         };
-        self.mark_drawn(&dimmed);
-        self.draw(frame, &dimmed, area);
+        let id = entry.copy_for((size, dimmed), kind_of(key), frame, &mut self.ids);
+        self.placements.place(id, cells);
         true
     }
 
-    /// Start a frame: what the last frame drew stays pinned through this one.
-    pub fn begin_frame(&mut self) {
+    /// Start a frame of `area`: what the last frame drew stays pinned through this one. A new
+    /// size of the screen means a clear, so the next flush sends every picture again.
+    pub fn begin_frame(&mut self, area: Rect) {
         self.frame += 1;
+        self.placements = kitty::Placements::default();
+        self.screen.resized(area.width, area.height);
+    }
+
+    /// An overlay covers the screen: this frame shows no picture.
+    pub fn hide(&mut self) {
+        self.placements.hide();
+    }
+
+    /// Sends the placements of the drawn frame, right after the draw. A picture that the frame
+    /// did not place loses its placement, and a copy that left the cache leaves the terminal.
+    pub fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        let Self {
+            entries,
+            placements,
+            screen,
+            ids,
+            ..
+        } = self;
+        let retired = std::mem::take(&mut ids.retired);
+        screen.update(out, placements, &retired, |id| pixels_of(entries, id))
+    }
+
+    /// The TUI cleared the screen, and the clear deleted every picture. The next flush sends
+    /// every picture again.
+    pub fn screen_cleared(&mut self) {
+        self.screen.cleared();
+    }
+
+    /// The terminal keeps a picture until a delete. When the TUI quits, it deletes all of them.
+    pub fn delete_all(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        self.screen.delete_all(out)
     }
 
     /// Pin `key` for this frame, also while its decode runs.
@@ -419,16 +505,9 @@ impl ImageCache {
 
     /// Drop the least recently used pictures beyond `MAX_ENTRIES` that are not on screen. The
     /// newest entry stays, because the draw asks for it now and its frame has no mark yet. So a
-    /// full screen keeps each new slot until its decode lands. A list avatar and its dimmed
-    /// form stay and go together, so a focus change finds the other form without a decode. The
-    /// two forms count as one entry, so a tall list does not push out the message pictures.
+    /// full screen keeps each new slot until its decode lands.
     fn trim(&mut self) {
-        let paired = self
-            .entries
-            .iter()
-            .filter(|(key, _)| self.is_paired_dimmed(key))
-            .count();
-        let excess = (self.entries.len() - paired).saturating_sub(MAX_ENTRIES.get());
+        let excess = self.entries.len().saturating_sub(MAX_ENTRIES.get());
         if excess == 0 {
             return;
         }
@@ -438,56 +517,36 @@ impl ImageCache {
             .iter()
             .rev()
             .filter(|(key, _)| !self.pinned(key, newest.as_deref()))
-            .filter(|(key, _)| !self.is_paired_dimmed(key))
             .take(excess)
             .map(|(key, _)| key.clone())
             .collect();
         for key in victims {
-            let _ = self.entries.pop(&key);
-            if let Some(twin) = twin(&key) {
-                let _ = self.entries.pop(&twin);
-            }
+            self.remove(&key);
         }
     }
 
-    /// Whether `key` is the dimmed form of a list avatar whose normal form is in the cache too.
-    /// `trim` counts and evicts the pair through the normal form.
-    fn is_paired_dimmed(&self, key: &str) -> bool {
-        key.starts_with(DIMMED_LIST_AVATAR_PREFIX)
-            && twin(key).is_some_and(|normal| self.entries.contains(&normal))
-    }
-
     /// Whether `trim` keeps `key`: the newest entry or a picture that this frame or the last one
-    /// drew. A list avatar counts as pinned also while its other form is.
+    /// drew.
     fn pinned(&self, key: &str, newest: Option<&str>) -> bool {
-        let held = |key: &str| {
-            Some(key) == newest
-                || self
-                    .entries
-                    .peek(key)
-                    .is_some_and(|slot| slot.drawn != 0 && slot.drawn + 1 >= self.frame)
-        };
-        held(key) || twin(key).is_some_and(|twin| held(&twin))
+        Some(key) == newest
+            || self
+                .entries
+                .peek(key)
+                .is_some_and(|slot| slot.drawn != 0 && slot.drawn + 1 >= self.frame)
     }
 
-    /// Draw the generated picture that `size_for_stand_in` built under `key`.
-    pub fn render_stand_in(&mut self, frame: &mut ratatui::Frame<'_>, key: &str, area: Rect) {
-        self.mark_drawn(key);
-        self.draw(frame, key, area);
+    /// Drops the slot of `key`. Its copies leave the terminal at the next flush.
+    fn remove(&mut self, key: &str) {
+        if let Some(slot) = self.entries.pop(key) {
+            self.ids.retire(slot);
+        }
     }
 
-    /// If there is a decoded picture under `key`, draw it.
-    fn draw(&mut self, frame: &mut ratatui::Frame<'_>, key: &str, area: Rect) {
-        if let Some(Slot {
-            state: State::Ready(entry),
-            ..
-        }) = self.entries.peek_mut(key)
-        {
-            frame.render_stateful_widget(
-                StatefulImage::new().resize(resize_of(key)),
-                area,
-                &mut entry.proto,
-            );
+    /// Puts `slot` under `key`. The copies of an older slot leave the terminal at the next
+    /// flush.
+    fn push(&mut self, key: String, slot: Slot) {
+        if let Some((_, old)) = self.entries.push(key, slot) {
+            self.ids.retire(old);
         }
     }
 
@@ -527,39 +586,13 @@ impl ImageCache {
         }
     }
 
-    /// Store a decoded picture under `key`: build the terminal protocol here, on the UI thread.
-    /// A list avatar also gets its dimmed form from the same bitmap, so no file decodes twice.
-    /// The worker already gave a chat picture its rounded corners (`shaped`), so the dimmed form
-    /// keeps them.
+    /// Store a decoded picture under `key` as a new slot that keeps the file stamp and the draw
+    /// mark of the old slot. The copies for the boxes come at the first place.
     pub fn insert_decoded(&mut self, key: String, image: Option<DynamicImage>) {
-        if key.starts_with(LIST_AVATAR_PREFIX)
-            && let Some(dimmed_key) = twin(&key)
-        {
-            match &image {
-                Some(img) => self.store(dimmed_key, Some(dimmed_form(img))),
-                None => {
-                    let _ = self.entries.pop(&dimmed_key);
-                }
-            }
-        }
-        self.store(key, image);
-    }
-
-    /// Put `image` under `key` as a new slot that keeps the file stamp and the draw mark of
-    /// the old slot.
-    fn store(&mut self, key: String, image: Option<DynamicImage>) {
-        let state = image.map_or(State::Failed, |img| {
-            State::Ready(Box::new(Entry {
-                width_px: img.width(),
-                height_px: img.height(),
-                #[cfg(test)]
-                bitmap: img.clone(),
-                proto: self.picker.new_resize_protocol(img),
-            }))
-        });
+        let state = image.map_or(State::Failed, |img| State::Ready(Box::new(Entry::new(img))));
         let file = self.entries.peek(&key).and_then(|s| s.file);
         let drawn = self.entries.peek(&key).map_or(0, |s| s.drawn);
-        let _ = self.entries.push(
+        self.push(
             key,
             Slot {
                 state,
@@ -616,7 +649,7 @@ impl ImageCache {
     /// `Msg`.
     fn start_decode(&mut self, key: &str, path: &Path, now: Instant) {
         let number = self.next_number();
-        let _ = self.entries.push(
+        self.push(
             key.to_owned(),
             Slot {
                 state: State::Pending(number),
@@ -689,7 +722,7 @@ impl ImageCache {
         let Job { key, path, number } = job;
         let (thumb_dir, tx, decoder) = (self.thumb_dir.clone(), self.tx.clone(), self.decoder);
         let work = move || {
-            let image = decode_caught(decoder, &thumb_dir, &path, &key);
+            let image = decode_caught(decoder, &thumb_dir, &path);
             let _ = tx.send(Msg::ImageReady {
                 key,
                 decode: number,
@@ -710,12 +743,13 @@ impl ImageCache {
     /// Drop the bitmap and the size of `key`: its file is gone or replaced. The next draw
     /// decodes afresh.
     pub fn forget(&mut self, key: &str) {
-        let _ = self.entries.pop(key);
+        self.remove(key);
         self.sizes.remove(key);
         self.forgotten.insert(key.to_owned(), self.decodes);
     }
 
-    /// Whether the cache holds the decoded picture under `key`.
+    /// Whether the cache holds the decoded picture under `key`, for the tests.
+    #[cfg(test)]
     pub fn is_ready(&self, key: &str) -> bool {
         self.entries
             .peek(key)
@@ -736,33 +770,80 @@ impl ImageCache {
         self.decodes
     }
 
-    /// Drop the picture of a chat in both places, and the dimmed form of the list.
+    /// The pictures of the frame that the TUI draws now, for the render tests: the key, the
+    /// cells and the copy.
+    #[cfg(test)]
+    pub fn placed(&self) -> Vec<Placed<'_>> {
+        self.placements
+            .cells()
+            .iter()
+            .filter_map(|&(id, cells)| {
+                self.entries
+                    .iter()
+                    .find_map(|(key, slot)| match &slot.state {
+                        State::Ready(entry) => {
+                            entry
+                                .copies
+                                .iter()
+                                .find(|copy| copy.id == id)
+                                .map(|copy| Placed {
+                                    key,
+                                    cells,
+                                    dimmed: copy.dimmed,
+                                    pixels: copy.pixels.to_rgba8(),
+                                    rgb: !copy.pixels.has_alpha(),
+                                })
+                        }
+                        _ => None,
+                    })
+            })
+            .collect()
+    }
+
+    /// Drop the picture of a chat: its file is gone or replaced.
     pub fn forget_avatar(&mut self, conv: &ConvId) {
         self.forget(&avatar_key(conv));
-        self.forget(&list_avatar_key(conv));
-        self.forget(&dimmed_list_avatar_key(conv));
     }
 }
 
-/// The bitmap of `path` for `key`, shaped on the worker, so the UI thread does not copy a large
-/// bitmap. A decode that panics counts as failed: `Failed` retries later. A `Pending` without
-/// its result waits forever.
-fn decode_caught(
-    decoder: Decoder,
-    thumb_dir: &Path,
-    path: &Path,
-    key: &str,
-) -> Option<DynamicImage> {
-    std::panic::catch_unwind(|| decoder(thumb_dir, path).map(|image| shaped(key, image)))
-        .unwrap_or_else(|_| {
-            tracing::warn!("A picture decode panicked. The picture counts as failed.");
-            None
-        })
+/// One picture of the frame, for the render tests.
+#[cfg(test)]
+pub struct Placed<'a> {
+    pub key: &'a str,
+    pub cells: Rect,
+    pub dimmed: bool,
+    /// The pixels of the copy, as RGBA.
+    pub pixels: image::RgbaImage,
+    /// The copy has no alpha channel.
+    pub rgb: bool,
 }
 
-/// The cells that a `width`×`height` picture takes in a draw into `max` pixels, computed as
-/// ratatui-image does (rounded up), so own pictures sit flush right. `Resize::Fit` never
-/// enlarges (`enlarge` false). `Resize::Scale` fills the box (`enlarge` true).
+/// The pixels of the copy with the Kitty id `id`, for the engine.
+fn pixels_of(entries: &LruCache<String, Slot>, id: u32) -> Option<kitty::Pixels<'_>> {
+    let copy = entries.iter().find_map(|(_, slot)| match &slot.state {
+        State::Ready(entry) => entry.copies.iter().find(|copy| copy.id == id),
+        _ => None,
+    })?;
+    Some(kitty::Pixels {
+        width: copy.pixels.dimensions().0,
+        height: copy.pixels.dimensions().1,
+        data: copy.pixels.bytes(),
+        alpha: copy.pixels.has_alpha(),
+    })
+}
+
+/// The bitmap of `path`. A decode that panics counts as failed: `Failed` retries later. A
+/// `Pending` without its result waits forever.
+fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<DynamicImage> {
+    std::panic::catch_unwind(|| decoder(thumb_dir, path)).unwrap_or_else(|_| {
+        tracing::warn!("A picture decode panicked. The picture counts as failed.");
+        None
+    })
+}
+
+/// The cells that a `width`×`height` picture takes in a box of `max` pixels, rounded up, so own
+/// pictures sit flush right. A message picture never grows (`enlarge` false). A chat picture
+/// fills the box (`enlarge` true).
 fn fit_cells(
     (width, height): (u32, u32),
     max: (u32, u32),
@@ -782,702 +863,4 @@ fn fit_cells(
         (w / f64::from(font.0.max(1))).ceil() as u32,
         (h / f64::from(font.1.max(1))).ceil() as u32,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A solid picture of `w`×`h` pixels written to `dir/name`.
-    pub(super) fn png(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
-        let path = dir.join(name);
-        image::RgbImage::from_pixel(w, h, image::Rgb([1, 2, 3]))
-            .save(&path)
-            .unwrap();
-        path
-    }
-
-    fn cache(dir: &Path) -> (ImageCache, mpsc::UnboundedReceiver<Msg>) {
-        let (tx, rx) = mpsc::unbounded_channel();
-        (
-            ImageCache::new(Picker::halfblocks(), dir.join("thumbs"), tx),
-            rx,
-        )
-    }
-
-    /// Wait for the decode worker and hand its result to the cache.
-    fn finish_decode(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>) {
-        let Some(Msg::ImageReady { key, decode, image }) = rx.blocking_recv() else {
-            panic!("expected a decoded picture");
-        };
-        cache.ready(key, decode, image);
-    }
-
-    /// The next decode result, as the worker sent it.
-    fn next_result(rx: &mut mpsc::UnboundedReceiver<Msg>) -> (String, u64, Option<DynamicImage>) {
-        let Some(Msg::ImageReady { key, decode, image }) = rx.blocking_recv() else {
-            panic!("expected a decoded picture");
-        };
-        (key, decode, image)
-    }
-
-    #[test]
-    fn a_forgotten_decode_finishing_late_is_dropped() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let old = png(dir.path(), "old.png", 40, 40);
-        assert_eq!(cache.size_for_path("k", &old, 40, 20), None);
-        cache.forget("k");
-        let (key, decode, image) = next_result(&mut rx);
-        cache.ready(key, decode, image);
-        assert!(
-            !cache.entries.contains("k"),
-            "not kept for a picture nobody shows"
-        );
-    }
-
-    #[test]
-    fn an_older_decode_never_replaces_a_newer_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let old = png(dir.path(), "old.png", 40, 40);
-        let new = png(dir.path(), "new.png", 400, 100);
-        assert_eq!(cache.size_for_path("k", &old, 40, 20), None);
-        cache.forget("k");
-        assert_eq!(cache.size_for_path("k", &new, 40, 20), None);
-        let mut results = [next_result(&mut rx), next_result(&mut rx)];
-        results.sort_by_key(|(_, decode, _)| *decode);
-        let [(key, decode, image), newer] = results;
-        cache.ready(key, decode, image);
-        assert!(cache.is_pending("k"), "still waiting for the new picture");
-        let (key, decode, image) = newer;
-        cache.ready(key, decode, image);
-        let Some(Slot {
-            state: State::Ready(entry),
-            ..
-        }) = cache.entries.peek("k")
-        else {
-            panic!("the new picture is ready");
-        };
-        assert_eq!(entry.width_px, 400);
-    }
-
-    #[test]
-    fn an_avatar_rewritten_in_place_is_decoded_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let path = png(dir.path(), "peer.png", 40, 40);
-        let key = avatar_key(&ConvId::new("signal", "peer"));
-        assert_eq!(cache.size_for_path(&key, &path, 40, 20), None);
-        finish_decode(&mut cache, &mut rx);
-        assert!(cache.size_for_path(&key, &path, 40, 20).is_some());
-        assert!(!cache.is_pending(&key), "unchanged: not decoded again");
-
-        png(dir.path(), "peer.png", 400, 100);
-        assert!(cache.size_for_path(&key, &path, 40, 20).is_some());
-        assert!(
-            cache.entries.peek(&key).unwrap().refresh.is_none(),
-            "the file is not compared more than once a second"
-        );
-        let slot = cache.entries.peek_mut(&key).unwrap();
-        slot.stamp_checked = slot.stamp_checked.checked_sub(AVATAR_STAMP_EVERY).unwrap();
-        let old = cache.size_for_path(&key, &path, 40, 20);
-        assert!(old.is_some(), "the old picture stays drawn meanwhile");
-        assert!(
-            cache.entries.peek(&key).unwrap().refresh.is_some(),
-            "rewritten: decoding again"
-        );
-        finish_decode(&mut cache, &mut rx);
-        let Some(Slot {
-            state: State::Ready(entry),
-            ..
-        }) = cache.entries.peek(&key)
-        else {
-            panic!("the new picture is ready");
-        };
-        assert_eq!(entry.width_px, 400);
-        assert_ne!(cache.size_for_path(&key, &path, 40, 20), old);
-        assert!(cache.entries.peek(&key).unwrap().refresh.is_none());
-    }
-
-    #[test]
-    fn pictures_are_sized_after_decoding_with_their_aspect_ratio() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let wide = png(dir.path(), "wide.png", 400, 100);
-        assert_eq!(cache.size_for_path("w", &wide, 1, 10), None, "too narrow");
-        assert_eq!(cache.size_for_path("w", &wide, 10, 0), None, "no rows");
-        assert!(!cache.is_pending("w"), "nothing started for a tiny area");
-        assert_eq!(cache.size_for_path("w", &wide, 40, 20), None);
-        assert!(cache.is_pending("w"));
-        assert_eq!(
-            cache.size_for_path("w", &wide, 40, 20),
-            None,
-            "still pending"
-        );
-        finish_decode(&mut cache, &mut rx);
-        assert!(!cache.is_pending("w"));
-        let (cols, rows) = cache.size_for_path("w", &wide, 40, 20).unwrap();
-        assert_eq!(cols, 40, "a wide picture fills the width");
-        assert!(rows < 20);
-        let (cols, rows) = cache.size_for_path("w", &wide, 40, 1).unwrap();
-        assert_eq!(rows, 1, "the height cap wins");
-        assert!(cols < 40);
-
-        // A big area (large display) reserves no more than the own pixels of the picture.
-        let font = cache.picker.font_size();
-        let (fw, fh) = (u32::from(font.width), u32::from(font.height));
-        let (cols, rows) = cache.size_for_path("w", &wide, 500, 300).unwrap();
-        assert_eq!(
-            (u32::from(cols), u32::from(rows)),
-            (400_u32.div_ceil(fw), 100_u32.div_ceil(fh)),
-            "not enlarged"
-        );
-    }
-
-    #[test]
-    fn a_chat_picture_fills_its_box_and_the_list_and_the_header_keep_their_own() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let small = png(dir.path(), "small.png", 8, 8);
-        let conv = ConvId::new("signal", "alice");
-        let (header, list) = (avatar_key(&conv), list_avatar_key(&conv));
-        assert_eq!(cache.size_for_path(&header, &small, 12, 4), None);
-        finish_decode(&mut cache, &mut rx);
-        let font = cache.picker.font_size();
-        let (fw, fh) = (u32::from(font.width), u32::from(font.height));
-        let (cols, rows) = cache.size_for_path(&header, &small, 12, 4).unwrap();
-        assert_eq!(rows, 4, "enlarged to the height of the box");
-        assert_eq!(
-            u32::from(cols),
-            (4 * fh).div_ceil(fw),
-            "square: as wide as it is tall"
-        );
-        // The same picture in the list is a second entry, so each place keeps its own
-        // Kitty id and size.
-        assert_eq!(cache.size_for_path(&list, &small, 4, 2), None);
-        assert!(cache.is_pending(&list));
-        finish_decode(&mut cache, &mut rx);
-        assert_eq!(cache.size_for_path(&list, &small, 4, 2), Some((4, 2)));
-        cache.forget_avatar(&conv);
-        assert_eq!(
-            cache.size_for_path(&header, &small, 12, 4),
-            None,
-            "forgotten"
-        );
-        assert!(cache.is_pending(&header), "decoded again on its next draw");
-        assert!(!cache.is_pending(&list), "gone until the list asks again");
-        assert_eq!(cache.size_for_path(&list, &small, 4, 2), None);
-        assert!(cache.is_pending(&list));
-    }
-
-    #[test]
-    fn a_chat_without_a_picture_gets_a_generated_one_in_each_place_at_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let (header, list) = (
-            stand_in_key(true, "Family"),
-            list_stand_in_key(true, "Family"),
-        );
-        assert_ne!(header, list, "each place keeps its own Kitty id");
-        assert_ne!(header, stand_in_key(false, "Family"), "the kind picks it");
-        assert_ne!(
-            header,
-            stand_in_key(true, "Family 2"),
-            "a rename gets a new one"
-        );
-        assert!(matches!(resize_of(&header), Resize::Scale(_)));
-        assert!(matches!(resize_of(&list), Resize::Scale(_)));
-        let font = cache.picker.font_size();
-        let (fw, fh) = (u32::from(font.width), u32::from(font.height));
-        let square = |rows: u32, max_cols: u32| ((rows * fh).div_ceil(fw).min(max_cols)) as u16;
-        assert_eq!(
-            cache.size_for_stand_in(&header, true, "Family", 8, 4),
-            Some((square(4, 8), 4)),
-            "built on the first ask, square, as tall as the box"
-        );
-        assert_eq!(
-            cache.size_for_stand_in(&list, true, "Family", 4, 2),
-            Some((square(2, 4), 2))
-        );
-        assert!(rx.try_recv().is_err(), "no decode worker");
-        assert!(!cache.is_pending(&header) && !cache.is_pending(&list));
-    }
-
-    #[test]
-    fn the_scaled_box_is_exactly_what_ratatui_image_draws() {
-        let scale = Resize::Scale(None);
-        for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
-            let font = FontSize {
-                width: fw,
-                height: fh,
-            };
-            for (w, h) in [(96, 96), (40, 30), (640, 640), (333, 777)] {
-                let img = DynamicImage::new_rgb8(w, h);
-                for (cols, rows) in [(12_u16, 4_u16), (4, 2), (8, 4)] {
-                    let max = (
-                        u32::from(cols) * u32::from(fw),
-                        u32::from(rows) * u32::from(fh),
-                    );
-                    let (c, r) = fit_cells((w, h), max, (fw.into(), fh.into()), true);
-                    assert!(
-                        c <= cols.into() && r <= rows.into(),
-                        "{w}x{h} in {cols}x{rows}"
-                    );
-                    let box_ = ratatui::layout::Size::new(c as u16, r as u16);
-                    assert_eq!(
-                        scale.size_for(&img, font, box_),
-                        box_,
-                        "{w}x{h} in {cols}x{rows}, font {fw}x{fh}: drawn fills the box"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_reserved_box_is_exactly_what_ratatui_image_draws() {
-        let fit = Resize::Fit(None);
-        for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
-            let font = FontSize {
-                width: fw,
-                height: fh,
-            };
-            for (w, h) in [(1200, 900), (900, 1200), (1200, 300), (333, 777), (40, 30)] {
-                let img = DynamicImage::new_rgb8(w, h);
-                for (cols, rows) in [(120_u16, 40_u16), (60, 13), (37, 50), (200, 7), (500, 300)] {
-                    let max = (
-                        u32::from(cols) * u32::from(fw),
-                        u32::from(rows) * u32::from(fh),
-                    );
-                    let (c, r) = fit_cells((w, h), max, (fw.into(), fh.into()), false);
-                    assert!(
-                        c <= cols.into() && r <= rows.into(),
-                        "{w}x{h} in {cols}x{rows}"
-                    );
-                    let box_ = ratatui::layout::Size::new(c as u16, r as u16);
-                    assert_eq!(
-                        fit.size_for(&img, font, box_),
-                        box_,
-                        "{w}x{h} in {cols}x{rows}, font {fw}x{fh}: drawn fills the box"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn attachments_size_only_local_pictures() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let pdf = Attachment::new("a".into(), "application/pdf");
-        assert_eq!(cache.size_for(&pdf, 40, 20), None);
-        let mut pic = Attachment::new("p".into(), "image/png");
-        assert_eq!(cache.size_for(&pic, 40, 20), None, "not downloaded");
-        pic.local_path = Some(png(dir.path(), "p.png", 10, 10));
-        assert_eq!(cache.size_for(&pic, 40, 20), None);
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 10)).unwrap();
-        terminal
-            .draw(|f| cache.render(f, &pic, Rect::new(0, 0, 4, 2)))
-            .unwrap();
-        let blank = (0..4).all(|x| terminal.backend().buffer()[(x, 0)].symbol() == " ");
-        assert!(blank, "nothing drawn while decoding");
-        finish_decode(&mut cache, &mut rx);
-        assert!(cache.size_for(&pic, 40, 20).is_some());
-        terminal
-            .draw(|f| {
-                cache.render(f, &pic, Rect::new(0, 0, 4, 2));
-                cache.render(f, &pdf, Rect::new(0, 0, 4, 2));
-            })
-            .unwrap();
-        let drawn = (0..4).any(|x| terminal.backend().buffer()[(x, 0)].symbol() != " ");
-        assert!(drawn, "the picture is drawn into its area");
-    }
-
-    #[test]
-    fn an_unusable_thumbnail_dir_is_not_fatal() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("file");
-        std::fs::write(&file, b"").unwrap();
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let cache = ImageCache::new(Picker::halfblocks(), file.join("thumbs"), tx);
-        assert!(cache.entries.is_empty());
-    }
-
-    #[test]
-    fn a_failed_decode_is_retried_only_after_a_while() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let broken = dir.path().join("broken.png");
-        assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
-        finish_decode(&mut cache, &mut rx);
-        assert!(matches!(
-            cache.entries.peek("b").unwrap().state,
-            State::Failed
-        ));
-        assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
-        assert!(!cache.is_pending("b"), "not retried right away");
-        let slot = cache.entries.peek_mut("b").unwrap();
-        slot.last_used = Instant::now().checked_sub(RETRY_FAILED_AFTER * 2).unwrap();
-        assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
-        assert!(cache.is_pending("b"), "retried");
-    }
-
-    #[test]
-    fn a_decode_that_panics_fails_and_is_retried_later() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        cache.decoder = |_, _| panic!("a malformed picture");
-        let path = png(dir.path(), "p.png", 4, 4);
-        assert_eq!(cache.size_for_path("p", &path, 40, 20), None);
-        finish_decode(&mut cache, &mut rx);
-        assert!(matches!(
-            cache.entries.peek("p").unwrap().state,
-            State::Failed
-        ));
-    }
-
-    #[test]
-    fn more_pictures_than_the_cache_holds_are_decoded_once_for_the_layout() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let count = MAX_ENTRIES.get() + 12;
-        let paths: Vec<PathBuf> = (0..count)
-            .map(|n| png(dir.path(), &format!("p{n}.png"), 30, 20))
-            .collect();
-        // Each frame sizes every loaded picture, as the timeline does.
-        let frame = |cache: &mut ImageCache| {
-            paths
-                .iter()
-                .enumerate()
-                .filter(|(n, path)| {
-                    cache
-                        .size_for_path(&format!("p{n}"), path, 40, 20)
-                        .is_some()
-                })
-                .count()
-        };
-        let mut decoded = 0;
-        while frame(&mut cache) < count {
-            assert!(
-                cache.running <= MAX_DECODES,
-                "at most {MAX_DECODES} decodes run"
-            );
-            finish_decode(&mut cache, &mut rx);
-            decoded += 1;
-            assert!(decoded <= 2 * count, "the decodes never end");
-        }
-        // Later frames neither decode nor hold a bitmap: the sizes answer the layout.
-        for _ in 0..3 {
-            assert_eq!(frame(&mut cache), count);
-        }
-        assert_eq!(cache.running, 0);
-        assert!(rx.try_recv().is_err(), "no decode was started again");
-        assert!(cache.entries.len() <= MAX_ENTRIES.get());
-    }
-
-    #[test]
-    fn at_most_two_decodes_run_and_the_newest_request_goes_first() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        for n in 0..5 {
-            let path = png(dir.path(), &format!("q{n}.png"), 4, 4);
-            assert_eq!(cache.size_for_path(&format!("q{n}"), &path, 40, 20), None);
-        }
-        let waiting = |cache: &ImageCache| -> Vec<String> {
-            cache.queue.iter().map(|job| job.key.clone()).collect()
-        };
-        assert_eq!(cache.running, MAX_DECODES, "q0 and q1 run");
-        assert_eq!(waiting(&cache), ["q2", "q3", "q4"]);
-        finish_decode(&mut cache, &mut rx);
-        assert_eq!(cache.running, MAX_DECODES);
-        assert_eq!(
-            waiting(&cache),
-            ["q2", "q3"],
-            "the newest request took the free worker"
-        );
-        for _ in 0..4 {
-            finish_decode(&mut cache, &mut rx);
-        }
-        assert_eq!(cache.running, 0);
-        assert!(cache.queue.is_empty());
-        assert!((0..5).all(|n| !cache.is_pending(&format!("q{n}"))));
-    }
-
-    #[test]
-    fn the_least_recently_used_picture_is_evicted_when_full() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, _rx) = cache(dir.path());
-        let img = || Some(DynamicImage::new_rgb8(2, 2));
-        cache.insert_decoded("first".into(), img());
-        for i in 1..MAX_ENTRIES.get() {
-            cache.insert_decoded(format!("k{i}"), img());
-        }
-        assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
-        cache.insert_decoded("first".into(), None);
-        assert_eq!(
-            cache.entries.len(),
-            MAX_ENTRIES.get(),
-            "a known key evicts nothing"
-        );
-        cache.insert_decoded("new".into(), img());
-        assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
-        assert!(!cache.entries.contains("k1"), "the oldest went");
-        assert!(cache.entries.contains("first") && cache.entries.contains("new"));
-    }
-
-    #[test]
-    fn a_dimmed_picture_keeps_its_size_and_halves_the_alpha() {
-        let mut source = image::RgbaImage::from_pixel(30, 20, image::Rgba([200, 100, 50, 255]));
-        source.put_pixel(0, 0, image::Rgba([9, 9, 9, 0]));
-        source.put_pixel(1, 0, image::Rgba([9, 9, 9, 101]));
-        let out = dimmed(&DynamicImage::ImageRgba8(source)).to_rgba8();
-        assert_eq!(out.dimensions(), (30, 20), "the same size");
-        assert_eq!(
-            out.get_pixel(5, 5).0,
-            [200, 100, 50, 128],
-            "the color stays"
-        );
-        assert_eq!(out.get_pixel(0, 0).0[3], 0, "transparent stays transparent");
-        assert_eq!(out.get_pixel(1, 0).0[3], 51);
-        let opaque = dimmed(&DynamicImage::new_rgb8(4, 4)).to_rgba8();
-        assert!(
-            opaque.pixels().all(|pixel| pixel.0[3] == 128),
-            "a decode without alpha gets half"
-        );
-
-        let picture = stand_in::picture(true, "Family").to_rgba8();
-        let faint = dimmed(&DynamicImage::ImageRgba8(picture.clone())).to_rgba8();
-        assert_eq!(picture.get_pixel(0, 0).0[3], 0);
-        assert_eq!(
-            faint.get_pixel(0, 0).0[3],
-            0,
-            "the corners stay transparent"
-        );
-        let middle = stand_in::SIZE / 2;
-        assert_eq!(picture.get_pixel(middle, middle).0[3], 255);
-        assert_eq!(faint.get_pixel(middle, middle).0[3], 128);
-    }
-
-    /// The bitmap that the cache holds under `key`, as the terminal protocol got it.
-    fn bitmap(cache: &ImageCache, key: &str) -> image::RgbaImage {
-        match cache.entries.peek(key) {
-            Some(Slot {
-                state: State::Ready(entry),
-                ..
-            }) => entry.bitmap.to_rgba8(),
-            _ => panic!("no picture under {key}"),
-        }
-    }
-
-    #[test]
-    fn chat_pictures_get_rounded_corners_and_message_pictures_keep_theirs() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let path = png(dir.path(), "alice.png", 100, 100);
-        let conv = ConvId::new("signal", "alice");
-        let corner = |image: &image::RgbaImage| image.get_pixel(0, 0).0[3];
-        let middle = |image: &image::RgbaImage| {
-            let (width, height) = image.dimensions();
-            image.get_pixel(width / 2, height / 2).0[3]
-        };
-        for key in [avatar_key(&conv), list_avatar_key(&conv)] {
-            assert_eq!(cache.size_for_path(&key, &path, 4, 2), None);
-            finish_decode(&mut cache, &mut rx);
-            assert_eq!(corner(&bitmap(&cache, &key)), 0, "{key}");
-            assert_eq!(middle(&bitmap(&cache, &key)), 255, "{key}");
-        }
-        let faint = bitmap(&cache, &dimmed_list_avatar_key(&conv));
-        assert_eq!(corner(&faint), 0, "the dimmed form keeps the corners");
-        assert_eq!(middle(&faint), 128, "the dimmed form is faint");
-
-        let message = crate::adapters::common::message_id("signal", "alice", 1);
-        let mut photo = Attachment::new(
-            crate::adapters::common::attachment_id(&message, 0),
-            "image/png",
-        );
-        photo.local_path = Some(path);
-        assert_eq!(cache.size_for(&photo, 40, 20), None);
-        finish_decode(&mut cache, &mut rx);
-        assert_eq!(corner(&bitmap(&cache, &photo.id)), 255, "a message picture");
-    }
-
-    #[test]
-    fn the_filter_of_a_chat_picture_keeps_the_scaled_corner_soft() {
-        let conv = ConvId::new("signal", "alice");
-        let Resize::Scale(Some(filter)) = resize_of(&list_avatar_key(&conv)) else {
-            panic!("a chat picture scales with a filter");
-        };
-        let large = round_corners(DynamicImage::new_rgb8(1200, 1200));
-        let small = large.resize_exact(40, 40, filter).to_rgba8();
-        let soft = (0..6)
-            .flat_map(|y| (0..6).map(move |x| (x, y)))
-            .filter(|&(x, y)| (1..255).contains(&small.get_pixel(x, y).0[3]))
-            .count();
-        assert!(soft >= 3, "{soft} partly transparent pixels on the arc");
-        assert_eq!(small.get_pixel(20, 20).0[3], 255, "the middle stays opaque");
-    }
-
-    #[test]
-    fn one_decode_of_a_list_avatar_makes_both_forms_and_forget_drops_both() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, mut rx) = cache(dir.path());
-        let path = png(dir.path(), "alice.png", 30, 20);
-        let conv = ConvId::new("signal", "alice");
-        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
-        assert_ne!(list, faint, "each form keeps its own Kitty id");
-        assert!(matches!(resize_of(&faint), Resize::Scale(_)));
-        assert_eq!(twin(&list), Some(faint.clone()));
-        assert_eq!(twin(&faint), Some(list.clone()));
-        assert_eq!(
-            twin(&avatar_key(&conv)),
-            None,
-            "the header has no dimmed form"
-        );
-
-        assert_eq!(cache.size_for_path(&list, &path, 4, 2), None);
-        finish_decode(&mut cache, &mut rx);
-        let size = |cache: &ImageCache, key: &str| match cache.entries.peek(key) {
-            Some(Slot {
-                state: State::Ready(entry),
-                ..
-            }) => Some((entry.width_px, entry.height_px)),
-            _ => None,
-        };
-        assert_eq!(size(&cache, &list), Some((30, 20)));
-        assert_eq!(
-            size(&cache, &faint),
-            Some((30, 20)),
-            "a small decode keeps its size"
-        );
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(10, 4)).unwrap();
-        terminal
-            .draw(|f| assert!(cache.render_path_dimmed(f, &list, &path, Rect::new(0, 0, 4, 2))))
-            .unwrap();
-        assert_eq!(cache.decodes, 1, "the dimmed form decodes nothing");
-        assert!(rx.try_recv().is_err());
-        assert_eq!(cache.entries.peek(&faint).unwrap().drawn, cache.frame);
-        assert_eq!(cache.entries.peek(&list).unwrap().drawn, 0, "not on screen");
-
-        cache.forget_avatar(&conv);
-        assert!(!cache.entries.contains(&list) && !cache.entries.contains(&faint));
-        cache.insert_decoded(list.clone(), None);
-        assert!(
-            !cache.entries.contains(&faint),
-            "a failed decode has no dimmed form"
-        );
-    }
-
-    #[test]
-    fn a_list_avatar_and_its_dimmed_form_stay_and_go_together() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, _rx) = cache(dir.path());
-        let img = || Some(DynamicImage::new_rgb8(2, 2));
-        let conv = ConvId::new("signal", "alice");
-        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
-        cache.insert_decoded(list.clone(), img());
-        cache.mark_drawn(&faint);
-        for i in 0..MAX_ENTRIES.get() {
-            cache.insert_decoded(format!("k{i}"), img());
-        }
-        assert!(
-            cache.entries.contains(&list) && cache.entries.contains(&faint),
-            "the dimmed form on screen keeps the normal form"
-        );
-        cache.begin_frame();
-        cache.begin_frame();
-        cache.insert_decoded("last".into(), img());
-        assert!(
-            !cache.entries.contains(&list) && !cache.entries.contains(&faint),
-            "off screen, both go together"
-        );
-        assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
-    }
-
-    #[test]
-    fn a_tall_list_counts_each_avatar_once_and_keeps_the_message_pictures() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, _rx) = cache(dir.path());
-        let img = || Some(DynamicImage::new_rgb8(2, 2));
-        let rows = MAX_ENTRIES.get() / 2 + 6;
-        let convs: Vec<ConvId> = (0..rows)
-            .map(|n| ConvId::new("signal", format!("peer{n}")))
-            .collect();
-        for conv in &convs {
-            cache.insert_decoded(list_avatar_key(conv), img());
-            cache.mark_drawn(&dimmed_list_avatar_key(conv));
-        }
-        let pictures = MAX_ENTRIES.get() - rows;
-        for i in 0..pictures {
-            cache.insert_decoded(format!("m{i}"), img());
-        }
-        assert_eq!(cache.entries.len(), 2 * rows + pictures, "nothing went");
-        assert!(
-            (0..pictures).all(|i| cache.entries.contains(&format!("m{i}"))),
-            "the message pictures stay off screen"
-        );
-        cache.insert_decoded("one more".into(), img());
-        assert!(
-            !cache.entries.contains("m0"),
-            "only the oldest picture goes"
-        );
-        assert!((1..pictures).all(|i| cache.entries.contains(&format!("m{i}"))));
-        assert!(convs.iter().all(|conv| {
-            cache.entries.contains(&list_avatar_key(conv))
-                && cache.entries.contains(&dimmed_list_avatar_key(conv))
-        }));
-    }
-
-    #[test]
-    fn a_list_avatar_without_its_dimmed_form_draws_nothing_and_says_so() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, _rx) = cache(dir.path());
-        let path = png(dir.path(), "alice.png", 30, 20);
-        let conv = ConvId::new("signal", "alice");
-        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
-        cache.insert_decoded(list.clone(), Some(DynamicImage::new_rgb8(30, 20)));
-        let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(10, 4)).unwrap();
-        let mut drawn = false;
-        terminal
-            .draw(|f| drawn = cache.render_path_dimmed(f, &list, &path, Rect::new(0, 0, 4, 2)))
-            .unwrap();
-        assert!(drawn && cache.drawn_now(&faint));
-
-        cache.forget(&faint);
-        cache.begin_frame();
-        terminal
-            .draw(|f| drawn = cache.render_path_dimmed(f, &list, &path, Rect::new(0, 0, 4, 2)))
-            .unwrap();
-        assert!(!drawn, "the caller draws the dimmed stand-in");
-        assert!(cache.drawn_now(&list), "the normal form stays pinned");
-    }
-
-    #[test]
-    fn a_large_decode_gives_a_dimmed_copy_of_at_most_the_stand_in_size() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut cache, _rx) = cache(dir.path());
-        let conv = ConvId::new("signal", "alice");
-        let (list, faint) = (list_avatar_key(&conv), dimmed_list_avatar_key(&conv));
-        cache.insert_decoded(list.clone(), Some(DynamicImage::new_rgb8(1200, 600)));
-        let size = |key: &str| match cache.entries.peek(key) {
-            Some(Slot {
-                state: State::Ready(entry),
-                ..
-            }) => Some((entry.width_px, entry.height_px)),
-            _ => None,
-        };
-        assert_eq!(
-            size(&list),
-            Some((1200, 600)),
-            "the normal form stays whole"
-        );
-        assert_eq!(
-            size(&faint),
-            Some((DIMMED_MAX_PX, DIMMED_MAX_PX / 2)),
-            "at most 128 px on the long side, with the aspect ratio"
-        );
-    }
 }

@@ -31,6 +31,10 @@ pub fn handle_msg(app: &mut App, msg: Msg) {
             app.loading = false;
             if app.status.text == CONNECTING {
                 app.status.text.clear();
+                // The first line after the connect says once why no picture shows.
+                if let Some(notice) = app.images.take_notice() {
+                    app.status.notice(notice);
+                }
             }
             for c in &convs {
                 app.forget_changed_avatar(c);

@@ -329,7 +329,7 @@ async fn sending_leaves_the_composer_and_keeps_the_chat_focused() {
 // Several pictures in one message: the grid and `o` showing them together
 
 /// A message with one picture per `(w, h)` in pixels, each a real PNG on disk and already
-/// decoded, so the halfblocks picker (10×20 px cells) sizes it to ceil(w/10) × ceil(h/20).
+/// decoded, so the picker of the tests (10×20 px cells) sizes it to ceil(w/10) × ceil(h/20).
 fn pictures_message(
     app: &mut App,
     dir: &std::path::Path,
@@ -410,7 +410,7 @@ fn a_picture_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
     assert!(!s.contains("(scroll here"), "all four drawn:\n{s}");
     let rect = app.hits.messages[0].0;
     assert_eq!(rect.height, 12, "header, body and two rows of 5: {rect:?}");
-    assert!(painted, "halfblocks painted:\n{s}");
+    assert!(painted, "the pictures are placed:\n{s}");
     let mut named = false;
     for h in 5..12 {
         app.timeline.top_line = None;
@@ -426,15 +426,17 @@ fn a_picture_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
     assert!(painted, "{s}");
 }
 
-/// `render`, plus whether any cell of the open message got a halfblocks background colour.
+/// `render`, plus whether the render placed a picture on the open message.
 fn render_painted(app: &mut App, w: u16, h: u16) -> (String, bool) {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
     terminal.draw(|f| ui::draw(f, app)).unwrap();
     let buf = terminal.backend().buffer().clone();
     let rect = app.hits.messages[0].0;
-    let painted = rect
-        .positions()
-        .any(|pos| buf[pos].bg != ratatui::style::Color::Reset);
+    let painted = app
+        .images
+        .placed()
+        .iter()
+        .any(|placed| placed.cells.intersects(rect));
     let mut out = String::new();
     for y in 0..buf.area.height {
         for x in 0..buf.area.width {

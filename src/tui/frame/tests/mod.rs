@@ -2,6 +2,7 @@
 
 mod clock;
 mod help;
+mod kitty;
 mod layout;
 mod text;
 mod widgets;
@@ -21,6 +22,8 @@ struct FakePictures {
     /// The pixels of one cell. Without it, a cell of 8 x 16, which makes a box of 2 rows 4
     /// columns wide.
     font: Option<FontSize>,
+    /// The terminal shows no pictures.
+    no_pictures: bool,
 }
 
 impl Pictures for FakePictures {
@@ -29,7 +32,7 @@ impl Pictures for FakePictures {
             .map(|(width, height)| (width.min(columns), height.min(rows)))
     }
 
-    fn place(&mut self, _frame: &mut Frame<'_>, shade: Shade, cells: Rect) -> bool {
+    fn place(&mut self, shade: Shade, cells: Rect) -> bool {
         if self.no_dimmed_form && shade == Shade::Dimmed {
             return false;
         }
@@ -41,7 +44,7 @@ impl Pictures for FakePictures {
         Some((columns.min(4), rows.min(2)))
     }
 
-    fn place_stand_in(&mut self, _frame: &mut Frame<'_>, shade: Shade, cells: Rect) {
+    fn place_stand_in(&mut self, shade: Shade, cells: Rect) {
         self.placed.push(("stand-in", shade, cells));
     }
 
@@ -50,6 +53,10 @@ impl Pictures for FakePictures {
             width: 8,
             height: 16,
         })
+    }
+
+    fn shows_pictures(&self) -> bool {
+        !self.no_pictures
     }
 }
 

@@ -1,13 +1,12 @@
-//! The generated picture of a chat without one: a colored square with rounded corners and a
-//! person or a group silhouette. It goes through the cache and the protocol of a real picture.
-//! So the terminal scales it to its box as it scales a real picture.
+//! The generated picture of a chat without one: a colored square with a person or a group
+//! silhouette. It goes through the cache of a real picture. So its copy for a box gets the size
+//! of the box and the rounded corners of a real chat picture (`copies::boxed`).
 
 use image::{DynamicImage, Rgba, RgbaImage};
 
-use super::corners::round_corners;
 use crate::adapters::common::fnv1a;
 
-/// The edge of the bitmap in pixels. `Resize::Scale` resizes it to the box.
+/// The edge of the bitmap in pixels. The copy for a box shrinks it to the box.
 pub(super) const SIZE: u32 = 128;
 
 /// Muted background colors: rose, ochre, olive, green, teal, blue, violet, plum. The hash of the
@@ -77,15 +76,14 @@ impl Figure {
 }
 
 /// The stand-in of a chat: one figure for a direct chat, two for a group, on a square in the
-/// color of the title. It gets the rounded corners of a real chat picture.
+/// color of the title. The copy for a box rounds the corners after the shrink, so the soft edge
+/// stays one pixel.
 pub(super) fn picture(group: bool, title: &str) -> DynamicImage {
     let background = color_of(title);
     let figures: &[Figure] = if group { &GROUP } else { &DIRECT };
-    round_corners(DynamicImage::ImageRgba8(RgbaImage::from_fn(
-        SIZE,
-        SIZE,
-        |x, y| pixel(background, figures, x, y),
-    )))
+    DynamicImage::ImageRgba8(RgbaImage::from_fn(SIZE, SIZE, |x, y| {
+        pixel(background, figures, x, y)
+    }))
 }
 
 /// The background color of a title: stable across runs and builds, unlike the std hasher.
@@ -153,15 +151,22 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_are_rounded_and_the_square_is_opaque() {
-        let far = SIZE - 3;
+    fn the_square_is_opaque_and_its_copy_gets_the_rounded_corners() {
         for group in [false, true] {
             let image = picture(group, "Alice");
-            for (x, y) in [(0, 0), (SIZE - 1, 0), (0, SIZE - 1), (2, 2), (far, far)] {
-                assert_eq!(rgba(&image, x, y)[3], 0, "corner {x},{y}");
+            assert!(
+                image.to_rgba8().pixels().all(|pixel| pixel.0[3] == 255),
+                "the corners stay for the copy"
+            );
+            let copy = DynamicImage::ImageRgba8(
+                super::super::copies::boxed(&image, (40, 40), super::super::copies::Kind::Chat)
+                    .to_rgba8(),
+            );
+            for (x, y) in [(0, 0), (39, 0), (0, 39), (39, 39)] {
+                assert_eq!(rgba(&copy, x, y)[3], 0, "corner {x},{y}");
             }
-            for (x, y) in [(SIZE / 2, SIZE / 2), (SIZE / 2, 0), (0, SIZE / 2), (10, 10)] {
-                assert_eq!(rgba(&image, x, y)[3], 255, "inside {x},{y}");
+            for (x, y) in [(20, 20), (20, 0), (0, 20), (5, 5)] {
+                assert_eq!(rgba(&copy, x, y)[3], 255, "inside {x},{y}");
             }
         }
     }

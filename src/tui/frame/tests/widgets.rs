@@ -241,6 +241,33 @@ fn a_low_header_or_one_without_a_picture_has_one_row() {
     assert!(tiny.is_none(), "nothing below 8 x 3");
 }
 
+#[test]
+fn without_pictures_the_entry_and_the_header_have_no_picture_box() {
+    let mut pictures = FakePictures {
+        size: Some((4, 2)),
+        no_pictures: true,
+        ..FakePictures::default()
+    };
+    let buffer = drawn(20, 2, |frame| {
+        draw_entry(frame, &mut pictures, entry(3, false, true), frame.area());
+    });
+    assert_eq!(
+        row(&buffer, 0),
+        "Ada               3 ",
+        "the text takes the width"
+    );
+    assert_eq!(row(&buffer, 1), "2 days            x ");
+    let mut areas = None;
+    drawn(40, 10, |frame| {
+        let picture: &mut dyn Pictures = &mut pictures;
+        areas = draw_header(frame, Some(picture), frame.area(), 6);
+    });
+    let areas = areas.unwrap();
+    assert!(areas.single_row, "no box for a stand-in either");
+    assert_eq!(areas.text, Rect::new(0, 0, 40, 1));
+    assert!(pictures.placed.is_empty());
+}
+
 /// A bar with two parts in the left group, a hint, one group before the time and an icon.
 fn bar() -> BarView {
     BarView {

@@ -42,6 +42,7 @@ use crate::{
 };
 
 pub use app::{App, ComposerMode, Focus};
+use backend::PictureOutput;
 use images::ImageCache;
 use start::ensure_daemon;
 use tasks::Tasks;
@@ -443,6 +444,56 @@ fn run_picker(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// One frame: ratatui writes the cells, then the picture engine writes its placements through
+/// the same writer, never between the cells. One synchronized update holds both, so the
+/// terminal (or a multiplexer) never shows new text under the old placements.
+fn draw<B>(terminal: &mut ratatui::Terminal<B>, app: &mut App) -> Result<()>
+where
+    B: ratatui::backend::Backend + PictureOutput,
+    B::Error: Send + Sync + 'static,
+{
+    terminal
+        .backend_mut()
+        .write_pictures(frame::kitty::BEGIN_SYNC)?;
+    let drawn = draw_cells_and_pictures(terminal, app);
+    // The update ends also after a failed draw, so the terminal does not wait for it.
+    let ended = terminal
+        .backend_mut()
+        .write_pictures(frame::kitty::END_SYNC);
+    drawn?;
+    ended?;
+    Ok(())
+}
+
+/// The cells of the frame, then the bytes of the picture engine.
+fn draw_cells_and_pictures<B>(terminal: &mut ratatui::Terminal<B>, app: &mut App) -> Result<()>
+where
+    B: ratatui::backend::Backend + PictureOutput,
+    B::Error: Send + Sync + 'static,
+{
+    terminal.draw(|f| ui::draw(f, app))?;
+    let mut bytes = Vec::new();
+    app.images.flush(&mut bytes)?;
+    terminal.backend_mut().write_pictures(&bytes)?;
+    Ok(())
+}
+
+/// The terminal keeps the pictures until a delete, so the quit deletes them. A failed write
+/// changes nothing for the quit.
+fn delete_pictures<B: ratatui::backend::Backend + PictureOutput>(
+    terminal: &mut ratatui::Terminal<B>,
+    app: &mut App,
+) {
+    let mut bytes = Vec::new();
+    let written = app
+        .images
+        .delete_all(&mut bytes)
+        .and_then(|()| terminal.backend_mut().write_pictures(&bytes));
+    if let Err(e) = written {
+        tracing::debug!("The delete of the pictures at the quit failed: {e}");
+    }
+}
+
 /// Draw, then wait for the next terminal event, daemon push, task result or tick, until
 /// the user quits. The connect and the first load run as tasks, so the first frame draws at
 /// once and keys work before the daemon answers. A first connect that fails ends the loop.
@@ -455,7 +506,7 @@ async fn event_loop<B>(
     mut pick: impl FnMut(&[String]) -> Result<()>,
 ) -> Result<()>
 where
-    B: ratatui::backend::Backend,
+    B: ratatui::backend::Backend + PictureOutput,
     B::Error: Send + Sync + 'static,
 {
     show_connecting(&mut app);
@@ -475,7 +526,7 @@ where
             // The time before the draw: a minute that ends during the draw costs one more draw,
             // not a bar with an old minute.
             let now = SystemTime::now();
-            terminal.draw(|f| ui::draw(f, &mut app))?;
+            draw(terminal, &mut app)?;
             clock = MinuteClock::drawn_at(now);
         }
         redraw = true;
@@ -542,10 +593,11 @@ where
         if app.quit {
             if link.client.is_none() {
                 show_connecting(&mut app);
-                terminal.draw(|f| ui::draw(f, &mut app))?;
+                draw(terminal, &mut app)?;
                 finish_connect(first).await;
             }
             drafts::save_before_quit(&mut app).await;
+            delete_pictures(terminal, &mut app);
             return Ok(());
         }
     }

@@ -4,14 +4,13 @@
 use image::DynamicImage;
 
 /// The radius of a corner as a part of the shorter side of the bitmap. A fixed pixel radius does
-/// not work, because a bitmap has 96 px to 1200 px before the terminal scales it into its box.
+/// not work, because the boxes of the list and the header have different sizes.
 pub(super) const CORNER_RADIUS: f32 = 0.1;
 
 /// `image` as RGBA, with the alpha of each pixel outside the four quarter circles set to 0. The
-/// edge is one pixel of the bitmap soft. A large bitmap gets its soft edge of one final pixel only
-/// from the `FilterType::Triangle` of `resize_of`, which averages the alpha in the scale. With
-/// `Nearest` or no filter, the corners turn jagged. The colors stay, so the scale blends no black
-/// into the edge.
+/// edge is one pixel of the bitmap soft. The copy for a box calls it after the shrink to the box
+/// (`copies::boxed`), and the terminal shows the copy 1:1, so the soft edge is one pixel of the
+/// screen. The colors stay, so a scale blends no black into the edge.
 pub(super) fn round_corners(image: DynamicImage) -> DynamicImage {
     let mut pixels = image.into_rgba8();
     let (width, height) = pixels.dimensions();

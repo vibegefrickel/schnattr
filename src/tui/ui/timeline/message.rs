@@ -229,7 +229,7 @@ fn draw_picture_row(
     if top >= i64::from(rect.y) && end <= bottom {
         for p in row {
             let area = Rect::new(rect.x + p.x, top as u16, p.cols, p.rows);
-            images.render(f, &m.attachments[p.att], area);
+            images.place(&m.attachments[p.att], area);
         }
     } else if end > i64::from(rect.y) && top < bottom {
         let first = top.max(i64::from(rect.y)) as u16;

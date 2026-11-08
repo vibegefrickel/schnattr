@@ -84,6 +84,8 @@ where
         .unwrap_or_else(|| PathBuf::from("."));
     let picked = pick(&fill(&command, &out, &dir));
     terminal.clear()?;
+    // The clear deleted every picture, so the next frame sends them again.
+    app.images.screen_cleared();
     match picked {
         Ok(()) => {
             let files = std::fs::read_to_string(&out)

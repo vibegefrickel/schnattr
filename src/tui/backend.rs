@@ -88,6 +88,32 @@ fn trailing_first(cells: &mut [(u16, u16, &Cell)]) {
     }
 }
 
+/// The output of the picture engine. It writes the Kitty commands of a frame right after
+/// ratatui wrote the cells of the frame, through the same writer.
+pub trait PictureOutput {
+    /// Writes the bytes of the picture engine and flushes them.
+    fn write_pictures(&mut self, bytes: &[u8]) -> std::io::Result<()>;
+}
+
+impl<W: std::io::Write> PictureOutput for WideCells<ratatui::backend::CrosstermBackend<W>> {
+    fn write_pictures(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        self.0.write_all(bytes)?;
+        Write::flush(&mut self.0)
+    }
+}
+
+/// The tests draw cells only: a test terminal shows no pictures.
+#[cfg(test)]
+impl PictureOutput for ratatui::backend::TestBackend {
+    fn write_pictures(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ratatui::{

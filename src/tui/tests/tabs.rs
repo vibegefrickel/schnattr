@@ -71,9 +71,9 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     // for a group), the name and the pill next to it, and below it the network and the age.
     let lines: Vec<&str> = signal.lines().collect();
     let next_to_the_picture = |line: &str| line.chars().skip(5).collect::<String>();
-    let buf = render_buffer(&mut app, 100, 30);
-    let direct = picture_colors(&buf, Rect::new(0, 0, 4, 2));
-    let group = picture_colors(&buf, Rect::new(0, 2, 4, 2));
+    render_buffer(&mut app, 100, 30);
+    let direct = picture_colors(&app, Rect::new(0, 0, 4, 2));
+    let group = picture_colors(&app, Rect::new(0, 2, 4, 2));
     assert!(
         !direct.is_empty()
             && next_to_the_picture(lines[0]).starts_with("Alice Example")
@@ -165,10 +165,7 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
     app.convs[0].avatar = Some(png(dir.path(), "alice.png", 40, 40));
     actions::select_tab(&mut app, Some(Network::Signal));
-    let pictured = |app: &mut App| {
-        let buf = render_buffer(app, 100, 30);
-        picture_colors(&buf, Rect::new(0, 0, 4, 2))
-    };
+    let pictured = |app: &mut App| picture_colors_after(app, 100, 30, Rect::new(0, 0, 4, 2));
     let stand_in = pictured(&mut app);
     assert!(
         !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR),
@@ -189,7 +186,7 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     assert_eq!(app.hits.list_row_height, 2);
     // The finder keeps one row per chat, without pictures.
     press(&mut app, "f");
-    assert!(picture_colors(&render_buffer(&mut app, 100, 30), Rect::new(0, 0, 4, 1)).is_empty());
+    assert!(picture_colors_after(&mut app, 100, 30, Rect::new(0, 0, 4, 1)).is_empty());
     assert_eq!(app.hits.list_row_height, 1);
 }
 
@@ -467,15 +464,15 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
             && !above_the_bar.contains('┴'),
         "no divider without a list:\n{s}"
     );
-    let buf = render_buffer(&mut app, 100, 30);
+    render_buffer(&mut app, 100, 30);
     assert!(
         lines[0]
             .chars()
             .skip(10)
             .collect::<String>()
             .starts_with(" Alice Example")
-            && picture_colors(&buf, Rect::new(0, 0, 1, 4)).is_empty()
-            && !picture_colors(&buf, Rect::new(1, 0, 8, 4)).is_empty(),
+            && picture_colors(&app, Rect::new(0, 0, 1, 4)).is_empty()
+            && !picture_colors(&app, Rect::new(1, 0, 8, 4)).is_empty(),
         "the header at the left edge, on the first row, with the stand-in in its box:\n{s}"
     );
     assert!(!s.contains("Family"), "the list is gone:\n{s}");
@@ -803,10 +800,7 @@ fn the_selected_name_is_bold_and_a_read_name_is_not() {
 
 #[tokio::test]
 async fn the_list_pictures_dim_with_the_list_pane_and_a_focus_change_decodes_nothing() {
-    use crate::tui::images::{
-        avatar_key, dimmed_list_avatar_key, dimmed_list_stand_in_key, list_avatar_key,
-        list_stand_in_key,
-    };
+    use crate::tui::images::{avatar_key, stand_in_key};
     let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
     let alice = conv("signal:alice");
     let picture = png(dir.path(), "alice.png", 40, 40);
@@ -815,57 +809,65 @@ async fn the_list_pictures_dim_with_the_list_pane_and_a_focus_change_decodes_not
             c.avatar = Some(picture);
         }
     });
-    let (normal, faint) = (list_avatar_key(&alice), dimmed_list_avatar_key(&alice));
-    let alice_stand_in = dimmed_list_stand_in_key(false, "Alice Example");
-    let (family, faint_family) = (
-        list_stand_in_key(true, "Family"),
-        dimmed_list_stand_in_key(true, "Family"),
-    );
+    let key = avatar_key(&alice);
+    let alice_stand_in = stand_in_key(false, "Alice Example");
+    let family = stand_in_key(true, "Family");
+    // The forms of a picture in the list after the last render, `true` for the dimmed copy.
+    // The list entry has two rows, and the header has four.
+    let list_forms = |app: &App, key: &str| -> Vec<bool> {
+        app.images
+            .placed()
+            .iter()
+            .filter(|placed| placed.key == key && placed.cells.height <= 2)
+            .map(|placed| placed.dimmed)
+            .collect()
+    };
 
     // The chat has the focus, and the picture still decodes: its stand-in shows dimmed.
     app.focus = Focus::Timeline;
     render(&mut app, 100, 30);
-    assert!(app.images.is_pending(&normal));
-    assert!(app.images.drawn_now(&alice_stand_in) && app.images.drawn_now(&faint_family));
-    assert!(!app.images.drawn_now(&family));
+    assert!(app.images.is_pending(&key));
+    assert_eq!(list_forms(&app, &alice_stand_in), [true]);
+    assert_eq!(list_forms(&app, &family), [true]);
     for _ in 0..60 {
         fake.settle(&mut app).await;
         render(&mut app, 100, 30);
-        if app.images.is_ready(&normal) && app.images.is_ready(&avatar_key(&alice)) {
+        if app.images.is_ready(&key) {
             break;
         }
     }
     assert!(
-        app.images.is_ready(&normal) && app.images.is_ready(&faint),
-        "one decode makes both forms"
+        app.images.is_ready(&key),
+        "one decode for the list and the header"
     );
     render(&mut app, 100, 30);
-    assert!(app.images.drawn_now(&faint) && !app.images.drawn_now(&normal));
+    assert_eq!(list_forms(&app, &key), [true]);
+    assert!(
+        app.images
+            .placed()
+            .iter()
+            .any(|placed| placed.key == key && placed.cells.height == 4 && !placed.dimmed),
+        "the header keeps the bright copy"
+    );
     let decodes = app.images.decodes_started();
 
-    // The list gets the focus: the normal forms show at once.
+    // The list gets the focus: the bright copies show at once.
     app.focus = Focus::Sidebar;
     render(&mut app, 100, 30);
-    assert!(app.images.drawn_now(&normal) && !app.images.drawn_now(&faint));
-    assert!(app.images.drawn_now(&family) && !app.images.drawn_now(&faint_family));
+    assert_eq!(list_forms(&app, &key), [false]);
+    assert_eq!(list_forms(&app, &family), [false]);
 
     // The composer dims the list too, also in the narrow layout with the list above the chat.
     app.focus = Focus::Composer;
     render(&mut app, 50, 30);
-    assert!(app.images.drawn_now(&faint) && !app.images.drawn_now(&normal));
+    assert_eq!(list_forms(&app, &key), [true]);
     app.focus = Focus::Sidebar;
     render(&mut app, 50, 30);
-    assert!(app.images.drawn_now(&normal) && !app.images.drawn_now(&faint));
+    assert_eq!(list_forms(&app, &key), [false]);
     assert_eq!(
         app.images.decodes_started(),
         decodes,
         "a focus change decodes no file"
     );
     assert_eq!(fake.settle(&mut app).await, 0);
-
-    // A picture without its dimmed form shows the dimmed stand-in, never an empty box.
-    app.images.forget(&faint);
-    app.focus = Focus::Timeline;
-    render(&mut app, 100, 30);
-    assert!(app.images.drawn_now(&alice_stand_in) && !app.images.drawn_now(&faint));
 }

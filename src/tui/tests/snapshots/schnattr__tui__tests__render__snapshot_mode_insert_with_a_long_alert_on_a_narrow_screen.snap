@@ -2,17 +2,17 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 50, 20)"
 ---
-▄▄▄▄ Alice Example                              3 
-▄▄▄▄ 󰭹  yesterday                                 
-▄▄▄▄ Family                                       
-▄▄▄▄   yesterday                                 
+     Alice Example                              3 
+     󰭹  yesterday                                 
+     Family                                       
+       yesterday                                 
                                                   
                                                   
 ──────────────────────────────────────────────────
-   ▄▄▄▄    Alice Example                          
-   ▄▄▄▄    󰭹  yesterday                           
-  ▄▄▄▄▄▄                                          
-  ▄▄  ▄▄                                          
+           Alice Example                          
+           󰭹  yesterday                           
+                                                  
+                                                  
 ──────────────────────────────────────────────────
  Alice  16 Nov 2023 22:13                         
  renamed the group                                

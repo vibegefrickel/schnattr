@@ -1,0 +1,600 @@
+//! The tests of the image cache: the decodes, the sizes, the copies for the boxes and the
+//! flush to the picture engine.
+
+use super::*;
+
+/// A solid picture of `w`×`h` pixels written to `dir/name`.
+pub(super) fn png(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
+    let path = dir.join(name);
+    image::RgbImage::from_pixel(w, h, image::Rgb([1, 2, 3]))
+        .save(&path)
+        .unwrap();
+    path
+}
+
+/// A picker that answers for the Kitty graphics protocol, with a cell of 10 x 20 pixels.
+fn kitty_picker() -> Picker {
+    let mut picker = Picker::halfblocks();
+    picker.set_protocol_type(ProtocolType::Kitty);
+    picker
+}
+
+fn cache(dir: &Path) -> (ImageCache, mpsc::UnboundedReceiver<Msg>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    (ImageCache::new(kitty_picker(), dir.join("thumbs"), tx), rx)
+}
+
+/// Wait for the decode worker and hand its result to the cache.
+fn finish_decode(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>) {
+    let Some(Msg::ImageReady { key, decode, image }) = rx.blocking_recv() else {
+        panic!("expected a decoded picture");
+    };
+    cache.ready(key, decode, image);
+}
+
+/// The next decode result, as the worker sent it.
+fn next_result(rx: &mut mpsc::UnboundedReceiver<Msg>) -> (String, u64, Option<DynamicImage>) {
+    let Some(Msg::ImageReady { key, decode, image }) = rx.blocking_recv() else {
+        panic!("expected a decoded picture");
+    };
+    (key, decode, image)
+}
+
+/// The bytes of the next flush.
+fn flushed(cache: &mut ImageCache) -> String {
+    let mut out = Vec::new();
+    cache.flush(&mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+/// The screen of the tests.
+const SCREEN: Rect = Rect::new(0, 0, 80, 24);
+
+/// The pixel size and the dim of each copy under `key`.
+fn copies(cache: &ImageCache, key: &str) -> Vec<((u32, u32), bool)> {
+    match cache.entries.peek(key) {
+        Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) => entry
+            .copies
+            .iter()
+            .map(|copy| (copy.pixels.dimensions(), copy.dimmed))
+            .collect(),
+        _ => panic!("no picture under {key}"),
+    }
+}
+
+/// The alpha of the pixel at `x`, `y` of the copy in the n-th place of this frame.
+fn placed_alpha(cache: &ImageCache, place: usize, x: u32, y: u32) -> u8 {
+    cache.placed()[place].pixels.get_pixel(x, y).0[3]
+}
+
+#[test]
+fn a_forgotten_decode_finishing_late_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let old = png(dir.path(), "old.png", 40, 40);
+    assert_eq!(cache.size_for_path("k", &old, 40, 20), None);
+    cache.forget("k");
+    let (key, decode, image) = next_result(&mut rx);
+    cache.ready(key, decode, image);
+    assert!(
+        !cache.entries.contains("k"),
+        "not kept for a picture nobody shows"
+    );
+}
+
+#[test]
+fn an_older_decode_never_replaces_a_newer_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let old = png(dir.path(), "old.png", 40, 40);
+    let new = png(dir.path(), "new.png", 400, 100);
+    assert_eq!(cache.size_for_path("k", &old, 40, 20), None);
+    cache.forget("k");
+    assert_eq!(cache.size_for_path("k", &new, 40, 20), None);
+    let mut results = [next_result(&mut rx), next_result(&mut rx)];
+    results.sort_by_key(|(_, decode, _)| *decode);
+    let [(key, decode, image), newer] = results;
+    cache.ready(key, decode, image);
+    assert!(cache.is_pending("k"), "still waiting for the new picture");
+    let (key, decode, image) = newer;
+    cache.ready(key, decode, image);
+    let Some(Slot {
+        state: State::Ready(entry),
+        ..
+    }) = cache.entries.peek("k")
+    else {
+        panic!("the new picture is ready");
+    };
+    assert_eq!(entry.width_px, 400);
+}
+
+#[test]
+fn an_avatar_rewritten_in_place_is_decoded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let path = png(dir.path(), "peer.png", 40, 40);
+    let key = avatar_key(&ConvId::new("signal", "peer"));
+    assert_eq!(cache.size_for_path(&key, &path, 40, 20), None);
+    finish_decode(&mut cache, &mut rx);
+    assert!(cache.size_for_path(&key, &path, 40, 20).is_some());
+    assert!(!cache.is_pending(&key), "unchanged: not decoded again");
+
+    png(dir.path(), "peer.png", 400, 100);
+    assert!(cache.size_for_path(&key, &path, 40, 20).is_some());
+    assert!(
+        cache.entries.peek(&key).unwrap().refresh.is_none(),
+        "the file is not compared more than once a second"
+    );
+    let slot = cache.entries.peek_mut(&key).unwrap();
+    slot.stamp_checked = slot.stamp_checked.checked_sub(AVATAR_STAMP_EVERY).unwrap();
+    let old = cache.size_for_path(&key, &path, 40, 20);
+    assert!(old.is_some(), "the old picture stays drawn meanwhile");
+    assert!(
+        cache.entries.peek(&key).unwrap().refresh.is_some(),
+        "rewritten: decoding again"
+    );
+    finish_decode(&mut cache, &mut rx);
+    let Some(Slot {
+        state: State::Ready(entry),
+        ..
+    }) = cache.entries.peek(&key)
+    else {
+        panic!("the new picture is ready");
+    };
+    assert_eq!(entry.width_px, 400);
+    assert_ne!(cache.size_for_path(&key, &path, 40, 20), old);
+    assert!(cache.entries.peek(&key).unwrap().refresh.is_none());
+}
+
+#[test]
+fn pictures_are_sized_after_decoding_with_their_aspect_ratio() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let wide = png(dir.path(), "wide.png", 400, 100);
+    assert_eq!(cache.size_for_path("w", &wide, 1, 10), None, "too narrow");
+    assert_eq!(cache.size_for_path("w", &wide, 10, 0), None, "no rows");
+    assert!(!cache.is_pending("w"), "nothing started for a tiny area");
+    assert_eq!(cache.size_for_path("w", &wide, 40, 20), None);
+    assert!(cache.is_pending("w"));
+    assert_eq!(
+        cache.size_for_path("w", &wide, 40, 20),
+        None,
+        "still pending"
+    );
+    finish_decode(&mut cache, &mut rx);
+    assert!(!cache.is_pending("w"));
+    let (cols, rows) = cache.size_for_path("w", &wide, 40, 20).unwrap();
+    assert_eq!(cols, 40, "a wide picture fills the width");
+    assert!(rows < 20);
+    let (cols, rows) = cache.size_for_path("w", &wide, 40, 1).unwrap();
+    assert_eq!(rows, 1, "the height cap wins");
+    assert!(cols < 40);
+
+    // A big area (large display) reserves no more than the own pixels of the picture.
+    let font = cache.picker.font_size();
+    let (fw, fh) = (u32::from(font.width), u32::from(font.height));
+    let (cols, rows) = cache.size_for_path("w", &wide, 500, 300).unwrap();
+    assert_eq!(
+        (u32::from(cols), u32::from(rows)),
+        (400_u32.div_ceil(fw), 100_u32.div_ceil(fh)),
+        "not enlarged"
+    );
+}
+
+#[test]
+fn an_unusable_thumbnail_dir_is_not_fatal() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let cache = ImageCache::new(Picker::halfblocks(), file.join("thumbs"), tx);
+    assert!(cache.entries.is_empty());
+}
+
+#[test]
+fn a_failed_decode_is_retried_only_after_a_while() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let broken = dir.path().join("broken.png");
+    assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
+    finish_decode(&mut cache, &mut rx);
+    assert!(matches!(
+        cache.entries.peek("b").unwrap().state,
+        State::Failed
+    ));
+    assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
+    assert!(!cache.is_pending("b"), "not retried right away");
+    let slot = cache.entries.peek_mut("b").unwrap();
+    slot.last_used = Instant::now().checked_sub(RETRY_FAILED_AFTER * 2).unwrap();
+    assert_eq!(cache.size_for_path("b", &broken, 40, 20), None);
+    assert!(cache.is_pending("b"), "retried");
+}
+
+#[test]
+fn a_decode_that_panics_fails_and_is_retried_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    cache.decoder = |_, _| panic!("a malformed picture");
+    let path = png(dir.path(), "p.png", 4, 4);
+    assert_eq!(cache.size_for_path("p", &path, 40, 20), None);
+    finish_decode(&mut cache, &mut rx);
+    assert!(matches!(
+        cache.entries.peek("p").unwrap().state,
+        State::Failed
+    ));
+}
+
+#[test]
+fn more_pictures_than_the_cache_holds_are_decoded_once_for_the_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let count = MAX_ENTRIES.get() + 12;
+    let paths: Vec<PathBuf> = (0..count)
+        .map(|n| png(dir.path(), &format!("p{n}.png"), 30, 20))
+        .collect();
+    // Each frame sizes every loaded picture, as the timeline does.
+    let frame = |cache: &mut ImageCache| {
+        paths
+            .iter()
+            .enumerate()
+            .filter(|(n, path)| {
+                cache
+                    .size_for_path(&format!("p{n}"), path, 40, 20)
+                    .is_some()
+            })
+            .count()
+    };
+    let mut decoded = 0;
+    while frame(&mut cache) < count {
+        assert!(
+            cache.running <= MAX_DECODES,
+            "at most {MAX_DECODES} decodes run"
+        );
+        finish_decode(&mut cache, &mut rx);
+        decoded += 1;
+        assert!(decoded <= 2 * count, "the decodes never end");
+    }
+    // Later frames neither decode nor hold a bitmap: the sizes answer the layout.
+    for _ in 0..3 {
+        assert_eq!(frame(&mut cache), count);
+    }
+    assert_eq!(cache.running, 0);
+    assert!(rx.try_recv().is_err(), "no decode was started again");
+    assert!(cache.entries.len() <= MAX_ENTRIES.get());
+}
+
+#[test]
+fn at_most_two_decodes_run_and_the_newest_request_goes_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    for n in 0..5 {
+        let path = png(dir.path(), &format!("q{n}.png"), 4, 4);
+        assert_eq!(cache.size_for_path(&format!("q{n}"), &path, 40, 20), None);
+    }
+    let waiting = |cache: &ImageCache| -> Vec<String> {
+        cache.queue.iter().map(|job| job.key.clone()).collect()
+    };
+    assert_eq!(cache.running, MAX_DECODES, "q0 and q1 run");
+    assert_eq!(waiting(&cache), ["q2", "q3", "q4"]);
+    finish_decode(&mut cache, &mut rx);
+    assert_eq!(cache.running, MAX_DECODES);
+    assert_eq!(
+        waiting(&cache),
+        ["q2", "q3"],
+        "the newest request took the free worker"
+    );
+    for _ in 0..4 {
+        finish_decode(&mut cache, &mut rx);
+    }
+    assert_eq!(cache.running, 0);
+    assert!(cache.queue.is_empty());
+    assert!((0..5).all(|n| !cache.is_pending(&format!("q{n}"))));
+}
+
+#[test]
+fn the_least_recently_used_picture_is_evicted_when_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx) = cache(dir.path());
+    let img = || Some(DynamicImage::new_rgb8(2, 2));
+    cache.insert_decoded("first".into(), img());
+    for i in 1..MAX_ENTRIES.get() {
+        cache.insert_decoded(format!("k{i}"), img());
+    }
+    assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
+    cache.insert_decoded("first".into(), None);
+    assert_eq!(
+        cache.entries.len(),
+        MAX_ENTRIES.get(),
+        "a known key evicts nothing"
+    );
+    cache.insert_decoded("new".into(), img());
+    assert_eq!(cache.entries.len(), MAX_ENTRIES.get());
+    assert!(!cache.entries.contains("k1"), "the oldest went");
+    assert!(cache.entries.contains("first") && cache.entries.contains("new"));
+}
+
+#[test]
+fn a_terminal_without_the_kitty_protocol_gets_no_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut cache = ImageCache::new(Picker::halfblocks(), dir.path().join("thumbs"), tx);
+    assert!(!cache.shows_pictures());
+    let path = png(dir.path(), "p.png", 40, 40);
+    assert_eq!(cache.size_for_path("p", &path, 40, 20), None);
+    assert!(!cache.is_pending("p"), "nothing decodes");
+    let key = stand_in_key(false, "Alice");
+    assert_eq!(cache.size_for_stand_in(&key, false, "Alice", 8, 4), None);
+    assert!(cache.entries.is_empty());
+}
+
+#[test]
+fn a_chat_picture_fills_its_box_and_the_list_and_the_header_share_one_decode() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let path = png(dir.path(), "alice.png", 100, 100);
+    let conv = ConvId::new("signal", "alice");
+    let key = avatar_key(&conv);
+    assert_eq!(cache.size_for_path(&key, &path, 12, 4), None);
+    finish_decode(&mut cache, &mut rx);
+    let (fw, fh) = cache.cell_pixels();
+    let (cols, rows) = cache.size_for_path(&key, &path, 12, 4).unwrap();
+    assert_eq!(rows, 4, "as tall as the box");
+    assert_eq!(
+        u32::from(cols),
+        (4 * fh).div_ceil(fw),
+        "square: as wide as it is tall"
+    );
+    assert_eq!(
+        cache.size_for_path(&key, &path, 4, 2),
+        Some((4, 2)),
+        "the list asks the same entry"
+    );
+    assert!(rx.try_recv().is_err(), "one decode for both places");
+
+    cache.begin_frame(SCREEN);
+    let header = Rect::new(30, 0, cols, rows);
+    assert!(cache.place_path(&key, &path, header, false));
+    assert!(cache.place_path(&key, &path, Rect::new(0, 0, 4, 2), false));
+    assert_eq!(
+        copies(&cache, &key),
+        [((80, 80), false), ((40, 40), false)],
+        "one copy per box, with the pixel size of the box"
+    );
+    let bytes = flushed(&mut cache);
+    assert_eq!(bytes.matches("a=t,f=32,").count(), 2, "{bytes:?}");
+    assert!(bytes.contains("\x1b[1;31H\x1b_Ga=p,i=1,p=1,c=8,r=4,"));
+    assert!(bytes.contains("\x1b[1;1H\x1b_Ga=p,i=2,p=1,c=4,r=2,"));
+
+    cache.forget_avatar(&conv);
+    cache.begin_frame(SCREEN);
+    let bytes = flushed(&mut cache);
+    assert!(
+        bytes.contains("\x1b_Ga=d,d=I,i=1,q=2") && bytes.contains("\x1b_Ga=d,d=I,i=2,q=2"),
+        "the copies of a forgotten picture leave the terminal: {bytes:?}"
+    );
+    assert_eq!(cache.size_for_path(&key, &path, 12, 4), None);
+    assert!(cache.is_pending(&key), "decoded again on its next draw");
+}
+
+#[test]
+fn a_chat_without_a_picture_gets_a_generated_one_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let key = stand_in_key(true, "Family");
+    assert_ne!(key, stand_in_key(false, "Family"), "the kind picks it");
+    assert_ne!(
+        key,
+        stand_in_key(true, "Family 2"),
+        "a rename gets a new one"
+    );
+    assert_eq!(kind_of(&key), Kind::Chat);
+    let (fw, fh) = cache.cell_pixels();
+    let square = |rows: u32, max_cols: u32| ((rows * fh).div_ceil(fw).min(max_cols)) as u16;
+    assert_eq!(
+        cache.size_for_stand_in(&key, true, "Family", 8, 4),
+        Some((square(4, 8), 4)),
+        "built on the first ask, square, as tall as the box"
+    );
+    assert_eq!(
+        cache.size_for_stand_in(&key, true, "Family", 4, 2),
+        Some((square(2, 4), 2))
+    );
+    assert!(rx.try_recv().is_err(), "no decode worker");
+    assert!(!cache.is_pending(&key));
+    cache.begin_frame(SCREEN);
+    cache.place_stand_in(&key, Rect::new(0, 0, 4, 2), false);
+    cache.place_stand_in(&key, Rect::new(0, 2, 4, 2), false);
+    assert_eq!(cache.placed().len(), 2, "two chats with one title");
+    assert_eq!(copies(&cache, &key).len(), 1, "one copy in two places");
+    assert_eq!(
+        placed_alpha(&cache, 0, 0, 0),
+        0,
+        "the copy has rounded corners"
+    );
+    assert_eq!(placed_alpha(&cache, 0, 20, 20), 255);
+}
+
+#[test]
+fn the_cells_fill_a_side_of_the_box_or_never_grow_a_message_picture() {
+    for (fw, fh) in [(8_u32, 16_u32), (10, 21), (17, 36)] {
+        for (w, h) in [(96, 96), (40, 30), (640, 640), (333, 777), (1200, 300)] {
+            for (cols, rows) in [(12_u32, 4_u32), (4, 2), (8, 4), (120, 40), (37, 50)] {
+                let max = (cols * fw, rows * fh);
+                let (c, r) = fit_cells((w, h), max, (fw, fh), true);
+                assert!(c <= cols && r <= rows, "{w}x{h} in {cols}x{rows}");
+                assert!(
+                    c == cols || r == rows,
+                    "{w}x{h} fills a side of {cols}x{rows}"
+                );
+                let (c, r) = fit_cells((w, h), max, (fw, fh), false);
+                assert!(c <= cols && r <= rows, "{w}x{h} in {cols}x{rows}");
+                assert!(
+                    c <= w.div_ceil(fw) && r <= h.div_ceil(fh),
+                    "{w}x{h} in {cols}x{rows}: never larger than its pixels"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn attachments_size_only_local_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let pdf = Attachment::new("a".into(), "application/pdf");
+    assert_eq!(cache.size_for(&pdf, 40, 20), None);
+    let mut pic = Attachment::new("p".into(), "image/png");
+    assert_eq!(cache.size_for(&pic, 40, 20), None, "not downloaded");
+    pic.local_path = Some(png(dir.path(), "p.png", 10, 10));
+    assert_eq!(cache.size_for(&pic, 40, 20), None);
+    cache.begin_frame(SCREEN);
+    cache.place(&pic, Rect::new(0, 0, 4, 2));
+    assert!(cache.placed().is_empty(), "nothing placed while decoding");
+    finish_decode(&mut cache, &mut rx);
+    assert!(cache.size_for(&pic, 40, 20).is_some());
+    cache.begin_frame(SCREEN);
+    cache.place(&pic, Rect::new(0, 0, 4, 2));
+    cache.place(&pdf, Rect::new(0, 0, 4, 2));
+    let placed = cache.placed();
+    assert_eq!(placed.len(), 1, "the picture is placed, the PDF is not");
+    assert_eq!(placed[0].cells, Rect::new(0, 0, 4, 2));
+}
+
+#[test]
+fn chat_pictures_get_rounded_corners_and_message_pictures_keep_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let path = png(dir.path(), "alice.png", 100, 100);
+    let key = avatar_key(&ConvId::new("signal", "alice"));
+    assert_eq!(cache.size_for_path(&key, &path, 4, 2), None);
+    finish_decode(&mut cache, &mut rx);
+    let message = crate::adapters::common::message_id("signal", "alice", 1);
+    let mut photo = Attachment::new(
+        crate::adapters::common::attachment_id(&message, 0),
+        "image/png",
+    );
+    photo.local_path = Some(path.clone());
+    assert_eq!(cache.size_for(&photo, 40, 20), None);
+    finish_decode(&mut cache, &mut rx);
+
+    cache.begin_frame(SCREEN);
+    assert!(cache.place_path(&key, &path, Rect::new(0, 0, 4, 2), false));
+    cache.place(&photo, Rect::new(10, 0, 10, 5));
+    assert_eq!(placed_alpha(&cache, 0, 0, 0), 0, "a chat picture");
+    assert_eq!(placed_alpha(&cache, 0, 20, 20), 255);
+    assert_eq!(placed_alpha(&cache, 1, 0, 0), 255, "a message picture");
+    assert!(
+        cache.placed()[1].rgb,
+        "a message picture that fills its box stays RGB"
+    );
+    let bytes = flushed(&mut cache);
+    assert!(
+        bytes.contains("a=t,f=32,t=d,s=40,v=40,i=1,")
+            && bytes.contains("a=t,f=24,t=d,s=100,v=100,i=2,"),
+        "{}",
+        bytes.chars().take(200).collect::<String>()
+    );
+}
+
+#[test]
+fn a_focus_change_makes_the_dimmed_copy_from_the_bright_one_without_a_decode() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let path = png(dir.path(), "alice.png", 100, 100);
+    let key = avatar_key(&ConvId::new("signal", "alice"));
+    assert_eq!(cache.size_for_path(&key, &path, 4, 2), None);
+    finish_decode(&mut cache, &mut rx);
+    let list = Rect::new(0, 0, 4, 2);
+
+    cache.begin_frame(SCREEN);
+    assert!(cache.place_path(&key, &path, list, true));
+    let placed = cache.placed();
+    assert!(
+        placed.len() == 1 && placed[0].dimmed,
+        "the dimmed copy shows"
+    );
+    assert_eq!(
+        placed_alpha(&cache, 0, 0, 0),
+        0,
+        "the corners stay transparent"
+    );
+    assert_eq!(placed_alpha(&cache, 0, 10, 10), 128, "the copy is faint");
+    assert_eq!(
+        copies(&cache, &key),
+        [((40, 40), false), ((40, 40), true)],
+        "the bright copy came first and stays"
+    );
+    assert!(cache.drawn_now(&key));
+
+    cache.begin_frame(SCREEN);
+    assert!(cache.place_path(&key, &path, list, false));
+    assert!(!cache.placed()[0].dimmed);
+    assert_eq!(copies(&cache, &key).len(), 2, "no new copy");
+    assert_eq!(cache.decodes, 1, "a focus change decodes nothing");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_picture_keeps_a_few_copies_and_the_oldest_leaves_the_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx) = cache(dir.path());
+    let path = png(dir.path(), "alice.png", 400, 400);
+    let key = avatar_key(&ConvId::new("signal", "alice"));
+    cache.insert_decoded(key.clone(), Some(DynamicImage::new_rgb8(400, 400)));
+    let mut bytes = String::new();
+    for width in 1..=u16::try_from(MAX_COPIES).unwrap() + 1 {
+        cache.begin_frame(SCREEN);
+        assert!(cache.place_path(&key, &path, Rect::new(0, 0, width, width), false));
+        bytes = flushed(&mut cache);
+    }
+    assert_eq!(copies(&cache, &key).len(), MAX_COPIES);
+    assert!(
+        !copies(&cache, &key).contains(&((10, 20), false)),
+        "the oldest copy went"
+    );
+    assert!(
+        bytes.contains("\x1b_Ga=d,d=I,i=1,q=2"),
+        "the terminal deletes it: {bytes:?}"
+    );
+}
+
+#[test]
+fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx) = cache(dir.path());
+    let key = stand_in_key(false, "Alice");
+    let place = |cache: &mut ImageCache, screen: Rect| {
+        cache.begin_frame(screen);
+        assert!(
+            cache
+                .size_for_stand_in(&key, false, "Alice", 4, 2)
+                .is_some()
+        );
+        cache.place_stand_in(&key, Rect::new(0, 0, 4, 2), false);
+        flushed(cache)
+    };
+    assert!(place(&mut cache, SCREEN).contains("a=t,"));
+    assert_eq!(place(&mut cache, SCREEN), "", "nothing changed");
+    assert!(
+        place(&mut cache, Rect::new(0, 0, 100, 30)).contains("a=t,"),
+        "the clear of the resize deleted the picture"
+    );
+    cache.screen_cleared();
+    assert!(place(&mut cache, Rect::new(0, 0, 100, 30)).contains("a=t,"));
+
+    cache.begin_frame(Rect::new(0, 0, 100, 30));
+    cache.place_stand_in(&key, Rect::new(0, 0, 4, 2), false);
+    cache.hide();
+    assert!(cache.placed().is_empty());
+    assert!(
+        flushed(&mut cache).contains("a=d,d=i,i=1,p=1"),
+        "the help box covers it"
+    );
+
+    let mut out = Vec::new();
+    cache.delete_all(&mut out).unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("a=d,d=I,i=1,"));
+}

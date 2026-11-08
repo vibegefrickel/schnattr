@@ -32,8 +32,8 @@ use crate::{
 /// omnibox is the last row. The omnibox grows with its text, up to eight rows, and leaves rows
 /// for the chat above. The pane without the focus is dimmed.
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
-    app.images.begin_frame();
     let body = f.area();
+    app.images.begin_frame(body);
     let max_input = body.height.saturating_sub(5).clamp(1, 8);
     let input_h = composer::lines(app, body.width).clamp(1, max_input);
     let [middle, bar, input] = Layout::vertical([
@@ -66,6 +66,8 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     let inactive = if list_dimmed(app) { list } else { main };
     frame::dim_pane(f.buffer_mut(), app.show_list.then_some(inactive));
     if app.show_help {
+        // The terminal draws the pictures above the text, so the box hides them.
+        app.images.hide();
         help::draw(f, app.help);
     }
 }

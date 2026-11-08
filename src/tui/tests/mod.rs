@@ -10,7 +10,7 @@ use std::{
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend};
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::{
@@ -108,11 +108,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         data_dir: dir.path().join("data"),
         cache_dir: dir.path().join("cache"),
     };
-    let images = ImageCache::new(
-        Picker::halfblocks(),
-        dir.path().join("thumbs"),
-        tasks.sender(),
-    );
+    let images = ImageCache::new(kitty_picker(), dir.path().join("thumbs"), tasks.sender());
     // Never a real notification from a test: `notify::show` is not compiled in tests, and
     // `events::on_message` records the notification in `Notified::shown` instead.
     let cfg = Config::default();
@@ -417,20 +413,45 @@ fn render_buffer(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
 /// The colour that `png` paints its pictures with.
 const PNG_COLOR: (u8, u8, u8) = (200, 30, 30);
 
-/// The `Rgb` colours of the cells in `area`: halfblocks draws a picture with them, the
-/// generated stand-in too, and the rest of the UI uses none.
-fn picture_colors(buf: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> Vec<(u8, u8, u8)> {
-    let mut colors = Vec::new();
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            for color in [buf[(x, y)].fg, buf[(x, y)].bg] {
-                if let ratatui::style::Color::Rgb(r, g, b) = color {
-                    colors.push((r, g, b));
-                }
-            }
-        }
-    }
+/// A picker that answers for the Kitty graphics protocol, with a cell of 10 x 20 pixels, as
+/// the halfblocks picker has it.
+fn kitty_picker() -> Picker {
+    let mut picker = Picker::halfblocks();
+    picker.set_protocol_type(ProtocolType::Kitty);
+    picker
+}
+
+/// The colours of the visible pixels of the pictures that the last render placed on cells in
+/// `area`, without repeats. The rest of the UI draws no pictures.
+fn picture_colors(app: &App, area: ratatui::layout::Rect) -> Vec<(u8, u8, u8)> {
+    let mut colors: Vec<(u8, u8, u8)> = app
+        .images
+        .placed()
+        .iter()
+        .filter(|placed| placed.cells.intersects(area))
+        .flat_map(|placed| {
+            placed
+                .pixels
+                .pixels()
+                .filter(|pixel| pixel.0[3] > 0)
+                .map(|pixel| (pixel.0[0], pixel.0[1], pixel.0[2]))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    colors.sort_unstable();
+    colors.dedup();
     colors
+}
+
+/// `picture_colors` after a render of `w` x `h`.
+fn picture_colors_after(
+    app: &mut App,
+    w: u16,
+    h: u16,
+    area: ratatui::layout::Rect,
+) -> Vec<(u8, u8, u8)> {
+    render_buffer(app, w, h);
+    picture_colors(app, area)
 }
 
 /// Where `tab` was drawn by the last render.

@@ -2,12 +2,12 @@
 source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
-▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
-▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                                        
-▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
-▄▄▄▄   yesterday                   │  ▄▄  ▄▄                                                       
-▄▄▄▄ Very lo┌ schnattr keys ───────────────────────────────────────────────────────────┐────────────
-▄▄▄▄ 󰭹  yest│ Move                                 Messages                            │───────     
+     Alice Example                3 │           Alice Example                                       
+     󰭹  yesterday                   │           󰭹  yesterday                                        
+     Family                         │                                                               
+       yesterday                   │                                                               
+     Very lo┌ schnattr keys ───────────────────────────────────────────────────────────┐────────────
+     󰭹  yest│ Move                                 Messages                            │───────     
             │ j k g G    down / up / first / last  i r        write / reply            │            
             │ ctrl+d u   page down / up            a ctrl+a   attach a file            │ 2023 22:13 
             │ tab ctrl+b switch / hide the list    m          record a voice message   │ather long… 

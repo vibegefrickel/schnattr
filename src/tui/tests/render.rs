@@ -176,14 +176,58 @@ fn snapshot_narrow() {
     insta::assert_snapshot!(render(&mut app, 40, 12));
 }
 
-/// The halfblocks picker of the tests has a fixed cell, so the snapshots keep a list picture of
-/// 4 columns.
+/// The picker of the tests has the fixed cell of the halfblocks picker, so the snapshots keep a
+/// list picture of 4 columns.
 #[test]
 fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
     let (_dir, app) = fixture();
     let font = app.images.font_size();
     assert_eq!((font.width, font.height), (10, 20));
     assert_eq!(crate::tui::frame::square_columns(font, 2), 4);
+}
+
+/// `app` in a terminal without the Kitty graphics protocol.
+fn without_kitty(app: &mut App, dir: &std::path::Path) {
+    app.images = ImageCache::new(Picker::halfblocks(), dir.join("plain"), app.tasks.sender());
+}
+
+#[test]
+fn without_the_kitty_protocol_the_list_and_the_header_have_no_picture_box() {
+    let (dir, mut app) = fixture();
+    without_kitty(&mut app, dir.path());
+    app.focus = Focus::Sidebar;
+    let s = render(&mut app, 100, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(
+        lines[0].starts_with("Alice Example") && !lines[1].starts_with(' '),
+        "the text of the entry takes the width:\n{s}"
+    );
+    assert!(
+        lines[1].contains("│───"),
+        "a header of one row, the rule below it:\n{s}"
+    );
+    assert!(app.images.placed().is_empty());
+}
+
+#[test]
+fn without_the_kitty_protocol_the_first_status_line_says_so_once() {
+    use crate::tui::{images::NO_PICTURES, tasks::Msg};
+    let (dir, mut app) = fixture();
+    let convs = app.convs.clone();
+    app.status.notice(crate::tui::events::CONNECTING);
+    handle_msg(&mut app, Msg::Conversations(convs.clone()));
+    assert!(
+        app.status.text.is_empty(),
+        "a Kitty terminal needs no notice"
+    );
+
+    without_kitty(&mut app, dir.path());
+    app.status.notice(crate::tui::events::CONNECTING);
+    handle_msg(&mut app, Msg::Conversations(convs.clone()));
+    assert_eq!(app.status.text, NO_PICTURES);
+    app.status.notice(crate::tui::events::CONNECTING);
+    handle_msg(&mut app, Msg::Conversations(convs));
+    assert!(app.status.text.is_empty(), "once per run");
 }
 
 #[test]
@@ -860,7 +904,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     let lines: Vec<&str> = s.lines().collect();
     let divider = lines[1].chars().position(|c| c == '│').unwrap();
     let header_box = Rect::new(u16::try_from(divider).unwrap() + 2, 0, 12, 4);
-    let stand_in = picture_colors(&render_buffer(&mut app, 120, 30), header_box);
+    let stand_in = picture_colors_after(&mut app, 120, 30, header_box);
     assert!(
         !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR) && lines[0].contains("Family"),
         "the generated picture until the picture is decoded:\n{s}"
@@ -881,7 +925,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
     assert!(rows(&lines), "the four rows next to the picture:\n{s}");
-    let decoded = picture_colors(&render_buffer(&mut app, 120, 30), header_box);
+    let decoded = picture_colors_after(&mut app, 120, 30, header_box);
     assert!(
         !decoded.is_empty() && decoded.iter().all(|c| *c == PNG_COLOR),
         "the picture replaced the generated one:\n{s}"
@@ -890,12 +934,8 @@ async fn the_header_shows_picture_members_and_read_only() {
     // Kitty cannot clip it. The list is hidden, so its pictures do not count.
     app.show_list = false;
     let picture = |app: &mut App, w: u16| {
-        let mut terminal = Terminal::new(TestBackend::new(w, 30)).unwrap();
-        terminal.draw(|f| ui::draw(f, app)).unwrap();
-        let buf = terminal.backend().buffer().clone();
-        buf.content
-            .iter()
-            .any(|c| matches!(c.bg, ratatui::style::Color::Rgb(..)))
+        render_buffer(app, w, 30);
+        !app.images.placed().is_empty()
     };
     for w in [20, 23] {
         assert!(!picture(&mut app, w), "{w} columns");
@@ -914,7 +954,12 @@ async fn the_header_shows_picture_members_and_read_only() {
             .find(|&y| buf[(30, y)].symbol() == "─")
             .unwrap_or_else(|| panic!("a rule in {height} rows:\n{buf:?}"));
         let pictured: Vec<u16> = (0..height)
-            .filter(|&y| (0..60).any(|x| matches!(buf[(x, y)].bg, ratatui::style::Color::Rgb(..))))
+            .filter(|&y| {
+                app.images
+                    .placed()
+                    .iter()
+                    .any(|placed| (placed.cells.top()..placed.cells.bottom()).contains(&y))
+            })
             .collect();
         let chat_rows = height - 2;
         if chat_rows < 6 {
@@ -1097,8 +1142,7 @@ async fn a_removed_picture_leaves_the_header_and_the_cache() {
     })
     .await
     .unwrap();
-    let colors =
-        |app: &mut App| picture_colors(&render_buffer(app, 120, 30), Rect::new(0, 0, 120, 30));
+    let colors = |app: &mut App| picture_colors_after(app, 120, 30, Rect::new(0, 0, 120, 30));
     let pictured = |app: &mut App| colors(app).contains(&PNG_COLOR);
     assert!(pictured(&mut app), "the picture is shown");
 

@@ -52,12 +52,18 @@ pub(crate) fn draw_entry(
     entry: EntryView,
     area: Rect,
 ) {
-    let columns = square_columns(picture.font_size(), ENTRY_ROWS).min(area.width);
+    let columns = if picture.shows_pictures() {
+        square_columns(picture.font_size(), ENTRY_ROWS).min(area.width)
+    } else {
+        0
+    };
     let picture_area = Rect::new(area.x, area.y, columns, area.height);
+    // One blank column parts the text from the picture box.
+    let used = if columns == 0 { 0 } else { columns + 1 };
     let text = Rect::new(
-        area.x + columns + 1,
+        area.x + used,
         area.y,
-        area.width.saturating_sub(columns + 1),
+        area.width.saturating_sub(used),
         area.height,
     );
     let style = if !entry.selected {
@@ -75,7 +81,9 @@ pub(crate) fn draw_entry(
     } else {
         Shade::Dimmed
     };
-    place_centered(frame, picture, shade, picture_area);
+    if columns > 0 {
+        place_centered(picture, shade, picture_area);
+    }
     frame.render_widget(
         Paragraph::new(title).style(style),
         Rect { height: 1, ..text },
