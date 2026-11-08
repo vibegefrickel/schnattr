@@ -29,13 +29,9 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 ### Code
 
 The items of the review of 2026-11-07 are done (commit `5844bdd`), and the large files are
-split (commit `fc774d2`). Do these cleanups in this order:
-
-1. Shrink AGENTS.md to about 400 lines: the rules, the gotchas and the layout. The details of
-   the look of the TUI move to section 5 of `docs/plan.md`. The README keeps the view of the
-   user.
-2. Split `src/daemon/mod.rs` (about 520 production code lines) as pure code motion: the
-   start-up, the lock and pid helpers, and the shutdown.
+split (commits `fc774d2` and `ee9ee31`). One cleanup is left: shrink AGENTS.md to about 400
+lines (the rules, the gotchas and the layout). The details of the look of the TUI move to
+section 5 of `docs/plan.md`.
 
 ### Live checks
 
