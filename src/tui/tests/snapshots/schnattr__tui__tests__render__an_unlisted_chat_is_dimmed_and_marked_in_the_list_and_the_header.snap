@@ -5,9 +5,9 @@ expression: s
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
 ▄▄▄▄ 󰭹  yesterday               󰐃 󰅤 │   ▄▄▄▄    󰭹  yesterday            not on Signal any more  󰐃 󰅤 
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
-▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                                       
+▄▄▄▄   yesterday                   │  ▄▄  ▄▄                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
-▀▀▀▄ 󰭹  yesterday                   │     ───────────────────── Yesterday ─────────────────────     
+▄▄▄▄ 󰭹  yesterday                   │     ───────────────────── Yesterday ─────────────────────     
                                     │                                                               
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 

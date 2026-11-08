@@ -5,9 +5,9 @@ expression: "render(&mut app, 80, 24)"
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                   
 ▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                    
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                   
-▀▀▀▄   yesterday                   │  ▀▀▀▀▀▀                                   
+▄▄▄▄   yesterday                   │  ▄▄  ▄▄                                   
 ▄▄▄▄┌ schnattr commands ────────────────────────────────────────────────────┐───
-▀▀▀▄│ :block     report the chat in the list as spam, block it, delete it   │es 
+▄▄▄▄│ :block     report the chat in the list as spam, block it, delete it   │es 
     │ :delete    delete the chat in the list, or your message in a chat     │   
     │ :help      show this list                                             │   
     │ :logout    log out of the chat's account and remove its data here     │   

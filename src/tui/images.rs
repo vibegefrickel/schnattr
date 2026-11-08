@@ -2,6 +2,7 @@
 //! Decoding happens off the render thread: a miss starts a worker, and the picture shows up a
 //! frame later, after the TUI applies its `Msg::ImageReady`.
 
+mod corners;
 mod decode;
 mod stand_in;
 
@@ -19,6 +20,7 @@ use ratatui::layout::Rect;
 use ratatui_image::{Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
 use tokio::sync::mpsc;
 
+use self::corners::round_corners;
 use self::decode::decode;
 use super::tasks::Msg;
 use crate::{
@@ -101,6 +103,12 @@ fn smaller(image: &DynamicImage) -> DynamicImage {
     }
 }
 
+/// The dimmed list form of a decoded chat picture: small, then faint. The decode worker gave it
+/// its rounded corners before, so the transparent corners stay transparent.
+fn dimmed_form(image: &DynamicImage) -> DynamicImage {
+    dimmed(&smaller(image))
+}
+
 /// A copy of `image` with the alpha of each pixel multiplied by `DIMMED_ALPHA`. A transparent
 /// pixel stays transparent.
 fn dimmed(image: &DynamicImage) -> DynamicImage {
@@ -109,6 +117,17 @@ fn dimmed(image: &DynamicImage) -> DynamicImage {
         pixel.0[3] = (f32::from(pixel.0[3]) * DIMMED_ALPHA).round() as u8;
     }
     DynamicImage::ImageRgba8(pixels)
+}
+
+/// The bitmap that the cache keeps under `key`. A chat picture gets rounded corners, as the
+/// generated stand-in has them. A message picture keeps its hard corners. The decode worker
+/// calls it, and the dimmed copy takes the corners from its result.
+fn shaped(key: &str, image: DynamicImage) -> DynamicImage {
+    if key.starts_with(AVATAR_PREFIX) {
+        round_corners(image)
+    } else {
+        image
+    }
 }
 
 /// The cache key of the generated picture of a chat without one, in the header. The kind and
@@ -222,6 +241,9 @@ struct Entry {
     proto: StatefulProtocol,
     width_px: u32,
     height_px: u32,
+    /// The bitmap behind `proto`, so a test can read its pixels.
+    #[cfg(test)]
+    bitmap: DynamicImage,
 }
 
 impl ImageCache {
@@ -502,12 +524,14 @@ impl ImageCache {
 
     /// Store a decoded picture under `key`: build the terminal protocol here, on the UI thread.
     /// A list avatar also gets its dimmed form from the same bitmap, so no file decodes twice.
+    /// The worker already gave a chat picture its rounded corners (`shaped`), so the dimmed form
+    /// keeps them.
     pub fn insert_decoded(&mut self, key: String, image: Option<DynamicImage>) {
         if key.starts_with(LIST_AVATAR_PREFIX)
             && let Some(dimmed_key) = twin(&key)
         {
             match &image {
-                Some(img) => self.store(dimmed_key, Some(dimmed(&smaller(img)))),
+                Some(img) => self.store(dimmed_key, Some(dimmed_form(img))),
                 None => {
                     let _ = self.entries.pop(&dimmed_key);
                 }
@@ -523,6 +547,8 @@ impl ImageCache {
             State::Ready(Box::new(Entry {
                 width_px: img.width(),
                 height_px: img.height(),
+                #[cfg(test)]
+                bitmap: img.clone(),
                 proto: self.picker.new_resize_protocol(img),
             }))
         });
@@ -658,7 +684,7 @@ impl ImageCache {
         let Job { key, path, number } = job;
         let (thumb_dir, tx, decoder) = (self.thumb_dir.clone(), self.tx.clone(), self.decoder);
         let work = move || {
-            let image = decode_caught(decoder, &thumb_dir, &path);
+            let image = decode_caught(decoder, &thumb_dir, &path, &key);
             let _ = tx.send(Msg::ImageReady {
                 key,
                 decode: number,
@@ -713,13 +739,20 @@ impl ImageCache {
     }
 }
 
-/// A decode that panics counts as failed: `Failed` retries later. A `Pending` without its
-/// result waits forever.
-fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<DynamicImage> {
-    std::panic::catch_unwind(|| decoder(thumb_dir, path)).unwrap_or_else(|_| {
-        tracing::warn!("A picture decode panicked. The picture counts as failed.");
-        None
-    })
+/// The bitmap of `path` for `key`, shaped on the worker, so the UI thread does not copy a large
+/// bitmap. A decode that panics counts as failed: `Failed` retries later. A `Pending` without
+/// its result waits forever.
+fn decode_caught(
+    decoder: Decoder,
+    thumb_dir: &Path,
+    path: &Path,
+    key: &str,
+) -> Option<DynamicImage> {
+    std::panic::catch_unwind(|| decoder(thumb_dir, path).map(|image| shaped(key, image)))
+        .unwrap_or_else(|_| {
+            tracing::warn!("A picture decode panicked. The picture counts as failed.");
+            None
+        })
 }
 
 /// The cells that a `width`×`height` picture takes in a draw into `max` pixels, computed as
@@ -1220,6 +1253,65 @@ mod tests {
         let middle = stand_in::SIZE / 2;
         assert_eq!(picture.get_pixel(middle, middle).0[3], 255);
         assert_eq!(faint.get_pixel(middle, middle).0[3], 128);
+    }
+
+    /// The bitmap that the cache holds under `key`, as the terminal protocol got it.
+    fn bitmap(cache: &ImageCache, key: &str) -> image::RgbaImage {
+        match cache.entries.peek(key) {
+            Some(Slot {
+                state: State::Ready(entry),
+                ..
+            }) => entry.bitmap.to_rgba8(),
+            _ => panic!("no picture under {key}"),
+        }
+    }
+
+    #[test]
+    fn chat_pictures_get_rounded_corners_and_message_pictures_keep_theirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut cache, mut rx) = cache(dir.path());
+        let path = png(dir.path(), "alice.png", 100, 100);
+        let conv = ConvId::new("signal", "alice");
+        let corner = |image: &image::RgbaImage| image.get_pixel(0, 0).0[3];
+        let middle = |image: &image::RgbaImage| {
+            let (width, height) = image.dimensions();
+            image.get_pixel(width / 2, height / 2).0[3]
+        };
+        for key in [avatar_key(&conv), list_avatar_key(&conv)] {
+            assert_eq!(cache.size_for_path(&key, &path, 4, 2), None);
+            finish_decode(&mut cache, &mut rx);
+            assert_eq!(corner(&bitmap(&cache, &key)), 0, "{key}");
+            assert_eq!(middle(&bitmap(&cache, &key)), 255, "{key}");
+        }
+        let faint = bitmap(&cache, &dimmed_list_avatar_key(&conv));
+        assert_eq!(corner(&faint), 0, "the dimmed form keeps the corners");
+        assert_eq!(middle(&faint), 128, "the dimmed form is faint");
+
+        let message = crate::adapters::common::message_id("signal", "alice", 1);
+        let mut photo = Attachment::new(
+            crate::adapters::common::attachment_id(&message, 0),
+            "image/png",
+        );
+        photo.local_path = Some(path);
+        assert_eq!(cache.size_for(&photo, 40, 20), None);
+        finish_decode(&mut cache, &mut rx);
+        assert_eq!(corner(&bitmap(&cache, &photo.id)), 255, "a message picture");
+    }
+
+    #[test]
+    fn the_filter_of_a_chat_picture_keeps_the_scaled_corner_soft() {
+        let conv = ConvId::new("signal", "alice");
+        let Resize::Scale(Some(filter)) = resize_of(&list_avatar_key(&conv)) else {
+            panic!("a chat picture scales with a filter");
+        };
+        let large = round_corners(DynamicImage::new_rgb8(1200, 1200));
+        let small = large.resize_exact(40, 40, filter).to_rgba8();
+        let soft = (0..6)
+            .flat_map(|y| (0..6).map(move |x| (x, y)))
+            .filter(|&(x, y)| (1..255).contains(&small.get_pixel(x, y).0[3]))
+            .count();
+        assert!(soft >= 3, "{soft} partly transparent pixels on the arc");
+        assert_eq!(small.get_pixel(20, 20).0[3], 255, "the middle stays opaque");
     }
 
     #[test]

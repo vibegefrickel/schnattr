@@ -5,9 +5,9 @@ expression: "render(&mut app, 100, 30)"
 ▄▄▄▄ Alice Example                3 │   ▄▄▄▄    Alice Example                                       
 ▄▄▄▄ 󰭹  yesterday                   │   ▄▄▄▄    󰭹  yesterday                                        
 ▄▄▄▄ Family                         │  ▄▄▄▄▄▄                                                       
-▀▀▀▄   yesterday                 󰖁 │  ▀▀▀▀▀▀                                                       
+▄▄▄▄   yesterday                 󰖁 │  ▄▄  ▄▄                                                       
 ▄▄▄▄ Very long group name that…  12 │───────────────────────────────────────────────────────────────
-▀▀▀▄ 󰭹  yesterday                   │     ───────────────────── Yesterday ─────────────────────     
+▄▄▄▄ 󰭹  yesterday                   │     ───────────────────── Yesterday ─────────────────────     
                                     │                                                               
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 

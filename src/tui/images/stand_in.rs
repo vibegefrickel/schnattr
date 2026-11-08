@@ -1,15 +1,16 @@
-//! The generated picture of a chat without one: a colored disc with a person or a group
-//! silhouette. It goes through the cache and the protocol of a real picture. So the terminal
-//! scales it to its box as it scales a real picture.
+//! The generated picture of a chat without one: a colored square with rounded corners and a
+//! person or a group silhouette. It goes through the cache and the protocol of a real picture.
+//! So the terminal scales it to its box as it scales a real picture.
 
 use image::{DynamicImage, Rgba, RgbaImage};
 
+use super::corners::round_corners;
 use crate::adapters::common::fnv1a;
 
 /// The edge of the bitmap in pixels. `Resize::Scale` resizes it to the box.
 pub(super) const SIZE: u32 = 128;
 
-/// Muted disc colors: rose, ochre, olive, green, teal, blue, violet, plum. The hash of the
+/// Muted background colors: rose, ochre, olive, green, teal, blue, violet, plum. The hash of the
 /// title picks one, so a chat keeps its color.
 const PALETTE: [[u8; 3]; 8] = [
     [0x9a, 0x5c, 0x62],
@@ -22,7 +23,7 @@ const PALETTE: [[u8; 3]; 8] = [
     [0x90, 0x58, 0x80],
 ];
 
-/// The ring in the disc color that parts a figure from the one behind it, in units.
+/// The ring in the background color that parts a figure from the one behind it, in units.
 const GAP: f32 = 0.025;
 
 /// A head over shoulders, placed in unit coordinates (0 to 1 over the bitmap).
@@ -31,7 +32,7 @@ struct Figure {
     x: f32,
     y: f32,
     scale: f32,
-    /// How far the figure goes from the disc color to white.
+    /// How far the figure goes from the background color to white.
     lighten: f32,
 }
 
@@ -64,30 +65,38 @@ impl Figure {
     fn distance(self, u: f32, v: f32) -> f32 {
         let (u, v) = ((u - self.x) / self.scale, (v - self.y) / self.scale);
         let head = circle(u, v, (0.0, -0.12), 0.17);
-        let shoulders = ellipse(u, v, (0.0, 0.4), (0.32, 0.28)).max(v - 0.4);
+        // The shoulders run straight down from their widest line to the bottom edge, as on a
+        // profile picture.
+        let shoulders = if v < 0.4 {
+            ellipse(u, v, (0.0, 0.4), (0.32, 0.28))
+        } else {
+            u.abs() - 0.32
+        };
         head.min(shoulders) * self.scale
     }
 }
 
-/// The stand-in of a chat: one figure for a direct chat, two for a group, on a disc in the
-/// color of the title.
+/// The stand-in of a chat: one figure for a direct chat, two for a group, on a square in the
+/// color of the title. It gets the rounded corners of a real chat picture.
 pub(super) fn picture(group: bool, title: &str) -> DynamicImage {
-    let disc = color_of(title);
+    let background = color_of(title);
     let figures: &[Figure] = if group { &GROUP } else { &DIRECT };
-    DynamicImage::ImageRgba8(RgbaImage::from_fn(SIZE, SIZE, |x, y| {
-        pixel(disc, figures, x, y)
-    }))
+    round_corners(DynamicImage::ImageRgba8(RgbaImage::from_fn(
+        SIZE,
+        SIZE,
+        |x, y| pixel(background, figures, x, y),
+    )))
 }
 
-/// The disc color of a title: stable across runs and builds, unlike the std hasher.
+/// The background color of a title: stable across runs and builds, unlike the std hasher.
 fn color_of(title: &str) -> [u8; 3] {
     PALETTE[(fnv1a(title.as_bytes()) % PALETTE.len() as u64) as usize]
 }
 
-/// One pixel: the figures painted back to front over the disc, the corners transparent.
-fn pixel(disc: [u8; 3], figures: &[Figure], column: u32, row: u32) -> Rgba<u8> {
+/// One opaque pixel: the figures painted back to front over the background.
+fn pixel(background: [u8; 3], figures: &[Figure], column: u32, row: u32) -> Rgba<u8> {
     let (u, v) = (unit(column), unit(row));
-    let base = disc.map(f32::from);
+    let base = background.map(f32::from);
     let mut rgb = base;
     for figure in figures {
         let distance = figure.distance(u, v);
@@ -98,9 +107,8 @@ fn pixel(disc: [u8; 3], figures: &[Figure], column: u32, row: u32) -> Rgba<u8> {
             coverage(distance),
         );
     }
-    let alpha = coverage(circle(u, v, (0.5, 0.5), 0.5));
     let [red, green, blue] = rgb.map(|c| c.round() as u8);
-    Rgba([red, green, blue, (alpha * 255.0).round() as u8])
+    Rgba([red, green, blue, 255])
 }
 
 /// The middle of pixel `i` in units.
@@ -145,13 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_are_transparent_and_the_disc_is_opaque() {
+    fn the_corners_are_rounded_and_the_square_is_opaque() {
+        let far = SIZE - 3;
         for group in [false, true] {
             let image = picture(group, "Alice");
-            for (x, y) in [(0, 0), (SIZE - 1, 0), (0, SIZE - 1), (SIZE - 1, SIZE - 1)] {
+            for (x, y) in [(0, 0), (SIZE - 1, 0), (0, SIZE - 1), (2, 2), (far, far)] {
                 assert_eq!(rgba(&image, x, y)[3], 0, "corner {x},{y}");
             }
-            for (x, y) in [(SIZE / 2, SIZE / 2), (SIZE / 2, 2), (2, SIZE / 2)] {
+            for (x, y) in [(SIZE / 2, SIZE / 2), (SIZE / 2, 0), (0, SIZE / 2), (10, 10)] {
                 assert_eq!(rgba(&image, x, y)[3], 255, "inside {x},{y}");
             }
         }
@@ -166,16 +175,38 @@ mod tests {
         assert!(colors.len() > 4, "{} colors", colors.len());
         assert!(
             colors.iter().all(|c| PALETTE.contains(&[c[0], c[1], c[2]])),
-            "the edge of the disc has the color of the palette"
+            "the edge of the square has the color of the palette"
         );
     }
 
     #[test]
-    fn the_silhouette_is_lighter_than_the_disc() {
+    fn the_silhouette_is_lighter_than_the_background() {
         let image = picture(false, "Alice");
-        let disc = rgba(&image, SIZE / 2, 2);
+        let background = rgba(&image, SIZE / 2, 2);
         let head = rgba(&image, SIZE / 2, SIZE * 38 / 100);
-        assert!((0..3).all(|i| head[i] > disc[i]), "{head:?} over {disc:?}");
+        assert!(
+            (0..3).all(|i| head[i] > background[i]),
+            "{head:?} over {background:?}"
+        );
+    }
+
+    #[test]
+    fn the_shoulders_reach_the_bottom_edge() {
+        for group in [false, true] {
+            let image = picture(group, "Alice");
+            let background = rgba(&image, SIZE / 2, 2);
+            let bottom = rgba(&image, SIZE / 2, SIZE - 1);
+            assert!(
+                (0..3).all(|i| bottom[i] > background[i]),
+                "{bottom:?} over {background:?}"
+            );
+            assert_eq!(bottom[3], 255, "the bottom edge is opaque");
+            assert_eq!(
+                rgba(&image, 3, SIZE - 20),
+                background,
+                "the background beside the shoulders"
+            );
+        }
     }
 
     #[test]
@@ -185,7 +216,7 @@ mod tests {
         assert_eq!(
             rgba(&direct, SIZE / 2, 2),
             rgba(&group, SIZE / 2, 2),
-            "same disc"
+            "same background"
         );
     }
 }
