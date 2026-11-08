@@ -390,8 +390,9 @@ it acts.
   It fills the box like a real picture. It is a 128x128 RGBA bitmap, without a file and without a
   decode worker.
 - Every chat picture is a rounded square: the list picture, its dimmed copy, the header picture and
-  the stand-in. The radius is 10 % of the shorter side. A non-square picture keeps its aspect ratio
-  (no crop) and gets the corners on its own bitmap. Message pictures keep hard corners.
+  the stand-in. The radius is 10 % of the shorter side. A picture of another shape is cut to the
+  middle part with the shape of its box. Each chat picture keeps 1 transparent pixel on each side,
+  so two pictures in the list have 2 px between them. Message pictures keep hard corners.
 - The list hides Signal contacts without a message, because the contact sync of the phone makes a
   chat of each contact (`app::list::is_empty_contact`). The finder and an open chat show them.
 - The finder (`f`) keeps one row per chat, with the network marker and the group marker

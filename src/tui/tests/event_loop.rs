@@ -654,3 +654,27 @@ async fn a_start_next_to_a_newer_daemon_names_the_way_out() {
     );
     let _ = newer.stop.send(true);
 }
+
+#[test]
+fn a_focus_gain_sends_every_picture_again() {
+    use crossterm::event::Event as CEvent;
+    let (_dir, mut app) = fixture();
+    let flushed = |app: &mut App| {
+        render_buffer(app, 100, 30);
+        let mut out = Vec::new();
+        app.images.flush(&mut out).unwrap();
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    let first = flushed(&mut app);
+    assert!(first.contains("a=t,"), "the first frame sends the pictures");
+    let again = flushed(&mut app);
+    assert!(
+        !again.contains("a=t,") && again.contains("a=p,"),
+        "the next frame places again, without pixels"
+    );
+    crate::tui::on_terminal_event(&mut app, CEvent::FocusGained);
+    assert!(
+        flushed(&mut app).contains("a=t,"),
+        "after the focus gain, the pictures go out again"
+    );
+}

@@ -11,7 +11,10 @@ one row. The sketch below was the target before phase 1.
 The engine interface (`frame/kitty.rs`: `Pixels`, `Placements`, `Screen`, `TERMINAL_BUDGET`,
 `BEGIN_SYNC`, `END_SYNC`):
 
-- During the draw, the app collects `kitty::Placements` (`place(id, cells)`).
+- During the draw, the app collects `kitty::Placements` (`place(id, cells)`). `Screen::update`
+  places every picture of the frame again, also an unchanged one, so a placement that the
+  terminal or a multiplexer dropped comes back in the next frame. After a focus gain, the app
+  calls `cleared()`, so the pixels of every picture go out again.
 - After `terminal.draw`, it calls `Screen::update(out, &mut placements, deleted_ids, pixels_of)`,
   where `pixels_of(id)` gives `Pixels { width, height, data, alpha }`.
 - It calls `Screen::resized(columns, rows)` at the start of each frame, `cleared()` after an

@@ -293,7 +293,10 @@ fn on_terminal_event_while_connecting(app: &mut App, ev: &CEvent) {
                 _ => app.status.notice(events::CONNECTING),
             }
         }
-        CEvent::FocusGained => app.terminal_focused = true,
+        CEvent::FocusGained => {
+            app.terminal_focused = true;
+            app.images.screen_cleared();
+        }
         CEvent::FocusLost => app.terminal_focused = false,
         _ => {}
     }
@@ -322,6 +325,9 @@ fn on_terminal_event(app: &mut App, ev: CEvent) {
         }
         CEvent::FocusGained => {
             app.terminal_focused = true;
+            // The terminal or a multiplexer can drop stored pictures while another app has the
+            // focus, so the next frame sends every picture again.
+            app.images.screen_cleared();
             if app.search.is_none() {
                 actions::mark_read(app);
             }

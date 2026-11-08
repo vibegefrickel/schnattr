@@ -56,8 +56,8 @@ fn a_new_picture_goes_out_once_and_gets_its_cells() {
     );
     assert_eq!(
         update(&mut screen, &[(7, cells)], &[]),
-        "",
-        "nothing changed"
+        format!("{BEGIN}\x1b[3;5H\x1b_Ga=p,i=7,p=1,c=10,r=5,C=1,q=2\x1b\\{END}"),
+        "the same frame places again, without pixels"
     );
     let moved = update(&mut screen, &[(7, Rect::new(4, 9, 10, 5))], &[]);
     assert_eq!(
@@ -103,9 +103,8 @@ fn a_resize_to_a_new_size_sends_every_picture_again() {
     screen.resized(80, 24);
     update(&mut screen, &[(7, cells)], &[]);
     screen.resized(80, 24);
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        "",
+    assert!(
+        !update(&mut screen, &[(7, cells)], &[]).contains("a=t,"),
         "the same size clears nothing"
     );
     screen.resized(100, 24);
@@ -128,7 +127,14 @@ fn a_picture_in_two_places_gets_two_placements() {
     assert!(both.contains("\x1b[1;1H\x1b_Ga=p,i=7,p=1,c=4,r=2"));
     assert!(both.contains("\x1b[1;41H\x1b_Ga=p,i=7,p=2,c=4,r=2"));
     let one = update(&mut screen, &[(7, list)], &[]);
-    assert_eq!(one, format!("{BEGIN}\x1b_Ga=d,d=i,i=7,p=2,q=2\x1b\\{END}"));
+    assert_eq!(
+        one,
+        format!(
+            "{BEGIN}\x1b_Ga=d,d=i,i=7,p=2,q=2\x1b\\\
+             \x1b[1;1H\x1b_Ga=p,i=7,p=1,c=4,r=2,C=1,q=2\x1b\\{END}"
+        ),
+        "the header placement goes, and the list placement comes again"
+    );
 }
 
 #[test]

@@ -165,8 +165,11 @@ mod tests {
             for (x, y) in [(0, 0), (39, 0), (0, 39), (39, 39)] {
                 assert_eq!(rgba(&copy, x, y)[3], 0, "corner {x},{y}");
             }
-            for (x, y) in [(20, 20), (20, 0), (0, 20), (5, 5)] {
+            for (x, y) in [(20, 20), (20, 1), (1, 20), (5, 5)] {
                 assert_eq!(rgba(&copy, x, y)[3], 255, "inside {x},{y}");
+            }
+            for (x, y) in [(20, 0), (0, 20)] {
+                assert_eq!(rgba(&copy, x, y)[3], 0, "the inset at {x},{y}");
             }
         }
     }

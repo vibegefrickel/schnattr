@@ -138,8 +138,8 @@ impl Screen {
         }
     }
 
-    /// Sends what changed since the last frame: deleted pictures, removed placements, new
-    /// pictures, moved placements and the deletes of the budget. `pixels` gives the data of a
+    /// Sends the frame: deleted pictures, removed placements, new pictures, every placement of
+    /// the frame (also an unchanged one) and the deletes of the budget. `pixels` gives the data of a
     /// picture that the terminal does not have. A picture without data gets no placement.
     /// `frame` is empty after the call.
     pub(crate) fn update<'a>(
@@ -172,10 +172,10 @@ impl Screen {
             if !self.send(&mut bytes, key.0, &mut pixels) {
                 continue;
             }
-            if self.placed.get(&key) != Some(&cells) {
-                place(&mut bytes, key, cells);
-                self.placed.insert(key, cells);
-            }
+            // Each frame places every picture again: a placement is a few bytes, and a terminal
+            // or a multiplexer that dropped one gets it back in the next frame.
+            place(&mut bytes, key, cells);
+            self.placed.insert(key, cells);
         }
         self.trim(&mut bytes);
         write_update(out, &bytes)

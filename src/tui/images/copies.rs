@@ -11,6 +11,10 @@ use super::corners::round_corners;
 /// into the background of the terminal, in a dark and in a light theme.
 pub(super) const DIMMED_ALPHA: f32 = 0.5;
 
+/// The transparent pixels around a chat picture on each side, so two pictures in the list do not
+/// touch.
+const CHAT_INSET: u32 = 1;
+
 /// What a copy is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -81,15 +85,38 @@ pub(super) struct BoxCopy {
     pub(super) used: u64,
 }
 
-/// The copy of `source` for a box of `size` pixels. A chat picture is cut to the shape of the
-/// box and shrunk with `FilterType::Triangle`, then it gets the rounded corners. So the soft
-/// edge of the corners is one pixel of the screen. A message picture shrinks into the box with
-/// its aspect.
+/// The copy of `source` for a box of `size` pixels. A chat picture gets the rounded corners and
+/// a transparent inset (`chat_copy`). A message picture shrinks into the box with its aspect.
 pub(super) fn boxed(source: &DynamicImage, size: (u32, u32), kind: Kind) -> Bitmap {
     Bitmap::of(match kind {
-        Kind::Chat => round_corners(shrink(&cover(source, size), size)),
+        Kind::Chat => chat_copy(source, size),
         Kind::Message => padded(&fit(source, size), size),
     })
+}
+
+/// A chat picture: cut to the shape of the box less `CHAT_INSET` on each side, sized to that
+/// exact size with `FilterType::Triangle`, rounded, and put in the middle of a transparent box.
+/// The soft edge of the corners is one pixel of the screen. A box too small for the inset gets
+/// none.
+fn chat_copy(source: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicImage {
+    let inset = if box_width > 4 * CHAT_INSET && box_height > 4 * CHAT_INSET {
+        CHAT_INSET
+    } else {
+        0
+    };
+    let inner = (box_width - 2 * inset, box_height - 2 * inset);
+    let picture = round_corners(exact(&cover(source, inner), inner));
+    if inset == 0 {
+        return picture;
+    }
+    let mut canvas = RgbaImage::new(box_width, box_height);
+    image::imageops::replace(
+        &mut canvas,
+        &picture.to_rgba8(),
+        i64::from(inset),
+        i64::from(inset),
+    );
+    DynamicImage::ImageRgba8(canvas)
 }
 
 /// A copy of `bitmap` with the alpha of each pixel multiplied by `DIMMED_ALPHA`. A transparent
@@ -119,10 +146,10 @@ fn cover(image: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicIm
     image.crop_imm(x, y, cut_width, cut_height)
 }
 
-/// `image` at the size of the box. `Triangle` averages the pixels, so the shrink does not
-/// alias. A smaller picture keeps its size, and the terminal scales it into its cells.
-fn shrink(image: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicImage {
-    if image.width() <= box_width || image.height() <= box_height {
+/// `image` at the exact size of the box, so the inset stays one pixel. `Triangle` averages the
+/// pixels, so a shrink does not alias.
+fn exact(image: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicImage {
+    if (image.width(), image.height()) == (box_width, box_height) {
         return image.clone();
     }
     image.resize_exact(box_width, box_height, FilterType::Triangle)
@@ -176,11 +203,26 @@ mod tests {
     }
 
     #[test]
-    fn a_small_chat_picture_keeps_its_size_and_the_shape_of_the_box() {
+    fn a_small_chat_picture_grows_to_the_box_less_the_inset() {
         let small = DynamicImage::new_rgb8(96, 96);
         let copy = boxed(&small, (240, 120), Kind::Chat);
-        assert_eq!(copy.dimensions(), (96, 48), "cut, not grown");
+        assert_eq!(copy.dimensions(), (240, 120), "the exact box");
         assert_eq!(alpha(&copy, 0, 0), 0);
+        assert_eq!(alpha(&copy, 120, 60), 255, "the middle");
+    }
+
+    #[test]
+    fn a_chat_copy_keeps_one_transparent_pixel_on_each_side() {
+        let photo = DynamicImage::new_rgb8(400, 400);
+        let copy = boxed(&photo, (40, 40), Kind::Chat);
+        for (x, y) in [(20, 0), (20, 39), (0, 20), (39, 20)] {
+            assert_eq!(alpha(&copy, x, y), 0, "the inset at {x},{y}");
+        }
+        for (x, y) in [(20, 1), (20, 38), (1, 20), (38, 20)] {
+            assert_eq!(alpha(&copy, x, y), 255, "the picture at {x},{y}");
+        }
+        let tiny = boxed(&photo, (4, 4), Kind::Chat);
+        assert_eq!(alpha(&tiny, 2, 0), 255, "a tiny box gets no inset");
     }
 
     #[test]

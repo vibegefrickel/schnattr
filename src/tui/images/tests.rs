@@ -577,7 +577,11 @@ fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
         flushed(cache)
     };
     assert!(place(&mut cache, SCREEN).contains("a=t,"));
-    assert_eq!(place(&mut cache, SCREEN), "", "nothing changed");
+    let same = place(&mut cache, SCREEN);
+    assert!(
+        !same.contains("a=t,") && same.contains("a=p,"),
+        "the same frame places again, without pixels: {same:?}"
+    );
     assert!(
         place(&mut cache, Rect::new(0, 0, 100, 30)).contains("a=t,"),
         "the clear of the resize deleted the picture"

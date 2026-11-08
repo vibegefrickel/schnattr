@@ -419,8 +419,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   places each copy 1:1 in its cells. A chat picture fills its box. A message picture never grows,
   and transparent pixels fill the rest of its box (`images::copies`).
 - **One picture, several places.** The engine of the frame (`frame::kitty`) sends a picture once
-  (`a=t`) and places it with `a=p`, `c=`, `r=` and one placement id per place. It sends only the
-  changes since the last frame. The header and the list share one cache key (`avatar_key`,
+  (`a=t`) and places it with `a=p`, `c=`, `r=` and one placement id per place. Each frame places
+  every picture again (a few bytes, no pixels), so a dropped placement comes back. A focus gain
+  of the terminal sends the pixels of every picture again (`ImageCache::screen_cleared`).
+  The header and the list share one cache key (`avatar_key`,
   `stand_in_key`). Each box gets its own copy with its own Kitty id, because the engine does not
   scale (`Entry::copy_for`, at most `MAX_COPIES`). A copy is a `copies::Bitmap`, RGB8 or RGBA8.
   After a resize or a `terminal.clear()`, the engine sends every picture again
@@ -431,9 +433,11 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   a dimmed copy while it is dimmed: the bright copy of the same box with alpha × 0.5
   (`images::copies::DIMMED_ALPHA`), sent as RGBA. A focus change decodes no file.
 - **Chat pictures have rounded corners** (`images::corners::round_corners`, `CORNER_RADIUS`, 10 %
-  of the shorter side). The box copy of a chat picture or a stand-in is cut to the shape of its box,
-  shrunk to its exact pixel size with `FilterType::Triangle`, then rounded, so the soft edge is
-  one screen pixel. The dimmed copy comes from the rounded copy. Message pictures keep hard corners.
+  of the shorter side). The box copy of a chat picture or a stand-in is cut to the shape of its box
+  less 1 px on each side (`copies::CHAT_INSET`), sized to that exact size with
+  `FilterType::Triangle`, rounded, and put in the middle of a transparent box
+  (`copies::chat_copy`). So the soft edge is one screen pixel, and two list pictures keep 2 px
+  between them. The dimmed copy comes from the rounded copy. Message pictures keep hard corners.
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
   `ImageCache::hide` (`kitty::Placements::hide`) before the help box.
 - **Kitty only, and the TUI says so.** Without the Kitty protocol, `ImageCache::shows_pictures` is
