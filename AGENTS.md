@@ -426,7 +426,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `stand_in_key`). Each box gets its own copy with its own Kitty id, because the engine does not
   scale (`Entry::copy_for`, at most `MAX_COPIES`). A copy is a `copies::Bitmap`, RGB8 or RGBA8.
   After a resize or a `terminal.clear()`, the engine sends every picture again
-  (`ImageCache::screen_cleared`). Above `kitty::TERMINAL_BUDGET` (160 MB), it deletes the oldest
+  (`ImageCache::screen_cleared`). Above `kitty::TERMINAL_BUDGET` (128 MB), it deletes the oldest
   pictures off screen. `tui::draw` puts the cells and the pictures of a frame into one
   synchronized update (`backend::PictureOutput`).
 - **The cells cannot dim a picture**, because the terminal draws it over them. So the list places
@@ -439,6 +439,12 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`copies::chat_copy`). So the soft edge is one screen pixel, and two list pictures keep 2 px
   between them. The dimmed copy comes from the rounded copy. Message pictures and tiles keep hard
   corners.
+- **The terminal evicts pictures without placement silently.** Ghostty does it at 320 MB, and
+  herdr stores each picture twice. The engine then believes a picture is stored and only places
+  it, and nothing shows. So the budget stays far under that limit, and message pictures and tiles
+  go out at most `copies::MESSAGE_MAX_PX` (1024 px) on the long side. The terminal scales them
+  into their cells. The more tile places the dimmed sixth picture under its text (`z=-1`,
+  `Placements::place_under`), with a border and the count on top.
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
   `ImageCache::hide` (`kitty::Placements::hide`) before the help box.
 - **Kitty only, and the TUI says so.** Without the Kitty protocol, `ImageCache::shows_pictures` is

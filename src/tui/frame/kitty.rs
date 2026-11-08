@@ -22,10 +22,12 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ratatui::layout::Rect;
 
-/// The pixel bytes that the terminal stores for the engine at most. A terminal can evict
-/// pictures at 320 MB, and a terminal multiplexer can store each picture a second time. The
-/// count is 4 bytes per pixel, also for a picture that goes out as RGB, so it is an upper limit.
-pub(crate) const TERMINAL_BUDGET: usize = 160 * 1024 * 1024;
+/// The pixel bytes that the terminal stores for the engine at most. A terminal evicts pictures
+/// that have no placement at 320 MB without a notice, and a terminal multiplexer can store each
+/// picture a second time. So the engine stays well under half of that and deletes the oldest
+/// pictures off screen itself: then it knows what to send again. The count is 4 bytes per pixel,
+/// also for a picture that goes out as RGB, so it is an upper limit.
+pub(crate) const TERMINAL_BUDGET: usize = 128 * 1024 * 1024;
 
 /// The base64 bytes of one transmit chunk, as the protocol allows.
 const CHUNK: usize = 4096;
@@ -49,6 +51,9 @@ pub(crate) struct Pixels<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct Placements {
     cells: Vec<(u32, Rect)>,
+    /// The pictures that sit under the text of their cells (`z=-1`), so text and lines on top
+    /// stay readable.
+    under: HashSet<u32>,
     /// An overlay covers the screen, so no picture shows in this frame.
     hidden: bool,
 }
@@ -62,10 +67,19 @@ impl Placements {
         }
     }
 
+    /// Puts the picture `id` on `cells` under the text of the cells, as a ground for text.
+    pub(crate) fn place_under(&mut self, id: u32, cells: Rect) {
+        if !self.hidden && !cells.is_empty() {
+            self.under.insert(id);
+            self.cells.push((id, cells));
+        }
+    }
+
     /// An overlay covers the screen: this frame shows no picture. The terminal draws a picture
     /// above the text, so a `Clear` of the cells does not remove it.
     pub(crate) fn hide(&mut self) {
         self.cells.clear();
+        self.under.clear();
         self.hidden = true;
     }
 
@@ -153,7 +167,8 @@ impl Screen {
         deleted: &[u32],
         mut pixels: impl FnMut(u32) -> Option<Pixels<'a>>,
     ) -> io::Result<()> {
-        let wanted = std::mem::take(frame).numbered();
+        let frame = std::mem::take(frame);
+        let wanted = frame.numbered();
         self.updates += 1;
         let mut bytes = Vec::new();
         for &id in deleted {
@@ -180,7 +195,7 @@ impl Screen {
             }
             // Each frame places every picture again: a placement is a few bytes, and a terminal
             // or a multiplexer that dropped one gets it back in the next frame.
-            place(&mut bytes, key, cells);
+            place(&mut bytes, key, cells, frame.under.contains(&key.0));
             self.placed.insert(key, cells);
         }
         self.trim(&mut bytes);
@@ -361,13 +376,15 @@ fn without_alpha(data: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// `a=p`: the picture fills these cells. `C=1` keeps the cursor where it is.
-fn place(bytes: &mut Vec<u8>, (id, placement): (u32, u32), cells: Rect) {
-    let (row, column) = (u32::from(cells.y) + 1, u32::from(cells.x) + 1);
+/// `a=p`: the picture fills these cells. `C=1` keeps the cursor where it is. A picture `under`
+/// the text gets `z=-1`: the terminal draws it below the text of its cells.
+fn place(bytes: &mut Vec<u8>, (id, placement): (u32, u32), cells: Rect, under: bool) {
+    let (row, column) = (cells.y + 1, cells.x + 1);
     let (columns, rows) = (cells.width, cells.height);
+    let z = if under { ",z=-1" } else { "" };
     bytes.extend_from_slice(
         format!(
-            "\x1b[{row};{column}H\x1b_Ga=p,i={id},p={placement},c={columns},r={rows},C=1,q=2\x1b\\"
+            "\x1b[{row};{column}H\x1b_Ga=p,i={id},p={placement},c={columns},r={rows},C=1{z},q=2\x1b\\"
         )
         .as_bytes(),
     );

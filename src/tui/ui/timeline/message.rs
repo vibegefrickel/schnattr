@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    widgets::{Block, Paragraph, Wrap},
 };
 
 use super::{Layout, Picture, Shows, layout::in_grid, text_width_for};
@@ -237,7 +237,7 @@ fn draw_picture_row(
                         draw_tile_placeholder(f, images, att, area, align);
                     }
                 }
-                Shows::More(count) => draw_more_tile(f, count, area),
+                Shows::More(count) => draw_more_tile(f, images, att, count, area),
             }
         }
     } else if end > i64::from(rect.y) && top < bottom {
@@ -287,17 +287,33 @@ fn draw_tile_placeholder(
 /// The last tile of a full grid: the count of the other pictures in its middle, as dim text.
 /// The tile has no picture, because the terminal draws pictures above the text. It has no
 /// ground either, because a box of cells touches the tiles next to it.
-fn draw_more_tile(f: &mut Frame<'_>, count: usize, area: Rect) {
+fn draw_more_tile(
+    f: &mut Frame<'_>,
+    images: &mut ImageCache,
+    att: &Attachment,
+    count: usize,
+    area: Rect,
+) {
+    // The sixth picture sits dimmed under the text, and the border and the count stay on top.
+    images.place_tile_under(att, area);
+    draw_more_frame(f, count, area);
+}
+
+/// The border and the centered count of the more tile.
+fn draw_more_frame(f: &mut Frame<'_>, count: usize, area: Rect) {
+    let block = Block::bordered().border_style(dim());
+    let inner = block.inner(area);
+    f.render_widget(block, area);
     let middle = Rect::new(
-        area.x,
-        area.y + area.height.saturating_sub(1) / 2,
-        area.width,
-        1,
+        inner.x,
+        inner.y + inner.height.saturating_sub(1) / 2,
+        inner.width,
+        1.min(inner.height),
     );
     f.render_widget(
-        Paragraph::new(more_text(count, area.width))
+        Paragraph::new(more_text(count, inner.width))
             .alignment(Alignment::Center)
-            .style(dim()),
+            .style(Style::default().add_modifier(Modifier::BOLD)),
         middle,
     );
 }
@@ -436,7 +452,7 @@ mod tests {
     fn more_tile(count: usize, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|f| draw_more_tile(f, count, Rect::new(0, 0, width, height)))
+            .draw(|f| draw_more_frame(f, count, Rect::new(0, 0, width, height)))
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..height)
@@ -448,19 +464,19 @@ mod tests {
     fn the_more_tile_centers_its_text_and_drops_the_word_when_narrow() {
         assert_eq!(
             more_tile(15, 12, 5),
-            ["", "", "  +15 more", "", ""].map(pad(12))
+            [
+                "┌──────────┐",
+                "│          │",
+                "│ +15 more │",
+                "│          │",
+                "└──────────┘"
+            ]
         );
-        assert_eq!(more_tile(15, 8, 3), ["", "+15 more", ""].map(pad(8)));
         assert_eq!(
             more_tile(15, 6, 3),
-            ["", "  +15", ""].map(pad(6)),
-            "a narrow tile"
+            ["┌────┐", "│ +15│", "└────┘"],
+            "a narrow tile drops the word"
         );
         assert_eq!(more_text(2, 1), "+2");
-    }
-
-    /// `text` filled with spaces to `width` cells.
-    fn pad(width: usize) -> impl Fn(&str) -> String {
-        move |text| format!("{text:<width$}")
     }
 }

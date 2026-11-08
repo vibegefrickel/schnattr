@@ -525,12 +525,16 @@ fn more_than_six_pictures_end_in_a_more_tile() {
         open_alone(&mut app, m);
         let (s, _) = render_painted(&mut app, 120, 40);
         assert!(s.contains(more), "{count} pictures:\n{s}");
-        let placed: Vec<String> = tiles_placed(&app, &format!("{id}:"))
+        let placed: Vec<(String, bool)> = tiles_placed(&app, &format!("{id}:"))
             .iter()
-            .map(|tile| tile.key.to_owned())
+            .map(|tile| (tile.key.to_owned(), tile.dimmed))
             .collect();
-        let first_five: Vec<String> = (0..5).map(|i| format!("{id}:a{i}")).collect();
-        assert_eq!(placed, first_five, "the more tile has no picture");
+        let expected: Vec<(String, bool)> =
+            (0..6).map(|i| (format!("{id}:a{i}"), i == 5)).collect();
+        assert_eq!(
+            placed, expected,
+            "the sixth picture is the dimmed ground of the more tile"
+        );
     }
 
     // Six show all, without a more tile.

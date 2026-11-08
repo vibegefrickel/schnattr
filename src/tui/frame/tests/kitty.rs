@@ -293,3 +293,25 @@ fn a_picture_from_before_a_clear_still_gets_its_delete() {
     );
     assert_eq!(out.matches("a=d").count(), 1);
 }
+
+#[test]
+fn a_picture_under_the_text_gets_a_negative_z() {
+    let mut screen = Screen::default();
+    let mut frame = Placements::default();
+    frame.place_under(7, Rect::new(0, 0, 4, 2));
+    frame.place(8, Rect::new(10, 0, 4, 2));
+    let mut out = Vec::new();
+    screen
+        .update(&mut out, &mut frame, &[], |_| {
+            Some(Pixels {
+                width: 2,
+                height: 2,
+                data: &[0; 12],
+                alpha: false,
+            })
+        })
+        .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("a=p,i=7,p=1,c=4,r=2,C=1,z=-1,q=2"), "{out:?}");
+    assert!(out.contains("a=p,i=8,p=1,c=4,r=2,C=1,q=2"), "{out:?}");
+}

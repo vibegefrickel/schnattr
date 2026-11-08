@@ -13,6 +13,26 @@ use super::corners::round_corners;
 /// into the background of the terminal, in a dark and in a light theme.
 pub(super) const DIMMED_ALPHA: f32 = 0.5;
 
+/// The longest side of a message picture or a tile copy. The terminal scales a smaller copy into
+/// its cells, so a large box on a dense screen sends far fewer bytes.
+pub(super) const MESSAGE_MAX_PX: u32 = 1024;
+
+/// The pixel size of the copy for a box of `size` pixels: a message picture or a tile at most
+/// `MESSAGE_MAX_PX` on its longest side, with the shape of the box. A chat picture keeps the box
+/// size, so its inset and its corners stay one screen pixel.
+pub(super) fn capped((width, height): (u32, u32), kind: Kind) -> (u32, u32) {
+    let longest = width.max(height);
+    if matches!(kind, Kind::Chat) || longest <= MESSAGE_MAX_PX {
+        return (width, height);
+    }
+    let scale = |side: u32| {
+        u32::try_from(u64::from(side) * u64::from(MESSAGE_MAX_PX) / u64::from(longest))
+            .unwrap_or(u32::MAX)
+            .max(1)
+    };
+    (scale(width), scale(height))
+}
+
 /// The transparent pixels around a chat picture on each side, so two pictures in the list do not
 /// touch.
 const CHAT_INSET: u32 = 1;
@@ -352,6 +372,22 @@ mod tests {
             small.dimensions(),
             (40, 40),
             "a small picture grows to fill the tile"
+        );
+    }
+
+    #[test]
+    fn message_and_tile_copies_stay_under_the_cap_and_chat_copies_do_not() {
+        assert_eq!(capped((3200, 1600), Kind::Message), (1024, 512));
+        assert_eq!(capped((1600, 1600), Kind::Tile), (1024, 1024));
+        assert_eq!(
+            capped((800, 400), Kind::Message),
+            (800, 400),
+            "small enough"
+        );
+        assert_eq!(
+            capped((3200, 1600), Kind::Chat),
+            (3200, 1600),
+            "1:1 for the corners"
         );
     }
 }

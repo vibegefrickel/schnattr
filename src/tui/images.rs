@@ -347,7 +347,16 @@ impl ImageCache {
         let Some(path) = att.local_path.clone() else {
             return false;
         };
-        self.place_as(&att.id, &path, (area, false), Kind::Tile)
+        self.place_as(&att.id, &path, (area, false), Kind::Tile, false)
+    }
+
+    /// Puts the dimmed middle of the picture of this attachment under the text of the tile
+    /// `area`, as the ground of the more tile. Returns `false` while the picture has no bitmap.
+    pub fn place_tile_under(&mut self, att: &Attachment, area: Rect) -> bool {
+        let Some(path) = att.local_path.clone() else {
+            return false;
+        };
+        self.place_as(&att.id, &path, (area, true), Kind::Tile, true)
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
@@ -435,7 +444,7 @@ impl ImageCache {
     /// `dimmed` copy for a list pane without the focus. Returns `false` while the picture has
     /// no bitmap: the caller then places the stand-in.
     pub fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
-        self.place_as(key, path, (cells, dimmed), kind_of(key))
+        self.place_as(key, path, (cells, dimmed), kind_of(key), false)
     }
 
     /// Like `place_path`, with the kind of the copy from the caller.
@@ -445,10 +454,11 @@ impl ImageCache {
         path: &Path,
         (cells, dimmed): (Rect, bool),
         kind: Kind,
+        under: bool,
     ) -> bool {
         let loaded = self.load(key, path).is_some();
         self.mark_drawn(key);
-        loaded && self.put_as(key, cells, dimmed, kind)
+        loaded && self.put_as(key, (cells, dimmed), kind, under)
     }
 
     /// Puts the generated picture that `size_for_stand_in` built under `key` on `cells` in this
@@ -461,16 +471,26 @@ impl ImageCache {
     /// Puts the copy of the picture under `key` for `cells` into the placements of this frame.
     /// The first place of a box makes its copy. Returns `false` while there is no bitmap.
     fn put(&mut self, key: &str, cells: Rect, dimmed: bool) -> bool {
-        self.put_as(key, cells, dimmed, kind_of(key))
+        self.put_as(key, (cells, dimmed), kind_of(key), false)
     }
 
-    /// Like `put`, with the kind of the copy from the caller.
-    fn put_as(&mut self, key: &str, cells: Rect, dimmed: bool, kind: Kind) -> bool {
+    /// Like `put`, with the kind of the copy from the caller. A copy `under` sits below the
+    /// text of its cells.
+    fn put_as(
+        &mut self,
+        key: &str,
+        (cells, dimmed): (Rect, bool),
+        kind: Kind,
+        under: bool,
+    ) -> bool {
         if cells.is_empty() || !self.shows_pictures() {
             return false;
         }
         let (fw, fh) = self.cell_pixels();
-        let size = (u32::from(cells.width) * fw, u32::from(cells.height) * fh);
+        let size = copies::capped(
+            (u32::from(cells.width) * fw, u32::from(cells.height) * fh),
+            kind,
+        );
         let frame = self.frame;
         let Some(Slot {
             state: State::Ready(entry),
@@ -480,7 +500,11 @@ impl ImageCache {
             return false;
         };
         let id = entry.copy_for((size, dimmed), kind, frame, &mut self.ids);
-        self.placements.place(id, cells);
+        if under {
+            self.placements.place_under(id, cells);
+        } else {
+            self.placements.place(id, cells);
+        }
         true
     }
 
