@@ -271,9 +271,10 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
                   frame/ (the shared screen frame: split, lines, entry, header, bar, help, text,
-                  clock, Pictures, the master copy of the copy in youtr), actions/ (what keys do,
-                  gallery.rs), ui/ (one file per widget, pictures.rs, timeline/),
-                  images.rs, keys.rs, events.rs, tasks.rs, start.rs, backend.rs, command.rs, find.rs,
+                  clock, Pictures, kitty (the picture engine), the master copy of the copy in
+                  youtr), actions/ (what keys do, gallery.rs), ui/ (one file per widget,
+                  pictures.rs, timeline/), images.rs (copies, corners, decode, stand_in),
+                  keys.rs, events.rs, tasks.rs, start.rs, backend.rs, command.rs, find.rs,
                   drafts.rs, voice.rs, attach.rs, notify.rs, format.rs, compose.rs, tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
 src/adapters/     mod.rs (build per account), common/, sqlite_files.rs, contacts.rs, <network>/
@@ -414,23 +415,32 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 
 ### TUI
 
-- **Kitty cannot clip.** A picture shows only in full, so the TUI limits its height. A message
-  picture never grows. A chat picture and its stand-in fill their box (`images::resize_of`).
-- **One Kitty image per place.** One `StatefulProtocol` holds one Kitty id, and only its last
-  placement shows. So the header and the list keep their own keys (`images::avatar_key`,
-  `list_avatar_key`, `stand_in_key`, `list_stand_in_key`), and `forget_avatar` removes both. Two
-  chats with the same kind and title share one stand-in entry. The dimmed list picture is a third
-  place (`dimmed_list_avatar_key`, `dimmed_list_stand_in_key`). One decode makes the normal and
-  the dimmed entry (`ImageCache::insert_decoded`), and `trim` counts the pair as one entry.
-- **The cells cannot dim a picture**, because the terminal draws it over them. So the list draws
-  a dimmed copy while it is dimmed (`frame::Shade::Dimmed`, mapped by
-  `ui::pictures::ChatPicture`): alpha × 0.5 (`images::DIMMED_ALPHA`), at most 128 px. The dim
-  shows only where the protocol keeps alpha (Kitty, iTerm2), not in Sixel.
-- **Chat pictures have rounded corners** (`images::corners::round_corners`, `CORNER_RADIUS`): 10 %
-  of the shorter side of the bitmap, because a bitmap has 96 px to 1200 px before the scale. The
-  decode worker masks every avatar key (`images::shaped`), and the dimmed copy comes from the
-  masked bitmap. The soft edge stays smooth only through the `FilterType::Triangle` scale of
-  `resize_of`. Message pictures keep hard corners.
+- **Kitty cannot clip.** A picture shows only in full, so the TUI limits its height. The engine
+  places each copy 1:1 in its cells. A chat picture fills its box. A message picture never grows,
+  and transparent pixels fill the rest of its box (`images::copies`).
+- **One picture, several places.** The engine of the frame (`frame::kitty`) sends a picture once
+  (`a=t`) and places it with `a=p`, `c=`, `r=` and one placement id per place. It sends only the
+  changes since the last frame. The header and the list share one cache key (`avatar_key`,
+  `stand_in_key`). Each box gets its own copy with its own Kitty id, because the engine does not
+  scale (`Entry::copy_for`, at most `MAX_COPIES`). A copy is a `copies::Bitmap`, RGB8 or RGBA8.
+  After a resize or a `terminal.clear()`, the engine sends every picture again
+  (`ImageCache::screen_cleared`). Above `kitty::TERMINAL_BUDGET` (160 MB), it deletes the oldest
+  pictures off screen. `tui::draw` puts the cells and the pictures of a frame into one
+  synchronized update (`backend::PictureOutput`).
+- **The cells cannot dim a picture**, because the terminal draws it over them. So the list places
+  a dimmed copy while it is dimmed: the bright copy of the same box with alpha × 0.5
+  (`images::copies::DIMMED_ALPHA`), sent as RGBA. A focus change decodes no file.
+- **Chat pictures have rounded corners** (`images::corners::round_corners`, `CORNER_RADIUS`, 10 %
+  of the shorter side). The box copy of a chat picture or a stand-in is cut to the shape of its box,
+  shrunk to its exact pixel size with `FilterType::Triangle`, then rounded, so the soft edge is
+  one screen pixel. The dimmed copy comes from the rounded copy. Message pictures keep hard corners.
+- **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
+  `ImageCache::hide` (`kitty::Placements::hide`) before the help box.
+- **Kitty only, and the TUI says so.** Without the Kitty protocol, `ImageCache::shows_pictures` is
+  false: the list has no picture column, the header has one row, and the first status line after
+  the connect shows `images::NO_PICTURES` once per run. The test picker answers for Kitty with a
+  cell of 10 x 20 px (`tests::kitty_picker`), and render tests read the placements
+  (`ImageCache::placed`, `picture_colors`), not the cell colors.
 - **The image cache never decodes for the layout** (`ImageCache::sizes`, `MAX_DECODES`). Avatars use
   `load`, because adapters rewrite their file in place.
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).

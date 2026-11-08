@@ -51,6 +51,9 @@ just install
 `just install` builds a release binary and copies it to `~/.local/bin/schnattr`. Set `PREFIX` to
 install into another prefix. `just uninstall` removes the binary again.
 
+Pictures need a terminal with the Kitty graphics protocol: Ghostty, Kitty or WezTerm, also inside
+herdr. In other terminals, schnattr shows text only and says so once.
+
 These tools are optional:
 
 - terminal-notifier for notifications that open the chat on a click

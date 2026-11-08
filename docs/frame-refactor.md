@@ -1,11 +1,26 @@
 # The shared screen frame: refactor plan
 
-Status: phase 1 is done (`995ff3f`, 2026-11-08), and phase 2 is done (`8b160c7`, 2026-11-08). The
-frame is in `src/tui/frame/` of schnattr. Phase 3a, the recipes, is done (`ff9766a`). Phase 3b,
-the first sync into the youtr main checkout, ran on 2026-11-08 (fmt, clippy and `frame-check`
-passed). Phase 3c, the youtr worker, starts after the maintainer commits the copy in youtr. The file list of `frame/` in the code
-is the current interface. The `Pictures` trait has `size`, `place`, `stand_in_size`,
-`place_stand_in` and `font_size`. The sketch below was the target before phase 1.
+Status (2026-11-08): phases 1, 2, 3a and 4 are done in schnattr (`995ff3f`, `8b160c7`,
+`ff9766a`, `e5e85da`). Two syncs into the youtr main checkout ran (3b). Phase 3c, the youtr worker,
+and the move of youtr to the frame engine run in youtr. The file list of `frame/` in the code is
+the current interface. The `Pictures` trait has `size`, `place(shade, cells) -> bool`,
+`stand_in_size`, `place_stand_in(shade, cells)`, `font_size` and `shows_pictures` (default
+`true`). With `shows_pictures` false, `draw_entry` has no picture column, and `draw_header` has
+one row. The sketch below was the target before phase 1.
+
+The engine interface (`frame/kitty.rs`: `Pixels`, `Placements`, `Screen`, `TERMINAL_BUDGET`,
+`BEGIN_SYNC`, `END_SYNC`):
+
+- During the draw, the app collects `kitty::Placements` (`place(id, cells)`).
+- After `terminal.draw`, it calls `Screen::update(out, &mut placements, deleted_ids, pixels_of)`,
+  where `pixels_of(id)` gives `Pixels { width, height, data, alpha }`.
+- It calls `Screen::resized(columns, rows)` at the start of each frame, `cleared()` after an
+  explicit clear, and `delete_all(out)` at the quit.
+- The app can write `BEGIN_SYNC` before its cells and `END_SYNC` after the update, so the cells
+  and the pictures show in one step.
+- Overlays: `kitty::Placements::hide()` is the frame interface (an accepted change of step 5). The
+  app calls it before it draws an overlay. Then that frame places no picture. The other project
+  can drop its own `Hidden` wrapper and call `Placements::hide()`.
 
 schnattr and youtr draw the same screen: a list pane with two-row entries, a main pane with a
 header, one divider line, a dimmed pane without the focus, a status bar and a help box. Both
@@ -103,8 +118,9 @@ both:
 - Every item is `pub(crate)` or `pub(super)`, never `pub`, because youtr fails on `unreachable_pub`.
 - Names are full words: `frame`, not `f`. youtr has no short names in its `clippy.toml`.
 - The frame imports only `ratatui`, `ratatui-image` (`FontSize`), `unicode-width`,
-  `unicode-segmentation` and `std`. It imports no `chrono`, no `time`, no `insta` and no type of
-  either app. `truncate_width` cuts by grapheme, so it needs `unicode-segmentation`. Phase 3 adds
+  `unicode-segmentation`, `base64` (only `kitty.rs`) and `std`. It imports no `chrono`, no
+  `time`, no `insta`, no `image` and no type of either app. youtr needs `base64` in its
+  `Cargo.toml` before the sync of the engine. `truncate_width` cuts by grapheme, so it needs `unicode-segmentation`. Phase 3 adds
   `unicode-segmentation = "1"` to the `Cargo.toml` of youtr.
 - The inputs are plain view structs, for example `EntryView` and `BarView`. The frame reads no app
   state.

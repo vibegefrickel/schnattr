@@ -64,6 +64,19 @@ item fails, write the problem under it.
       chat with the marker, the header says "not on Telegram any more", and enter shows the
       refusal. After an unpin, the chat goes away at once.
 
+#### Pictures of 2026-11-08 (the Kitty engine)
+
+- [ ] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
+      focus between the list and the chat, and open and close the help (`?`). No picture goes
+      away, the list pictures dim and come back, and no text shows under an old picture.
+- [ ] Terminal memory: in Activity Monitor (Memory), note the memory of Ghostty and of herdr before
+      the start, after a chat shows, and after a scroll. Compare with the build before
+      `e5e85da`. `footprint -p $(pgrep -x ghostty)` gives a byte count.
+- [ ] Resize the Ghostty window. The pictures come back.
+- [ ] In Terminal.app: the list has no empty picture column, the header has one row, and the
+      status line names the Kitty graphics protocol once.
+- [ ] The chat pictures and the stand-ins have rounded corners, also in the dimmed list.
+
 #### TUI of 2026-11-07
 
 The status bar, the omnibox, the two-row list and the day rules exist only in the render tests
