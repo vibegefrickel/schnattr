@@ -5,6 +5,7 @@ mod chat_row;
 mod composer;
 mod header;
 mod help;
+mod pictures;
 mod search;
 mod sidebar;
 mod status;
@@ -15,34 +16,18 @@ pub(crate) use help::COMMAND_TEXT_WIDTH;
 
 use ratatui::{
     Frame,
-    buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Layout},
+    style::Color,
 };
 
-use super::{App, Focus};
+use super::{App, Focus, frame};
 use crate::{
     config::Icons,
     model::{ConnState, Network, SearchScope},
 };
 
-/// Below this width, the chat list sits above the chat instead of beside it, and the mode block
-/// shrinks to one letter.
-pub(super) const NARROW_BELOW: u16 = 60;
-
-/// Where the chat list is next to the chat, with the one line between them.
-#[derive(Clone, Copy)]
-enum Split {
-    /// `ctrl+b` hides it: the chat has the whole area.
-    Hidden,
-    /// Beside the chat, with a vertical divider (wide enough).
-    Beside(Rect),
-    /// Above the chat, a third of the height, with a horizontal line (narrow).
-    Above(Rect),
-}
-
 /// The chat list and the chat from the top of the screen, with one line between them, side by
-/// side. When the screen is narrower than `NARROW_BELOW`, the list sits above the chat. The
+/// side. When the screen is narrower than `frame::NARROW_BELOW`, the list sits above the chat. The
 /// status bar sits right under them, as in vim, with the network tabs at its left edge. The
 /// omnibox is the last row. The omnibox grows with its text, up to eight rows, and leaves rows
 /// for the chat above. The pane without the focus is dimmed.
@@ -57,7 +42,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
         Constraint::Length(input_h),
     ])
     .areas(body);
-    let (list, split, main) = split(app, middle);
+    let (list, split, main) = frame::split(middle, app.show_list);
     app.hits = sidebar::draw(f, app, list);
     app.hits.main = main;
     app.hits.composer = input;
@@ -75,84 +60,20 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     }
     app.hits.tabs = status::draw_bar(f, app, bar);
     composer::draw(f, app, input);
-    draw_divider(f, split);
-    dim_pane(f.buffer_mut(), app, list, main);
+    frame::divider(f.buffer_mut(), split);
+    // The cells cannot dim a picture. So the list draws the dimmed form of its pictures itself
+    // while it has no focus (`frame::Shade::Dimmed`).
+    let inactive = if list_dimmed(app) { list } else { main };
+    frame::dim_pane(f.buffer_mut(), app.show_list.then_some(inactive));
     if app.show_help {
         help::draw(f, app.help);
     }
 }
 
-/// The list, how it sits next to the chat, and the chat. A hidden list has no area.
-fn split(app: &App, middle: Rect) -> (Rect, Split, Rect) {
-    if !app.show_list {
-        return (Rect::default(), Split::Hidden, middle);
-    }
-    if middle.width < NARROW_BELOW {
-        let [list, line, main] = Layout::vertical([
-            Constraint::Length(middle.height / 3),
-            Constraint::Length(1),
-            Constraint::Min(1),
-        ])
-        .areas(middle);
-        return (list, Split::Above(line), main);
-    }
-    let [list, divider, main] = Layout::horizontal([
-        Constraint::Length(sidebar_width(middle.width)),
-        Constraint::Length(1),
-        Constraint::Min(10),
-    ])
-    .areas(middle);
-    (list, Split::Beside(divider), main)
-}
-
-/// The one line between the list and the chat: vertical beside it, horizontal above it, down
-/// to the status bar, with no joints. With the list hidden, there is none.
-fn draw_divider(f: &mut Frame<'_>, split: Split) {
-    let buf = f.buffer_mut();
-    let (area, symbol) = match split {
-        Split::Hidden => return,
-        Split::Beside(divider) => (divider, "│"),
-        Split::Above(line) => (line, "─"),
-    };
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_symbol(symbol).set_style(dim());
-            }
-        }
-    }
-}
-
-/// The pane without the focus is faint: the list while the chat or the composer has the focus,
-/// the chat while the list has it. With the list hidden there is one pane, and nothing to tell
-/// apart. The cells cannot dim a picture, because the terminal draws it over them. So the list
-/// draws the dimmed form of its pictures itself (`list_dimmed`).
-fn dim_pane(buf: &mut Buffer, app: &App, list: Rect, main: Rect) {
-    if !app.show_list {
-        return;
-    }
-    let inactive = if list_dimmed(app) { list } else { main };
-    let faint = Style::default().add_modifier(Modifier::DIM);
-    for y in inactive.top()..inactive.bottom() {
-        for x in inactive.left()..inactive.right() {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_style(faint);
-            }
-        }
-    }
-}
-
-/// Whether `dim_pane` dims the list: the list is on screen, and the chat or the composer has the
-/// focus. The list then draws the dimmed form of its pictures.
+/// Whether `frame::dim_pane` dims the list: the list is on screen, and the chat or the composer
+/// has the focus. The list then draws the dimmed form of its pictures.
 fn list_dimmed(app: &App) -> bool {
     app.show_list && app.focus != Focus::Sidebar
-}
-
-/// Three tenths of the width, at least 36 columns (room for every network tab and the two rows
-/// of a chat). The list is never wider than the chat: below 72 columns, both get half.
-fn sidebar_width(total: u16) -> u16 {
-    let share = u16::try_from(u32::from(total) * 3 / 10).unwrap_or(u16::MAX);
-    share.max(36).min(total / 2)
 }
 
 pub fn network_color(n: Network) -> Color {
@@ -181,19 +102,6 @@ fn state_color(state: &ConnState) -> Color {
         ConnState::Disconnected => Color::DarkGray,
         ConnState::LoggedOut | ConnState::Error(_) => Color::Red,
     }
-}
-
-/// Secondary text: timestamps, hints, separators.
-fn dim() -> Style {
-    Style::default().fg(Color::DarkGray)
-}
-
-/// The selected row in a focused pane: the dark of the palette on its gray (slot 7). A terminal
-/// multiplexer such as herdr draws its active tab in the same way. It is not reverse video.
-/// Reverse video takes the bright text color as the ground, which is brighter than the rest of
-/// the screen.
-fn selection() -> Style {
-    Style::default().fg(Color::Black).bg(Color::Gray)
 }
 
 /// Marker in front of group conversations.
@@ -233,31 +141,5 @@ fn pinned_marker(icons: Icons) -> &'static str {
     match icons {
         Icons::Nerd => " \u{F0403}", // md-pin
         Icons::Text => " (pinned)",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::sidebar_width;
-
-    #[test]
-    fn sidebar_takes_three_tenths_and_yields_to_the_chat_on_narrow_terminals() {
-        for (total, sidebar) in [
-            (u16::MAX, 19_660),
-            (220, 66),
-            (160, 48),
-            (120, 36),
-            (100, 36),
-            (80, 36),
-            (72, 36),
-            (60, 30),
-            (50, 25),
-            (40, 20),
-            (20, 10),
-            (1, 0),
-        ] {
-            assert_eq!(sidebar_width(total), sidebar, "{total} columns");
-            assert!(sidebar <= total - sidebar, "never wider than the chat");
-        }
     }
 }

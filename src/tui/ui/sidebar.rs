@@ -3,33 +3,31 @@
 //! activity and the markers. The finder keeps one row per chat: network marker, group marker, title,
 //! markers, unread.
 
-use std::path::PathBuf;
-
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{List, ListItem, ListState, Paragraph},
 };
 
 use super::{
-    chat_row::{SecondRow, markers, spread},
-    dim, group_marker, list_dimmed, network_color, network_label, selection,
+    chat_row::{SecondRow, markers},
+    group_marker, network_color, network_label,
+    pictures::ChatPicture,
 };
 use crate::{
     model::{ConvKind, Conversation},
     tui::{
         App, Focus,
         app::Hits,
-        format::{display_width, one_line, truncate_width},
-        images::{dimmed_list_stand_in_key, list_avatar_key, list_stand_in_key},
+        format::one_line,
+        frame::{
+            self, ENTRY_ROWS, EntryView, dim, display_width, secondary, selection, truncate_width,
+            unfocused_selection,
+        },
     },
 };
-
-/// The picture of a chat in the list: two rows high, four columns for a square one.
-const PICTURE_COLS: u16 = 4;
-const PICTURE_ROWS: u16 = 2;
 
 /// Draws the list in `list_area` but its last row, which stays empty over the status bar (or
 /// over the line to the chat in the narrow layout), without padding: the divider in
@@ -43,9 +41,9 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
         return Hits::default();
     }
     let no_accounts = app.cfg.accounts.is_empty() && app.accounts.is_empty();
-    let two_rows = app.find.is_none() && !no_accounts && list_area.height >= PICTURE_ROWS;
+    let two_rows = app.find.is_none() && !no_accounts && list_area.height >= ENTRY_ROWS;
     let (list_offset, list_row_height) = if two_rows {
-        (draw_pictured_list(f, app, list_area), PICTURE_ROWS)
+        (draw_pictured_list(f, app, list_area), ENTRY_ROWS)
     } else {
         (draw_list(f, app, list_area), 1)
     };
@@ -57,164 +55,43 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
     }
 }
 
-/// One chat of the list, taken out of it so the pictures can be drawn: the image cache is
-/// borrowed mutably while the chat is read.
-struct Entry {
-    key: String,
-    avatar: Option<PathBuf>,
-    group: bool,
-    /// The whole title, for the color of the generated picture.
-    name: String,
-    /// The name and the unread pill at the right edge.
-    title: Line<'static>,
-    /// The network and the age, the markers at the right edge, as the chat header shows them.
-    second: Line<'static>,
-}
-
 /// The list: two rows per chat, the picture at the left, the name and the unread pill on the
 /// first row, the shared second row below. Returns the index of its first visible chat: the
 /// selected one stays in view, at the bottom when the list scrolled.
 fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usize {
     let focused = app.focus == Focus::Sidebar;
-    let dimmed = list_dimmed(app);
-    let per_page = usize::from(list_area.height / PICTURE_ROWS).max(1);
+    let per_page = usize::from(list_area.height / ENTRY_ROWS).max(1);
     let offset = app.sidebar_sel.saturating_sub(per_page - 1);
-    let text_width = usize::from(list_area.width.saturating_sub(PICTURE_COLS + 1));
-    let entries: Vec<(usize, Entry)> = app
+    let entries: Vec<(EntryView, ChatPicture)> = app
         .sidebar_items()
         .iter()
         .enumerate()
         .skip(offset)
         .take(per_page)
-        .map(|(at, c)| (at, entry(app, c, at, text_width, focused)))
+        .map(|(at, c)| (entry(app, c, at, focused), ChatPicture::of(c)))
         .collect();
-    for (slot, (at, entry)) in entries.into_iter().enumerate() {
-        let y = list_area.y + u16::try_from(slot).unwrap_or(u16::MAX) * PICTURE_ROWS;
-        let rows = Rect::new(list_area.x, y, list_area.width, PICTURE_ROWS).intersection(list_area);
-        let picture = Rect::new(rows.x, rows.y, PICTURE_COLS.min(rows.width), rows.height);
-        let text = Rect::new(
-            rows.x + PICTURE_COLS + 1,
-            rows.y,
-            rows.width.saturating_sub(PICTURE_COLS + 1),
-            rows.height,
-        );
-        let style = if at != app.sidebar_sel {
-            Style::default()
-        } else if focused {
-            selection()
-        } else {
-            Style::default().bg(Color::DarkGray)
-        };
-        f.render_widget(Paragraph::new("").style(style), text);
-        draw_picture(f, app, &entry, picture, dimmed);
-        f.render_widget(
-            Paragraph::new(entry.title).style(style),
-            Rect { height: 1, ..text },
-        );
-        if text.height > 1 {
-            let second = Rect {
-                y: text.y + 1,
-                height: 1,
-                ..text
-            };
-            f.render_widget(Paragraph::new(entry.second).style(style), second);
-        }
+    for (slot, (entry, picture)) in entries.into_iter().enumerate() {
+        let y = list_area.y + u16::try_from(slot).unwrap_or(u16::MAX) * ENTRY_ROWS;
+        let rows = Rect::new(list_area.x, y, list_area.width, ENTRY_ROWS).intersection(list_area);
+        frame::draw_entry(f, &mut picture.with(&mut app.images), entry, rows);
     }
     offset
 }
 
-/// The two rows of one chat in the list, placed in `width`: the name, bold while unread and
-/// dimmed while the network no longer lists the chat, with the unread pill at the right edge,
-/// then the shared second row.
-fn entry(app: &App, c: &Conversation, at: usize, width: usize, focused: bool) -> Entry {
-    let secondary = secondary(at == app.sidebar_sel, focused);
-    let mut title_style = if c.unlisted {
-        secondary
-    } else {
-        Style::default()
-    };
-    let mut pill = Vec::new();
-    if c.unread > 0 {
-        pill.push(Span::styled(format!(" {} ", c.unread), pill_style()));
-    }
-    // The selected name stays bold, so the open chat keeps its weight after its read.
-    if c.unread > 0 || at == app.sidebar_sel {
-        title_style = title_style.add_modifier(Modifier::BOLD);
-    }
-    let name = vec![Span::styled(one_line(&c.title), title_style)];
-    let on_selection = at == app.sidebar_sel && focused;
+/// What one chat of the list shows: the name, dimmed while the network no longer lists the
+/// chat, the unread count for the pill, then the shared second row.
+fn entry(app: &App, c: &Conversation, at: usize, focused: bool) -> EntryView {
+    let selected = at == app.sidebar_sel;
+    let secondary = secondary(selected, focused);
+    let on_selection = selected && focused;
     let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary, on_selection);
-    Entry {
-        key: list_avatar_key(&c.id),
-        avatar: c.avatar.clone(),
-        group: c.kind == ConvKind::Group,
-        name: c.title.clone(),
-        title: spread(name, pill, width),
-        second: spread(second.left, second.icons, width),
-    }
-}
-
-/// The picture of the chat in its box, centered; the generated stand-in while there is none
-/// or the decode runs, so the titles line up. While the list pane is `dimmed`, both draw in
-/// their dimmed form, and a picture without its dimmed form shows the dimmed stand-in.
-fn draw_picture(f: &mut Frame<'_>, app: &mut App, entry: &Entry, area: Rect, dimmed: bool) {
-    let placed = entry.avatar.as_ref().and_then(|path| {
-        let (cols, rows) = app
-            .images
-            .size_for_path(&entry.key, path, area.width, area.height)?;
-        let place = centered(area, cols, rows);
-        if dimmed {
-            return app
-                .images
-                .render_path_dimmed(f, &entry.key, path, place)
-                .then_some(());
-        }
-        app.images.render_path(f, &entry.key, path, place);
-        Some(())
-    });
-    if placed.is_some() {
-        return;
-    }
-    let key = if dimmed {
-        dimmed_list_stand_in_key(entry.group, &entry.name)
-    } else {
-        list_stand_in_key(entry.group, &entry.name)
-    };
-    if let Some((cols, rows)) =
-        app.images
-            .size_for_stand_in(&key, entry.group, &entry.name, area.width, area.height)
-    {
-        app.images
-            .render_stand_in(f, &key, centered(area, cols, rows));
-    }
-}
-
-/// A box of `cols`×`rows` in the middle of `area`, as a picture sits in its place.
-pub(super) fn centered(area: Rect, cols: u16, rows: u16) -> Rect {
-    Rect::new(
-        area.x + area.width.saturating_sub(cols) / 2,
-        area.y + area.height.saturating_sub(rows) / 2,
-        cols.min(area.width),
-        rows.min(area.height),
-    )
-}
-
-/// The unread count as a pill on the right edge.
-fn pill_style() -> Style {
-    Style::default()
-        .fg(Color::Black)
-        .bg(Color::Yellow)
-        .add_modifier(Modifier::BOLD)
-}
-
-/// Secondary text (the second row, the markers, the title of a gone chat): dim, but readable on the
-/// selected chat too. There the dark gray would vanish: the faint dark on the gray selection
-/// of the focused list, the lighter gray on the dark gray ground of the unfocused one.
-fn secondary(selected: bool, focused: bool) -> Style {
-    match (selected, focused) {
-        (false, _) => dim(),
-        (true, true) => Style::default().add_modifier(Modifier::DIM),
-        (true, false) => Style::default().fg(Color::Gray),
+    EntryView {
+        name: one_line(&c.title),
+        faint: c.unlisted,
+        count: c.unread,
+        second_row: (second.left, second.icons),
+        selected,
+        focused,
     }
 }
 
@@ -293,7 +170,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             ];
             if !unread.is_empty() {
                 spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
-                spans.push(Span::styled(unread, pill_style()));
+                spans.push(Span::styled(unread, frame::pill()));
             }
             ListItem::new(Line::from(spans))
         })
@@ -301,7 +178,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
     let highlight = if focused {
         selection()
     } else {
-        Style::default().bg(Color::DarkGray)
+        unfocused_selection()
     };
     let list = List::new(items).highlight_style(highlight);
     let mut state = ListState::default().with_selected(Some(app.sidebar_sel));

@@ -6,8 +6,8 @@ use ratatui::{layout::Alignment, widgets::Paragraph};
 use crate::{
     model::Message,
     tui::{
-        format::{day_label, display_width, local_date, local_hour},
-        ui::dim,
+        format::{day_label, local_date, local_hour},
+        frame::{dim, display_width},
     },
 };
 

@@ -12,6 +12,7 @@ mod drafts;
 mod events;
 mod find;
 mod format;
+mod frame;
 mod images;
 mod keys;
 mod notify;

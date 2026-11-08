@@ -19,8 +19,12 @@ use ratatui::{
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
-use super::dim;
-use crate::tui::{App, app::Mode, compose, format::truncate_width};
+use crate::tui::{
+    App,
+    app::Mode,
+    compose,
+    frame::{dim, truncate_width},
+};
 
 /// The prompt of the first input row and the indent of the rows below it: caret and a space.
 const PROMPT: &str = "❯ ";

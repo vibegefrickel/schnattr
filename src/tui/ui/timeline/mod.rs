@@ -11,7 +11,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::dim;
+use crate::tui::frame::dim;
 use crate::{
     model::Message,
     tui::{App, Focus, voice},

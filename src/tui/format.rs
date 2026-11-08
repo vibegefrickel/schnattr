@@ -74,29 +74,6 @@ pub fn day_label(
     }
 }
 
-/// Cut `s` to at most `max` terminal cells (not chars: emoji and CJK take two). Mark a cut
-/// with `…`. The measure is per grapheme, as the terminal draws it: ❤️ is one heart, two cells.
-pub fn truncate_width(s: &str, max: usize) -> String {
-    use unicode_segmentation::UnicodeSegmentation as _;
-    if display_width(s) <= max {
-        return s.to_owned();
-    }
-    let Some(room) = max.checked_sub(1) else {
-        return String::new();
-    };
-    let mut used = 0;
-    let mut cut: String = s
-        .graphemes(true)
-        .take_while(|g| {
-            used += display_width(g);
-            used <= room
-        })
-        .collect();
-    cut.truncate(cut.trim_end().len());
-    cut.push('…');
-    cut
-}
-
 /// `s` with each control character (newline, tab) as a space. Network text must stay on one
 /// line, so that the drawn line and its measure agree.
 pub fn one_line(s: &str) -> String {
@@ -108,11 +85,6 @@ pub fn one_line(s: &str) -> String {
 /// A length as minutes and seconds, `0:07`: the time of a recording and a voice message.
 pub fn clock(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
-/// The terminal cells that `s` occupies.
-pub fn display_width(s: &str) -> usize {
-    unicode_width::UnicodeWidthStr::width(s)
 }
 
 /// Emoji that a terminal draws as text (a plain black heart) unless U+FE0F follows them.

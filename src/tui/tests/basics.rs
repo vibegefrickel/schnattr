@@ -328,26 +328,8 @@ fn stale_history_pages_are_dropped_and_older_pages_deduplicated() {
     assert_eq!(app.timeline.messages[0].id, "older");
 }
 #[test]
-fn truncation_counts_terminal_cells_not_chars() {
-    use crate::tui::format::{display_width, truncate_width};
-    assert_eq!(display_width("ab"), 2);
-    assert_eq!(display_width("日本"), 4);
-    assert_eq!(truncate_width("日本語", 4), "日…");
-    assert_eq!(truncate_width("日本語", 5), "日本…");
-    assert_eq!(truncate_width("日本語", 6), "日本語");
-    assert_eq!(truncate_width("ab cd", 4), "ab…");
-    assert_eq!(truncate_width("abc", 0), "");
-    assert_eq!(truncate_width("abc", 10), "abc");
-    // Measured per grapheme: an emoji with its variation selector is one two-cell heart.
-    let hearts = "❤️".repeat(7);
-    assert_eq!(display_width(&hearts), 14);
-    let cut = truncate_width(&hearts, 10);
-    assert!(display_width(&cut) <= 10, "{cut}");
-    assert_eq!(cut, format!("{}…", "❤️".repeat(4)));
-}
-#[test]
 fn reaction_emoji_show_in_emoji_style() {
-    use crate::tui::format::{display_width, emoji_style};
+    use crate::tui::{format::emoji_style, frame::display_width};
     assert_eq!(
         emoji_style("❤"),
         "❤️",

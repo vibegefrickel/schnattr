@@ -15,9 +15,9 @@ use super::{Layout, Picture, text_width_for};
 use crate::{
     model::{Delivery, Message, MsgKind},
     tui::{
-        format::{clock, display_width, emoji_style, fmt_when, one_line, truncate_width},
+        format::{clock, emoji_style, fmt_when, one_line},
+        frame::{dim, display_width, selection, truncate_width},
         images::ImageCache,
-        ui::{dim, selection},
     },
 };
 

@@ -9,11 +9,8 @@ use ratatui::{
     Frame,
     layout::Rect,
     style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::Paragraph,
+    text::Span,
 };
-
-use unicode_width::UnicodeWidthStr as _;
 
 use super::{composer, state_color};
 use crate::{
@@ -24,12 +21,10 @@ use crate::{
         actions::QUICK_REACTIONS,
         app::{Mode, Search},
         command,
-        format::{clock, display_width, one_line, truncate_width},
+        format::{clock, one_line},
+        frame::{self, BarText, BarView, ModeView, SEPARATOR, truncate_width, unfocused_selection},
     },
 };
-
-/// Separates the parts of the hint and the groups at the right edge: room, no divider.
-const SEPARATOR: &str = "  ";
 
 /// How many characters of the replied-to message or of the poll question the hint shows.
 const REPLY_PREVIEW_CHARS: usize = 30;
@@ -41,57 +36,30 @@ const TITLE_CELLS: usize = 40;
 /// hint) centered in the free room, the right edge and the icons of the run at the end. The
 /// right edge gives up its groups from the left when the middle does not fit whole, and keeps
 /// the time whole as long as the bar has room: the tabs give way to the icons and the time.
-/// Returns where the tabs landed, for the mouse.
+/// Returns where the tabs landed, for the mouse; `H` and `L` reach the tabs that are left out.
 pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
     let mode = app.mode();
-    let block = mode_block(app, mode, area.width);
-    let icons = icons(app);
-    let cells = |spans: &[Span<'_>]| {
-        u16::try_from(spans.iter().map(Span::width).sum::<usize>()).unwrap_or(u16::MAX)
-    };
-    let block_cells = cells(std::slice::from_ref(&block));
-    let groups = right_groups(app);
-    let time = groups.last().map_or(0, |g| padded(g).width());
-    // The tabs get what the mode block, the icons of the run and the time leave, so the icons
-    // and the time stay whole; `H` and `L` reach the tabs that are left out.
-    let tabs_room = area
-        .width
-        .saturating_sub(block_cells)
-        .saturating_sub(cells(&icons))
-        .saturating_sub(u16::try_from(time).unwrap_or(u16::MAX));
-    let tabs_from = area.x.saturating_add(block_cells);
-    let (tabs, hits) = tabs(app, Rect::new(tabs_from, area.y, tabs_room, 1));
-    let mut spans = vec![block];
-    spans.extend(tabs);
-    let used: usize = spans.iter().chain(&icons).map(Span::width).sum();
-    let width = usize::from(area.width).saturating_sub(used);
-    let status = status_part(app);
-    let hint = hint(app, mode);
-    let middle_full =
-        status.as_deref().map_or(0, |s| padded(s).width()) + padded(&hint.join(SEPARATOR)).width();
-    let right = fit_right(
-        groups,
-        width.saturating_sub(middle_full).max(time).min(width),
-    );
-    let mut room = width.saturating_sub(right.width());
     let mut middle = Vec::with_capacity(2);
-    if let Some(status) = status {
-        let text = fit_parts(&[status], room);
-        room = room.saturating_sub(text.width());
-        middle.push(Span::styled(text, status_style(app)));
+    if let Some(status) = status_part(app) {
+        middle.push(BarText {
+            parts: vec![status],
+            style: status_style(app),
+        });
     }
-    middle.push(Span::raw(fit_parts(&hint, room)));
-    // The middle sits in the center of what the sides leave.
-    let free = width
-        .saturating_sub(right.width())
-        .saturating_sub(middle.iter().map(Span::width).sum::<usize>());
-    spans.push(Span::raw(" ".repeat(free / 2)));
-    spans.extend(middle);
-    spans.push(Span::raw(" ".repeat(free - free / 2)));
-    spans.push(Span::styled(right, Style::default().fg(Color::White)));
-    spans.extend(icons);
-    f.render_widget(Paragraph::new(Line::from(spans)).style(bar()), area);
-    hits
+    middle.push(BarText {
+        parts: hint(app, mode),
+        style: Style::default(),
+    });
+    let view = BarView {
+        mode: mode_view(app, mode),
+        left: tabs(app),
+        middle,
+        right: right_groups(app),
+        time: when(app),
+        icons: icons(app),
+    };
+    let places = frame::draw_bar(f, view, area);
+    places.into_iter().zip(app.tabs()).collect()
 }
 
 /// The icons of the run at the right edge, always there, green while all is as usual and red
@@ -123,34 +91,28 @@ fn state(fine: bool) -> Style {
 }
 
 /// One tab for All, then one per network, in the color of the connection state of the network;
-/// the current one bold on the dark gray ground of a selected row. A tab that does not fit
-/// the width is left out.
-fn tabs(app: &App, area: Rect) -> (Vec<Span<'static>>, Vec<(Rect, Option<Network>)>) {
-    let mut spans = Vec::new();
-    let mut hits = Vec::new();
-    let mut x = area.x;
-    for tab in app.tabs() {
-        let label = tab_label(app.cfg.icons, tab);
-        let w = u16::try_from(display_width(&label)).unwrap_or(u16::MAX);
-        if x.saturating_add(w) > area.right() {
-            break;
-        }
-        // All is always "connected": it only differs from the others when it is selected.
-        let color = match tab {
-            None => Color::Green,
-            Some(n) => app.network_state(n).map_or(Color::Reset, state_color),
-        };
-        let mut style = Style::default().fg(color);
-        if tab == app.tab {
-            // The ground of the selected chat row in the unfocused list, not reverse video:
-            // a block in the state color would sit next to the block of the mode.
-            style = style.bg(Color::DarkGray).add_modifier(Modifier::BOLD);
-        }
-        spans.push(Span::styled(label, style));
-        hits.push((Rect::new(x, area.y, w, 1), tab));
-        x += w;
-    }
-    (spans, hits)
+/// the current one bold on the dark gray ground of a selected row. The bar leaves out a tab
+/// that does not fit.
+fn tabs(app: &App) -> Vec<Span<'static>> {
+    app.tabs()
+        .into_iter()
+        .map(|tab| {
+            // All is always "connected": it only differs from the others when it is selected.
+            let color = match tab {
+                None => Color::Green,
+                Some(n) => app.network_state(n).map_or(Color::Reset, state_color),
+            };
+            let mut style = Style::default().fg(color);
+            if tab == app.tab {
+                // The ground of the selected chat row in the unfocused list, not reverse video:
+                // a block in the state color would sit next to the block of the mode.
+                style = style
+                    .patch(unfocused_selection())
+                    .add_modifier(Modifier::BOLD);
+            }
+            Span::styled(tab_label(app.cfg.icons, tab), style)
+        })
+        .collect()
 }
 
 /// The globe for All, the network glyph (or name) for the rest, one space on each side. A
@@ -166,28 +128,12 @@ fn tab_label(icons: Icons, tab: Option<Network>) -> String {
     }
 }
 
-/// The ground of the bar, as the status line of vim: the black of the palette, which a theme
-/// sets a step above the background, with the secondary text color on it. Not the bright
-/// black: most palettes use it for dimmed text, and text on it has no contrast.
-fn bar() -> Style {
-    Style::default().fg(Color::Gray).bg(Color::Black)
-}
-
 /// The status text on the bar: the alerts in red, a notice in the text color of the bar.
 fn status_style(app: &App) -> Style {
     if app.status.alerts_shown() {
         Style::default().fg(Color::Red)
     } else {
         Style::default()
-    }
-}
-
-/// A group of the bar: one space on each side.
-fn padded(text: &str) -> String {
-    if text.is_empty() {
-        String::new()
-    } else {
-        format!(" {text} ")
     }
 }
 
@@ -206,62 +152,33 @@ fn mode_color(mode: Mode) -> Color {
     }
 }
 
-/// The mode block: the background color of the terminal on the mode color (bold reverse
-/// video), one space of padding, one letter on a narrow screen. A recording shows its time:
+/// The mode block: its name, one letter on a narrow screen. A recording shows its time:
 /// `● 0:07`, narrow `●7`. While ffmpeg finishes the file: `■ 0:07 stopping`, narrow `■7`.
-fn mode_block(app: &App, mode: Mode, width: u16) -> Span<'static> {
-    let narrow = width < super::NARROW_BELOW;
+fn mode_view(app: &App, mode: Mode) -> ModeView {
     let recorded = match app.composer.mode {
         ComposerMode::Record { seconds, stopping } if mode == Mode::Record => {
             Some((seconds, stopping))
         }
         _ => None,
     };
-    let text = match recorded {
-        Some((seconds, false)) if narrow => format!(" ●{seconds} "),
-        Some((seconds, true)) if narrow => format!(" ■{seconds} "),
-        Some((seconds, false)) => format!(" ● {} ", clock(seconds)),
-        Some((seconds, true)) => format!(" ■ {} stopping ", clock(seconds)),
-        None if narrow => format!(" {} ", mode.letter()),
-        None => format!(" {} ", mode.name()),
+    let (name, short_name) = match recorded {
+        Some((seconds, false)) => (format!("● {}", clock(seconds)), format!("●{seconds}")),
+        Some((seconds, true)) => (
+            format!("■ {} stopping", clock(seconds)),
+            format!("■{seconds}"),
+        ),
+        None => (mode.name().to_owned(), mode.letter().to_string()),
     };
-    // The ground of the bar must not show through the reversed block.
-    Span::styled(
-        text,
-        Style::default()
-            .fg(mode_color(mode))
-            .bg(Color::Reset)
-            .add_modifier(Modifier::REVERSED | Modifier::BOLD),
-    )
+    ModeView {
+        name,
+        short_name,
+        color: mode_color(mode),
+    }
 }
 
-/// The parts as they fit `room`: the last parts go first, then the rest is cut.
-fn fit_parts(parts: &[String], room: usize) -> String {
-    let inner = room.saturating_sub(2);
-    let mut kept = parts.len();
-    while kept > 1 && parts[..kept].join(SEPARATOR).width() > inner {
-        kept -= 1;
-    }
-    let text = parts[..kept].join(SEPARATOR);
-    if text.is_empty() {
-        return text;
-    }
-    padded(&truncate_width(&text, inner))
-}
-
-/// The groups at the right edge as they fit `room`: the first groups go first, and the last
-/// one (the time) stays, cut if it must.
-fn fit_right(mut groups: Vec<String>, room: usize) -> String {
-    while groups.len() > 1 && padded(&groups.join(SEPARATOR)).width() > room {
-        groups.remove(0);
-    }
-    let text = groups.join(SEPARATOR);
-    padded(&truncate_width(&text, room.saturating_sub(2)))
-}
-
-/// The right edge: the chat with its network, the unread total, the date and the time.
+/// The right edge before the time: the chat with its network and the unread total.
 fn right_groups(app: &App) -> Vec<String> {
-    let mut groups = Vec::with_capacity(3);
+    let mut groups = Vec::with_capacity(2);
     if let Some(conv) = app.open_conv().or_else(|| app.selected_conv()) {
         let title = truncate_width(&one_line(&conv.title), TITLE_CELLS);
         groups.push(format!("{}: {title}", conv.network.title()));
@@ -275,7 +192,6 @@ fn right_groups(app: &App) -> Vec<String> {
     if unread > 0 {
         groups.push(format!("{unread} unread"));
     }
-    groups.push(when(app));
     groups
 }
 
@@ -446,34 +362,4 @@ fn search_parts(app: &App, search: &Search) -> Vec<String> {
         ]
     };
     std::iter::once(scope).chain(keys).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{fit_parts, fit_right};
-
-    fn parts(texts: &[&str]) -> Vec<String> {
-        texts.iter().map(|t| (*t).to_owned()).collect()
-    }
-
-    #[test]
-    fn the_middle_drops_its_last_parts_first_and_then_cuts() {
-        let p = parts(&["scope", "enter opens", "esc closes"]);
-        assert_eq!(fit_parts(&p, 40), " scope  enter opens  esc closes ");
-        assert_eq!(fit_parts(&p, 24), " scope  enter opens ");
-        assert_eq!(fit_parts(&p, 6), " sco… ");
-        assert_eq!(fit_parts(&[], 40), "");
-    }
-
-    #[test]
-    fn the_right_edge_drops_its_first_groups_and_keeps_the_time() {
-        let g = parts(&["Signal: Alice", "3 unread", "Thu 16 Nov 22:13"]);
-        assert_eq!(
-            fit_right(g.clone(), 60),
-            " Signal: Alice  3 unread  Thu 16 Nov 22:13 "
-        );
-        assert_eq!(fit_right(g.clone(), 30), " 3 unread  Thu 16 Nov 22:13 ");
-        assert_eq!(fit_right(g.clone(), 20), " Thu 16 Nov 22:13 ");
-        assert_eq!(fit_right(g, 10), " Thu 16… ");
-    }
 }

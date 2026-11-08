@@ -1,7 +1,7 @@
 //! The chat area: header (picture, name, the second row of the list, state, members) above the
 //! timeline.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::collections::HashMap;
 
 use ratatui::{
     Frame,
@@ -11,32 +11,17 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::{
-    chat_row::{SecondRow, spans_width, spread},
-    dim, sidebar, timeline,
-};
+use super::{chat_row::SecondRow, pictures::ChatPicture, timeline};
 use crate::{
     model::{ConvKind, Conversation, Message},
     tui::{
         App,
-        format::{display_width, one_line, truncate_width},
-        images::{ImageCache, avatar_key, stand_in_key},
+        format::one_line,
+        frame::{
+            self, HEADER_ROWS, Pictures, dim, display_width, spans_width, spread, truncate_width,
+        },
     },
 };
-
-/// Chat header rows: four, with the picture or its stand-in at the left; one when the chat
-/// area is too narrow or too short for both.
-const HEADER_ROWS: u16 = 4;
-/// The widest a header picture gets.
-const AVATAR_MAX_COLS: u16 = 12;
-/// The box of the generated stand-in: a square picture of four rows.
-const STAND_IN_COLS: u16 = 8;
-/// A picture is shown only with this much room beside it for the title: Kitty cannot clip,
-/// so one wider than the header draws over the border and the list.
-const TITLE_MIN_COLS: u16 = 10;
-
-/// A header picture: its cache key, file and cells.
-type Avatar = (String, PathBuf, u16, u16);
 
 /// The chat header, its rule and the timeline, without a frame: the shared lines in `ui::draw`
 /// frame them. Returns the row of the rule, where the divider gets its `├`.
@@ -53,108 +38,30 @@ pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) {
 /// The header and its rule, for the timeline and the search results alike. Returns the area
 /// below the rule.
 pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
-    if area.height < 3 || area.width < 8 {
-        return None;
-    }
-
-    // Field by field, so the image cache can be borrowed mutably while the chat is read.
     let conv = app
         .open
         .as_ref()
         .and_then(|id| app.convs.iter().find(|c| &c.id == id));
+    let picture = conv.map(ChatPicture::of);
+    let mut placed = picture
+        .as_ref()
+        .map(|picture| picture.with(&mut app.images));
     // The picture needs all four rows above the rule and one row of the timeline: Kitty cannot
     // clip, so in a shorter header it would draw over the rule and the timeline.
-    let room = conv.is_some()
-        && area.width >= AVATAR_MAX_COLS + 2 + TITLE_MIN_COLS
-        && area.height >= HEADER_ROWS + 2;
-    let avatar = conv
-        .as_ref()
-        .filter(|_| room)
-        .and_then(|c| header_avatar(&mut app.images, c));
-    let header_h = if room { HEADER_ROWS } else { 1 };
-    let [header, rule, timeline] = Layout::vertical([
-        Constraint::Length(header_h),
-        Constraint::Length(1),
-        Constraint::Min(1),
-    ])
-    .areas(area);
-
-    let text_area = match &avatar {
-        Some(avatar) => draw_avatar(f, &mut app.images, avatar, header),
-        None => match conv.filter(|_| room) {
-            Some(c) => draw_stand_in(f, &mut app.images, c, header),
-            None => header,
-        },
-    };
+    let header = frame::draw_header(
+        f,
+        placed
+            .as_mut()
+            .map(|placed| -> &mut dyn Pictures { placed }),
+        area,
+        HEADER_ROWS + 2,
+    )?;
     let lines = match &conv {
-        Some(c) => header_lines(app, c, header_h == 1, usize::from(text_area.width)),
+        Some(c) => header_lines(app, c, header.single_row, usize::from(header.text.width)),
         None => vec![Line::from(Span::styled(" no chat selected", dim()))],
     };
-    f.render_widget(Paragraph::new(lines), text_area);
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            "─".repeat(rule.width as usize),
-            dim(),
-        ))),
-        rule,
-    );
-
-    Some(timeline)
-}
-
-/// The chat's picture sized for the header, once it is decoded.
-fn header_avatar(images: &mut ImageCache, c: &Conversation) -> Option<Avatar> {
-    let path = c.avatar.clone()?;
-    let key = avatar_key(&c.id);
-    let (cols, rows) = images.size_for_path(&key, &path, AVATAR_MAX_COLS, HEADER_ROWS)?;
-    Some((key, path, cols, rows))
-}
-
-/// The picture at the header's left; returns the rest of the header, for the text.
-fn draw_avatar(
-    f: &mut Frame<'_>,
-    images: &mut ImageCache,
-    (key, path, cols, rows): &Avatar,
-    header: Rect,
-) -> Rect {
-    images.render_path(
-        f,
-        key,
-        path,
-        Rect::new(header.x + 1, header.y, *cols, *rows),
-    );
-    let used = cols + 2;
-    Rect::new(
-        header.x + used,
-        header.y,
-        header.width.saturating_sub(used),
-        header.height,
-    )
-}
-
-/// The generated picture where the real one would be, centered in its box; returns the rest
-/// of the header, for the text.
-fn draw_stand_in(
-    f: &mut Frame<'_>,
-    images: &mut ImageCache,
-    c: &Conversation,
-    header: Rect,
-) -> Rect {
-    let group = c.kind == ConvKind::Group;
-    let key = stand_in_key(group, &c.title);
-    let area = Rect::new(header.x + 1, header.y, STAND_IN_COLS, header.height);
-    if let Some((cols, rows)) =
-        images.size_for_stand_in(&key, group, &c.title, area.width, area.height)
-    {
-        images.render_stand_in(f, &key, sidebar::centered(area, cols, rows));
-    }
-    let used = STAND_IN_COLS + 2;
-    Rect::new(
-        header.x + used,
-        header.y,
-        header.width.saturating_sub(used),
-        header.height,
-    )
+    f.render_widget(Paragraph::new(lines), header.text);
+    Some(header.below)
 }
 
 /// The name, then the second row of the list with the details before its markers, then the

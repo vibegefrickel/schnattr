@@ -7,10 +7,11 @@ use ratatui::{
     widgets::{List, ListItem, ListState},
 };
 
-use super::{dim, network_label, selection};
+use super::network_label;
 use crate::tui::{
     App,
-    format::{display_width, fmt_when, truncate_width},
+    format::fmt_when,
+    frame::{dim, display_width, selection, truncate_width},
 };
 
 /// Draws the results in the right pane. When a chat is open, they sit below the chat header.
