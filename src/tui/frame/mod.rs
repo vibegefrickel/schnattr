@@ -11,9 +11,9 @@ mod clock;
 mod entry;
 mod header;
 mod help;
-mod lines;
+pub(crate) mod lines;
 mod pictures;
-mod split;
+pub(crate) mod split;
 mod style;
 mod text;
 
