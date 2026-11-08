@@ -266,7 +266,7 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
                   frame/ (the shared screen frame: split, lines, entry, header, bar, help, text,
-                  Pictures, the master copy of the copy in youtr), actions/ (what keys do,
+                  clock, Pictures, the master copy of the copy in youtr), actions/ (what keys do,
                   gallery.rs), ui/ (one file per widget, pictures.rs, timeline/),
                   images.rs, keys.rs, events.rs, tasks.rs, start.rs, backend.rs, command.rs, find.rs,
                   drafts.rs, voice.rs, attach.rs, notify.rs, format.rs, compose.rs, tests/
@@ -304,7 +304,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   makes the data and cache directories 0700.
 - **Timers stop while the Mac sleeps.** `Instant` and `tokio::time` do not count sleep. For work by
   the day or the hour, compare `SystemTime` on a short tick (`daemon/prune.rs`, `TICK`). Slack
-  Socket Mode compares both clocks (`socket.rs`, `slept`).
+  Socket Mode compares both clocks (`socket.rs`, `slept`). The bar clock redraws at each full
+  minute: the 100 ms tick compares the wall clock with `MinuteClock` (`frame::until_next_minute`).
 - **The connect and the first load run as tasks** (`tui::event_loop`, `tui::start_load`). Until the
   connect answers, `Tasks` has no responder, and only `q` and ctrl+c act. A quit during the connect
   waits for it, so a replaced daemon still gets its successor. While `App::loading` is true, nothing

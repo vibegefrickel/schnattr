@@ -1,8 +1,9 @@
 # The shared screen frame: refactor plan
 
-Status: phase 1 is done (`995ff3f`, 2026-11-08). The frame is in `src/tui/frame/` of schnattr.
-Phase 2 is next. The file list of `frame/` in the code is the current interface. The sketch below
-was the target before phase 1.
+Status: phase 1 is done (`995ff3f`, 2026-11-08), and phase 2 is done (`8b160c7`, 2026-11-08). The
+frame is in `src/tui/frame/` of schnattr. Phase 3 is next. The file list of `frame/` in the code
+is the current interface. The `Pictures` trait has `size`, `place`, `stand_in_size`,
+`place_stand_in` and `font_size`. The sketch below was the target before phase 1.
 
 schnattr and youtr draw the same screen: a list pane with two-row entries, a main pane with a
 header, one divider line, a dimmed pane without the focus, a status bar and a help box. Both
@@ -265,6 +266,18 @@ Done when:
 7. Draw the line under the pinned entries with `frame::rule`.
 8. Give the header the minimum height of youtr (13 rows).
 9. Take the help box style of the master. Remove the yellow border.
+10. Drop the `#[cfg(test)]` of the `square_columns` re-export in `frame/mod.rs` (a change of the
+    master copy), because the youtr header calls `square_columns(font, 4).min(12)`. The header
+    stand-in box of the master is fixed at 8 x 4 cells.
+11. Add `unicode-segmentation = "1"` to the `Cargo.toml` of youtr.
+
+The master shows the help in one column only when two columns do not fit the width and one
+column fits the height. youtr shows one column below its two-column width at every height today.
+So a low youtr screen keeps two columns after phase 3: the report names this visible change.
+
+Phase 3 runs in three steps. A schnattr worker adds the recipes, and it tests them against a
+temporary target (3a). The schnattr orchestrator runs `just frame-sync` once, when the youtr tree
+is ready (3b). A youtr worker of the youtr orchestrator does items 2 to 11 in youtr (3c).
 
 Done when:
 
@@ -311,7 +324,11 @@ The steps:
    first. Grid thumbnails and message pictures keep hard corners. schnattr has the mask since
    `2f3f354` (`images::corners::round_corners`, `CORNER_RADIUS`). It is pure and uses only
    `image`, so it moves into the engine with the decode, the dimmed copy and the stand-in. The
-   frame stays without the `image` crate.
+   frame stays without the `image` crate. The two projects scale differently today: schnattr
+   masks the full bitmap, and ratatui-image scales it into the box with `FilterType::Triangle`,
+   which keeps the soft edge. youtr shrinks each box copy to the exact pixel size of its box
+   first (`FilterType::Triangle`), then masks it, and the terminal shows it 1:1. The engine
+   takes the youtr order, because the engine places pictures without a scale.
 
 Done when:
 

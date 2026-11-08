@@ -363,7 +363,8 @@ it acts.
   mouse hits (`App::hits.tabs`) leave out a tab that does not fit, and `H` and `L` still reach it.
   With text icons and five networks, 2 tabs show at 60 columns and none at 40.
 - Each chat has two rows in the list (`sidebar::draw_pictured_list`):
-  - The picture of the chat, or its generated stand-in, takes four columns at the left.
+  - The picture of the chat, or its generated stand-in, is a square box at the left:
+    `frame::square_columns(font, 2)` columns from the cell size of the font (4 with a 1:2 cell).
   - The first row is the name: bold while unread or selected, dim while the network no longer lists
     the chat. The unread pill is at its right edge.
   - The second row comes from `chat_row::SecondRow`, and `chat_row::spread` places it. It has the
@@ -444,7 +445,9 @@ or the composer.
 
 The user types the search (`/`), the find (`f`) and the command line (`:`) in the omnibox. `?` shows
 the help overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", explains
-them.
+them. The help shows one column when two columns do not fit the width and one column fits the
+height. Otherwise it keeps two columns. The date and time of the status bar redraw at each full
+minute, also while the app is idle.
 
 | Focus             | Keys                                                                      |
 |-------------------|---------------------------------------------------------------------------|
