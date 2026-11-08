@@ -66,6 +66,9 @@ item fails, write the problem under it.
 
 #### Pictures of 2026-11-08 (the Kitty engine)
 
+- [ ] A message with 2 to 6 pictures shows square tiles, 3 per row, with small even gaps. A message
+      with 7 or more pictures shows 5 pictures and `+N more`. A single picture keeps its aspect.
+
 - [ ] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
       focus between the list and the chat, and open and close the help (`?`). No picture goes
       away, the list pictures dim and come back, and no text shows under an old picture.

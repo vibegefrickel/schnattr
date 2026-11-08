@@ -437,7 +437,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   less 1 px on each side (`copies::CHAT_INSET`), sized to that exact size with
   `FilterType::Triangle`, rounded, and put in the middle of a transparent box
   (`copies::chat_copy`). So the soft edge is one screen pixel, and two list pictures keep 2 px
-  between them. The dimmed copy comes from the rounded copy. Message pictures keep hard corners.
+  between them. The dimmed copy comes from the rounded copy. Message pictures and tiles keep hard
+  corners.
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
   `ImageCache::hide` (`kitty::Placements::hide`) before the help box.
 - **Kitty only, and the TUI says so.** Without the Kitty protocol, `ImageCache::shows_pictures` is
@@ -445,8 +446,18 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   the connect shows `images::NO_PICTURES` once per run. The test picker answers for Kitty with a
   cell of 10 x 20 px (`tests::kitty_picker`), and render tests read the placements
   (`ImageCache::placed`, `picture_colors`), not the cell colors.
+- **Two or more pictures make tiles.** A message with one picture keeps its aspect. With two or more
+  pictures, the timeline shows square tiles, 3 per row and 2 rows at most (`layout::measure_tiles`,
+  `tile_size`, `MAX_TILES`). Each tile is a third of the width, and the cells of the tiles touch.
+  Each tile copy (`copies::Kind::Tile`, `tile_copy`) is the middle of the picture in a transparent
+  inset of `TILE_INSET` (2 px), with hard corners. So two tiles have 4 px between them, across and
+  down. With more than 6 pictures, the last tile shows `+N more` as dim text without a ground,
+  because the terminal draws pictures above the text. A narrow tile shows `+N` only. A picture that
+  is not downloaded still gets a tile with its card text. `layout::in_grid` decides which
+  attachments are cards, for the measure and for the draw.
 - **The image cache never decodes for the layout** (`ImageCache::sizes`, `MAX_DECODES`). Avatars use
-  `load`, because adapters rewrite their file in place.
+  `load`, because adapters rewrite their file in place. Tiles need no picture size, so a tile
+  decodes only at its first place (`ImageCache::place_tile`).
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).
 - **Render tests** drive `actions` against a fake daemon (`fixture_with_fake`), with `App::now`
   pinned. After an intended visual change, run `just snapshots` and read the `.snap` diff. When a

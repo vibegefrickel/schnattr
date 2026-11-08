@@ -277,8 +277,8 @@ it acts.
 - The TUI dims the pane without the focus (`frame::dim_pane`, `Modifier::DIM` on each cell). It dims
   the list while the chat or the composer has the focus, and the chat while the list has it. With
   the list hidden, the TUI dims nothing. The cells cannot dim a picture, so the list draws a dimmed
-  copy of each picture and stand-in (alpha × 0.5, at most 128 px, no second decode). The dim shows
-  in Kitty and iTerm2, not in Sixel. The header and message pictures stay bright. The lines have no
+  copy of each picture and stand-in (alpha × 0.5, sent as RGBA, no second decode). The header and
+  message pictures stay bright. The lines have no
   focus color.
 - Below 60 columns (`frame::NARROW_BELOW`, `frame::Split::Above`), the list sits above the
   chat. It takes a third of the height over the full width, and one dimmed horizontal line divides it from the
@@ -484,15 +484,21 @@ minute, also while the app is idle.
 
 ### 5.6 Images
 
-- `ratatui-image` has its default features off (no chafa). At start, the TUI queries the terminal
-  (`Picker::from_query_stdio`), and the answer selects the protocol: Kitty, sixel or iTerm2. If the
-  query fails, the TUI draws pictures with half blocks.
-- The maintainer tests only the Kitty graphics protocol in Ghostty. The code does not pin Kitty.
+- Pictures need the Kitty graphics protocol. At start, the TUI queries the terminal
+  (`Picker::from_query_stdio`) for the protocol and the cell size. The engine of the frame
+  (`frame::kitty`) sends each picture once and places it directly, one placement per place. Each
+  frame places every picture again, and a focus gain sends the pixels again. Without the Kitty
+  protocol, the TUI shows no pictures and no picture boxes, and the status line says so once.
+- Each box gets its own copy at the exact pixel size of the box, so the engine places it 1:1.
 - If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The TUI
-  limits the height of a picture, so a message always fits the viewport. The layout reserves at most
-  the decoded size, because `Resize::Fit` never enlarges a message picture.
-- A chat picture fills its box (`Resize::Scale`, `images::resize_of`), because a WhatsApp preview is
-  96 px. The stand-in fills its box too.
+  limits the height of a picture, so a message always fits the viewport.
+- A chat picture and the stand-in fill their box: the middle part of the picture with the shape of
+  the box, rounded, with 1 transparent pixel on each side.
+- One picture in a message keeps its aspect. Two or more pictures make a grid of square tiles: each
+  tile is a third of the width, 3 per row, 2 rows at most, with 4 px between the tiles. With 7 or
+  more pictures, tiles 1 to 5 show the first 5 pictures, and the sixth tile shows `+N more` as dim
+  text (`+N` when the tile is narrow). Own messages align the rows right. Files that are not
+  pictures stay cards under the grid. `o` opens the gallery of the whole chat.
 - Decoding (`tui/images/decode.rs`) applies the EXIF orientation. HEIC goes through QuickLook
   (`qlmanage`), with `sips` as the fallback, each with a limit of 10 s (`CONVERTER_TIMEOUT`). `sips`
   alone loses the rotation of HEIC.
