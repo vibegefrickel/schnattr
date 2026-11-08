@@ -13,10 +13,15 @@ use tokio::{
 };
 
 use super::{
-    BackgroundTasks, Daemon, Shared, build_accounts,
+    Daemon,
     handler::pages::{Keep, fit_page, page_response},
-    lock_within, open_store, serve, serve_ipc, shutdown, single_instance, spawn_background,
-    stored_own_ids,
+    lock::lock_within,
+    shutdown::shutdown,
+    single_instance,
+    startup::{
+        BackgroundTasks, Shared, build_accounts, open_store, serve, serve_ipc, spawn_background,
+        stored_own_ids,
+    },
     supervisor::{Builder, Supervised, restart_backoff},
 };
 use crate::{

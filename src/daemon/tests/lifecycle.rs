@@ -396,7 +396,10 @@ async fn a_media_file_that_cannot_be_removed_stays_in_the_count() {
 async fn a_panicking_contacts_reload_logs_once_at_error_and_the_checks_go_on() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use crate::daemon::{CONTACTS_CHECK, run_contacts_checks, watchdog::Watchdog};
+    use crate::daemon::{
+        contacts::{CONTACTS_CHECK, run_contacts_checks},
+        watchdog::Watchdog,
+    };
 
     let (_guard, logs) = capture_logs();
     let steps = Arc::new(AtomicUsize::new(0));
@@ -438,7 +441,7 @@ async fn a_panicking_contacts_reload_logs_once_at_error_and_the_checks_go_on() {
 
 #[tokio::test]
 async fn a_panicking_first_contacts_load_gives_an_empty_book_and_logs_at_error() {
-    use crate::{adapters::contacts::Contacts, daemon::first_contacts_load};
+    use crate::{adapters::contacts::Contacts, daemon::contacts::first_contacts_load};
 
     /// The first load meets a corrupt Contacts database.
     #[expect(
