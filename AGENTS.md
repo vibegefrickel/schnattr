@@ -38,7 +38,12 @@ just fmt | lint | doc | deny | outdated | coverage | doctor | daemon-stop | log 
 just dist            # universal macOS binary in dist/ (both targets, lipo, ad-hoc codesign, sha256)
 just render          # dist + the filled formula and install.sh in dist/, publishes nothing
 just release         # check + tag + Codeberg release + tap + pages (maintainer only, see below)
+just frame-sync [TARGET]   # copy src/tui/frame/ to TARGET (../youtr), write SOURCE, fmt + clippy
+just frame-check [TARGET]  # fail when the copy in TARGET drifted from the master copy
 ```
+
+`frame-sync` refuses when the copy has edits of its own. `FRAME_SYNC_FORCE=1` drops them, and
+`FRAME_SYNC_SKIP_CARGO=1` skips the cargo steps.
 
 Plain cargo works too. Homebrew's rustup is keg-only, so run
 `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` first. The justfile does this itself.

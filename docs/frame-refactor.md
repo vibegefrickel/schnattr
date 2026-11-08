@@ -1,7 +1,8 @@
 # The shared screen frame: refactor plan
 
 Status: phase 1 is done (`995ff3f`, 2026-11-08), and phase 2 is done (`8b160c7`, 2026-11-08). The
-frame is in `src/tui/frame/` of schnattr. Phase 3 is next. The file list of `frame/` in the code
+frame is in `src/tui/frame/` of schnattr. Phase 3a, the recipes, is done (`ff9766a`). Phase 3b,
+the first sync, waits for a clean youtr tree. The file list of `frame/` in the code
 is the current interface. The `Pictures` trait has `size`, `place`, `stand_in_size`,
 `place_stand_in` and `font_size`. The sketch below was the target before phase 1.
 
@@ -198,7 +199,9 @@ schnattr owns the sync. youtr has no recipe that names schnattr.
 
 - `just frame-sync` in schnattr copies `src/tui/frame/` to `../youtr/src/tui/frame/`. Then it
   writes the sha256 of the copied files to `SOURCE` and runs `cargo fmt --check` and
-  `cargo clippy` in both projects.
+  `cargo clippy` in both projects. It mirrors only the `.rs` files and removes every other file
+  of the copy, except `SOURCE`. It refuses when the copy has edits of its own (its files do not
+  match its `SOURCE`), and it lists them. `FRAME_SYNC_FORCE=1` drops such edits.
 - `just frame-check` in schnattr compares the two copies and fails on a difference.
 - `just check` in youtr computes the sha256 of its frame files and compares it with `SOURCE`.
   A local edit in youtr then fails `just check`. The error text tells the reader to change the
@@ -266,9 +269,9 @@ Done when:
 7. Draw the line under the pinned entries with `frame::rule`.
 8. Give the header the minimum height of youtr (13 rows).
 9. Take the help box style of the master. Remove the yellow border.
-10. Drop the `#[cfg(test)]` of the `square_columns` re-export in `frame/mod.rs` (a change of the
-    master copy), because the youtr header calls `square_columns(font, 4).min(12)`. The header
-    stand-in box of the master is fixed at 8 x 4 cells.
+10. Done in the master copy (`ff9766a`): the `square_columns` re-export has no `#[cfg(test)]`,
+    and the header stand-in box of the master is `square_columns(font, 4).min(12)` columns wide.
+    The youtr header can call `frame::square_columns` or use the stand-in box of the frame header.
 11. Add `unicode-segmentation = "1"` to the `Cargo.toml` of youtr.
 
 The master shows the help in one column only when two columns do not fit the width and one
@@ -406,7 +409,7 @@ load the youtr memory:
 - The two lint tables can reject the same code for different reasons. The phase 1 worker must run
   the youtr lints on the frame before the sync exists.
 - A sync can overwrite a fix that a youtr worker made in the copy. The `SOURCE` check fails such an
-  edit before the maintainer commits it.
+  edit before the maintainer commits it, and `frame-sync` refuses to overwrite it.
 - The snapshots of schnattr cover the frame only through the whole screen. A frame change shows as
   a change of many `.snap` files. The report must name them.
 - Phase 4 changes the picture path of schnattr completely. It needs a test under herdr and in plain
