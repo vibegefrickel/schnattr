@@ -11,9 +11,9 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use super::{Layout, Picture, text_width_for};
+use super::{Layout, Picture, Shows, layout::in_grid, text_width_for};
 use crate::{
-    model::{Delivery, Message, MsgKind},
+    model::{Attachment, Delivery, Message, MsgKind},
     tui::{
         format::{clock, emoji_style, fmt_when, one_line},
         frame::{dim, display_width, selection, truncate_width},
@@ -181,7 +181,7 @@ pub(super) fn draw_message(
 
     // One-row cards for everything that is not drawn as a picture, below the grid.
     for (ai, att) in m.attachments.iter().enumerate() {
-        if layout.pictures.iter().any(|p| p.att == ai) {
+        if in_grid(m, &layout.pictures, ai) {
             continue;
         }
         if y >= i64::from(rect.y) && y < bottom {
@@ -229,18 +229,28 @@ fn draw_picture_row(
     if top >= i64::from(rect.y) && end <= bottom {
         for p in row {
             let area = Rect::new(rect.x + p.x, top as u16, p.cols, p.rows);
-            images.place(&m.attachments[p.att], area);
+            let att = &m.attachments[p.att];
+            match p.shows {
+                Shows::Fitted => images.place(att, area),
+                Shows::Tile => {
+                    if !images.place_tile(att, area) {
+                        draw_tile_placeholder(f, images, att, area, align);
+                    }
+                }
+                Shows::More(count) => draw_more_tile(f, count, area),
+            }
         }
     } else if end > i64::from(rect.y) && top < bottom {
         let first = top.max(i64::from(rect.y)) as u16;
         let visible = (end.min(bottom) - i64::from(first)).max(1) as u16;
         let names = row
             .iter()
-            .map(|p| {
-                m.attachments[p.att]
+            .map(|p| match p.shows {
+                Shows::More(count) => more_text(count, u16::MAX),
+                _ => m.attachments[p.att]
                     .filename
-                    .as_deref()
-                    .unwrap_or("picture")
+                    .clone()
+                    .unwrap_or_else(|| "picture".to_owned()),
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -257,6 +267,52 @@ fn draw_picture_row(
     }
 }
 
+/// The text in a tile while its picture has no bitmap: the loading line of a decode, else the
+/// card of the picture (not downloaded, or a failed decode).
+fn draw_tile_placeholder(
+    f: &mut Frame<'_>,
+    images: &ImageCache,
+    att: &Attachment,
+    area: Rect,
+    align: Alignment,
+) {
+    let placeholder = if att.local_path.is_some() && images.is_pending(&att.id) {
+        Paragraph::new("loading picture…").style(dim())
+    } else {
+        Paragraph::new(card_text(&att.display_name(), att)).style(card_style())
+    };
+    f.render_widget(placeholder.wrap(Wrap { trim: true }).alignment(align), area);
+}
+
+/// The last tile of a full grid: the count of the other pictures in its middle, as dim text.
+/// The tile has no picture, because the terminal draws pictures above the text. It has no
+/// ground either, because a box of cells touches the tiles next to it.
+fn draw_more_tile(f: &mut Frame<'_>, count: usize, area: Rect) {
+    let middle = Rect::new(
+        area.x,
+        area.y + area.height.saturating_sub(1) / 2,
+        area.width,
+        1,
+    );
+    f.render_widget(
+        Paragraph::new(more_text(count, area.width))
+            .alignment(Alignment::Center)
+            .style(dim()),
+        middle,
+    );
+}
+
+/// The text of the more tile: the count of the pictures that do not show. A tile narrower than
+/// the full text shows only the count.
+fn more_text(count: usize, width: u16) -> String {
+    let text = format!("+{count} more");
+    if display_width(&text) > usize::from(width) {
+        format!("+{count}")
+    } else {
+        text
+    }
+}
+
 /// What each message draws with besides itself: the time zone, and where our recordings lie.
 pub(super) struct Shown<'a> {
     pub(super) offset: time::UtcOffset,
@@ -264,24 +320,30 @@ pub(super) struct Shown<'a> {
 }
 
 /// One-row card for an attachment that is not shown as a picture.
-fn attachment_card(
-    att: &crate::model::Attachment,
-    from_me: bool,
-    voice_dir: &Path,
-) -> Paragraph<'static> {
+fn attachment_card(att: &Attachment, from_me: bool, voice_dir: &Path) -> Paragraph<'static> {
+    let name = card_name(att, from_me, voice_dir);
+    Paragraph::new(card_text(&name, att)).style(card_style())
+}
+
+/// The text of a card: the name, the size, and a note when the file is not on disk.
+fn card_text(name: &str, att: &Attachment) -> String {
     let size = att.size.map(crate::model::human_size).unwrap_or_default();
     let state = if att.local_path.is_some() {
         ""
     } else {
         " (not downloaded)"
     };
-    let name = card_name(att, from_me, voice_dir);
-    Paragraph::new(format!("▣ {name} {size}{state}")).style(Style::default().fg(Color::Magenta))
+    format!("▣ {name} {size}{state}")
+}
+
+/// The color of the cards, also in a tile without its picture.
+fn card_style() -> Style {
+    Style::default().fg(Color::Magenta)
 }
 
 /// Audio with a known length is a voice message: the length says more than a file name. Our
 /// own recording before its echo has no length yet, but its file lies in `voice_dir`.
-fn card_name(att: &crate::model::Attachment, from_me: bool, voice_dir: &Path) -> String {
+fn card_name(att: &Attachment, from_me: bool, voice_dir: &Path) -> String {
     match att.duration_ms {
         Some(ms) if att.mime.starts_with("audio/") => {
             format!("voice message {}", clock(u64::from(ms) / 1000))
@@ -362,4 +424,43 @@ fn header_line(m: &Message, offset: time::UtcOffset, selected: bool) -> Line<'st
         span.style = span.style.fg(dark);
     }
     Line::from(header).style(selection())
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+
+    /// The rows of a more tile of `width`×`height` cells with `count` pictures behind it.
+    fn more_tile(count: usize, width: u16, height: u16) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|f| draw_more_tile(f, count, Rect::new(0, 0, width, height)))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..height)
+            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn the_more_tile_centers_its_text_and_drops_the_word_when_narrow() {
+        assert_eq!(
+            more_tile(15, 12, 5),
+            ["", "", "  +15 more", "", ""].map(pad(12))
+        );
+        assert_eq!(more_tile(15, 8, 3), ["", "+15 more", ""].map(pad(8)));
+        assert_eq!(
+            more_tile(15, 6, 3),
+            ["", "  +15", ""].map(pad(6)),
+            "a narrow tile"
+        );
+        assert_eq!(more_text(2, 1), "+2");
+    }
+
+    /// `text` filled with spaces to `width` cells.
+    fn pad(width: usize) -> impl Fn(&str) -> String {
+        move |text| format!("{text:<width$}")
+    }
 }

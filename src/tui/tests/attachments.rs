@@ -355,75 +355,226 @@ fn pictures_message(
 }
 
 #[test]
-fn pictures_measure_as_a_grid_of_three_per_row() {
-    use crate::tui::ui::timeline::{Picture, layout::measure_grid};
+fn two_or_more_pictures_measure_as_square_tiles_of_three_per_row() {
+    use crate::tui::ui::timeline::{Picture, Shows, layout::measure_grid};
     let (dir, mut app) = fixture();
-    let sizes = [(300, 200), (200, 400), (100, 100), (100, 60)];
-    let at = |att, x, y, cols, rows| Picture {
+    let at = |att, x, y, cols, rows, shows| Picture {
         att,
         x,
         y,
         cols,
         rows,
+        shows,
     };
+    let tile = |att, x, y| at(att, x, y, 33, 17, Shows::Tile);
 
-    // Four: a row of three (cells of (100 - 2) / 3 = 32 columns), then one more row.
-    let four = pictures_message(&mut app, dir.path(), "p", &sizes, false);
-    let (pictures, height) = measure_grid(&mut app.images, &four, 100, 20);
-    assert_eq!(
-        pictures,
-        vec![
-            at(0, 0, 0, 30, 10),
-            at(1, 31, 0, 20, 20),
-            at(2, 52, 0, 10, 5),
-            at(3, 0, 20, 10, 3),
-        ]
-    );
-    assert_eq!(height, 23, "the tallest of the first row plus the second");
-
-    // Three: one row as tall as its tallest picture.
-    let three = pictures_message(&mut app, dir.path(), "q", &sizes[..3], false);
-    let (pictures, height) = measure_grid(&mut app.images, &three, 100, 20);
-    assert_eq!(pictures.len(), 3);
-    assert_eq!(height, 20);
-
-    // A lower row cap shrinks the tall one, ratio kept: 200×400 px into 320×200 px.
-    let (pictures, height) = measure_grid(&mut app.images, &three, 100, 10);
-    assert_eq!((pictures[1].cols, pictures[1].rows), (10, 10));
+    // One picture keeps its aspect: 300×200 px is 30×10 cells.
+    let one = pictures_message(&mut app, dir.path(), "a", &[(300, 200)], false);
+    let (pictures, height) = measure_grid(&mut app.images, &one, 100, 20);
+    assert_eq!(pictures, vec![at(0, 0, 0, 30, 10, Shows::Fitted)]);
     assert_eq!(height, 10);
 
+    // Two: tiles of 100 / 3 = 33 columns without a gap, square in cells of 10×20 px: 17 rows.
+    let two = pictures_message(&mut app, dir.path(), "b", &[(300, 200), (40, 90)], false);
+    let (pictures, height) = measure_grid(&mut app.images, &two, 100, 20);
+    assert_eq!(pictures, vec![tile(0, 0, 0), tile(1, 33, 0)]);
+    assert_eq!(height, 17);
+
+    // Three fill one row.
+    let three = pictures_message(&mut app, dir.path(), "c", &[(100, 100); 3], false);
+    let (pictures, height) = measure_grid(&mut app.images, &three, 100, 20);
+    assert_eq!(
+        pictures,
+        vec![tile(0, 0, 0), tile(1, 33, 0), tile(2, 66, 0)]
+    );
+    assert_eq!(height, 17);
+
+    // A lower row cap makes the tiles smaller, and they stay square.
+    let (pictures, height) = measure_grid(&mut app.images, &three, 100, 10);
+    let sizes: Vec<(u16, u16, u16)> = pictures.iter().map(|p| (p.x, p.cols, p.rows)).collect();
+    assert_eq!(sizes, [(0, 20, 10), (20, 20, 10), (40, 20, 10)]);
+    assert_eq!(height, 10);
+
+    // Six: two full rows, all pictures.
+    let six = pictures_message(&mut app, dir.path(), "d", &[(100, 100); 6], false);
+    let (pictures, height) = measure_grid(&mut app.images, &six, 100, 20);
+    assert_eq!(pictures.len(), 6);
+    assert!(pictures.iter().all(|p| p.shows == Shows::Tile));
+    assert_eq!(pictures[5], tile(5, 66, 17));
+    assert_eq!(height, 34);
+
+    // Seven and twenty: five pictures, then the more tile with the count of the rest.
+    for (count, more) in [(7, 2), (20, 15)] {
+        let many = pictures_message(&mut app, dir.path(), "e", &vec![(100, 100); count], false);
+        let (pictures, height) = measure_grid(&mut app.images, &many, 100, 20);
+        assert_eq!(pictures.len(), 6, "{count} pictures");
+        assert!(pictures[..5].iter().all(|p| p.shows == Shows::Tile));
+        assert_eq!(pictures[5], at(5, 66, 17, 33, 17, Shows::More(more)));
+        assert_eq!(height, 34);
+    }
+
     // Own messages pack each row against the right edge.
-    let own = pictures_message(&mut app, dir.path(), "o", &sizes, true);
+    let own = pictures_message(&mut app, dir.path(), "o", &[(100, 100); 4], true);
     let (pictures, _) = measure_grid(&mut app.images, &own, 100, 20);
-    let xs: Vec<u16> = pictures.iter().map(|p| p.x).collect();
-    assert_eq!(xs, [38, 69, 90, 90]);
+    let places: Vec<(u16, u16)> = pictures.iter().map(|p| (p.x, p.y)).collect();
+    assert_eq!(places, [(1, 0), (34, 0), (67, 0), (67, 17)]);
+}
+
+/// The pictures of this frame with a key that starts with `prefix`: the tiles of one message,
+/// without the pictures of the list and the header.
+fn tiles_placed<'a>(app: &'a App, prefix: &str) -> Vec<crate::tui::images::Placed<'a>> {
+    let mut placed: Vec<_> = app
+        .images
+        .placed()
+        .into_iter()
+        .filter(|tile| tile.key.starts_with(prefix))
+        .collect();
+    placed.sort_by_key(|tile| (tile.cells.y, tile.cells.x));
+    placed
+}
+
+/// The open message on its own, with the cursor and the focus on it.
+fn open_alone(app: &mut App, m: Message) {
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.timeline.unread_marker = None;
+    app.focus = Focus::Timeline;
+    app.timeline.top_line = None;
 }
 
 #[test]
-fn a_picture_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
+fn a_tile_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
+    use crate::tui::ui::timeline::layout::{measure_grid, tile_size};
     let (dir, mut app) = fixture();
-    let m = pictures_message(&mut app, dir.path(), "p", &[(100, 100); 4], false);
-    app.timeline.messages = vec![m];
-    app.timeline.cursor = 0;
-    app.focus = Focus::Timeline;
-    let (s, painted) = render_painted(&mut app, 120, 40);
+    let m = pictures_message(&mut app, dir.path(), "p", &[(300, 100); 4], false);
+    open_alone(&mut app, m.clone());
+    let (s, painted) = render_painted(&mut app, 120, 60);
     assert!(!s.contains("(scroll here"), "all four drawn:\n{s}");
+    assert!(painted, "the tiles are placed:\n{s}");
     let rect = app.hits.messages[0].0;
-    assert_eq!(rect.height, 12, "header, body and two rows of 5: {rect:?}");
-    assert!(painted, "the pictures are placed:\n{s}");
+    let (cols, rows) = tile_size(app.images.font_size(), rect.width, 60);
+    assert_eq!(
+        rect.height,
+        2 + 2 * rows,
+        "header, body and two rows of tiles"
+    );
+    let (_, grid) = measure_grid(&mut app.images, &m, rect.width, 60);
+    assert_eq!(rect.height, 2 + grid, "the measure and the draw agree");
+
+    // Each tile is a square copy: the middle of the picture in a transparent inset.
+    let placed = tiles_placed(&app, "p:");
+    assert_eq!(placed.len(), 4, "one copy per tile");
+    for tile in &placed {
+        assert_eq!((tile.cells.width, tile.cells.height), (cols, rows));
+        let (width, height) = tile.pixels.dimensions();
+        assert_eq!(
+            (width, height),
+            (u32::from(cols) * 10, u32::from(rows) * 20)
+        );
+        assert!(width.abs_diff(height) <= 10, "square to a half cell");
+        assert!(!tile.rgb, "a transparent inset");
+        assert_eq!(tile.pixels.get_pixel(0, 0).0[3], 0, "no pixel at the edge");
+        assert_eq!(tile.pixels.get_pixel(width / 2, height / 2).0[3], 255);
+    }
+    let places: Vec<(u16, u16)> = placed
+        .iter()
+        .map(|tile| (tile.cells.x - rect.x, tile.cells.y - placed[0].cells.y))
+        .collect();
+    assert_eq!(
+        places,
+        [(0, 0), (cols, 0), (2 * cols, 0), (0, rows)],
+        "left aligned, the tiles touch in their cells"
+    );
+
     let mut named = false;
     for h in 5..12 {
         app.timeline.top_line = None;
-        named |= render(&mut app, 120, h).contains("(scroll here to show the picture");
+        named |= render(&mut app, 120, h).contains("(scroll here to show the pictures");
     }
-    assert!(named, "a short viewport names a cut picture");
+    assert!(named, "a short viewport names a cut row");
 
-    // Own pictures are drawn too, flush right.
+    // Own tiles are drawn too, flush right.
     app.timeline.messages[0].from_me = true;
     app.timeline.top_line = None;
     let (s, painted) = render_painted(&mut app, 120, 40);
     assert!(!s.contains("(scroll here"), "{s}");
     assert!(painted, "{s}");
+    let rect = app.hits.messages[0].0;
+    let rights: Vec<u16> = tiles_placed(&app, "p:")
+        .iter()
+        .map(|tile| tile.cells.right())
+        .collect();
+    assert_eq!(
+        rights[2],
+        rect.right(),
+        "the full first row ends at the right edge"
+    );
+    assert_eq!(
+        rights[3],
+        rect.right(),
+        "the lone tile of the second row too"
+    );
+}
+
+#[test]
+fn more_than_six_pictures_end_in_a_more_tile() {
+    let (dir, mut app) = fixture();
+    for (count, more) in [(7, "+2 more"), (20, "+15 more")] {
+        let id = format!("m{count}");
+        let m = pictures_message(&mut app, dir.path(), &id, &vec![(100, 100); count], false);
+        open_alone(&mut app, m);
+        let (s, _) = render_painted(&mut app, 120, 40);
+        assert!(s.contains(more), "{count} pictures:\n{s}");
+        let placed: Vec<String> = tiles_placed(&app, &format!("{id}:"))
+            .iter()
+            .map(|tile| tile.key.to_owned())
+            .collect();
+        let first_five: Vec<String> = (0..5).map(|i| format!("{id}:a{i}")).collect();
+        assert_eq!(placed, first_five, "the more tile has no picture");
+    }
+
+    // Six show all, without a more tile.
+    let m = pictures_message(&mut app, dir.path(), "six", &[(100, 100); 6], false);
+    open_alone(&mut app, m);
+    let (s, _) = render_painted(&mut app, 120, 40);
+    assert!(!s.contains(" more"), "{s}");
+    assert_eq!(tiles_placed(&app, "six:").len(), 6);
+}
+
+#[test]
+fn a_tile_without_its_picture_names_it_and_other_files_stay_cards() {
+    let (dir, mut app) = fixture();
+    let mut m = pictures_message(&mut app, dir.path(), "p", &[(100, 100)], false);
+    let notes = dir.path().join("notes.pdf");
+    std::fs::write(&notes, b"%PDF").unwrap();
+    m.attachments.push(Attachment {
+        filename: Some("far.jpg".into()),
+        ..Attachment::new("p:a1".into(), "image/jpeg")
+    });
+    m.attachments.push(Attachment {
+        filename: Some("notes.pdf".into()),
+        local_path: Some(notes),
+        ..Attachment::new("p:a2".into(), "application/pdf")
+    });
+    open_alone(&mut app, m);
+    let (s, _) = render_painted(&mut app, 120, 40);
+    assert!(
+        s.contains("▣ far.jpg"),
+        "the tile names the missing picture:\n{s}"
+    );
+    assert!(s.contains("(not"), "{s}");
+    assert!(s.contains("▣ notes.pdf"), "the file is a card:\n{s}");
+    let placed = tiles_placed(&app, "p:");
+    assert_eq!(placed.len(), 1, "only the downloaded picture");
+    let rect = app.hits.messages[0].0;
+    let card_row = s.lines().position(|l| l.contains("▣ notes.pdf")).unwrap();
+    let tile_bottom = placed[0].cells.bottom();
+    assert_eq!(
+        usize::from(tile_bottom),
+        card_row,
+        "the card is under the grid"
+    );
+    assert_eq!(rect.bottom(), tile_bottom + 1, "the card is the last row");
 }
 
 /// `render`, plus whether the render placed a picture on the open message.
@@ -771,9 +922,9 @@ fn launched_paths(status: &str, opener: &str) -> Vec<String> {
 #[tokio::test]
 async fn more_pictures_on_screen_than_the_cache_holds_all_show_and_stay() {
     let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
-    // About thirty chats in the list, each with its generated picture.
+    // About seventy chats in the list, each with its generated picture.
     let base = app.convs[0].clone();
-    let extra: Vec<Conversation> = (0..30)
+    let extra: Vec<Conversation> = (0..70)
         .map(|n| {
             let mut c = base.clone();
             c.id = format!("signal:extra{n}").parse().unwrap();
@@ -783,25 +934,35 @@ async fn more_pictures_on_screen_than_the_cache_holds_all_show_and_stay() {
         })
         .collect();
     app.update_convs(|convs| convs.extend(extra));
-    // One message with twenty photos that fit the view: with the list and the header, more
+    // Two messages with six photos each: twelve tiles. With the list and the header, more
     // than the 48 bitmaps of the cache are on screen at once.
-    let mut m = fixtures::message("photos", "signal:alice", 1_700_000_000_000, false, "photos");
-    for i in 0..20 {
-        let name = format!("photo-{i}.png");
-        m.attachments.push(Attachment {
-            filename: Some(name.clone()),
-            local_path: Some(png(dir.path(), &name, 30, 20)),
-            ..Attachment::new(format!("photos:a{i}"), "image/png")
-        });
-    }
-    let keys: Vec<String> = m.attachments.iter().map(|a| a.id.clone()).collect();
-    app.timeline.messages = vec![m];
+    let messages: Vec<Message> = ["photos", "more"]
+        .into_iter()
+        .zip([1_700_000_000_000, 1_700_000_060_000])
+        .map(|(id, ts)| {
+            let mut m = fixtures::message(id, "signal:alice", ts, false, "photos");
+            for i in 0..6 {
+                let name = format!("{id}-{i}.png");
+                m.attachments.push(Attachment {
+                    filename: Some(name.clone()),
+                    local_path: Some(png(dir.path(), &name, 30, 20)),
+                    ..Attachment::new(format!("{id}:a{i}"), "image/png")
+                });
+            }
+            m
+        })
+        .collect();
+    let keys: Vec<String> = messages
+        .iter()
+        .flat_map(|m| m.attachments.iter().map(|a| a.id.clone()))
+        .collect();
+    app.timeline.messages = messages;
     app.timeline.cursor = 0;
     app.timeline.unread_marker = None;
     app.focus = Focus::Timeline;
     let ready = |app: &App| keys.iter().filter(|k| app.images.is_ready(k)).count();
     for _ in 0..60 {
-        render(&mut app, 160, 60);
+        render(&mut app, 160, 120);
         fake.settle(&mut app).await;
         if ready(&app) == keys.len() {
             break;
@@ -818,10 +979,15 @@ async fn more_pictures_on_screen_than_the_cache_holds_all_show_and_stay() {
         "every photo on screen is decoded: {missing:?}"
     );
     let shown = app.hits.messages.len();
-    assert_eq!(shown, 1, "the whole message is on screen");
+    assert_eq!(shown, 2, "both messages are on screen");
+    let on_screen = app.images.placed().len();
+    assert!(
+        on_screen > 48,
+        "more pictures than the cache holds: {on_screen}"
+    );
     // The next frames keep them and decode nothing again.
     for _ in 0..3 {
-        render(&mut app, 160, 60);
+        render(&mut app, 160, 120);
         assert_eq!(fake.settle(&mut app).await, 0, "no decode started again");
     }
     assert_eq!(ready(&app), keys.len(), "the photos stay");

@@ -1,7 +1,9 @@
 //! The copies of a decoded picture for the boxes of cells that show it. The picture engine
 //! places a copy 1:1 in its cells, without a scale, so each copy has the exact pixel size of its
 //! box. A chat picture fills its box and gets rounded corners. A message picture keeps its
-//! aspect and its hard corners, and transparent pixels fill the rest of its box.
+//! aspect and its hard corners, and transparent pixels fill the rest of its box. A tile of a
+//! message fills its square box with the middle of the picture, with hard corners and a
+//! transparent inset.
 
 use image::{DynamicImage, RgbImage, RgbaImage, imageops::FilterType};
 
@@ -15,6 +17,10 @@ pub(super) const DIMMED_ALPHA: f32 = 0.5;
 /// touch.
 const CHAT_INSET: u32 = 1;
 
+/// The transparent pixels around a tile on each side. The tiles touch in their cells, so two
+/// tiles have twice this space between them, across and down.
+pub(super) const TILE_INSET: u32 = 2;
+
 /// What a copy is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -22,6 +28,9 @@ pub(super) enum Kind {
     Chat,
     /// A picture of a message: it never grows and keeps its hard corners.
     Message,
+    /// A tile in the grid of a message with two or more pictures: the middle of the picture
+    /// fills the box less `TILE_INSET`, with hard corners.
+    Tile,
 }
 
 /// The pixels of a copy in the two formats of the engine, so the bytes always match the
@@ -78,6 +87,8 @@ impl Bitmap {
 pub(super) struct BoxCopy {
     /// The pixel size of the box.
     pub(super) size: (u32, u32),
+    /// One attachment can show as a picture and as a tile in boxes of one size.
+    pub(super) kind: Kind,
     pub(super) dimmed: bool,
     pub(super) id: u32,
     pub(super) pixels: Bitmap,
@@ -87,10 +98,12 @@ pub(super) struct BoxCopy {
 
 /// The copy of `source` for a box of `size` pixels. A chat picture gets the rounded corners and
 /// a transparent inset (`chat_copy`). A message picture shrinks into the box with its aspect.
+/// A tile is the middle of the picture in a transparent inset (`tile_copy`).
 pub(super) fn boxed(source: &DynamicImage, size: (u32, u32), kind: Kind) -> Bitmap {
     Bitmap::of(match kind {
         Kind::Chat => chat_copy(source, size),
         Kind::Message => padded(&fit(source, size), size),
+        Kind::Tile => tile_copy(source, size),
     })
 }
 
@@ -115,6 +128,27 @@ fn chat_copy(source: &DynamicImage, (box_width, box_height): (u32, u32)) -> Dyna
         &picture.to_rgba8(),
         i64::from(inset),
         i64::from(inset),
+    );
+    DynamicImage::ImageRgba8(canvas)
+}
+
+/// A tile: cut to the shape of the box less `TILE_INSET` on each side, sized to that exact size,
+/// and put in the middle of a transparent box. A box too small for the inset gets none.
+fn tile_copy(source: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicImage {
+    if box_width <= 4 * TILE_INSET || box_height <= 4 * TILE_INSET {
+        return exact(
+            &cover(source, (box_width, box_height)),
+            (box_width, box_height),
+        );
+    }
+    let inner = (box_width - 2 * TILE_INSET, box_height - 2 * TILE_INSET);
+    let picture = exact(&cover(source, inner), inner);
+    let mut canvas = RgbaImage::new(box_width, box_height);
+    image::imageops::replace(
+        &mut canvas,
+        &picture.to_rgba8(),
+        i64::from(TILE_INSET),
+        i64::from(TILE_INSET),
     );
     DynamicImage::ImageRgba8(canvas)
 }
@@ -286,5 +320,38 @@ mod tests {
         let faint = dimmed(&rounded);
         assert_eq!(alpha(&faint, 0, 0), 0, "the corners stay transparent");
         assert_eq!(alpha(&faint, 20, 20), 128);
+    }
+
+    #[test]
+    fn a_tile_copy_is_the_middle_of_the_picture_with_hard_corners_in_an_inset() {
+        // Three bands from left to right: red, green, blue. A square cut keeps the green one.
+        let bands = RgbImage::from_fn(300, 100, |x, _| match x / 100 {
+            0 => image::Rgb([255, 0, 0]),
+            1 => image::Rgb([0, 255, 0]),
+            _ => image::Rgb([0, 0, 255]),
+        });
+        let copy = boxed(&DynamicImage::ImageRgb8(bands), (40, 40), Kind::Tile);
+        assert_eq!(copy.dimensions(), (40, 40), "the exact square box");
+        let pixels = copy.to_rgba8();
+        let (first, last) = (TILE_INSET, 39 - TILE_INSET);
+        for (x, y) in [
+            (first, first),
+            (last, first),
+            (first, last),
+            (last, last),
+            (20, 20),
+        ] {
+            let pixel = pixels.get_pixel(x, y).0;
+            assert_eq!(pixel, [0, 255, 0, 255], "hard green at {x}, {y}");
+        }
+        for (x, y) in [(0, 0), (first - 1, 20), (20, last + 1), (39, 39)] {
+            assert_eq!(alpha(&copy, x, y), 0, "a transparent inset at {x}, {y}");
+        }
+        let small = boxed(&DynamicImage::new_rgb8(10, 30), (40, 40), Kind::Tile);
+        assert_eq!(
+            small.dimensions(),
+            (40, 40),
+            "a small picture grows to fill the tile"
+        );
     }
 }

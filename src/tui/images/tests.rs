@@ -464,6 +464,46 @@ fn attachments_size_only_local_pictures() {
 }
 
 #[test]
+fn a_tile_decodes_at_its_first_place_and_gets_a_copy_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let mut pic = Attachment::new("p".into(), "image/png");
+    let tile = Rect::new(0, 0, 4, 2);
+    cache.begin_frame(SCREEN);
+    assert!(!cache.place_tile(&pic, tile), "not downloaded");
+    pic.local_path = Some(png(dir.path(), "p.png", 120, 40));
+    assert!(
+        !cache.place_tile(&pic, tile),
+        "the first place starts the decode"
+    );
+    assert!(cache.is_pending("p"));
+    finish_decode(&mut cache, &mut rx);
+    cache.begin_frame(SCREEN);
+    assert!(cache.place_tile(&pic, tile));
+    cache.place(&pic, tile);
+    let placed = cache.placed();
+    assert_eq!(
+        placed.len(),
+        2,
+        "a tile and a fitted picture in boxes of one size"
+    );
+    // 120×40 px: the tile fills its box less the inset, the fitted copy is 40×13 at the top.
+    assert_eq!(placed[0].pixels.dimensions(), (40, 40));
+    assert_eq!(
+        placed_alpha(&cache, 0, 20, 30),
+        255,
+        "the tile fills its box"
+    );
+    assert_eq!(placed_alpha(&cache, 0, 0, 0), 0, "the inset of the tile");
+    assert_eq!(
+        placed_alpha(&cache, 1, 20, 30),
+        0,
+        "the fitted copy keeps its aspect"
+    );
+    assert_eq!(copies(&cache, "p").len(), 2);
+}
+
+#[test]
 fn chat_pictures_get_rounded_corners_and_message_pictures_keep_theirs() {
     let dir = tempfile::tempdir().unwrap();
     let (mut cache, mut rx) = cache(dir.path());

@@ -40,6 +40,19 @@ pub(crate) struct Picture {
     pub y: u16,
     pub cols: u16,
     pub rows: u16,
+    pub shows: Shows,
+}
+
+/// What one place of the grid shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shows {
+    /// The only picture of a message, fitted into its cell with its aspect.
+    Fitted,
+    /// A square tile with the middle of the picture.
+    Tile,
+    /// The last tile of a full grid, with the count of the pictures that do not show. Its
+    /// `att` is the first of them.
+    More(usize),
 }
 
 /// The measured parts of a message. The scroll math uses the heights.

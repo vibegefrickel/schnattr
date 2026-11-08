@@ -224,7 +224,7 @@ impl Entry {
         if let Some(copy) = self
             .copies
             .iter_mut()
-            .find(|copy| copy.size == size && copy.dimmed == dimmed)
+            .find(|copy| copy.size == size && copy.kind == kind && copy.dimmed == dimmed)
         {
             copy.used = frame;
             return copy.id;
@@ -243,6 +243,7 @@ impl Entry {
         let id = ids.next();
         self.copies.push(BoxCopy {
             size,
+            kind,
             dimmed,
             id,
             pixels,
@@ -339,6 +340,16 @@ impl ImageCache {
         }
     }
 
+    /// Puts the middle of the picture of this attachment on the tile `area` in this frame. The
+    /// first ask starts the decode. Returns `false` while the picture has no bitmap: the caller
+    /// then writes a placeholder into the tile.
+    pub fn place_tile(&mut self, att: &Attachment, area: Rect) -> bool {
+        let Some(path) = att.local_path.clone() else {
+            return false;
+        };
+        self.place_as(&att.id, &path, (area, false), Kind::Tile)
+    }
+
     /// The pixels of one terminal cell, so the list can make its picture box square.
     pub fn font_size(&self) -> FontSize {
         self.picker.font_size()
@@ -424,9 +435,20 @@ impl ImageCache {
     /// `dimmed` copy for a list pane without the focus. Returns `false` while the picture has
     /// no bitmap: the caller then places the stand-in.
     pub fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
+        self.place_as(key, path, (cells, dimmed), kind_of(key))
+    }
+
+    /// Like `place_path`, with the kind of the copy from the caller.
+    fn place_as(
+        &mut self,
+        key: &str,
+        path: &Path,
+        (cells, dimmed): (Rect, bool),
+        kind: Kind,
+    ) -> bool {
         let loaded = self.load(key, path).is_some();
         self.mark_drawn(key);
-        loaded && self.put(key, cells, dimmed)
+        loaded && self.put_as(key, cells, dimmed, kind)
     }
 
     /// Puts the generated picture that `size_for_stand_in` built under `key` on `cells` in this
@@ -439,6 +461,11 @@ impl ImageCache {
     /// Puts the copy of the picture under `key` for `cells` into the placements of this frame.
     /// The first place of a box makes its copy. Returns `false` while there is no bitmap.
     fn put(&mut self, key: &str, cells: Rect, dimmed: bool) -> bool {
+        self.put_as(key, cells, dimmed, kind_of(key))
+    }
+
+    /// Like `put`, with the kind of the copy from the caller.
+    fn put_as(&mut self, key: &str, cells: Rect, dimmed: bool, kind: Kind) -> bool {
         if cells.is_empty() || !self.shows_pictures() {
             return false;
         }
@@ -452,7 +479,7 @@ impl ImageCache {
         else {
             return false;
         };
-        let id = entry.copy_for((size, dimmed), kind_of(key), frame, &mut self.ids);
+        let id = entry.copy_for((size, dimmed), kind, frame, &mut self.ids);
         self.placements.place(id, cells);
         true
     }

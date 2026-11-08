@@ -5,20 +5,27 @@ use ratatui::{
     text::Line,
     widgets::{Paragraph, Wrap},
 };
+use ratatui_image::FontSize;
 
 use super::{
-    Item, ItemKind, Layout, Measured, Picture,
+    Item, ItemKind, Layout, Measured, Picture, Shows,
     message::{reaction_lines, text_lines},
     rules::{DAY_RULE_ROWS, Rules},
     text_width_for,
 };
 use crate::{
-    model::Message,
-    tui::{App, images::ImageCache},
+    model::{Attachment, Message},
+    tui::{App, frame::square_columns, images::ImageCache},
 };
 
-/// Pictures side by side in one row of the grid of a message. Further pictures wrap.
-const GRID_COLUMNS: usize = 3;
+/// Tiles side by side in one row of the grid of a message. Further tiles wrap.
+const GRID_COLUMNS: u16 = 3;
+
+/// Rows of tiles in the grid of a message, at most.
+const GRID_ROWS: u16 = 2;
+
+/// Tiles in the grid of a message, at most. With more pictures, the last tile is the more tile.
+const MAX_TILES: usize = (GRID_COLUMNS * GRID_ROWS) as usize;
 
 /// Every loaded message measured at `width`, between the paging hints, with its "new" rule.
 pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
@@ -51,7 +58,11 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
             .saturating_add(if rule.is_some() { DAY_RULE_ROWS } else { 0 });
         let image_rows = picture_rows(m, viewport, fixed);
         let (pictures, grid_height) = measure_grid(&mut app.images, m, width, image_rows);
-        let cards = rows_of(m.attachments.len() - pictures.len());
+        let cards = rows_of(
+            (0..m.attachments.len())
+                .filter(|&ai| !in_grid(m, &pictures, ai))
+                .count(),
+        );
         let mut h = text_lines
             .saturating_add(grid_height)
             .saturating_add(cards)
@@ -157,65 +168,135 @@ fn keep_in_view(top: usize, span: Option<(usize, usize)>, view_h: usize) -> usiz
 /// screen, so the whole message must fit the viewport. None takes over two thirds of it, so
 /// neighbours stay in view.
 fn picture_rows(m: &Message, viewport: u16, fixed: u16) -> u16 {
-    let pictures = m
-        .attachments
-        .iter()
-        .filter(|a| a.is_image() && a.local_path.is_some())
-        .count();
+    let images = picture_count(m);
+    let (pictures, rows) = if images >= 2 {
+        (
+            images,
+            images.min(MAX_TILES).div_ceil(usize::from(GRID_COLUMNS)),
+        )
+    } else {
+        let downloaded = m
+            .attachments
+            .iter()
+            .filter(|a| a.is_image() && a.local_path.is_some())
+            .count();
+        (downloaded, 1)
+    };
     let cards = rows_of(m.attachments.len() - pictures);
-    let rows = rows_of(pictures.div_ceil(GRID_COLUMNS).max(1));
-    let per_row = viewport.saturating_sub(fixed.saturating_add(cards)) / rows;
+    let per_row = viewport.saturating_sub(fixed.saturating_add(cards)) / rows_of(rows);
     per_row.min(viewport * 2 / 3).max(2)
 }
 
-/// The pictures of `m` in rows of up to `GRID_COLUMNS` cells, each fitted into its cell (never
-/// above its pixels), own rows packed right. It returns them and the height of the grid.
+/// The attachments of `m` that are pictures, downloaded or not.
+fn picture_count(m: &Message) -> usize {
+    m.attachments.iter().filter(|a| a.is_image()).count()
+}
+
+/// Whether the grid of `m` shows the attachment `ai`: as a picture, as a tile, or behind the
+/// more tile. Each other attachment is a card under the grid.
+pub(super) fn in_grid(m: &Message, pictures: &[Picture], ai: usize) -> bool {
+    let tiled = pictures.iter().any(|p| p.shows != Shows::Fitted);
+    pictures.iter().any(|p| p.att == ai)
+        || (tiled && m.attachments.get(ai).is_some_and(Attachment::is_image))
+}
+
+/// The pictures of `m` and the height of their grid. Two or more pictures make square tiles. One
+/// picture keeps its aspect and fits into the full width, never above its pixels.
 pub(crate) fn measure_grid(
     images: &mut ImageCache,
     m: &Message,
     width: u16,
     max_rows: u16,
 ) -> (Vec<Picture>, u16) {
-    let drawable: Vec<usize> = m
+    if images.shows_pictures() && picture_count(m) >= 2 {
+        return measure_tiles(images.font_size(), m, width, max_rows);
+    }
+    let fitted = m
         .attachments
         .iter()
         .enumerate()
-        .filter(|(_, att)| images.size_for(att, width, max_rows).is_some())
+        .find_map(|(att, attachment)| {
+            let (cols, rows) = images.size_for(attachment, width, max_rows)?;
+            let x = if m.from_me {
+                width.saturating_sub(cols)
+            } else {
+                0
+            };
+            Some(Picture {
+                att,
+                x,
+                y: 0,
+                cols,
+                rows,
+                shows: Shows::Fitted,
+            })
+        });
+    let height = fitted.as_ref().map_or(0, |p| p.rows);
+    (fitted.into_iter().collect(), height)
+}
+
+/// Up to `MAX_TILES` square tiles in rows of `GRID_COLUMNS`, own rows packed right. The tiles
+/// touch, because each tile copy has a transparent inset (`copies::TILE_INSET`). With more
+/// pictures, the last tile is the more tile. A picture that is not downloaded gets a tile too.
+fn measure_tiles(font: FontSize, m: &Message, width: u16, max_rows: u16) -> (Vec<Picture>, u16) {
+    let shown: Vec<usize> = m
+        .attachments
+        .iter()
+        .enumerate()
+        .filter(|(_, att)| att.is_image())
         .map(|(ai, _)| ai)
         .collect();
-    let mut pictures = Vec::new();
-    let mut y = 0u16;
-    for row in drawable.chunks(GRID_COLUMNS) {
-        let n = row.len() as u16;
-        let cell = width.saturating_sub(n - 1) / n;
-        let sized: Vec<(usize, u16, u16)> = row
-            .iter()
-            .filter_map(|&ai| {
-                let (cols, rows) = images.size_for(&m.attachments[ai], cell, max_rows)?;
-                Some((ai, cols, rows))
-            })
-            .collect();
-        let row_height = sized.iter().map(|&(_, _, rows)| rows).max().unwrap_or(0);
-        let row_width = sized.iter().map(|&(_, cols, _)| cols).sum::<u16>()
-            + sized.len().saturating_sub(1) as u16;
+    let (cols, rows) = tile_size(font, width, max_rows);
+    let count = shown.len().min(MAX_TILES);
+    let mut pictures = Vec::with_capacity(count);
+    for (row, places) in shown[..count].chunks(usize::from(GRID_COLUMNS)).enumerate() {
+        let n = rows_of(places.len());
+        let row_width = n * cols;
         let mut x = if m.from_me {
             width.saturating_sub(row_width)
         } else {
             0
         };
-        for (att, cols, rows) in sized {
+        for (column, &att) in places.iter().enumerate() {
+            let index = row * usize::from(GRID_COLUMNS) + column;
+            let shows = if shown.len() > MAX_TILES && index == MAX_TILES - 1 {
+                Shows::More(shown.len() - index)
+            } else {
+                Shows::Tile
+            };
             pictures.push(Picture {
                 att,
                 x,
-                y,
+                y: rows_of(row).saturating_mul(rows),
                 cols,
                 rows,
+                shows,
             });
-            x += cols + 1;
+            x += cols;
         }
-        y = y.saturating_add(row_height);
     }
-    (pictures, y)
+    let height = rows_of(count.div_ceil(usize::from(GRID_COLUMNS))).saturating_mul(rows);
+    (pictures, height)
+}
+
+/// The columns and the rows of one square tile: a third of `width`. A tile taller than
+/// `max_rows` gets fewer columns and stays square.
+pub(crate) fn tile_size(font: FontSize, width: u16, max_rows: u16) -> (u16, u16) {
+    let cols = (width / GRID_COLUMNS).max(1);
+    let rows = square_rows(font, cols);
+    if rows <= max_rows {
+        return (cols, rows);
+    }
+    let rows = max_rows.max(1);
+    (square_columns(font, rows).min(cols), rows)
+}
+
+/// The rows that make a box of `columns` columns square in cells of `font`. A cell of 1:2 gives
+/// one row per two columns. At least 1.
+fn square_rows(font: FontSize, columns: u16) -> u16 {
+    let (width, height) = (u32::from(font.width.max(1)), u32::from(font.height.max(1)));
+    let rows = (u32::from(columns) * width + height / 2) / height;
+    u16::try_from(rows).unwrap_or(u16::MAX).max(1)
 }
 
 /// Rows the text block takes at `text_width`, wrapped exactly as `draw_message` wraps it.
