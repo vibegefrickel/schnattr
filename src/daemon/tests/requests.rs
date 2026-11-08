@@ -112,6 +112,34 @@ async fn history_pages_backwards_and_clamps_the_limit() {
 }
 
 #[tokio::test]
+async fn chat_media_leaves_out_files_that_are_gone() {
+    let h = harness().await;
+    let conv = seed_thread(&h).await;
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("kept.jpg");
+    std::fs::write(&kept, b"jpg").unwrap();
+    let mut m = incoming("signal:+49:9", "signal:+49", 40, "");
+    for (i, name) in ["kept.jpg", "gone.jpg"].into_iter().enumerate() {
+        m.attachments.push(Attachment {
+            local_path: Some(dir.path().join(name)),
+            ..Attachment::new(format!("signal:+49:9:{i}"), "image/jpeg")
+        });
+    }
+    h.daemon.put_msg(&m).await;
+    let Response::ChatMedia(items) = h.daemon.handle(Request::ChatMedia { conv }).await else {
+        panic!("not a media answer");
+    };
+    assert_eq!(
+        items,
+        [crate::model::MediaItem {
+            message_id: "signal:+49:9".into(),
+            index: 0,
+            path: kept,
+        }]
+    );
+}
+
+#[tokio::test]
 async fn search_finds_stored_bodies() {
     let h = harness().await;
     let conv = seed_thread(&h).await;
@@ -859,7 +887,8 @@ async fn every_request_reaches_the_group_that_answers_it() {
         Request::Login { account: account() },
         Request::AccountCounts { account: account() },
         Request::Logout { account: account() },
-        Request::OpenChat { conv },
+        Request::OpenChat { conv: conv.clone() },
+        Request::ChatMedia { conv },
     ];
     for request in requests {
         let what = format!("{request:?}");

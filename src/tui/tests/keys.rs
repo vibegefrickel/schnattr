@@ -509,18 +509,92 @@ async fn open_attachment_downloads_then_opens_with_the_configured_command() {
 }
 
 #[test]
-fn openers_match_exact_types_then_families() {
-    use crate::tui::actions::opener;
+fn o_picks_the_opener_by_type_open_entry_and_gallery() {
+    use crate::tui::actions::{Opening, opening};
+    let message = |mimes: &[&str]| {
+        let mut m = fixtures::message("m", "signal:alice", 1, false, "see https://example.org");
+        for (i, mime) in mimes.iter().enumerate() {
+            m.attachments.push(Attachment {
+                remote_ref: Some("r".into()),
+                ..Attachment::new(format!("m:a{i}"), *mime)
+            });
+        }
+        m
+    };
+    let file = |index: usize, cmd: &str| {
+        Some(Opening::File {
+            index,
+            cmd: cmd.into(),
+        })
+    };
+    let gallery = |index: usize| {
+        Some(Opening::Gallery {
+            index,
+            cmd: "gallery".into(),
+        })
+    };
     let mut cfg = Config::default();
-    assert_eq!(opener(&cfg, "image/png"), "qlmanage -p");
-    assert_eq!(opener(&cfg, "application/pdf"), "qlmanage -p");
-    assert_eq!(opener(&cfg, "application/zip"), "open");
+    let quick_look = || Some(Opening::Pictures("qlmanage -p".into()));
+    assert_eq!(opening(&cfg, &message(&["image/png"])), quick_look());
+    assert_eq!(
+        opening(&cfg, &message(&["video/mp4"])),
+        file(0, "qlmanage -p"),
+        "without a gallery, a video goes to Quick Look"
+    );
+
+    cfg.gallery = Some("gallery".into());
+    for mime in ["application/pdf", "audio/ogg", "application/zip"] {
+        assert_eq!(
+            opening(&cfg, &message(&[mime])),
+            file(0, "qlmanage -p"),
+            "{mime}"
+        );
+    }
+    assert_eq!(
+        opening(
+            &cfg,
+            &message(&["application/pdf", "video/mp4", "image/png"])
+        ),
+        gallery(1),
+        "the first picture or video"
+    );
+    // A picture without a file and without a way to download it gives way to the next one.
+    let mut gone = message(&["application/pdf", "image/png", "video/mp4"]);
+    gone.attachments[1].remote_ref = None;
+    gone.attachments[1].local_path = Some("/nonexistent/schnattr/gone.png".into());
+    assert_eq!(opening(&cfg, &gone), gallery(2));
+    gone.attachments[2].remote_ref = None;
+    assert_eq!(
+        opening(&cfg, &gone),
+        file(0, "qlmanage -p"),
+        "no picture or video is available: the first attachment"
+    );
+    assert_eq!(
+        opening(&cfg, &message(&[])),
+        Some(Opening::Link("https://example.org".into()))
+    );
+    let mut silent = message(&[]);
+    silent.body = "no link".into();
+    assert_eq!(opening(&cfg, &silent), None);
+
     cfg.open.insert("image/*".into(), "viewer".into());
     cfg.open.insert("image/gif".into(), "gifplayer".into());
     cfg.open.insert("application/pdf".into(), "reader".into());
-    assert_eq!(opener(&cfg, "image/png"), "viewer");
-    assert_eq!(opener(&cfg, "image/gif"), "gifplayer");
-    assert_eq!(opener(&cfg, "application/pdf"), "reader");
-    assert_eq!(opener(&cfg, "video/mp4"), "open");
-    assert_eq!(opener(&cfg, ""), "open");
+    cfg.open.insert("video/*".into(), "player".into());
+    let pictures = |cmd: &str| Some(Opening::Pictures(cmd.into()));
+    assert_eq!(opening(&cfg, &message(&["image/png"])), pictures("viewer"));
+    assert_eq!(
+        opening(&cfg, &message(&["image/gif"])),
+        pictures("gifplayer")
+    );
+    assert_eq!(
+        opening(&cfg, &message(&["application/pdf"])),
+        file(0, "reader")
+    );
+    assert_eq!(opening(&cfg, &message(&["video/mp4"])), file(0, "player"));
+    assert_eq!(
+        opening(&cfg, &message(&["image/svg+xml"])),
+        file(0, "viewer"),
+        "an svg is no picture"
+    );
 }

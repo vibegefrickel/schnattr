@@ -8,7 +8,7 @@ use super::{
     conversations::{relist, touch_activity, write_conversation},
     read_markers::settle_read,
 };
-use crate::model::{ConvId, Conversation, Message, Receipt, SearchScope, redact};
+use crate::model::{ConvId, Conversation, MediaItem, Message, Receipt, SearchScope, redact};
 
 /// The most rows `complete_edge` adds to a page: far beyond any album, well below a frame.
 pub(super) const EDGE_RUN_MAX: usize = 1000;
@@ -278,6 +278,34 @@ impl Store {
                 m.attachments
                     .iter()
                     .any(|a| a.local_path.as_ref().is_some_and(|p| paths.contains(p)))
+            })
+            .collect())
+    }
+
+    /// The cached pictures and videos of `conv`, oldest first, for the gallery of the chat.
+    /// The index on `has_local` names the rows that hold a cached file at all.
+    pub async fn chat_media(&self, conv: &ConvId) -> Result<Vec<MediaItem>> {
+        let rows = sqlx::query(
+            "SELECT data FROM messages WHERE conv = ? AND has_local = 1 ORDER BY ts, seq",
+        )
+        .bind(conv.to_string())
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(parse_messages(&rows)?
+            .into_iter()
+            .flat_map(|m| {
+                m.attachments
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, a)| a.is_image() || a.is_video())
+                    .filter_map(|(index, a)| {
+                        Some(MediaItem {
+                            message_id: m.id.clone(),
+                            index,
+                            path: a.local_path?,
+                        })
+                    })
+                    .collect::<Vec<_>>()
             })
             .collect())
     }

@@ -53,6 +53,15 @@ pub enum Delivery {
     Failed(String),
 }
 
+/// One cached picture or video of a chat, for its gallery (`Request::ChatMedia`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct MediaItem {
+    pub message_id: String,
+    /// The index of the attachment in `Message::attachments`.
+    pub index: usize,
+    pub path: PathBuf,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Attachment {
     pub id: String,
@@ -87,6 +96,10 @@ impl Attachment {
 
     pub fn is_image(&self) -> bool {
         self.mime.starts_with("image/") && !self.mime.contains("svg")
+    }
+    /// A video goes into the gallery of the chat, as a picture does.
+    pub fn is_video(&self) -> bool {
+        self.mime.starts_with("video/")
     }
     pub fn display_name(&self) -> String {
         self.filename

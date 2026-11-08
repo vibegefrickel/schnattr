@@ -1,6 +1,8 @@
-//! Attaching (the file picker, Tab completion) and several pictures in one message.
+//! Attaching (the file picker, Tab completion), several pictures in one message and the gallery
+//! of a chat.
 
 use super::*;
+use crate::{model::MediaItem, tui::actions::gallery_folder};
 
 // ---------------------------------------------------------------------------------------------
 // Attaching: the file picker and Tab completion
@@ -455,6 +457,8 @@ async fn every_picture_of_a_message_opens_in_one_launch() {
     // A command that cannot exist: the attempt shows up in the status, nothing launches.
     let missing = dir.path().join("no-such-opener").display().to_string();
     app.cfg.open.insert("image/*".into(), missing.clone());
+    // The `[open]` entry wins over the gallery.
+    app.cfg.gallery = Some(dir.path().join("no-such-gallery").display().to_string());
     app.timeline.messages = vec![m];
     app.timeline.cursor = 0;
     app.focus = Focus::Timeline;
@@ -470,36 +474,161 @@ async fn every_picture_of_a_message_opens_in_one_launch() {
     assert!(fake.requests().is_empty());
 }
 
+/// A gallery item of `message_id`.
+fn media(message_id: &str, index: usize, path: &std::path::Path) -> MediaItem {
+    MediaItem {
+        message_id: message_id.into(),
+        index,
+        path: path.to_owned(),
+    }
+}
+
+/// The gallery folder of `conv`.
+fn gallery_of(app: &App, conv: &str) -> std::path::PathBuf {
+    gallery_folder(&app.paths.gallery_dir(), &conv.parse().unwrap())
+}
+
+/// The links of the gallery folder of `conv` with their targets, by name.
+fn gallery_links(app: &App, conv: &str) -> Vec<(String, std::path::PathBuf)> {
+    let mut links: Vec<_> = std::fs::read_dir(gallery_of(app, conv))
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (name, std::fs::read_link(entry.path()).unwrap())
+        })
+        .collect();
+    links.sort();
+    links
+}
+
 #[tokio::test]
-async fn several_pictures_go_to_the_gallery_and_one_goes_to_its_opener() {
-    let (dir, mut app, _fake) = fixture_with_fake(|_| Ok(Response::Ok));
-    // Commands that cannot exist: the attempt shows up in the status, nothing launches.
+async fn o_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
+    let answer: Arc<Mutex<Vec<MediaItem>>> = Arc::default();
+    let (dir, mut app, mut fake) = fixture_with_fake({
+        let answer = Arc::clone(&answer);
+        move |req| match req {
+            Request::ChatMedia { conv } if conv.to_string() == "signal:alice" => {
+                Ok(Response::ChatMedia(answer.lock().unwrap().clone()))
+            }
+            _ => Ok(Response::Ok),
+        }
+    });
+    // A command that cannot exist: the attempt shows up in the status, nothing launches.
     let gallery = dir.path().join("no-such-gallery").display().to_string();
-    let viewer = dir.path().join("no-such-viewer").display().to_string();
     app.cfg.gallery = Some(gallery.clone());
-    app.cfg.open.insert("image/*".into(), viewer.clone());
-    app.focus = Focus::Timeline;
+    let m = pictures_message(&mut app, dir.path(), "p", &[(100, 100); 2], false);
+    let pictures: Vec<_> = m
+        .attachments
+        .iter()
+        .map(|a| a.local_path.clone().unwrap())
+        .collect();
+    let older = dir.path().join("Older.JPG");
+    let clip = dir.path().join("clip.mp4");
+    std::fs::write(&older, b"jpg").unwrap();
+    std::fs::write(&clip, b"mp4").unwrap();
+    *answer.lock().unwrap() = vec![
+        media("o", 0, &older),
+        media("p", 0, &pictures[0]),
+        media("p", 1, &pictures[1]),
+        media("n", 2, &clip),
+    ];
+    app.timeline.messages = vec![m];
     app.timeline.cursor = 0;
-
-    app.timeline.messages = vec![pictures_message(
-        &mut app,
-        dir.path(),
-        "p",
-        &[(100, 100); 3],
-        false,
-    )];
+    app.focus = Focus::Timeline;
     press(&mut app, "o");
-    assert_eq!(launched_paths(&app.status.text, &gallery).len(), 3);
+    fake.settle(&mut app).await;
 
-    app.timeline.messages = vec![pictures_message(
-        &mut app,
-        dir.path(),
-        "q",
-        &[(100, 100); 1],
-        false,
-    )];
+    let folder = gallery_of(&app, "signal:alice");
+    assert_eq!(
+        launched_paths(&app.status.text, &gallery),
+        [folder.join("00002.png").display().to_string()],
+        "the first picture of the message is the selected one"
+    );
+    let name = |n: &str| n.to_owned();
+    assert_eq!(
+        gallery_links(&app, "signal:alice"),
+        [
+            (name("00001.jpg"), older),
+            (name("00002.png"), pictures[0].clone()),
+            (name("00003.png"), pictures[1].clone()),
+            (name("00004.mp4"), clip),
+        ]
+    );
+    assert!(
+        matches!(&fake.requests()[..], [Request::ChatMedia { conv }] if conv.to_string() == "signal:alice"),
+        "{:?}",
+        fake.requests()
+    );
+
+    // The next open writes the folder again, so no link of the last one stays. The answer
+    // lacks the opened picture, so its link comes last.
+    *answer.lock().unwrap() = vec![media("p", 1, &pictures[1])];
     press(&mut app, "o");
-    assert_eq!(launched_paths(&app.status.text, &viewer).len(), 1);
+    fake.settle(&mut app).await;
+    assert_eq!(
+        launched_paths(&app.status.text, &gallery),
+        [folder.join("00002.png").display().to_string()]
+    );
+    assert_eq!(
+        gallery_links(&app, "signal:alice"),
+        [
+            (name("00001.png"), pictures[1].clone()),
+            (name("00002.png"), pictures[0].clone()),
+        ]
+    );
+    let left: Vec<_> = std::fs::read_dir(app.paths.gallery_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(left, [folder], "no temporary folder stays");
+}
+
+#[tokio::test]
+async fn a_missing_picture_downloads_first_then_the_gallery_opens() {
+    let fetched = std::path::PathBuf::from("/tmp/schnattr-test/fetched.jpg");
+    let (dir, mut app, mut fake) = fixture_with_fake({
+        let fetched = fetched.clone();
+        move |req| match req {
+            Request::Download { .. } => Ok(Response::Path(fetched.clone())),
+            Request::ChatMedia { .. } => Ok(Response::ChatMedia(vec![media("p", 0, &fetched)])),
+            _ => Ok(Response::Ok),
+        }
+    });
+    let gallery = dir.path().join("no-such-gallery").display().to_string();
+    app.cfg.gallery = Some(gallery.clone());
+    let mut m = fixtures::message("p", "signal:alice", 1_700_000_000_000, false, "");
+    m.attachments.push(Attachment {
+        filename: Some("beach.jpg".into()),
+        // The cache trim removed the file, and the loaded message still names it.
+        local_path: Some(dir.path().join("evicted.jpg")),
+        remote_ref: Some("r".into()),
+        ..Attachment::new("p:a0".into(), "image/jpeg")
+    });
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    press(&mut app, "o");
+    assert_eq!(app.status.text, "Downloading beach.jpg…");
+    fake.settle(&mut app).await;
+
+    let folder = gallery_of(&app, "signal:alice");
+    assert_eq!(
+        launched_paths(&app.status.text, &gallery),
+        [folder.join("00001.jpg").display().to_string()]
+    );
+    assert_eq!(
+        gallery_links(&app, "signal:alice"),
+        [("00001.jpg".to_owned(), fetched)]
+    );
+    let reqs = fake.requests();
+    assert!(
+        matches!(&reqs[..], [
+            Request::Download { message_id, attachment_id },
+            Request::ChatMedia { conv },
+        ] if message_id == "p" && attachment_id == "p:a0" && conv.to_string() == "signal:alice"),
+        "{reqs:?}"
+    );
 }
 
 #[tokio::test]

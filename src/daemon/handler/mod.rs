@@ -98,7 +98,9 @@ impl Daemon {
             | Request::SendFile { .. }
             | Request::Retry { .. }
             | Request::Download { .. } => self.message_request(req).await,
-            Request::Search { .. } | Request::History { .. } => self.page_request(req).await,
+            Request::Search { .. } | Request::History { .. } | Request::ChatMedia { .. } => {
+                self.page_request(req).await
+            }
         }
     }
 

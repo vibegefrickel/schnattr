@@ -342,3 +342,59 @@ async fn a_stored_row_that_does_not_parse_gives_way_to_the_new_message() {
     assert_eq!(stored.body, "new");
     assert_eq!(store.stored_msg("signal:alice:1").await.body, "new");
 }
+
+#[tokio::test]
+async fn chat_media_lists_the_cached_pictures_and_videos_of_one_chat_oldest_first() {
+    let (_dir, store) = temp_store().await;
+    store.put_conv("signal:alice").await;
+    store.put_conv("signal:bob").await;
+    let cached = |id: &str, mime: &str| Attachment {
+        local_path: Some(PathBuf::from(format!("/cache/{id}"))),
+        ..Attachment::new(id.into(), mime)
+    };
+    let mut newest = msg("signal:alice:3", "signal:alice", 30, true, "");
+    newest.attachments = vec![
+        cached("3-0.png", "image/png"),
+        cached("3-1.mp4", "video/mp4"),
+    ];
+    let mut middle = msg("signal:alice:2", "signal:alice", 20, false, "");
+    middle.attachments = vec![
+        Attachment {
+            remote_ref: Some("r".into()),
+            ..Attachment::new("2-0.jpg".into(), "image/jpeg")
+        },
+        cached("2-1.mov", "video/quicktime"),
+    ];
+    let mut oldest = msg("signal:alice:1", "signal:alice", 10, false, "");
+    oldest.attachments = vec![
+        cached("1-0.jpg", "image/jpeg"),
+        cached("1-1.pdf", "application/pdf"),
+        cached("1-2.ogg", "audio/ogg"),
+    ];
+    let mut other_chat = msg("signal:bob:1", "signal:bob", 15, false, "");
+    other_chat.attachments = vec![cached("b-0.jpg", "image/jpeg")];
+    for m in [&newest, &middle, &oldest, &other_chat] {
+        store.put_msg(m).await;
+    }
+
+    let media = store
+        .chat_media(&"signal:alice".parse().unwrap())
+        .await
+        .unwrap();
+    let found: Vec<(&str, usize, String)> = media
+        .iter()
+        .map(|item| {
+            let path = item.path.display().to_string();
+            (item.message_id.as_str(), item.index, path)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("signal:alice:1", 0, "/cache/1-0.jpg".to_owned()),
+            ("signal:alice:2", 1, "/cache/2-1.mov".to_owned()),
+            ("signal:alice:3", 0, "/cache/3-0.png".to_owned()),
+            ("signal:alice:3", 1, "/cache/3-1.mp4".to_owned()),
+        ]
+    );
+}

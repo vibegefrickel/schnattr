@@ -10,7 +10,7 @@ use super::{
     actions::{
         after_reload, close_open, follow_merge, load_newer, mark_read, open_chat,
         recording_stopped, reload_accounts, reload_conversations, reopen, restore_unsent,
-        show_pictures,
+        show_gallery,
     },
     app::{first_unread, unread_before},
     drafts,
@@ -54,7 +54,7 @@ pub fn handle_msg(app: &mut App, msg: Msg) {
             restore_unsent(app, unsent);
         }
         Msg::ImageReady { key, decode, image } => app.images.ready(key, decode, image),
-        Msg::Pictures { mime, paths } => show_pictures(app, &mime, &paths),
+        Msg::Gallery { conv, item, cmd } => show_gallery(app, conv, item, cmd),
         Msg::RecordingStopped(result) => recording_stopped(app, result),
         Msg::Search {
             generation,

@@ -59,10 +59,12 @@ pub enum Msg {
         decode: u64,
         image: Option<DynamicImage>,
     },
-    /// Every picture of a message is on disk: show them together (`actions::show_pictures`).
-    Pictures {
-        mime: String,
-        paths: Vec<std::path::PathBuf>,
+    /// The opened picture or video is on disk: open the gallery of its chat
+    /// (`actions::show_gallery`).
+    Gallery {
+        conv: ConvId,
+        item: crate::model::MediaItem,
+        cmd: String,
     },
     /// ffmpeg finished a recording after enter or the limit: the chat and the whole file, or
     /// why there is none (`actions::recording_stopped`).

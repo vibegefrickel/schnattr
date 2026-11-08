@@ -76,6 +76,29 @@ pub(super) struct Eviction {
 /// made it is gone, so the daily scan removes it and does not count it under the cap.
 const STALE_PART: Duration = Duration::from_secs(3600);
 
+/// A gallery folder of the TUI older than this goes. The TUI writes the folder of a chat again
+/// on each open, so only the links of chats that nobody opened in a day go.
+const GALLERY_AGE: Duration = Duration::from_hours(24);
+
+/// Remove the gallery folders in `dir` that are older than `GALLERY_AGE` by their modification
+/// time. A logout or the cap can remove the targets, so old links can dangle. The answer is the
+/// count for the log.
+fn remove_old_galleries(dir: &Path, now: SystemTime) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= GALLERY_AGE))
+        })
+        .filter(|entry| std::fs::remove_dir_all(entry.path()).is_ok())
+        .count()
+}
+
 /// Regular files directly inside `dir`. `avatars/` is a subdirectory and stays. This function
 /// never counts a temporary file of a download, and a stale one goes.
 fn media_files(dir: &Path) -> Vec<MediaFile> {
@@ -156,6 +179,7 @@ impl Daemon {
         loop {
             let started = SystemTime::now();
             self.trim_and_report().await;
+            self.remove_old_galleries().await;
             self.back_up().await;
             self.upkeep().await;
             while !is_due(started, SystemTime::now()) {
@@ -169,6 +193,18 @@ impl Daemon {
         match self.trim_media_cache(self.media_cache_mb).await {
             Ok(summary) => tracing::info!("{summary}"),
             Err(e) => tracing::warn!("media cache trim failed: {e:#}"),
+        }
+    }
+
+    /// The gallery folders that nobody opened in a day. This function logs the count.
+    pub(super) async fn remove_old_galleries(&self) {
+        let dir = self.paths.gallery_dir();
+        match tokio::task::spawn_blocking(move || remove_old_galleries(&dir, SystemTime::now()))
+            .await
+        {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!("removed {removed} old gallery folders"),
+            Err(e) => tracing::warn!("gallery cleanup failed: {e}"),
         }
     }
 
@@ -361,6 +397,33 @@ mod tests {
         assert_eq!(out.evicted, vec![old_thumb, media_file]);
         assert_eq!(out.remaining_bytes, 40);
         assert!(new_thumb.exists() && avatar.exists());
+    }
+
+    #[test]
+    fn gallery_folders_older_than_a_day_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let folder = |name: &str, age: Duration| {
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            std::os::unix::fs::symlink("/nonexistent/schnattr.jpg", path.join("00001.jpg"))
+                .unwrap();
+            std::fs::File::open(&path)
+                .unwrap()
+                .set_modified(now - age)
+                .unwrap();
+            path
+        };
+        let old = folder("old", Duration::from_hours(25));
+        let fresh = folder("fresh", Duration::from_hours(23));
+        assert_eq!(remove_old_galleries(dir.path(), now), 1);
+        assert!(!old.exists());
+        assert!(fresh.join("00001.jpg").symlink_metadata().is_ok());
+        assert_eq!(
+            remove_old_galleries(&dir.path().join("missing"), now),
+            0,
+            "no gallery folder yet"
+        );
     }
 
     #[test]

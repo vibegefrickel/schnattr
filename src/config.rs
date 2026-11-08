@@ -38,12 +38,13 @@ pub struct Config {
     #[serde(default, deserialize_with = "accounts_by_network")]
     /// In config.toml order. The network tabs of the TUI follow it.
     pub accounts: IndexMap<String, AccountConfig>,
-    /// mime pattern -> opener command, for example `"video/*" = "mpv"`. The default is Quick
-    /// Look for pictures and PDFs, `open` for the rest.
+    /// mime pattern -> opener command, for example `"video/*" = "mpv"`. It wins over the
+    /// gallery. The default is Quick Look.
     #[serde(default)]
     pub open: BTreeMap<String, String>,
-    /// The command for `o` on a message with more than one picture, for a gallery viewer.
-    /// Without it, the `[open]` opener of the pictures shows them all.
+    /// The command for `o` on a picture or a video, for a gallery viewer. It gets one path: the
+    /// link of the opened file in a folder that holds the cached pictures and videos of the
+    /// chat in chat order. Without it, pictures and videos open in Quick Look.
     #[serde(default)]
     pub gallery: Option<String>,
 }
@@ -367,9 +368,10 @@ notifications = "auto"          # auto (terminal-notifier if installed, else osa
 notification_preview = true     # false: notifications name the sender only, never the text
 icons         = "nerd"          # nerd (needs a Nerd Font in the terminal) | text
 attach_picker = "auto"          # auto (yazi if installed) | none | a command with {out}
-# The command for `o` on a message with several pictures. Without it, the [open] opener of
-# the pictures shows them all (Quick Look by default). The command starts apart from this
-# terminal, so a viewer that draws in a terminal needs a window of its own, for example:
+# The command for `o` on a picture or a video. It gets one file in a folder that holds the
+# cached pictures and videos of the chat, named in chat order. Without it, pictures and
+# videos open in Quick Look. The command starts apart from this terminal, so a viewer that
+# draws in a terminal needs a window of its own, for example:
 # gallery = "open -na Ghostty.app --args -e /Users/me/.local/bin/phewr"
 
 # Accounts are named after their network, one per network. The name is the account id in
@@ -392,11 +394,10 @@ attach_picker = "auto"          # auto (yazi if installed) | none | a command wi
 # is a chat to write to.
 # [accounts.slack.acme]
 
-# Openers by mime pattern for `o` / enter on an attachment. Without one, pictures and PDFs
-# show in Quick Look, and anything else goes to `open`.
-# A value is a command line: its words (split at spaces) come before the file. Without an
-# opener for audio, `open` hands a voice message to Music, which adds it to the library. mpv
-# shows no window for audio unless asked to.
+# Openers by mime pattern for `o` / enter on an attachment. An opener wins over the gallery.
+# Without one, a file shows in Quick Look.
+# A value is a command line: its words (split at spaces) come before the file. mpv shows no
+# window for audio unless asked to.
 [open]
 # "video/*" = "mpv"
 # "audio/*" = "mpv --force-window=immediate"

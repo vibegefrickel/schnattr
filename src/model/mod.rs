@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 pub use self::{
     conversation::{ConvKind, Conversation, Draft},
     message::{
-        Attachment, Author, Delivery, ME, Message, MsgKind, Poll, PollVote, Reaction, Receipt,
+        Attachment, Author, Delivery, ME, MediaItem, Message, MsgKind, Poll, PollVote, Reaction,
+        Receipt,
     },
 };
 

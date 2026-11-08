@@ -12,7 +12,9 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::model::{Account, AccountId, ConnState, ConvId, Conversation, Message, SearchScope};
+use crate::model::{
+    Account, AccountId, ConnState, ConvId, Conversation, MediaItem, Message, SearchScope,
+};
 
 /// A reserved part of the wire shape of `Response::Hello`: it never changes, and nothing
 /// compares it. The build id is the only compatibility gate (see [`build_id`]).
@@ -213,6 +215,11 @@ pub enum Request {
     OpenChat {
         conv: ConvId,
     },
+    /// The pictures and videos of `conv` that the media cache holds, oldest first, over the
+    /// full history (`o` opens them as a gallery).
+    ChatMedia {
+        conv: ConvId,
+    },
 }
 
 impl Request {
@@ -249,6 +256,7 @@ impl Request {
             Self::AccountCounts { .. } => "AccountCounts",
             Self::Logout { .. } => "Logout",
             Self::OpenChat { .. } => "OpenChat",
+            Self::ChatMedia { .. } => "ChatMedia",
         }
     }
 }
@@ -314,6 +322,8 @@ pub enum Response {
     LoggedOut {
         network: Result<String, String>,
     },
+    /// The answer to `Request::ChatMedia`: each file exists on disk.
+    ChatMedia(Vec<MediaItem>),
 }
 
 /// What a chat delete did on the network. The chat is gone in schnattr in every case.

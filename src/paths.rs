@@ -51,6 +51,10 @@ impl Paths {
     pub fn media_dir(&self, account: &str) -> PathBuf {
         self.cache_dir.join("media").join(account)
     }
+    /// The gallery folders of the TUI: one folder of links per chat (`o` on a picture).
+    pub fn gallery_dir(&self) -> PathBuf {
+        self.cache_dir.join("gallery")
+    }
 
     /// Create the directories. Data and cache hold sessions and messages, so they are
     /// owner-only.

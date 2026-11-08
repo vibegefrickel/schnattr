@@ -1,4 +1,5 @@
 //! The pages of messages that the daemon sends: history and search results, cut to fit the socket.
+//! The cached media of a chat, for its gallery.
 
 use anyhow::{Result, anyhow};
 
@@ -68,7 +69,7 @@ pub(in crate::daemon) fn page_response(
 }
 
 impl Daemon {
-    /// Searches and history pages.
+    /// Searches, history pages and the media of a chat.
     pub(super) async fn page_request(&self, req: Request) -> Result<Response> {
         match req {
             Request::Search {
@@ -82,6 +83,7 @@ impl Daemon {
                 after_ts,
                 limit,
             } => self.history(&conv, before_ts, after_ts, limit).await,
+            Request::ChatMedia { conv } => self.chat_media(&conv).await,
             _ => Err(anyhow!("not a page request")),
         }
     }
@@ -113,5 +115,17 @@ impl Daemon {
             ),
         };
         Ok(page_response(page, limit, MAX_PAGE_BYTES, keep))
+    }
+
+    /// The cached media of a chat. The cache trim or a user can remove a file that a row still
+    /// names, so the daemon leaves out each path that does not exist.
+    async fn chat_media(&self, conv: &ConvId) -> Result<Response> {
+        let mut items = self.store.chat_media(conv).await?;
+        let items = tokio::task::spawn_blocking(move || {
+            items.retain(|item| item.path.exists());
+            items
+        })
+        .await?;
+        Ok(Response::ChatMedia(items))
     }
 }

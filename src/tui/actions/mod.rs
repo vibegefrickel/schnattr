@@ -3,6 +3,7 @@
 
 mod attachments;
 mod commands;
+mod gallery;
 mod modes;
 mod open;
 mod record;
@@ -11,8 +12,9 @@ mod send;
 mod tabs;
 mod vote;
 
-pub use attachments::{open_attachment, show_pictures, yank};
+pub use attachments::{open_attachment, yank};
 pub use commands::{complete_command, open_command, run_command};
+pub use gallery::show as show_gallery;
 pub use modes::{
     QUICK_REACTIONS, cancel_mode, confirm, drop_hidden_question, expire_status, mark_all_read,
     start_attach, start_edit, start_react, start_typed_attach, toggle_mute, toggle_pin,
@@ -33,7 +35,9 @@ pub use tabs::{
 pub use vote::start_vote;
 
 #[cfg(test)]
-pub(super) use attachments::{first_link, launch, opener};
+pub(super) use attachments::{Opening, first_link, launch, opening};
+#[cfg(test)]
+pub(super) use gallery::folder as gallery_folder;
 #[cfg(test)]
 pub use modes::STATUS_SHOWN_FOR;
 #[cfg(test)]
