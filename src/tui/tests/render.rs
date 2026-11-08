@@ -176,6 +176,55 @@ fn snapshot_narrow() {
     insta::assert_snapshot!(render(&mut app, 40, 12));
 }
 
+/// The halfblocks picker of the tests has a fixed cell, so the snapshots keep a list picture of
+/// 4 columns.
+#[test]
+fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
+    let (_dir, app) = fixture();
+    let font = app.images.font_size();
+    assert_eq!((font.width, font.height), (10, 20));
+    assert_eq!(crate::tui::frame::square_columns(font, 2), 4);
+}
+
+#[test]
+fn a_screen_of_79_x_24_keeps_the_keys_in_two_columns() {
+    let (_dir, mut app) = fixture();
+    app.show_help = true;
+    let screen = render(&mut app, 79, 24);
+    assert!(
+        screen
+            .lines()
+            .any(|row| row.contains("Move") && row.contains("Messages")),
+        "two columns:\n{screen}"
+    );
+    for text in ["pick and open", "complete the file path"] {
+        assert!(screen.contains(text), "{text} is cut:\n{screen}");
+    }
+}
+
+#[test]
+fn a_narrow_screen_shows_the_keys_in_one_column() {
+    let (_dir, mut app) = fixture();
+    app.show_help = true;
+    let screen = render(&mut app, 60, 50);
+    let rows: Vec<&str> = screen.lines().collect();
+    let row_of = |text: &str| rows.iter().position(|row| row.contains(text));
+    let (Some(first), Some(last)) = (row_of("down / up / first / last"), row_of("new line")) else {
+        panic!("a key is cut:\n{screen}");
+    };
+    assert!(first < last, "the second column goes below the first");
+    // One symbol per cell, so the count of chars is the column.
+    let column = |row: &str, text| {
+        row.split_once(text)
+            .map(|(before, _)| before.chars().count())
+    };
+    assert_eq!(
+        column(rows[first], "down / up"),
+        column(rows[last], "new line"),
+        "one column"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Modes: the status bar and the command line
 

@@ -26,7 +26,7 @@ mod voice;
 use std::{
     sync::Arc,
     sync::atomic::{AtomicBool, Ordering},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{Context as _, Result};
@@ -341,6 +341,29 @@ fn on_tick(app: &mut App, now: Instant) -> bool {
     redraw
 }
 
+/// The next full minute after a draw, so an idle screen redraws for the clock of the bar. It
+/// compares the wall clock, because `Instant` stops while the Mac sleeps.
+struct MinuteClock {
+    next: SystemTime,
+}
+
+impl MinuteClock {
+    /// The clock after a draw at `now`: the bar shows the minute of `now`.
+    fn drawn_at(now: SystemTime) -> Self {
+        Self {
+            next: now + frame::until_next_minute(now),
+        }
+    }
+
+    /// The bar shows an old minute at `now`. A wall clock that went back more than a minute
+    /// also counts, so the clock does not stop until the old time comes again.
+    fn is_due(&self, now: SystemTime) -> bool {
+        self.next.duration_since(now).map_or(true, |left| {
+            left.is_zero() || left > Duration::from_secs(60)
+        })
+    }
+}
+
 /// Terminal events, read on a thread of their own: the `read` of crossterm blocks. A read error
 /// ends the thread, and the loop quits with it: without the reader, no key can quit.
 fn read_terminal_events() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
@@ -444,10 +467,16 @@ where
     let mut reconnecting = false;
     let (reconnect_tx, mut reconnect_rx) = mpsc::unbounded_channel::<Result<Reconnected>>();
     let mut redraw = true;
+    // The first iteration draws and sets the clock. The compiler needs a value before it.
+    let mut clock = MinuteClock::drawn_at(SystemTime::now());
 
     loop {
         if redraw {
+            // The time before the draw: a minute that ends during the draw costs one more draw,
+            // not a bar with an old minute.
+            let now = SystemTime::now();
             terminal.draw(|f| ui::draw(f, &mut app))?;
+            clock = MinuteClock::drawn_at(now);
         }
         redraw = true;
         tokio::select! {
@@ -495,7 +524,8 @@ where
                 }
             }
             _ = tick.tick() => {
-                redraw = on_tick(&mut app, Instant::now());
+                // The tick also wakes the loop for the clock: a long sleep stops with the Mac.
+                redraw = on_tick(&mut app, Instant::now()) || clock.is_due(SystemTime::now());
                 // A newer daemon runs: no reconnect can reach it, and none replaces it.
                 if link.disconnected && !reconnecting && !app.tasks.newer_daemon() {
                     reconnecting = true;

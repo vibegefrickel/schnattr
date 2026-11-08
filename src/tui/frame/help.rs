@@ -21,7 +21,8 @@ pub(crate) const COLUMN_GAP: u16 = 2;
 pub(crate) struct HelpView<'a> {
     /// The title in the top border.
     pub(crate) title: &'a str,
-    /// The two columns of sections.
+    /// The two columns of sections. A narrow screen with room for the rows shows the second
+    /// below the first.
     pub(crate) columns: [&'a [Section]; 2],
     /// The cells of the key column.
     pub(crate) key_width: u16,
@@ -51,11 +52,22 @@ pub(crate) fn help_box(
     inner
 }
 
-/// The keys in two columns of sections, in a box in the middle of `area`.
+/// The keys in two columns of sections, in a box in the middle of `area`. When the screen is
+/// too narrow for two columns and one column fits its height, the second column goes below the
+/// first. The box has no scroll, so a low screen keeps the two columns and cuts text, not keys.
 pub(crate) fn draw_help(frame: &mut Frame<'_>, area: Rect, view: &HelpView<'_>) {
-    // Both columns, the gap, padding and border. The height is every row plus the border, so a
-    // new key cannot push the last rows out unnoticed.
+    // The columns, the gap, padding and border. The height is every row plus the border, so a
+    // new key cannot push the last rows out unnoticed. `help_box` keeps a margin of 4 columns
+    // and 2 rows.
     let column = view.key_width + view.text_width;
+    let width = 2 * column + COLUMN_GAP + 4;
+    let sections = view.columns.concat();
+    let one_column_height = column_rows(&sections) + 2;
+    if area.width < width + 4 && one_column_height <= area.height.saturating_sub(2) {
+        let inner = help_box(frame, area, view.title, (column + 4, one_column_height));
+        frame.render_widget(Paragraph::new(lines(&sections, view.key_width)), inner);
+        return;
+    }
     let width = 2 * column + COLUMN_GAP + 4;
     let height = view
         .columns

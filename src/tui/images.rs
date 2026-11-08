@@ -17,7 +17,7 @@ use image::DynamicImage;
 use image::imageops::FilterType;
 use lru::LruCache;
 use ratatui::layout::Rect;
-use ratatui_image::{Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
+use ratatui_image::{FontSize, Resize, StatefulImage, picker::Picker, protocol::StatefulProtocol};
 use tokio::sync::mpsc;
 
 use self::corners::round_corners;
@@ -285,6 +285,11 @@ impl ImageCache {
         if let Some(path) = att.local_path.clone() {
             self.render_path(frame, &att.id, &path, area);
         }
+    }
+
+    /// The pixels of one terminal cell, so the list can make its picture box square.
+    pub fn font_size(&self) -> FontSize {
+        self.picker.font_size()
     }
 
     /// A decode for `key` is running. The timeline shows a placeholder in the meantime.
@@ -1003,7 +1008,7 @@ mod tests {
     fn the_scaled_box_is_exactly_what_ratatui_image_draws() {
         let scale = Resize::Scale(None);
         for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
-            let font = ratatui_image::FontSize {
+            let font = FontSize {
                 width: fw,
                 height: fh,
             };
@@ -1034,7 +1039,7 @@ mod tests {
     fn the_reserved_box_is_exactly_what_ratatui_image_draws() {
         let fit = Resize::Fit(None);
         for (fw, fh) in [(8_u16, 16_u16), (10, 21), (17, 36)] {
-            let font = ratatui_image::FontSize {
+            let font = FontSize {
                 width: fw,
                 height: fh,
             };

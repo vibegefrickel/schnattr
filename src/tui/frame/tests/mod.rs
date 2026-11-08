@@ -1,10 +1,13 @@
 //! The tests of the frame: plain asserts on the text helpers and on a `TestBackend` buffer.
 
+mod clock;
+mod help;
 mod layout;
 mod text;
 mod widgets;
 
 use ratatui::{Frame, Terminal, backend::TestBackend, buffer::Buffer, layout::Rect};
+use ratatui_image::FontSize;
 
 use super::{Pictures, Shade};
 
@@ -15,6 +18,9 @@ struct FakePictures {
     /// `place` returns `false` for the dimmed form, as a picture whose dark form is not ready.
     no_dimmed_form: bool,
     placed: Vec<(&'static str, Shade, Rect)>,
+    /// The pixels of one cell. Without it, a cell of 8 x 16, which makes a box of 2 rows 4
+    /// columns wide.
+    font: Option<FontSize>,
 }
 
 impl Pictures for FakePictures {
@@ -37,6 +43,13 @@ impl Pictures for FakePictures {
 
     fn place_stand_in(&mut self, _frame: &mut Frame<'_>, shade: Shade, cells: Rect) {
         self.placed.push(("stand-in", shade, cells));
+    }
+
+    fn font_size(&self) -> FontSize {
+        self.font.unwrap_or(FontSize {
+            width: 8,
+            height: 16,
+        })
     }
 }
 

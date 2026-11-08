@@ -2,6 +2,7 @@
 //! engine.
 
 use ratatui::{Frame, layout::Rect};
+use ratatui_image::FontSize;
 
 /// Which form of a picture a place shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub(crate) trait Pictures {
     fn stand_in_size(&mut self, shade: Shade, columns: u16, rows: u16) -> Option<(u16, u16)>;
     /// Draws the stand-in in `cells`.
     fn place_stand_in(&mut self, frame: &mut Frame<'_>, shade: Shade, cells: Rect);
+    /// The pixels of one cell, so a picture box can be square.
+    fn font_size(&self) -> FontSize;
 }
 
 /// A box of `columns` x `rows` in the middle of `area`, as a picture sits in its place.

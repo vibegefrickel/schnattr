@@ -5,9 +5,11 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
 };
+use ratatui_image::FontSize;
 
 use super::super::{
     BarText, BarView, EntryView, ModeView, Pictures, Shade, draw_bar, draw_entry, draw_header,
+    square_columns,
 };
 use super::{FakePictures, drawn, row};
 
@@ -62,6 +64,61 @@ fn a_dimmed_entry_without_the_dark_form_shows_the_dimmed_stand_in() {
     );
     assert_eq!(buffer[(5, 0)].bg, Color::Reset, "no selection");
     assert!(!buffer[(5, 0)].modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn a_square_box_takes_its_columns_from_the_cell_size() {
+    let font = |width, height| FontSize { width, height };
+    assert_eq!(square_columns(font(8, 16), 2), 4, "a cell of 1:2");
+    assert_eq!(square_columns(font(10, 20), 2), 4);
+    assert_eq!(square_columns(font(8, 16), 4), 8);
+    assert_eq!(square_columns(font(10, 21), 2), 4, "4.2 rounds down");
+    assert_eq!(square_columns(font(9, 24), 2), 5, "5.3 rounds down");
+    assert_eq!(square_columns(font(8, 22), 2), 6, "5.5 rounds up");
+    assert_eq!(square_columns(font(16, 16), 2), 2);
+    assert_eq!(square_columns(font(40, 10), 2), 1, "at least one column");
+    assert_eq!(
+        square_columns(font(0, 0), 2),
+        2,
+        "an unknown cell counts as square"
+    );
+}
+
+#[test]
+fn the_entry_picture_box_is_square_in_cells_of_the_font() {
+    let mut pictures = FakePictures {
+        size: Some((6, 2)),
+        font: Some(FontSize {
+            width: 8,
+            height: 24,
+        }),
+        ..FakePictures::default()
+    };
+    let buffer = drawn(20, 2, |frame| {
+        draw_entry(frame, &mut pictures, entry(3, false, true), frame.area());
+    });
+    assert_eq!(row(&buffer, 0), "       Ada        3 ");
+    assert_eq!(row(&buffer, 1), "       2 days     x ");
+    assert_eq!(
+        pictures.placed,
+        vec![("picture", Shade::Bright, Rect::new(0, 0, 6, 2))]
+    );
+
+    let mut pictures = FakePictures {
+        font: Some(FontSize {
+            width: 16,
+            height: 16,
+        }),
+        ..FakePictures::default()
+    };
+    let buffer = drawn(20, 2, |frame| {
+        draw_entry(frame, &mut pictures, entry(0, false, false), frame.area());
+    });
+    assert_eq!(row(&buffer, 0), "   Ada              ");
+    assert_eq!(
+        pictures.placed,
+        vec![("stand-in", Shade::Dimmed, Rect::new(0, 0, 2, 2))]
+    );
 }
 
 #[test]

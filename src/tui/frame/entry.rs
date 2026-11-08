@@ -8,6 +8,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
+use ratatui_image::FontSize;
 
 use super::{
     pictures::{Pictures, Shade, place_centered},
@@ -15,10 +16,16 @@ use super::{
     text::spread,
 };
 
-/// The picture of an entry: two rows high, four columns for a square one.
-const PICTURE_COLUMNS: u16 = 4;
 /// The rows of one entry, which are the rows of its picture.
 pub(crate) const ENTRY_ROWS: u16 = 2;
+
+/// The columns that make a box of `rows` rows square in cells of `font`. A cell of 1:2 gives
+/// two columns per row. At least 1.
+pub(crate) fn square_columns(font: FontSize, rows: u16) -> u16 {
+    let (width, height) = (u32::from(font.width.max(1)), u32::from(font.height.max(1)));
+    let columns = (u32::from(rows) * height + width / 2) / width;
+    u16::try_from(columns).unwrap_or(u16::MAX).max(1)
+}
 
 /// What one entry shows, filled by the caller.
 pub(crate) struct EntryView {
@@ -37,19 +44,20 @@ pub(crate) struct EntryView {
     pub(crate) focused: bool,
 }
 
-/// Draws `entry` in `area`, which is `ENTRY_ROWS` high: the picture at the left, the name with
-/// the pill, and the second row.
+/// Draws `entry` in `area`, which is `ENTRY_ROWS` high: the square picture box at the left, the
+/// name with the pill, and the second row.
 pub(crate) fn draw_entry(
     frame: &mut Frame<'_>,
     picture: &mut dyn Pictures,
     entry: EntryView,
     area: Rect,
 ) {
-    let picture_area = Rect::new(area.x, area.y, PICTURE_COLUMNS.min(area.width), area.height);
+    let columns = square_columns(picture.font_size(), ENTRY_ROWS).min(area.width);
+    let picture_area = Rect::new(area.x, area.y, columns, area.height);
     let text = Rect::new(
-        area.x + PICTURE_COLUMNS + 1,
+        area.x + columns + 1,
         area.y,
-        area.width.saturating_sub(PICTURE_COLUMNS + 1),
+        area.width.saturating_sub(columns + 1),
         area.height,
     );
     let style = if !entry.selected {

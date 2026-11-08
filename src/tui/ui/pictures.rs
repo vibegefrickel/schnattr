@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use ratatui::{Frame, layout::Rect};
+use ratatui_image::FontSize;
 
 use crate::{
     model::{ConvId, ConvKind, Conversation},
@@ -102,5 +103,9 @@ impl Pictures for Placed<'_> {
     fn place_stand_in(&mut self, frame: &mut Frame<'_>, shade: Shade, cells: Rect) {
         let key = self.stand_in_key(shade);
         self.images.render_stand_in(frame, &key, cells);
+    }
+
+    fn font_size(&self) -> FontSize {
+        self.images.font_size()
     }
 }
