@@ -233,25 +233,29 @@ acknowledge_unofficial = true
 
 An empty section enables the account. The network tabs follow the order of the sections.
 
-The openers for attachments go by MIME type:
+`o` or Enter on an attachment opens it:
+
+- A picture or a video opens the gallery of the whole chat, with that item selected. The
+  gallery holds every picture and video of the chat that is in the cache now. Set `gallery` at
+  the top of the file to the command of your gallery viewer. The command gets one file in
+  `~/Library/Caches/schnattr/gallery/<chat>/`, a folder of links in the order of the chat.
+- Without `gallery`, pictures and videos open in Quick Look (esc closes it).
+- Every other attachment opens in Quick Look too: PDFs, voice messages, archives and documents.
+- A message without an attachment opens its first link in your browser.
+
+The command starts apart from the terminal of schnattr. So a viewer that draws in a terminal
+needs its own window, for example phewr in a new Ghostty window:
+
+```toml
+gallery = "open -na Ghostty.app --args -e /Users/me/.local/bin/phewr"
+```
+
+An `[open]` entry for a MIME type wins over the gallery and over Quick Look. Its words come
+before the file:
 
 ```toml
 [open]
 "video/*" = "mpv"
-"audio/*" = "mpv --force-window=immediate"
-```
-
-`o` or Enter on an attachment runs the opener for its type. The file goes after the command.
-Without an opener, pictures and PDFs show in Quick Look (esc closes it), and other types go to
-`open`. Set an opener for `audio/*`: without one, macOS opens voice messages in Music, and Music
-adds them to your library.
-
-A message with several pictures gives all of them to one command. Set `gallery` at the top of
-the file to send them to a gallery viewer instead of the opener of their type. The command starts
-apart from the terminal of schnattr, so a viewer that draws in a terminal needs its own window:
-
-```toml
-gallery = "open -na Ghostty.app --args -e /Users/me/.local/bin/phewr"
 ```
 
 The config file holds no credentials. The Telegram `api_id` and `api_hash` and the Slack tokens

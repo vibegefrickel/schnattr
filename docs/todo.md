@@ -110,11 +110,21 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
 - [ ] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
       whole. Fewer tabs show, and `H` and `L` still reach every tab.
-- [ ] `o` on a message with one picture, and on a PDF: Quick Look opens at once, and esc
-      closes it. The TUI keeps the keys after that.
-- [ ] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. `o` on
-      a message with several pictures opens phewr in a new Ghostty window with only these
-      pictures. Without `gallery`, Quick Look shows the set with arrows.
+- [ ] The list pictures and the stand-ins dim while the chat or the composer has the focus, and
+      they are bright again at once when the list gets the focus. No old picture stays on
+      screen after the change.
+- [ ] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. Then:
+  - `o` on a picture in a chat with many cached pictures and videos: phewr opens in a new
+    Ghostty window with that picture selected, in the order of the chat.
+  - `o` on a message with several pictures: the first picture of the message is selected.
+  - `o` on a video: the gallery opens with the video selected.
+  - `o` on a picture that is not in the cache: the omnibox says `Downloading …`, then the
+    gallery opens.
+  - Press `o` twice fast: one gallery opens, with no alert.
+- [ ] `o` on a PDF, a voice message and a zip: each opens in Quick Look at once, and esc closes
+      it. The TUI keeps the keys after that.
+- [ ] Without `gallery` in the config, a picture opens in Quick Look.
+- [ ] One day after an open, the daemon log has `removed N old gallery folders`.
 
 #### Signal keep-alive (one day with the current build)
 
