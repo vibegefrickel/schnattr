@@ -384,9 +384,13 @@ it acts.
 - The list takes three tenths of the width (`frame::list_width`), at least 36 columns and never more
   than half, with no other cap. It scrolls so that the selected chat is the last one shown.
 - A chat without a picture, or with a picture that still decodes, shows a generated picture
-  (`images/stand_in.rs`). It is a disc in a muted color from the hash of the title. It shows a
-  person for a direct chat and two persons for a group. It fills the box like a real picture. It is
-  a 128x128 RGBA bitmap with transparent corners, without a file and without a decode worker.
+  (`images/stand_in.rs`). It is a rounded square in a muted color from the hash of the title. It
+  shows one bust for a direct chat and two for a group, with the shoulders down to the bottom edge.
+  It fills the box like a real picture. It is a 128x128 RGBA bitmap, without a file and without a
+  decode worker.
+- Every chat picture is a rounded square: the list picture, its dimmed copy, the header picture and
+  the stand-in. The radius is 10 % of the shorter side. A non-square picture keeps its aspect ratio
+  (no crop) and gets the corners on its own bitmap. Message pictures keep hard corners.
 - The list hides Signal contacts without a message, because the contact sync of the phone makes a
   chat of each contact (`app::list::is_empty_contact`). The finder and an open chat show them.
 - The finder (`f`) keeps one row per chat, with the network marker and the group marker

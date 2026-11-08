@@ -418,7 +418,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   the dimmed entry (`ImageCache::insert_decoded`), and `trim` counts the pair as one entry.
 - **The cells cannot dim a picture**, because the terminal draws it over them. So the list draws
   a dimmed copy while it is dimmed (`frame::Shade::Dimmed`, mapped by
-  `ui::pictures::ChatPicture`): alpha × 0.5 (`images::DIMMED_ALPHA`), at most 128 px. The dim shows only where the protocol keeps alpha (Kitty, iTerm2), not in Sixel.
+  `ui::pictures::ChatPicture`): alpha × 0.5 (`images::DIMMED_ALPHA`), at most 128 px. The dim
+  shows only where the protocol keeps alpha (Kitty, iTerm2), not in Sixel.
+- **Chat pictures have rounded corners** (`images::corners::round_corners`, `CORNER_RADIUS`): 10 %
+  of the shorter side of the bitmap, because a bitmap has 96 px to 1200 px before the scale. The
+  decode worker masks every avatar key (`images::shaped`), and the dimmed copy comes from the
+  masked bitmap. The soft edge stays smooth only through the `FilterType::Triangle` scale of
+  `resize_of`. Message pictures keep hard corners.
 - **The image cache never decodes for the layout** (`ImageCache::sizes`, `MAX_DECODES`). Avatars use
   `load`, because adapters rewrite their file in place.
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).

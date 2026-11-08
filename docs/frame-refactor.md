@@ -308,8 +308,10 @@ The steps:
 7. Keep the message pictures of schnattr (`Fit`, large sizes) in the budget.
 8. Round the corners of the channel and chat pictures and of the stand-ins: an alpha mask with a
    radius of 10 % of the side and a soft edge of about 1 px. The dimmed copy takes the mask
-   first. Grid thumbnails and message pictures keep hard corners. schnattr has the mask in
-   `images.rs` since 2026-11-08 (decision of the maintainer). The engine takes it over.
+   first. Grid thumbnails and message pictures keep hard corners. schnattr has the mask since
+   `2f3f354` (`images::corners::round_corners`, `CORNER_RADIUS`). It is pure and uses only
+   `image`, so it moves into the engine with the decode, the dimmed copy and the stand-in. The
+   frame stays without the `image` crate.
 
 Done when:
 
