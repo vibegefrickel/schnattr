@@ -2,7 +2,8 @@
 
 Status: phase 1 is done (`995ff3f`, 2026-11-08), and phase 2 is done (`8b160c7`, 2026-11-08). The
 frame is in `src/tui/frame/` of schnattr. Phase 3a, the recipes, is done (`ff9766a`). Phase 3b,
-the first sync, waits for a clean youtr tree. The file list of `frame/` in the code
+the first sync into the youtr main checkout, ran on 2026-11-08 (fmt, clippy and `frame-check`
+passed). Phase 3c, the youtr worker, starts after the maintainer commits the copy in youtr. The file list of `frame/` in the code
 is the current interface. The `Pictures` trait has `size`, `place`, `stand_in_size`,
 `place_stand_in` and `font_size`. The sketch below was the target before phase 1.
 
