@@ -1,7 +1,7 @@
 # The shared screen frame: refactor plan
 
-Status: draft of 2026-11-08. No phase started yet. The plan starts after the `dim-pictures`
-worker of schnattr is merged.
+Status: draft of 2026-11-08. No phase started yet. The `dim-pictures` worker of schnattr is
+merged (`23dacb3`), and the chat gallery is merged (`2378517`).
 
 schnattr and youtr draw the same screen: a list pane with two-row entries, a main pane with a
 header, one divider line, a dimmed pane without the focus, a status bar and a help box. Both
@@ -33,7 +33,7 @@ The two projects use the same rules and the same constants for these parts:
 |---|---|
 | Split | From 60 columns, the list sits left of the main pane: `max(3/10, 36)` columns, at most half the width. Below 60 columns, the list sits above with 1/3 of the height. |
 | Lines | One `│` or `─` in `DarkGray`, without joints. The divider stops at the bar. The header rule stops at the divider. |
-| Focus | `dim_pane` sets `Modifier::DIM` on each cell of the pane without the focus. Pictures stay bright. |
+| Focus | `dim_pane` sets `Modifier::DIM` on each cell of the pane without the focus. The list draws a dimmed copy of each picture (alpha × 0.5) while it is dimmed: schnattr through `ui::list_dimmed` and the dimmed keys, youtr through `Shade::Unfocused`. |
 | Selection | `Black` on `Gray` (palette slots 0 and 7) in the focused pane, a `DarkGray` ground in the other pane, never reversed. |
 | Second row | `secondary()`: `DarkGray`, or `DIM` on the accent ground, or `Gray` on the dark ground. |
 | Pill | ` N ` in bold `Black` on `Yellow`. The name gets the cut with `…`, never the pill. The name is bold while it has a count or the selection. |
@@ -70,7 +70,12 @@ The frame holds the parts that know nothing about chats or videos:
 - The text helpers `truncate_width` and `display_width`.
 - `square_columns` and `centered_cells` for the picture boxes.
 - `until_next_minute` for the clock redraw.
-- The trait `Pictures`, so that the frame can place a picture without a picture engine.
+- The trait `Pictures`, so that the frame can place a picture without a picture engine. The trait
+  takes the shade of the place (bright, dimmed, header), so the dimmed list pictures of both
+  projects go through the frame.
+- The left group of the bar with the rectangles of its parts, for the network tabs of schnattr and
+  their mouse hits. The time and the icons stay whole while the bar has room, and the left group
+  gives way first.
 
 These parts stay in each project:
 
@@ -136,6 +141,7 @@ pub(crate) struct EntryView<'a> {
     pub(crate) count: usize,
     pub(crate) selected: bool,
     pub(crate) focused: bool,
+    pub(crate) dimmed: bool,
     pub(crate) picture: Option<(&'a str, &'a str)>, // key and URL or path
 }
 pub(crate) fn draw_entry(
@@ -164,15 +170,17 @@ pub(crate) struct ModeView {
 }
 pub(crate) struct BarView<'a> {
     pub(crate) mode: ModeView,
+    pub(crate) left: Vec<Span<'a>>,
     pub(crate) middle: Vec<Span<'a>>,
     pub(crate) right: Vec<String>,
     pub(crate) time: String,
 }
 pub(crate) fn draw_bar(frame: &mut Frame<'_>, bar: &BarView<'_>, area: Rect) -> Rect;
 
+pub(crate) enum Shade { Bright, Dimmed, Header }
 pub(crate) trait Pictures {
-    fn picture(&mut self, key: &str, source: &str) -> Option<(u32, u32)>;
-    fn place(&mut self, key: &str, cells: Rect);
+    fn picture(&mut self, key: &str, source: &str, shade: Shade) -> Option<(u32, u32)>;
+    fn place(&mut self, key: &str, cells: Rect, shade: Shade);
     fn font_size(&self) -> FontSize;
 }
 ```
