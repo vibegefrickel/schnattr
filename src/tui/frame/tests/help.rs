@@ -80,3 +80,40 @@ fn a_narrow_screen_too_low_for_one_column_keeps_the_two() {
         "{rows:#?}"
     );
 }
+
+#[test]
+fn the_size_rule_gives_one_column_on_a_narrow_screen_and_two_on_a_wide_one() {
+    use ratatui::layout::Rect;
+    let size =
+        |width, height| super::super::help::help_size(Rect::new(0, 0, width, height), &view());
+    assert_eq!(
+        size(TWO_COLUMNS, 12),
+        (2 * (6 + 18) + 2 + 4, 4),
+        "two columns"
+    );
+    assert_eq!(
+        size(TWO_COLUMNS - 1, 12),
+        (6 + 18 + 4, 7),
+        "one column below the width"
+    );
+    assert_eq!(
+        size(TWO_COLUMNS - 1, 8),
+        (2 * (6 + 18) + 2 + 4, 4),
+        "too low for one column"
+    );
+}
+
+#[test]
+fn a_box_without_a_hint_shows_none() {
+    let text = |hint| {
+        let buffer = drawn(40, 8, |frame| {
+            super::super::help_box(frame, frame.area(), "window", (30, 6), hint);
+        });
+        (0..buffer.area.height)
+            .map(|y| row(&buffer, y))
+            .collect::<String>()
+    };
+    assert!(text(Some("any key closes")).contains("any key closes"));
+    assert!(!text(None).contains("any key closes"));
+    assert!(text(None).contains(" window "));
+}

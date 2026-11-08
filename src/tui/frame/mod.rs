@@ -12,7 +12,7 @@ mod bar;
 mod clock;
 mod entry;
 mod header;
-mod help;
+pub(crate) mod help;
 pub(crate) mod kitty;
 pub(crate) mod lines;
 mod pictures;
