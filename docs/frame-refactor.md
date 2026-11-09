@@ -3,30 +3,44 @@
 Status (2026-11-09): phases 1, 2, 3a and 4 are done in schnattr (`995ff3f`, `8b160c7`,
 `ff9766a`, `e5e85da`). Five syncs into the youtr main checkout ran (3b). The last sync copied the
 frame of `b9c608c`. Phase 3c, the youtr worker, and the move of youtr to the frame engine run in
-youtr. After the last sync, `18ae09a` and `3b7c73a` changed `kitty.rs` and `tests/kitty.rs`, so
-`just frame-check` fails. The youtr copy has no edits of its own. The next sync needs the go of
-the youtr session. The file list of `frame/` in the code is the current interface. The `Pictures`
-trait has `size`, `place(shade, cells) -> bool`, `stand_in_size`, `place_stand_in(shade, cells)`,
+youtr. The file list of `frame/` in the code is the current interface. The `Pictures` trait has
+`size`, `place(shade, cells) -> bool`, `stand_in_size`, `place_stand_in(shade, cells)`,
 `font_size` and `shows_pictures` (default `true`). With `shows_pictures` false, `draw_entry` has
 no picture column, and `draw_header` has one row. The sketch below was the target before phase 1.
 
-The engine interface (`frame/kitty.rs`: `Pixels`, `Placements`, `Screen`, `TERMINAL_BUDGET`,
-`BEGIN_SYNC`, `END_SYNC`):
+Phase 4 of `docs/picture-refactor.md` is merged in schnattr (`8f45abc`). The frame of schnattr has
+no `kitty` module now. The engine is in the picture module (`src/pictures/kitty/screen.rs`), a
+copy of phewr. youtr still uses `frame::kitty`. So `just frame-check ../youtr` reports a drift
+(`kitty.rs`, `tests/kitty.rs`, the doc comments of `mod.rs` and `pictures.rs`).
 
-- During the draw, the app collects `kitty::Placements` (`place(id, cells)`, or
-  `place_under(id, cells)` for a picture under the cell grounds). `Screen::update`
-  places every picture of the frame again, also an unchanged one, so a placement that the
-  terminal or a multiplexer dropped comes back in the next frame. After a focus gain, the app
-  calls `focus_gained()`, so the pixels of every picture go out again at its next placement.
-- After `terminal.draw`, it calls `Screen::update(out, &mut placements, deleted, pixels_of)`,
-  where `pixels_of(id)` gives `Pixels { width, height, data, alpha }`.
+CAUTION: Do not run `just frame-sync` into youtr before youtr takes the picture module (phase 6 of
+`docs/picture-refactor.md`). The sync deletes the engine of youtr. The copy in youtr has no edits
+of its own. Each sync needs the go of the youtr session.
+
+The engine interface (`pictures::kitty`: `Pixels`, `KittyBackend`, and in `screen`: `Placements`,
+`Screen`, `Placing`, `BEGIN_SYNC`, `END_SYNC`, and `terminal_images::TERMINAL_IMAGE_BUDGET`):
+
+- During the draw, the app collects `Placements` (`place(id, cells)`, or `place_under(id, cells)`
+  for a picture under the cell grounds). `Placements::cells()` returns a `Vec`.
+- After `terminal.draw`, it calls `Screen::flush(out, backend, placements, deleted, pixels)`. The
+  `backend` is the `KittyBackend` of the probe at the start. `pixels(id)` gives
+  `Pixels { width, height, alpha, data, keep_alpha }`.
+- A transfer is `a=T` with its placement (`C=1`, `q=2`). By default, only a new or a moved
+  placement goes out (`Placing::Changed`). youtr keeps the placement of every picture on each
+  frame with `Screen::default().with_placing(Placing::EveryFrame)` until phase 5 decides.
+- After a focus gain, the app calls `focus_gained()`, so the pixels of every picture go out again
+  at its next placement.
 - It calls `Screen::resized(columns, rows)` at the start of each frame, `cleared()` after an
   explicit clear, and `delete_all(out)` at the quit.
-- The app can write `BEGIN_SYNC` before its cells and `END_SYNC` after the update, so the cells
+- The app can write `BEGIN_SYNC` before its cells and `END_SYNC` after the flush, so the cells
   and the pictures show in one step.
-- Overlays: `kitty::Placements::hide()` is the frame interface (an accepted change of step 5). The
-  app calls it before it draws an overlay. Then that frame places no picture. The other project
-  can drop its own `Hidden` wrapper and call `Placements::hide()`.
+- Overlays: `Placements::hide()` is the frame interface (an accepted change of step 5). The app
+  calls it before it draws an overlay. Then that frame places no picture. The other project can
+  drop its own `Hidden` wrapper and call `Placements::hide()`.
+- youtr takes the module without `heic`, `jxl` and `turbo` (`default-features = false`) and links
+  no native library. If youtr decodes through `sips`, it needs a time limit, as
+  `images/converter.rs` in schnattr has. The `allow(unfulfilled_lint_expectations)` on
+  `mod pictures;` applies to youtr too, until the next master of phewr.
 
 schnattr and youtr draw the same screen: a list pane with two-row entries, a main pane with a
 header, one divider line, a dimmed pane without the focus, a status bar and a help box. Both
@@ -124,10 +138,9 @@ both:
 - Every item is `pub(crate)` or `pub(super)`, never `pub`, because youtr fails on `unreachable_pub`.
 - Names are full words: `frame`, not `f`. youtr has no short names in its `clippy.toml`.
 - The frame imports only `ratatui`, `ratatui-image` (`FontSize`), `unicode-width`,
-  `unicode-segmentation`, `base64` (only `kitty.rs`) and `std`. It imports no `chrono`, no
-  `time`, no `insta`, no `image` and no type of either app. `truncate_width` cuts by grapheme, so
-  it needs `unicode-segmentation`. The `Cargo.toml` of youtr has `base64` and
-  `unicode-segmentation = "1"`.
+  `unicode-segmentation` and `std`. It imports no `base64`, no `chrono`, no `time`, no `insta`,
+  no `image` and no type of either app. `truncate_width` cuts by grapheme, so it needs
+  `unicode-segmentation`. The `Cargo.toml` of youtr has `unicode-segmentation = "1"`.
 - The inputs are plain view structs, for example `EntryView` and `BarView`. The frame reads no app
   state.
 - The tests use `TestBackend` and plain asserts, because youtr has no `insta`. The snapshots of
@@ -316,6 +329,9 @@ Done when:
 
 This phase starts only after phase 3 is merged. It needs a decision of the maintainer on each step.
 
+Since `8f45abc`, the engine of schnattr is `pictures::kitty::screen` in the picture module, not
+`frame/kitty.rs`. The steps below show the state before that move.
+
 The facts:
 
 - herdr 0.9.5 turns the Unicode placeholders of ratatui-image into its own placements. In youtr
@@ -328,8 +344,8 @@ The facts:
 The steps:
 
 1. Make the youtr file `src/thumbs/kitty.rs` the engine of the frame (`frame/kitty.rs`). It sends a
-   picture once (`a=t`) and places it per frame with a diff. It gives one picture several
-   placements, so one key can show in several places.
+   picture once (then `a=t`, now `a=T` with its placement) and places it per frame with a diff.
+   It gives one picture several placements, so one key can show in several places.
 2. Add three parts from phewr (`kitty_output/`, `docs/grid-and-kitty.md`):
    - RGBA (`f=32`) only for a picture with transparent pixels, and RGB (`f=24`) for the others.
    - One synchronized update around each picture write.
@@ -349,9 +365,9 @@ The steps:
 8. Round the corners of the channel and chat pictures and of the stand-ins: an alpha mask with a
    radius of 10 % of the side and a soft edge of about 1 px. The dimmed copy takes the mask
    first. Grid thumbnails and message pictures keep hard corners. schnattr has the mask since
-   `2f3f354` (`images::corners::round_corners`, `CORNER_RADIUS`). It is pure and uses only
-   `image`, so it moves into the engine with the decode, the dimmed copy and the stand-in. The
-   frame stays without the `image` crate. The two projects scale differently today: schnattr
+   `2f3f354` (now `pictures::shape::corners::round_corners`, `CORNER_RADIUS`). It is pure and
+   uses only `image`, so it moves into the engine with the decode, the dimmed copy and the
+   stand-in. The frame stays without the `image` crate. The two projects scale differently today: schnattr
    masks the full bitmap, and ratatui-image scales it into the box with `FilterType::Triangle`,
    which keeps the soft edge. youtr shrinks each box copy to the exact pixel size of its box
    first (`FilterType::Triangle`), then masks it, and the terminal shows it 1:1. The engine

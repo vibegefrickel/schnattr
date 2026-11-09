@@ -27,6 +27,8 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
    Delete `backups/before-v10.db` by hand.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The
    next presage update gets the same one-day watch.
+5. Delete `~/Library/Caches/schnattr/thumbs` by hand. It holds old HEIC conversions, and nothing
+   writes there now.
 
 ### Code
 
@@ -52,9 +54,19 @@ split (commits `fc774d2` and `ee9ee31`). The splits are pure code motion. The re
 `ImageCache::sizes` and `forgotten` stay without a prune. They hold about 50 bytes per picture
 key, so 10 000 pictures in one run take about 1 MB.
 
+Phase 4 of `docs/picture-refactor.md` is merged (commit `8f45abc`). schnattr uses the copied
+module `src/pictures/` of phewr for the decode, the box shapes, the decode jobs and the Kitty
+output. `docs/plan.md`, section 5.6, has the details.
+
 Open:
 
-- Sync the frame into youtr after the go of the youtr session (`just frame-check` fails now).
+- Phase 4b in phewr: a feature per part of the engine interface, the extension route, the `sips`
+  kill, and the newer master with moxcms 0.9.2. Then sync the module into schnattr. Remove the
+  `allow(unfulfilled_lint_expectations)` on `mod pictures;` and the `moxcms = "=0.9.1"` pin. If
+  the master has a time limit for `sips`, remove the limit of schnattr (`images/converter.rs`).
+- Do not sync the frame into youtr before youtr takes the picture module (phase 6). The frame of
+  schnattr has no `kitty` module now, so `just frame-check ../youtr` reports a drift. See
+  `docs/frame-refactor.md`.
 
 ### Live checks
 
@@ -106,6 +118,15 @@ item fails, write the problem under it.
 - [ ] In Terminal.app: the list has no empty picture column, the header has one row, and the
       status line names the Kitty graphics protocol once.
 - [ ] The chat pictures and the stand-ins have rounded corners, also in the dimmed list.
+
+#### Pictures of 2026-11-09 (the picture module)
+
+- [ ] Start the TUI in Ghostty without SSH. At `info`, the log says "Pictures go to the terminal
+      as temp file (t=t)."
+- [ ] A HEIC photo in a chat shows upright, in its colors.
+- [ ] A chat with a HEIC contact photo shows that photo in the list and in the header.
+- [x] Switch the herdr pane, the herdr tab and the Ghostty tab while a chat with pictures shows.
+      The pictures come back after each switch. This passed on 2026-11-09.
 
 #### TUI of 2026-11-07
 

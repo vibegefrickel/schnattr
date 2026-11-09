@@ -525,59 +525,85 @@ minute, also while the app is idle.
 
 - Pictures need the Kitty graphics protocol. At start, the TUI queries the terminal
   (`Picker::from_query_stdio`) for the protocol and the cell size.
-- The engine of the frame (`frame::kitty`) sends each picture once (`a=t`). It places the picture
-  with `a=p`, `c=`, `r=` and one placement id per place. Each frame places every picture again (a
-  few bytes, no pixels), so a dropped placement comes back.
+- The picture module `src/pictures/` is a copy of phewr (`61c5256`, with all decoders). It
+  decodes, resizes, shapes the copies, runs the decode jobs and writes the Kitty output. Never edit
+  the copy. phewr runs `just pictures-sync`, and `src/pictures/SOURCE` holds the sums.
+  `src/tui/images.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
+- The probe at the start picks the transfer medium (`tui::probe_transfer`). A local terminal that
+  reads a temp file gets `t=t`, another terminal gets `t=d`, and SSH gets PNG.
+  `SCHNATTR_KITTY_TRANSFER=direct|png|file` overrides the probe. The log names the medium at `info`.
+- The frame engine (`pictures::kitty::screen`) sends each picture once (`a=T` with its placement,
+  `C=1`, `q=2`). Each place gets `c=`, `r=` and its own placement id. Only a new or a moved
+  placement goes out (`Placing::Changed`), so an unchanged frame costs 0 bytes. A full screen of
+  17 places costs 2.55 MB in one direct pass, or 3 133 bytes through `t=t`.
+- A flush sends at most 4 MB of new pixels (`EMIT_PASS_BYTES`). The rest waits for the next pass.
+  While `ImageCache::pictures_wait` is true, the tick draws again.
 - After a resize or a `terminal.clear()`, the engine sends the pixels of every picture again
   (`ImageCache::screen_cleared`). After a focus gain of the terminal, each picture sends its pixels
   again at its next placement (`ImageCache::focus_gained`). The pictures still count for the
   budget, and an old placement still gets its delete. `tui::draw` puts the cells and the
   pictures of a frame into one synchronized update (`backend::PictureOutput`).
-- Above `kitty::TERMINAL_BUDGET` (128 MB), the engine deletes the oldest pictures off screen. The
-  terminal evicts pictures without placement silently: Ghostty at 320 MB, and herdr stores each
-  picture twice. After an eviction, the engine believes that the terminal holds the picture and
-  only places it, and nothing shows. So the budget stays far under that limit.
+- Above `terminal_images::TERMINAL_IMAGE_BUDGET` (128 MB), the engine deletes the oldest pictures
+  off screen. The terminal evicts pictures without placement silently: Ghostty at 320 MB, and herdr
+  stores each picture twice. After an eviction, the engine believes that the terminal holds the
+  picture and only places it, and nothing shows. So the budget stays far under that limit.
 - Without the Kitty protocol, `ImageCache::shows_pictures` is false. Then the list has no picture
   column, and the header has one row. The first status line after the connect shows
   `images::NO_PICTURES` once per run.
 - Each box gets its own copy with its own Kitty id, because the engine does not scale
   (`Entry::copy_for`, at most `MAX_COPIES`). The header and the list share one cache key
-  (`avatar_key`, `stand_in_key`). A copy is a `copies::Bitmap`, RGB8 or RGBA8.
+  (`avatar_key`, `stand_in_key`). A copy is a `shape::copies::Bitmap`, RGB8 or RGBA8.
 - A chat picture copy has the exact pixel size of its box. Message pictures and tiles go out at
-  most `copies::MESSAGE_MAX_PX` (1024 px) on the long side, and the terminal scales them into their
-  cells.
+  most `shape::copies::MESSAGE_MAX_PX` (1024 px) on the long side, and the terminal scales them
+  into their cells.
 - If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The TUI
   limits the height of a picture, so a message always fits the viewport. A message picture never
-  grows, and transparent pixels fill the rest of its box (`images::copies`).
+  grows, and transparent pixels fill the rest of its box (`pictures::shape::copies`).
 - A chat picture and the stand-in fill their box: the middle part of the picture with the shape of
   the box, rounded, with 1 transparent pixel on each side. The box copy is cut to the shape of its
-  box less 1 px on each side (`copies::CHAT_INSET`). It is sized to that exact size with
-  `FilterType::Triangle` and rounded (`images::corners::round_corners`, `CORNER_RADIUS`, 10 % of
-  the shorter side). Then it goes into the middle of a transparent box (`copies::chat_copy`). So
-  the soft edge is one screen pixel, and two list pictures keep 2 px between them. Message pictures
-  and tiles keep hard corners.
+  box less 1 px on each side (`CHAT_INSET`). `fast_image_resize` sizes it to that exact size
+  (`pictures::resize`), and `shape::corners::round_corners` rounds it (`CORNER_RADIUS`, 10 % of
+  the shorter side). Then it goes into the middle of a transparent box (`shape::copies`,
+  `chat_copy`). So the soft edge is one screen pixel, and two list pictures keep 2 px between
+  them. Message pictures and tiles keep hard corners.
 - The cells cannot dim a picture, because the terminal draws it over them. So while the list is
   dimmed, it places a dimmed copy. That copy is the rounded bright copy of the same box with alpha
-  × 0.5 (`images::copies::DIMMED_ALPHA`), sent as RGBA. A focus change decodes no file.
+  × 0.5 (`shape::copies::DIMMED_ALPHA`), sent as RGBA. A focus change decodes no file.
 - One picture in a message keeps its aspect. Two or more pictures make a grid of square tiles: each
   tile is a third of the width, 3 per row, 2 rows at most (`layout::measure_tiles`, `tile_size`,
-  `MAX_TILES`). The cells of the tiles touch. Each tile copy (`copies::Kind::Tile`, `tile_copy`) is
-  the middle of the picture in a transparent inset of `TILE_INSET` (2 px), with hard corners. So two
+  `MAX_TILES`). The cells of the tiles touch. Each tile copy (`Kind::Tile`, `tile_copy`) is the
+  middle of the picture in a transparent inset of `TILE_INSET` (2 px), with hard corners. So two
   tiles have 4 px between them, across and down.
 - With 7 or more pictures, tiles 1 to 5 show the first 5 pictures. The sixth tile is the more tile.
   It places the sixth picture dimmed under its cells, with a z index below the cell grounds
-  (`Placements::place_under`). It shows a border and `+N more` on a black ground. A narrow tile
-  shows `+N` only.
+  (`screen::Placements::place_under`). It shows a border and `+N more` on a black ground. A narrow
+  tile shows `+N` only.
 - A picture that is not downloaded still gets a tile with its card text. `layout::in_grid` decides
   which attachments are cards, for the measure and for the draw. Own messages align the rows right.
   Files that are not pictures stay cards under the grid. `o` opens the gallery of the whole chat.
 - Tiles need no picture size, so a tile decodes only at its first place (`ImageCache::place_tile`).
-- Decoding (`tui/images/decode.rs`) applies the EXIF orientation. HEIC goes through QuickLook
-  (`qlmanage`), with `sips` as the fallback, each with a limit of 10 s (`CONVERTER_TIMEOUT`). `sips`
-  alone loses the rotation of HEIC.
-- Decodes run in the background, at most two at a time, the newest request first. Each decode has a
-  number, so a late decode never replaces a newer one. A decode that panics counts as failed, and
-  the cache tries it again after 15 s.
+- The decode (`pictures::decode::decode_image`) applies the orientation of the file. libheif
+  decodes HEIC, HEIF and AVIF. The other files go by the extension (`Route::for_path`).
+  libjpeg-turbo decodes JPEG, and the `image` crate decodes the other rasters. jxl-oxide decodes
+  JPEG XL. `sips` decodes camera RAW, PSD, PDF, SVG and the other ImageIO formats. The cache fits
+  each picture into `MAX_DECODE_PX` (1200 px) in sRGB.
+- A decode through `sips` gets 10 s (`images/converter.rs`, `CONVERTER_TIMEOUT`). After that, the
+  worker is free, and that file fails until the next start. The `sips` process runs until it ends
+  by itself. A file that no other decoder reads tries `sips` once, because avatars and contact
+  photos are `.img` files.
+- Decodes run on the rayon pool of the module (`spawn_job`), at most `MAX_DECODES` at a time, and
+  one per key. A draw ask ranks in the order of the screen and starts at once. A layout ask
+  (`ImageCache::size_for`) ranks behind the draw asks, the newest first, and starts at the flush.
+  The first draw starts 16 decodes, as before the picture module.
+- Each decode has a number, so a late decode never replaces a newer one. A decode that panics
+  counts as failed (`decode_caught`), and the cache tries it again after 15 s. `decode_caught` must
+  stay, because a panic in a rayon job ends the process. Avatars compare their file stamp each
+  second (`AVATAR_STAMP_EVERY`), because adapters rewrite their file in place.
+- Trade-offs (decision 2 of `docs/picture-refactor.md`): libheif and libjpeg-turbo decode untrusted
+  files in the TUI process. `decode_caught` catches a Rust panic, but not a memory fault in C code.
+  So a malformed file can end the TUI, and the daemon keeps running. The `image` crate reads 11
+  formats, and each format adds parser code for untrusted input. libjpeg-turbo links statically,
+  so a `brew upgrade jpeg-turbo` reaches schnattr only after a rebuild.
 
 ### 5.7 Video, audio, files, links
 

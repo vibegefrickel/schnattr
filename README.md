@@ -39,10 +39,11 @@ schnattr, clone the repository and build it as "Install" shows.
 
 ## Install
 
-You need macOS, Rust (through rustup), just and protoc:
+You need macOS, Rust (through rustup), just, protoc, pkgconf and the picture libraries
+libjpeg-turbo and libheif:
 
 ```sh
-brew install rustup just protobuf
+brew install rustup just protobuf pkgconf jpeg-turbo libheif
 git clone https://codeberg.org/webgefrickel/schnattr.git
 cd schnattr
 just install
@@ -50,6 +51,12 @@ just install
 
 `just install` builds an optimized binary and copies it to `~/.local/bin/schnattr`. Set `PREFIX` to
 install into another prefix. `just uninstall` removes the binary again.
+
+The binary links libjpeg-turbo statically and libheif dynamically. The justfile sets
+`TURBOJPEG_SOURCE`, `TURBOJPEG_LIB_DIR` and `TURBOJPEG_INCLUDE_DIR` for the Homebrew paths. If you
+run `cargo build` without the justfile, set the same three variables. Else `turbojpeg-sys` builds
+libjpeg-turbo from source with cmake and nasm. To build without the native libraries, run
+`cargo build --no-default-features --features jxl,sips`.
 
 Pictures need a terminal with the Kitty graphics protocol: Ghostty, Kitty or WezTerm, also inside
 herdr. In other terminals, schnattr shows text only and says so once.

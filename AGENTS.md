@@ -227,15 +227,18 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
                   frame/ (the shared frame: split, lines, style, entry, header, bar, help, text,
-                  clock, Pictures, and kitty, the picture engine, master copy for youtr),
+                  clock, Pictures, master copy for youtr),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
-                  timeline/),
-                  images.rs (copies, corners, decode, stand_in), and
+                  timeline/), images.rs (the cache, the box copies, the decode jobs),
+                  images/ (converter, stand_in), and
                   one file each: keys, events, tasks, start, backend, command, find, drafts,
                   voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
 src/adapters/     mod.rs (build per account), common/, sqlite_files.rs, contacts.rs, <network>/
 src/model/        Network, ConvId, Conversation, Message and the shared test rows (fixtures.rs)
+src/pictures/     the picture module, a copy of phewr (decode, resize, shape, jobs, kitty). Never
+                  edit it: phewr runs `just pictures-sync`. SOURCE holds the sums.
+tests/fixtures/   the fixtures of the module tests, copied from phewr
 src/              main.rs, config.rs, paths.rs, log_file.rs, secrets.rs, macos.rs, prompt.rs,
                   hash.rs (fnv1a, stable across runs)
 ```
@@ -261,6 +264,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service).
+- **Picture libraries:** the justfile links the Homebrew libjpeg-turbo statically through the
+  `TURBOJPEG_*` exports. libheif links dynamically. The `mod pictures;` line in `main.rs` holds the
+  lint levels of the module. `moxcms` stays at `=0.9.1` until the next sync from phewr.
 
 ### Daemon, store and IPC
 
@@ -363,25 +369,32 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 
 `docs/plan.md`, section 5.6, has the details of the pictures.
 
-- **Kitty cannot clip, and one picture has several places** (`frame::kitty`). A picture shows only
-  in full, so the TUI limits its height. The engine sends a picture once and places it again in
-  each frame. Each box gets its own copy (`Entry::copy_for`, `MAX_COPIES`). After a resize or a
-  `terminal.clear()`, `ImageCache::screen_cleared` sends every picture again. A focus gain clears
-  nothing: `ImageCache::focus_gained` sends the pixels again and keeps the budget count.
-  `tui::draw` puts cells and pictures into one synchronized update (`backend::PictureOutput`).
+- **Kitty cannot clip, and one picture has several places** (`pictures::kitty::screen`). A picture
+  shows only in full, so the TUI limits its height. The engine sends a picture once, and only a new
+  or a moved placement goes out (`Placing::Changed`). Each box gets its own copy
+  (`Entry::copy_for`, `MAX_COPIES`). After a resize or a `terminal.clear()`,
+  `ImageCache::screen_cleared` sends every picture again. A focus gain clears nothing:
+  `ImageCache::focus_gained` sends the pixels again and keeps the budget count. `tui::draw` puts
+  cells and pictures into one synchronized update (`backend::PictureOutput`). A flush sends at most
+  4 MB of new pixels (`EMIT_PASS_BYTES`). While `pictures_wait` is true, the tick draws again.
+- **The probe at the start picks the transfer medium** (`tui::probe_transfer`): `t=t` (a temp file)
+  in a local terminal, else `t=d`, and PNG over SSH. `SCHNATTR_KITTY_TRANSFER=direct|png|file`
+  overrides it. The log names the medium at `info`.
 - **The terminal evicts pictures without placement silently** (Ghostty at 320 MB, and herdr stores
-  each picture twice). Then nothing shows. So `kitty::TERMINAL_BUDGET` (128 MB) and
-  `copies::MESSAGE_MAX_PX` (1024 px) stay far under that limit.
-- **The cells cannot dim a picture.** The dimmed list places a dimmed copy (`DIMMED_ALPHA`).
-- **Chat pictures have rounded corners** (`copies::chat_copy`, `CORNER_RADIUS`, `CHAT_INSET`).
-- **Two or more pictures make tiles** (`layout::measure_tiles`, `tile_copy`, `layout::in_grid`).
+  each picture twice). Then nothing shows. So `terminal_images::TERMINAL_IMAGE_BUDGET` (128 MB) and
+  `shape::copies::MESSAGE_MAX_PX` (1024 px) stay far under that limit.
+- **The copies come from `pictures::shape`.** The dimmed list places a dimmed copy
+  (`DIMMED_ALPHA`), because the cells cannot dim a picture. Chat pictures have rounded corners
+  (`chat_copy`, `CORNER_RADIUS`, `CHAT_INSET`). Two or more pictures make tiles (`tile_copy`,
+  `layout::measure_tiles`, `layout::in_grid`).
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
-  `ImageCache::hide` (`kitty::Placements::hide`) before the help box.
+  `ImageCache::hide` (`pictures::kitty::screen::Placements::hide`) before the help box.
 - **Kitty only, and the TUI says so** (`ImageCache::shows_pictures`). The test picker answers for
   Kitty with a cell of 10 x 20 px (`tests::kitty_picker`). Render tests read the placements
   (`ImageCache::placed`, `picture_colors`), not the cell colors.
-- **The image cache never decodes for the layout** (`ImageCache::sizes`, `MAX_DECODES`,
-  `ImageCache::place_tile`). Avatars use `load`, because adapters rewrite their file in place.
+- **Decodes run on the rayon pool of the module** (`spawn_job`, `MAX_DECODES`), draw asks before
+  layout asks (`ImageCache::size_for`). `decode_caught` must stay, because a panic in a rayon job
+  ends the process. A decode through `sips` gets 10 s (`images/converter.rs`).
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).
 - **Render tests** drive `actions` against a fake daemon (`fixture_with_fake`), with `App::now`
   pinned. After an intended visual change, run `just snapshots` and read the `.snap` diff. When a
