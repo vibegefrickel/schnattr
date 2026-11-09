@@ -302,6 +302,9 @@ update and from time to time.
 2. Look for newer versions of whatsapp-rust and grammers. Read their changelogs for protocol
    changes. Run `just outdated` and `just deny`.
 3. Run `just check`. Then run `schnattr doctor`. Send and receive one message on each network.
+4. Review later: `deny.toml` ignores RUSTSEC-2026-0459 (the bundled SQLite of `libsqlite3-sys`
+   0.36). The fix is 0.39, but sqlx 0.9.0, diesel 2.3.14 and presage cap the version. When all
+   three allow 0.39, run `cargo update -p libsqlite3-sys`. Then delete the ignore entry.
 
 Each change to the store needs a migration step (AGENTS.md, "Store schema").
 

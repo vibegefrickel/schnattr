@@ -8,10 +8,15 @@ all-features = false
 # RustSec database. Unmaintained crates we pull in directly are listed with the reason.
 yanked = "warn"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    # Review later (2026-11-09): the fix is libsqlite3-sys 0.39, but sqlx 0.9.0, diesel 2.3.14
+    # and presage cap it below. schnattr opens only its own stores and chat.db, so no less
+    # trusted party writes a database and its -wal file. docs/todo.md, "Dependency updates".
+    { id = "RUSTSEC-2026-0459", reason = "review later: blocked upstream, no untrusted database files" },
+]
 
 [licenses]
-# schnattr itself is AGPL-3.0-only (released with source on Codeberg), so copyleft dependencies
+# schnattr itself is AGPL-3.0-only (its source is the git repository), so copyleft dependencies
 # (presage/libsignal are AGPL-3.0-only, crabstep GPL) are compatible.
 allow = [
     "MIT",
