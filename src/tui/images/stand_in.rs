@@ -1,6 +1,6 @@
 //! The generated picture of a chat without one: a colored square with a person or a group
 //! silhouette. It goes through the cache of a real picture. So its copy for a box gets the size
-//! of the box and the rounded corners of a real chat picture (`copies::boxed`).
+//! of the box and the rounded corners of a real chat picture (`shape::copies::boxed`).
 
 use image::{DynamicImage, Rgba, RgbaImage};
 
@@ -139,6 +139,7 @@ fn mix(from: [f32; 3], to: [f32; 3], amount: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pictures::shape::copies;
 
     fn rgba(image: &DynamicImage, x: u32, y: u32) -> [u8; 4] {
         image.to_rgba8().get_pixel(x, y).0
@@ -159,8 +160,7 @@ mod tests {
                 "the corners stay for the copy"
             );
             let copy = DynamicImage::ImageRgba8(
-                super::super::copies::boxed(&image, (40, 40), super::super::copies::Kind::Chat)
-                    .to_rgba8(),
+                copies::boxed(&image, (40, 40), copies::Kind::Chat).to_rgba8(),
             );
             for (x, y) in [(0, 0), (39, 0), (0, 39), (39, 39)] {
                 assert_eq!(rgba(&copy, x, y)[3], 0, "corner {x},{y}");

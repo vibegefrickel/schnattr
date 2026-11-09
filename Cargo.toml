@@ -112,13 +112,22 @@ cast_precision_loss = "allow"
 large_futures = "allow"
 assert_is_empty = "allow"
 
+[features]
+default = ["turbo", "heic", "jxl", "sips"]
+# Fast JPEG decoding with DCT downscaling, through the Homebrew libjpeg-turbo.
+turbo = ["dep:turbojpeg"]
+# HEIC, HEIF and AVIF through the Homebrew libheif (>= 1.19).
+heic = ["dep:libheif-rs"]
+# JPEG XL in pure Rust (jxl-oxide).
+jxl = ["dep:jxl-oxide", "dep:jxl-render"]
+# Camera RAW, PSD, PDF, SVG and the other ImageIO formats through macOS `/usr/bin/sips`.
+sips = ["dep:tempfile"]
+
 [dependencies]
-base64 = "0.23"
 clap = { version = "4.5", features = ["derive"] }
 crossterm = "0.29"
 form_urlencoded = "1.2"
 hex = "0.4"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 indexmap = "2"
 # Shared iMessage photos: Messages keeps the handle -> photo map as an NSKeyedArchiver plist.
 # Pinned: plist 1.10.1 and later pull quick-xml 0.42, a second quick-xml next to the 0.41 of
@@ -126,7 +135,6 @@ indexmap = "2"
 plist = "=1.10.0"
 interprocess = { version = "2.4", features = ["tokio"] }
 libc = "0.2"
-lru = "0.18"
 prost = "0.14"
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 ratatui-image = { version = "11.1", default-features = false, features = ["crossterm"] }
@@ -168,9 +176,24 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "mul
 reqwest-websocket = "0.6"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
+# The picture module (`src/pictures/`, a copy of phewr): the versions of phewr.
+base64 = "0.23"
+fast_image_resize = "6.1"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "qoi", "tga", "tiff", "webp"] }
+jxl-oxide = { version = "=0.12.6", features = ["moxcms"], optional = true }
+jxl-render = { version = "=0.12.4", optional = true }
+kamadak-exif = "0.6"
+libheif-rs = { version = "3", optional = true }
+lru = "0.19"
+moxcms = "=0.9.1"
+rayon = "1.12"
+rustix = { version = "1", features = ["event"] }
+tempfile = { version = "3.27", optional = true }
+turbojpeg = { version = "1.5", optional = true }
+
 [dev-dependencies]
 insta = "1.49.0"
-tempfile = "3"
+tempfile = "3.27"
 tokio = { version = "1", features = ["test-util"] }
 
 [profile.release]

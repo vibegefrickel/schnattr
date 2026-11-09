@@ -1,5 +1,5 @@
 //! The picture of one place, as the frame sees it: a size and a placement. The implementation
-//! puts the picture into the placements of the picture engine (`kitty::Placements`).
+//! puts the picture into the placements of the picture engine of the app.
 
 use ratatui::layout::Rect;
 use ratatui_image::FontSize;

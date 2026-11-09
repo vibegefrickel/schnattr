@@ -666,15 +666,14 @@ fn a_focus_gain_sends_every_picture_again() {
         String::from_utf8_lossy(&out).into_owned()
     };
     let first = flushed(&mut app);
-    assert!(first.contains("a=t,"), "the first frame sends the pictures");
-    let again = flushed(&mut app);
+    assert!(first.contains("a=T,"), "the first frame sends the pictures");
     assert!(
-        !again.contains("a=t,") && again.contains("a=p,"),
-        "the next frame places again, without pixels"
+        flushed(&mut app).is_empty(),
+        "the next frame keeps the placements and sends no pixels"
     );
     crate::tui::on_terminal_event(&mut app, CEvent::FocusGained);
     assert!(
-        flushed(&mut app).contains("a=t,"),
+        flushed(&mut app).contains("a=T,"),
         "after the focus gain, the pictures go out again"
     );
 }

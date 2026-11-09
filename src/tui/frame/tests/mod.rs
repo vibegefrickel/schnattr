@@ -2,7 +2,6 @@
 
 mod clock;
 mod help;
-mod kitty;
 mod layout;
 mod text;
 mod widgets;

@@ -1,10 +1,10 @@
 //! The screen frame: the split into a list pane and a main pane, the lines between them, the
 //! dim of the pane without the focus, the list entry of two rows, the header, the status bar,
-//! the help box, the wait for the next minute of the clock, the text helpers that they share,
-//! and the picture engine (`kitty`). The frame knows no data of the app. The caller fills plain
-//! view structs and places the pictures through the `Pictures` trait. The implementation of
-//! the trait puts each picture into the `kitty::Placements` of the frame, and after the draw,
-//! `kitty::Screen` sends the changes to the terminal.
+//! the help box, the wait for the next minute of the clock, and the text helpers that they
+//! share. The frame knows no data of the app and no picture engine. The caller fills plain view
+//! structs and places the pictures through the `Pictures` trait. The implementation of the trait
+//! puts each picture into the placements of the picture engine of the app, and after the draw,
+//! the engine sends the changes to the terminal.
 //!
 //! Two projects share this module. Change it only in the master copy, then run the sync.
 
@@ -13,7 +13,6 @@ mod clock;
 mod entry;
 mod header;
 pub(crate) mod help;
-pub(crate) mod kitty;
 pub(crate) mod lines;
 mod pictures;
 pub(crate) mod split;

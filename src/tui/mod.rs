@@ -32,13 +32,17 @@ use std::{
 use anyhow::{Context as _, Result};
 use crossterm::event::{Event as CEvent, KeyEventKind};
 use ratatui::backend::CrosstermBackend;
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc;
 
 use crate::{
     config::Config,
     ipc::{Pushed, Request, Response, client::Client},
     paths::Paths,
+    pictures::kitty::{
+        KittyBackend, Loops, protocol, query,
+        screen::{BEGIN_SYNC, END_SYNC},
+    },
 };
 
 pub use app::{App, ComposerMode, Focus};
@@ -62,10 +66,11 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
 
     // Query the terminal before raw mode.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
-    let images = ImageCache::new(picker, paths.cache_dir.join("thumbs"), tasks.sender());
 
     install_panic_hook();
     let mut terminal = init_terminal().inspect_err(|_| ratatui::restore())?;
+    let backend = probe_transfer(picker.protocol_type() == ProtocolType::Kitty);
+    let images = ImageCache::new(picker, backend, tasks.sender());
     let _ = crossterm::execute!(
         std::io::stdout(),
         crossterm::event::EnableBracketedPaste,
@@ -100,6 +105,38 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     );
     ratatui::restore();
     result
+}
+
+/// The variable that fixes the transfer medium of the pictures: `direct`, `png` or `file`.
+const TRANSFER_OVERRIDE: &str = "SCHNATTR_KITTY_TRANSFER";
+
+/// The transfer medium of the pictures. The probe asks a terminal with the Kitty graphics
+/// protocol whether it reads a temp file, and reads the answers itself. So it runs in raw mode,
+/// before the focus reports and the reader of the keys start. Another terminal gets no probe.
+fn probe_transfer(kitty: bool) -> KittyBackend {
+    if !kitty {
+        return KittyBackend::default();
+    }
+    let fixed = std::env::var(TRANSFER_OVERRIDE).ok();
+    let mut late_answers = 0;
+    let backend = protocol::detect_backend(
+        fixed.as_deref(),
+        Some(Loops::Ticks),
+        protocol::is_ssh(),
+        |sequence, answers| {
+            let start = query::query_cell_size_and_probe(sequence, answers);
+            late_answers = start.late_answers;
+            start.probe
+        },
+    );
+    if late_answers > 0 {
+        tracing::debug!("The terminal owes {late_answers} answers of the picture probe.");
+    }
+    tracing::info!(
+        "Pictures go to the terminal as {}.",
+        protocol::describe(backend.transfer())
+    );
+    backend
 }
 
 /// A panic of the UI thread gives the terminal back before its message: our modes, raw mode,
@@ -458,14 +495,10 @@ where
     B: ratatui::backend::Backend + PictureOutput,
     B::Error: Send + Sync + 'static,
 {
-    terminal
-        .backend_mut()
-        .write_pictures(frame::kitty::BEGIN_SYNC)?;
+    terminal.backend_mut().write_pictures(BEGIN_SYNC)?;
     let drawn = draw_cells_and_pictures(terminal, app);
     // The update ends also after a failed draw, so the terminal does not wait for it.
-    let ended = terminal
-        .backend_mut()
-        .write_pictures(frame::kitty::END_SYNC);
+    let ended = terminal.backend_mut().write_pictures(END_SYNC);
     drawn?;
     ended?;
     Ok(())
@@ -582,7 +615,10 @@ where
             }
             _ = tick.tick() => {
                 // The tick also wakes the loop for the clock: a long sleep stops with the Mac.
-                redraw = on_tick(&mut app, Instant::now()) || clock.is_due(SystemTime::now());
+                // Pictures that the byte cap of the last pass held back go out with a new draw.
+                redraw = on_tick(&mut app, Instant::now())
+                    || clock.is_due(SystemTime::now())
+                    || app.images.pictures_wait();
                 // A newer daemon runs: no reconnect can reach it, and none replaces it.
                 if link.disconnected && !reconnecting && !app.tasks.newer_daemon() {
                     reconnecting = true;

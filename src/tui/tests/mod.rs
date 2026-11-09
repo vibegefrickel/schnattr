@@ -31,6 +31,7 @@ use crate::{
         Network, Reaction, SearchScope, fixtures, now_ms,
     },
     paths::Paths,
+    pictures::kitty::KittyBackend,
 };
 
 mod answers;
@@ -43,6 +44,7 @@ mod event_loop;
 mod events;
 mod keys;
 mod navigation;
+mod pictures;
 mod record;
 mod render;
 mod search;
@@ -108,7 +110,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         data_dir: dir.path().join("data"),
         cache_dir: dir.path().join("cache"),
     };
-    let images = ImageCache::new(kitty_picker(), dir.path().join("thumbs"), tasks.sender());
+    let images = ImageCache::new(kitty_picker(), KittyBackend::default(), tasks.sender());
     // Never a real notification from a test: `notify::show` is not compiled in tests, and
     // `events::on_message` records the notification in `Notified::shown` instead.
     let cfg = Config::default();

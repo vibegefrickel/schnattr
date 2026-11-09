@@ -187,14 +187,18 @@ fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
 }
 
 /// `app` in a terminal without the Kitty graphics protocol.
-fn without_kitty(app: &mut App, dir: &std::path::Path) {
-    app.images = ImageCache::new(Picker::halfblocks(), dir.join("plain"), app.tasks.sender());
+fn without_kitty(app: &mut App) {
+    app.images = ImageCache::new(
+        Picker::halfblocks(),
+        KittyBackend::default(),
+        app.tasks.sender(),
+    );
 }
 
 #[test]
 fn without_the_kitty_protocol_the_list_and_the_header_have_no_picture_box() {
-    let (dir, mut app) = fixture();
-    without_kitty(&mut app, dir.path());
+    let (_dir, mut app) = fixture();
+    without_kitty(&mut app);
     app.focus = Focus::Sidebar;
     let s = render(&mut app, 100, 30);
     let lines: Vec<&str> = s.lines().collect();
@@ -212,7 +216,7 @@ fn without_the_kitty_protocol_the_list_and_the_header_have_no_picture_box() {
 #[test]
 fn without_the_kitty_protocol_the_first_status_line_says_so_once() {
     use crate::tui::{images::NO_PICTURES, tasks::Msg};
-    let (dir, mut app) = fixture();
+    let (_dir, mut app) = fixture();
     let convs = app.convs.clone();
     app.status.notice(crate::tui::events::CONNECTING);
     handle_msg(&mut app, Msg::Conversations(convs.clone()));
@@ -221,7 +225,7 @@ fn without_the_kitty_protocol_the_first_status_line_says_so_once() {
         "a Kitty terminal needs no notice"
     );
 
-    without_kitty(&mut app, dir.path());
+    without_kitty(&mut app);
     app.status.notice(crate::tui::events::CONNECTING);
     handle_msg(&mut app, Msg::Conversations(convs.clone()));
     assert_eq!(app.status.text, NO_PICTURES);

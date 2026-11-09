@@ -1,11 +1,11 @@
-//! Pictures in the terminal: the decode of picture files off the render thread, the copies for
-//! the boxes of cells, and the placements of each frame for the picture engine of the frame
-//! (`frame::kitty`). A miss starts a worker, and the picture shows up a frame later, after the
-//! TUI applies its `Msg::ImageReady`. After each draw, `flush` sends the changes to the terminal.
+//! Pictures in the terminal: the cache of the decoded pictures, their copies for the boxes of
+//! cells, and the placements of each frame. The picture module (`crate::pictures`) decodes,
+//! shapes the copies, bounds the decode jobs and writes the Kitty output. A miss queues a decode
+//! job, and the picture shows up a frame later, after the TUI applies its `Msg::ImageReady`.
+//! After each draw, `flush` sends the changes to the terminal.
 
-mod copies;
-mod corners;
-mod decode;
+#[cfg(all(feature = "sips", target_os = "macos"))]
+mod converter;
 mod stand_in;
 #[cfg(test)]
 mod tests;
@@ -27,12 +27,22 @@ use ratatui_image::{
 };
 use tokio::sync::mpsc;
 
-use self::copies::{BoxCopy, Kind};
-use self::decode::decode;
-use super::{frame::kitty, tasks::Msg};
+use super::tasks::Msg;
 use crate::{
     hash::fnv1a,
     model::{Attachment, ConvId},
+    pictures::{
+        decode::{Decoded, EmbeddedThumbnail, decode_image},
+        jobs::{
+            pool::{ThumbPhase, spawn_job},
+            queue::{JobSlots, Priority, ThumbJob},
+        },
+        kitty::{
+            KittyBackend, Pixels,
+            screen::{Placements, Screen},
+        },
+        shape::copies::{self, Bitmap, Kind},
+    },
 };
 
 /// Decoded bitmaps that the cache holds in memory beyond the ones on screen. The cache drops the
@@ -48,6 +58,10 @@ const MAX_COPIES: usize = 4;
 /// Decodes that run at the same time. A photo of 12 megapixels takes about 50 MB while it
 /// decodes, and a chat can ask for dozens of pictures in one frame.
 const MAX_DECODES: usize = 2;
+
+/// The decoder keeps pictures no larger than this edge. A timeline never needs more pixels than
+/// that, and a 1200² RGBA bitmap is about 5.5 MB instead of 23 MB at 2400².
+const MAX_DECODE_PX: u32 = 1200;
 
 /// How often the cache compares the file of a drawn avatar with the decoded one.
 const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
@@ -96,8 +110,50 @@ pub const NO_PICTURES: &str =
 /// What a picture file looked like at its decode: modification time and size.
 type File = Option<(SystemTime, u64)>;
 
-/// Turns a picture file into a bitmap, with the thumbnail directory as its cache.
-type Decoder = fn(&Path, &Path) -> Option<DynamicImage>;
+/// Turns a picture file into a bitmap.
+type Decoder = fn(&Path) -> Option<DynamicImage>;
+
+/// Read, turn upright and fit one picture into `MAX_DECODE_PX`, in sRGB. An opaque picture
+/// stays RGB, so its copies go out as RGB and take 3 bytes per pixel.
+fn decode(path: &Path) -> Option<DynamicImage> {
+    let decoded = decode_routed(path)?;
+    let opaque = decoded.opaque || !decoded.image.color().has_alpha();
+    let fitted = DynamicImage::ImageRgba8(decoded.fit_within(MAX_DECODE_PX, MAX_DECODE_PX));
+    Some(if opaque {
+        DynamicImage::ImageRgb8(fitted.into_rgb8())
+    } else {
+        fitted
+    })
+}
+
+/// The decode of `path` with the size hint of `MAX_DECODE_PX`, by the route of its extension.
+fn decode_for_box(path: &Path) -> io::Result<Decoded> {
+    let edge = (MAX_DECODE_PX, MAX_DECODE_PX);
+    decode_image(path, Some(edge), EmbeddedThumbnail::Deny)
+}
+
+/// `decode_for_box` with the macOS converter. A file of the `sips` route runs within the time
+/// limit of `converter`. A file that the other decoders cannot read tries `sips` once: avatars
+/// and contact photos are `.img` files, and a HEIC photo among them needs it.
+#[cfg(all(feature = "sips", target_os = "macos"))]
+fn decode_routed(path: &Path) -> Option<Decoded> {
+    use crate::pictures::decode::{Route, sips};
+    if Route::for_path(path) == Route::Sips {
+        return converter::within_limit(path, decode_for_box);
+    }
+    decode_for_box(path).ok().or_else(|| {
+        let through_sips = |path: &Path| sips::decode(path, Some((MAX_DECODE_PX, MAX_DECODE_PX)));
+        path.is_file()
+            .then(|| converter::within_limit(path, through_sips))
+            .flatten()
+    })
+}
+
+/// `decode_for_box` without the macOS converter.
+#[cfg(not(all(feature = "sips", target_os = "macos")))]
+fn decode_routed(path: &Path) -> Option<Decoded> {
+    decode_for_box(path).ok()
+}
 
 fn file_stamp(path: &Path) -> File {
     let meta = std::fs::metadata(path).ok()?;
@@ -112,16 +168,20 @@ pub struct ImageCache {
     /// only drawing holds or decodes a bitmap. A chat with more pictures than `MAX_ENTRIES` then
     /// decodes each picture once, not in each frame.
     sizes: HashMap<String, (u32, u32)>,
-    /// Decodes that wait for a free worker, the newest request last: it runs first.
-    queue: Vec<Job>,
-    /// Decodes that run now, at most `MAX_DECODES`.
-    running: usize,
+    /// The decodes that run, at most `MAX_DECODES`, and the waiting ones in the order of the
+    /// screen. A key runs one decode at a time.
+    jobs: JobSlots<String>,
+    /// The file and the number of each waiting decode.
+    waiting: HashMap<String, Job>,
+    /// The draw asks of this frame so far: the place of the next one in the order of the screen.
+    asks: usize,
+    /// The layout asks of this frame so far (`rank`).
+    layout_asks: usize,
     /// The number of the current frame, from 1 (`begin_frame`).
     frame: u64,
     /// The last decode number at the time when the cache forgot a key. A new file replaced the
     /// file of that key, so a decode that started before must not land.
     forgotten: HashMap<String, u64>,
-    thumb_dir: PathBuf,
     tx: mpsc::UnboundedSender<Msg>,
     /// Numbers the decodes, so a result lands only in the slot that still waits for it.
     decodes: u64,
@@ -129,10 +189,12 @@ pub struct ImageCache {
     decoder: Decoder,
     /// The Kitty ids of the copies.
     ids: Ids,
+    /// The transfer medium of the terminal, from the probe at the start.
+    backend: KittyBackend,
     /// The places of the copies in the frame that the TUI draws now.
-    placements: kitty::Placements,
+    placements: Placements,
     /// What the terminal holds already.
-    screen: kitty::Screen,
+    screen: Screen,
     /// `take_notice` gave its notice in this run.
     notice_given: bool,
 }
@@ -160,11 +222,35 @@ impl Ids {
     }
 }
 
+/// What asks for a picture: the layout measures the whole loaded window, the draw only what
+/// the screen shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    Layout,
+    Draw,
+}
+
+/// The rank of the first layout ask of a frame: far behind every draw ask, and before the
+/// decodes of older frames (`demote_waiting`).
+const LAYOUT_RANKS: usize = usize::MAX / 2;
+
 /// One decode that waits for a worker.
 struct Job {
-    key: String,
     path: PathBuf,
     number: u64,
+}
+
+/// One copy of a picture under its own Kitty id.
+struct BoxCopy {
+    /// The pixel size of the box.
+    size: (u32, u32),
+    /// One attachment can show as a picture and as a tile in boxes of one size.
+    kind: Kind,
+    dimmed: bool,
+    id: u32,
+    pixels: Bitmap,
+    /// The frame that placed the copy last.
+    used: u64,
 }
 
 struct Slot {
@@ -272,10 +358,9 @@ impl Entry {
 }
 
 impl ImageCache {
-    pub fn new(picker: Picker, thumb_dir: PathBuf, tx: mpsc::UnboundedSender<Msg>) -> Self {
-        if let Err(e) = std::fs::create_dir_all(&thumb_dir) {
-            tracing::warn!("thumbnail dir {}: {e}", thumb_dir.display());
-        }
+    /// A cache for the terminal that `picker` describes. `backend` carries the transfer medium
+    /// that the probe of the terminal picked.
+    pub fn new(picker: Picker, backend: KittyBackend, tx: mpsc::UnboundedSender<Msg>) -> Self {
         if picker.protocol_type() != ProtocolType::Kitty {
             tracing::info!(
                 "The terminal does not answer for the Kitty graphics protocol, so schnattr \
@@ -286,17 +371,19 @@ impl ImageCache {
             picker,
             entries: LruCache::unbounded(),
             sizes: HashMap::new(),
-            queue: Vec::new(),
-            running: 0,
+            jobs: JobSlots::new(MAX_DECODES),
+            waiting: HashMap::new(),
+            asks: 0,
+            layout_asks: 0,
             frame: 1,
             forgotten: HashMap::new(),
-            thumb_dir,
             tx,
             decodes: 0,
             decoder: decode,
             ids: Ids::default(),
-            placements: kitty::Placements::default(),
-            screen: kitty::Screen::default(),
+            backend,
+            placements: Placements::default(),
+            screen: Screen::default(),
             notice_given: false,
         }
     }
@@ -330,7 +417,7 @@ impl ImageCache {
             return None;
         }
         let path = att.local_path.clone()?;
-        self.size_for_path(&att.id, &path, max_cols, max_rows)
+        self.size_as(&att.id, &path, (max_cols, max_rows), Ask::Layout)
     }
 
     /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
@@ -368,12 +455,25 @@ impl ImageCache {
     }
 
     /// Like `size_for`, for any picture on disk (avatars). `key` identifies the cache entry.
+    /// The list and the header ask right before they place the picture, so the ask counts as a
+    /// draw.
     pub fn size_for_path(
         &mut self,
         key: &str,
         path: &Path,
         max_cols: u16,
         max_rows: u16,
+    ) -> Option<(u16, u16)> {
+        self.size_as(key, path, (max_cols, max_rows), Ask::Draw)
+    }
+
+    /// The cells of the picture under `key` in a box of `max_cols` x `max_rows`, for `ask`.
+    fn size_as(
+        &mut self,
+        key: &str,
+        path: &Path,
+        (max_cols, max_rows): (u16, u16),
+        ask: Ask,
     ) -> Option<(u16, u16)> {
         if max_cols < 2 || max_rows < 1 || !self.shows_pictures() {
             return None;
@@ -385,7 +485,7 @@ impl ImageCache {
             return Some(self.cells(key, size, max_cols, max_rows));
         }
         let size = self
-            .load(key, path)
+            .load(key, path, ask)
             .map(|entry| (entry.width_px, entry.height_px));
         // The list and the header ask for the size of an avatar that they show. So the avatar
         // stays pinned while it decodes, and the next decode start cannot evict it.
@@ -458,7 +558,7 @@ impl ImageCache {
         kind: Kind,
         under: bool,
     ) -> bool {
-        let loaded = self.load(key, path).is_some();
+        let loaded = self.load(key, path, Ask::Draw).is_some();
         self.mark_drawn(key);
         loaded && self.put_as(key, (cells, dimmed), kind, under)
     }
@@ -514,8 +614,61 @@ impl ImageCache {
     /// size of the screen means a clear, so the next flush sends every picture again.
     pub fn begin_frame(&mut self, area: Rect) {
         self.frame += 1;
-        self.placements = kitty::Placements::default();
+        self.asks = 0;
+        self.layout_asks = 0;
+        self.demote_waiting();
+        // The layout asks of the last frame start now, behind its draw asks.
+        self.pump();
+        self.placements = Placements::default();
         self.screen.resized(area.width, area.height);
+    }
+
+    /// The waiting decodes go behind the asks of the new frame, in their order. An ask of this
+    /// frame puts its decode back in the order of the screen (`rank`).
+    fn demote_waiting(&mut self) {
+        let mut jobs = Vec::new();
+        while let Some(job) = self.jobs.waiting.pop_front() {
+            jobs.push(job);
+        }
+        for job in jobs {
+            self.jobs.waiting.push(ThumbJob {
+                priority: Priority::on_screen(usize::MAX, None),
+                ..job
+            });
+        }
+    }
+
+    /// The rank of this ask of `key`. A draw ask gets the next place in the order of the screen.
+    /// A layout ask goes behind every draw ask, and a later layout ask goes first, because the
+    /// layout measures the loaded window from the top, and a chat opens at the bottom. A
+    /// waiting decode of `key` moves up to this rank, never down.
+    fn rank(&mut self, key: &str, ask: Ask) -> Priority {
+        let priority = match ask {
+            Ask::Draw => {
+                self.asks += 1;
+                Priority::on_screen(self.asks - 1, None)
+            }
+            Ask::Layout => {
+                self.layout_asks += 1;
+                Priority::on_screen(LAYOUT_RANKS.saturating_sub(self.layout_asks), None)
+            }
+        };
+        let waiting = self.jobs.waiting.iter().find(|job| job.key == key);
+        if waiting.is_some_and(|job| job.priority > priority) {
+            self.jobs.waiting.remove_key(key);
+            self.jobs.waiting.push(ThumbJob {
+                key: key.to_owned(),
+                rect: Rect::default(),
+                priority,
+            });
+        }
+        priority
+    }
+
+    /// Whether pictures of the last flush wait for a later pass: the byte cap of a pass held
+    /// them back. The TUI then draws again.
+    pub fn pictures_wait(&self) -> bool {
+        !self.screen.waiting().is_empty()
     }
 
     /// An overlay covers the screen: this frame shows no picture.
@@ -526,15 +679,19 @@ impl ImageCache {
     /// Sends the placements of the drawn frame, right after the draw. A picture that the frame
     /// did not place loses its placement, and a copy that left the cache leaves the terminal.
     pub fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        // The layout asks of this frame start now, behind its draw asks.
+        self.pump();
+        let retired = std::mem::take(&mut self.ids.retired);
         let Self {
             entries,
             placements,
             screen,
-            ids,
+            backend,
             ..
         } = self;
-        let retired = std::mem::take(&mut ids.retired);
-        screen.update(out, placements, &retired, |id| pixels_of(entries, id))
+        screen.flush(out, *backend, placements, &retired, |id| {
+            pixels_of(entries, id)
+        })
     }
 
     /// The TUI cleared the screen, and the clear deleted every picture. The next flush sends
@@ -613,7 +770,7 @@ impl ImageCache {
     /// that the cache forgot or evicted in the meantime decodes again on its next draw. An older
     /// decode that finishes late never replaces a newer one.
     pub fn ready(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
-        self.running = self.running.saturating_sub(1);
+        self.jobs.running.remove(&key);
         self.settle(key, decode, image);
         self.pump();
     }
@@ -667,7 +824,7 @@ impl ImageCache {
 
     /// If there is a decoded entry, it returns that entry. Else it starts (or retries) the
     /// decode.
-    fn load(&mut self, key: &str, path: &Path) -> Option<&Entry> {
+    fn load(&mut self, key: &str, path: &Path, ask: Ask) -> Option<&Entry> {
         let now = Instant::now();
         let changed = key.starts_with(AVATAR_PREFIX)
             && self.entries.peek_mut(key).is_some_and(|s| {
@@ -680,7 +837,7 @@ impl ImageCache {
                 s.file != file_stamp(path)
             });
         if changed {
-            self.refresh(key, path);
+            self.refresh(key, path, ask);
         }
         let needs_decode = match self.entries.peek(key) {
             None => true,
@@ -690,10 +847,12 @@ impl ImageCache {
             }
         };
         if needs_decode {
-            self.start_decode(key, path, now);
+            self.start_decode(key, path, now, ask);
             return None;
         }
         if !matches!(self.entries.peek(key)?.state, State::Ready(_)) {
+            // A waiting decode moves up to the rank of this ask.
+            self.rank(key, ask);
             return None;
         }
         let slot = self.entries.get_mut(key)?;
@@ -706,7 +865,7 @@ impl ImageCache {
 
     /// Register `key` as pending and decode on a blocking worker. The picture arrives as a
     /// `Msg`.
-    fn start_decode(&mut self, key: &str, path: &Path, now: Instant) {
+    fn start_decode(&mut self, key: &str, path: &Path, now: Instant, ask: Ask) {
         let number = self.next_number();
         self.push(
             key.to_owned(),
@@ -720,12 +879,12 @@ impl ImageCache {
             },
         );
         self.trim();
-        self.queue_decode(key, path, number);
+        self.queue_decode(key, path, number, ask);
     }
 
     /// The file behind a drawn picture changed: decode it again. The old picture stays drawn
     /// until the new one lands (a failed slot has nothing to keep and decodes anew).
-    fn refresh(&mut self, key: &str, path: &Path) {
+    fn refresh(&mut self, key: &str, path: &Path, ask: Ask) {
         let number = self.next_number();
         let Some(slot) = self.entries.peek_mut(key) else {
             return;
@@ -736,7 +895,7 @@ impl ImageCache {
         } else {
             slot.refresh = Some(number);
         }
-        self.queue_decode(key, path, number);
+        self.queue_decode(key, path, number, ask);
     }
 
     /// The number of the next decode.
@@ -745,58 +904,72 @@ impl ImageCache {
         self.decodes
     }
 
-    /// Put decode `number` of `key` in the queue, in place of an older one of the same key.
-    /// Then start what the workers can take.
-    fn queue_decode(&mut self, key: &str, path: &Path, number: u64) {
-        self.queue.retain(|job| job.key != key);
-        self.queue.push(Job {
+    /// Put decode `number` of `key` in the queue, in place of an older one of the same key, at
+    /// the rank of this ask. A draw ask then starts what the workers can take. A layout ask
+    /// waits for the draw asks of its frame: the next draw, flush or frame starts it.
+    fn queue_decode(&mut self, key: &str, path: &Path, number: u64, ask: Ask) {
+        self.jobs.waiting.remove_key(key);
+        let priority = self.rank(key, ask);
+        self.jobs.waiting.push(ThumbJob {
             key: key.to_owned(),
-            path: path.to_owned(),
-            number,
+            rect: Rect::default(),
+            priority,
         });
-        self.pump();
+        self.waiting.insert(
+            key.to_owned(),
+            Job {
+                path: path.to_owned(),
+                number,
+            },
+        );
+        if ask == Ask::Draw {
+            self.pump();
+        }
     }
 
-    /// Start the newest waiting decodes while fewer than `MAX_DECODES` run. If the cache forgot
-    /// or evicted the slot of a job, or the slot waits for a newer decode, the cache drops the
-    /// job unstarted.
+    /// Start the first waiting decodes in the order of the screen while fewer than
+    /// `MAX_DECODES` run. A key with a running decode waits for it. If the cache forgot or
+    /// evicted the slot of a job, or the slot waits for a newer decode, the cache drops the job
+    /// unstarted.
     fn pump(&mut self) {
-        while self.running < MAX_DECODES {
-            let Some(job) = self.queue.pop() else {
+        while self.jobs.has_free_slot() {
+            let Some(position) = self
+                .jobs
+                .waiting
+                .iter()
+                .position(|job| !self.jobs.running.contains(&job.key))
+            else {
                 return;
             };
-            let wanted = self.entries.peek(&job.key).is_some_and(|s| {
+            let Some(ThumbJob { key, .. }) = self.jobs.waiting.remove(position) else {
+                return;
+            };
+            let Some(job) = self.waiting.remove(&key) else {
+                continue;
+            };
+            let wanted = self.entries.peek(&key).is_some_and(|s| {
                 s.refresh == Some(job.number)
                     || matches!(s.state, State::Pending(d) if d == job.number)
             });
             if wanted {
-                self.running += 1;
-                self.spawn_decode(job);
+                self.jobs.running.insert(key.clone());
+                self.spawn_decode(key, job);
             }
         }
     }
 
-    /// Run `job` on a blocking worker. The picture arrives as a `Msg`.
-    fn spawn_decode(&self, job: Job) {
-        let Job { key, path, number } = job;
-        let (thumb_dir, tx, decoder) = (self.thumb_dir.clone(), self.tx.clone(), self.decoder);
-        let work = move || {
-            let image = decode_caught(decoder, &thumb_dir, &path);
+    /// Run `job` on the decode pool of the picture module. The picture arrives as a `Msg`.
+    fn spawn_decode(&self, key: String, job: Job) {
+        let Job { path, number } = job;
+        let (tx, decoder) = (self.tx.clone(), self.decoder);
+        spawn_job(ThumbPhase::Sharp, move || {
+            let image = decode_caught(decoder, &path);
             let _ = tx.send(Msg::ImageReady {
                 key,
                 decode: number,
                 image,
             });
-        };
-        match tokio::runtime::Handle::try_current() {
-            Ok(handle) => {
-                handle.spawn_blocking(work);
-            }
-            // Headless renders run without a runtime. A plain thread does the same job.
-            Err(_) => {
-                std::thread::spawn(work);
-            }
-        }
+        });
     }
 
     /// Drop the bitmap and the size of `key`: its file is gone or replaced. The next draw
@@ -823,6 +996,20 @@ impl ImageCache {
             .is_some_and(|s| s.drawn == self.frame)
     }
 
+    /// The cache with the transfer medium of `backend`, for the tests of the output.
+    #[cfg(test)]
+    pub fn set_backend(&mut self, backend: KittyBackend) {
+        self.backend = backend;
+    }
+
+    /// The keys of the decodes that run now, sorted, for the tests of the order.
+    #[cfg(test)]
+    pub fn decoding(&self) -> Vec<&str> {
+        let mut keys: Vec<&str> = self.jobs.running.iter().map(String::as_str).collect();
+        keys.sort_unstable();
+        keys
+    }
+
     /// The number of decodes that the cache started, for the render tests.
     #[cfg(test)]
     pub fn decodes_started(&self) -> u64 {
@@ -835,8 +1022,8 @@ impl ImageCache {
     pub fn placed(&self) -> Vec<Placed<'_>> {
         self.placements
             .cells()
-            .iter()
-            .filter_map(|&(id, cells)| {
+            .into_iter()
+            .filter_map(|(id, cells)| {
                 self.entries
                     .iter()
                     .find_map(|(key, slot)| match &slot.state {
@@ -878,23 +1065,24 @@ pub struct Placed<'a> {
 }
 
 /// The pixels of the copy with the Kitty id `id`, for the engine.
-fn pixels_of(entries: &LruCache<String, Slot>, id: u32) -> Option<kitty::Pixels<'_>> {
+fn pixels_of(entries: &LruCache<String, Slot>, id: u32) -> Option<Pixels<'_>> {
     let copy = entries.iter().find_map(|(_, slot)| match &slot.state {
         State::Ready(entry) => entry.copies.iter().find(|copy| copy.id == id),
         _ => None,
     })?;
-    Some(kitty::Pixels {
+    Some(Pixels {
         width: copy.pixels.dimensions().0,
         height: copy.pixels.dimensions().1,
         data: copy.pixels.bytes(),
         alpha: copy.pixels.has_alpha(),
+        keep_alpha: false,
     })
 }
 
 /// The bitmap of `path`. A decode that panics counts as failed: `Failed` retries later. A
-/// `Pending` without its result waits forever.
-fn decode_caught(decoder: Decoder, thumb_dir: &Path, path: &Path) -> Option<DynamicImage> {
-    std::panic::catch_unwind(|| decoder(thumb_dir, path)).unwrap_or_else(|_| {
+/// `Pending` without its result waits forever, and the decode pool ends the process on a panic.
+fn decode_caught(decoder: Decoder, path: &Path) -> Option<DynamicImage> {
+    std::panic::catch_unwind(|| decoder(path)).unwrap_or_else(|_| {
         tracing::warn!("A picture decode panicked. The picture counts as failed.");
         None
     })
