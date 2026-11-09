@@ -2,7 +2,9 @@
 
 Status (2026-11-08): phases 1, 2, 3a and 4 are done in schnattr (`995ff3f`, `8b160c7`,
 `ff9766a`, `e5e85da`). Two syncs into the youtr main checkout ran (3b). Phase 3c, the youtr worker,
-and the move of youtr to the frame engine run in youtr. The file list of `frame/` in the code is
+and the move of youtr to the frame engine run in youtr. On 2026-11-09, `5598a6b`, `b9c608c` and
+`18ae09a` changed `kitty.rs` and `tests/kitty.rs` after the last sync, so `just frame-check`
+fails. The youtr copy has no edits of its own. The next sync needs the go of the youtr session. The file list of `frame/` in the code is
 the current interface. The `Pictures` trait has `size`, `place(shade, cells) -> bool`,
 `stand_in_size`, `place_stand_in(shade, cells)`, `font_size` and `shows_pictures` (default
 `true`). With `shows_pictures` false, `draw_entry` has no picture column, and `draw_header` has
@@ -11,11 +13,12 @@ one row. The sketch below was the target before phase 1.
 The engine interface (`frame/kitty.rs`: `Pixels`, `Placements`, `Screen`, `TERMINAL_BUDGET`,
 `BEGIN_SYNC`, `END_SYNC`):
 
-- During the draw, the app collects `kitty::Placements` (`place(id, cells)`). `Screen::update`
+- During the draw, the app collects `kitty::Placements` (`place(id, cells)`, or
+  `place_under(id, cells)` for a picture under the cell grounds). `Screen::update`
   places every picture of the frame again, also an unchanged one, so a placement that the
   terminal or a multiplexer dropped comes back in the next frame. After a focus gain, the app
-  calls `cleared()`, so the pixels of every picture go out again.
-- After `terminal.draw`, it calls `Screen::update(out, &mut placements, deleted_ids, pixels_of)`,
+  calls `focus_gained()`, so the pixels of every picture go out again at its next placement.
+- After `terminal.draw`, it calls `Screen::update(out, &mut placements, deleted, pixels_of)`,
   where `pixels_of(id)` gives `Pixels { width, height, data, alpha }`.
 - It calls `Screen::resized(columns, rows)` at the start of each frame, `cleared()` after an
   explicit clear, and `delete_all(out)` at the quit.
@@ -222,6 +225,7 @@ schnattr owns the sync. youtr has no recipe that names schnattr.
   `cargo clippy` in both projects. It mirrors only the `.rs` files and removes every other file
   of the copy, except `SOURCE`. It refuses when the copy has edits of its own (its files do not
   match its `SOURCE`), and it lists them. `FRAME_SYNC_FORCE=1` drops such edits.
+  `FRAME_SYNC_SKIP_CARGO=1` skips the cargo steps.
 - `just frame-check` in schnattr compares the two copies and fails on a difference.
 - `just check` in youtr computes the sha256 of its frame files and compares it with `SOURCE`.
   A local edit in youtr then fails `just check`. The error text tells the reader to change the

@@ -420,7 +420,7 @@ where
 /// File name of one version of a picture. The name holds a hash of `remote` (FNV-1a, stable
 /// across releases).
 pub(super) fn version_name(stem: &str, remote: &str) -> String {
-    let hash = common::fnv1a(remote.as_bytes());
+    let hash = crate::hash::fnv1a(remote.as_bytes());
     format!("{stem}-{hash:016x}.img")
 }
 

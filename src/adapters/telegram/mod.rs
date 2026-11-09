@@ -71,7 +71,7 @@ struct State {
     known: StdMutex<HashSet<i64>>,
     /// Members that this run fetched: names of small groups, counts of channels and supergroups
     /// (dialogs do not carry them).
-    members: StdMutex<HashMap<i64, names::Members>>,
+    members: StdMutex<HashMap<i64, common::Members>>,
     /// Small groups whose members the paced pass after the import fetches.
     members_queue: StdMutex<Vec<names::Due>>,
     /// Our own user id, for grammers' "self" placeholder peer id.

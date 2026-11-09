@@ -359,24 +359,30 @@ async fn small_groups_wait_for_the_paced_member_pass() {
         auth: PeerAuth::from_hash(0),
     };
     let crew = chat_peer(&client, raw_chat(7, "Crew", 3));
-    let mut conv = st.conversation(&crew, None);
-    st.members_for(&client, &crew, &peer_ref, &mut conv).await;
-    assert!(conv.participants.is_empty(), "the import does not wait");
-    assert_eq!(conv.participants_count, Some(3), "the dialog count stays");
+    let conv = st.conversation(&crew, None);
+    st.members_for(&crew, &peer_ref, &conv);
     assert_eq!(st.members_queue.lock().unwrap().len(), 1, "queued");
     let band = chat_peer(&client, raw_chat(8, "Band", 4));
     let band_ref = PeerRef {
         id: PeerId::chat(8).unwrap(),
         auth: PeerAuth::from_hash(0),
     };
-    st.members_for(&client, &band, &band_ref, &mut st.conversation(&band, None))
-        .await;
+    st.members_for(&band, &band_ref, &st.conversation(&band, None));
     assert_eq!(st.members_queue.lock().unwrap().len(), 2, "both queued");
+    let mut news = raw_channel(456, "News");
+    news.broadcast = true;
+    let news = chat_peer(&client, news);
+    st.members_for(&news, &peer_ref, &st.conversation(&news, None));
+    assert_eq!(
+        st.members_queue.lock().unwrap().len(),
+        3,
+        "a channel without a count waits for the pass too"
+    );
 
     let started = tokio::time::Instant::now();
     st.fetch_queued_members(&client).await;
     assert!(
-        started.elapsed() >= MEMBERS_PACE * 2,
+        started.elapsed() >= MEMBERS_PACE * 3,
         "paced, and a failed group does not end the pass"
     );
     assert!(st.members_queue.lock().unwrap().is_empty());
@@ -419,6 +425,21 @@ async fn the_member_request_is_asked_again_after_the_flood_wait() {
     assert_eq!(answer, None, "another error skips the group");
     assert_eq!(started.elapsed(), Duration::ZERO);
     assert_eq!(answers.len(), 1, "asked once");
+
+    let mut asked = 0;
+    let started = tokio::time::Instant::now();
+    let answer: Option<i32> = through_floods(-7, || {
+        asked += 1;
+        async { Some(Err(flood(300))) }
+    })
+    .await;
+    assert_eq!(answer, None, "the group is skipped after the last wait");
+    assert_eq!(asked, MAX_FLOOD_WAITS + 1);
+    assert_eq!(
+        started.elapsed(),
+        Duration::from_secs(301) * MAX_FLOOD_WAITS,
+        "no wait after the last answer"
+    );
 }
 
 #[tokio::test]

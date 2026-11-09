@@ -118,6 +118,10 @@ pub(super) fn conv_from_chat(
         ConvKind::Dm
     };
     let mut c = Conversation::new(conv_id(ctx, chat), ctx.network, kind, title);
+    // chat.db lists the other members only, and the count includes us.
+    if is_group && !names.is_empty() {
+        c.participants_count = u32::try_from(names.len() + 1).ok();
+    }
     c.participants = names;
     c.last_activity = apple_to_unix_ms(chat.last_date);
     c.can_send = super::send::can_send(chat);

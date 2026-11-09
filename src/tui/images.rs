@@ -31,7 +31,7 @@ use self::copies::{BoxCopy, Kind};
 use self::decode::decode;
 use super::{frame::kitty, tasks::Msg};
 use crate::{
-    adapters::common::fnv1a,
+    hash::fnv1a,
     model::{Attachment, ConvId},
 };
 
@@ -85,7 +85,7 @@ fn kind_of(key: &str) -> Kind {
     if key.starts_with(AVATAR_PREFIX) || key.starts_with(STAND_IN_PREFIX) {
         Kind::Chat
     } else {
-        Kind::Message
+        Kind::Message { right: false }
     }
 }
 
@@ -333,30 +333,26 @@ impl ImageCache {
         self.size_for_path(&att.id, &path, max_cols, max_rows)
     }
 
-    /// Puts the picture of this attachment on `area` in this frame.
-    pub fn place(&mut self, att: &Attachment, area: Rect) {
-        if let Some(path) = att.local_path.clone() {
-            self.place_path(&att.id, &path, area, false);
-        }
+    /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
+    /// box for an own message. Returns `false` while the picture has no bitmap: the caller then
+    /// writes a placeholder into the box.
+    pub fn place(&mut self, att: &Attachment, area: Rect, right: bool) -> bool {
+        let Some(path) = att.local_path.clone() else {
+            return false;
+        };
+        let kind = Kind::Message { right };
+        self.place_as(&att.id, &path, (area, false), kind, false)
     }
 
-    /// Puts the middle of the picture of this attachment on the tile `area` in this frame. The
+    /// Puts the middle of the picture of this attachment on the tile `area` in this frame. A
+    /// tile `under` is the dimmed ground of the more tile, below the text of its cells. The
     /// first ask starts the decode. Returns `false` while the picture has no bitmap: the caller
     /// then writes a placeholder into the tile.
-    pub fn place_tile(&mut self, att: &Attachment, area: Rect) -> bool {
+    pub fn place_tile(&mut self, att: &Attachment, area: Rect, under: bool) -> bool {
         let Some(path) = att.local_path.clone() else {
             return false;
         };
-        self.place_as(&att.id, &path, (area, false), Kind::Tile, false)
-    }
-
-    /// Puts the dimmed middle of the picture of this attachment under the text of the tile
-    /// `area`, as the ground of the more tile. Returns `false` while the picture has no bitmap.
-    pub fn place_tile_under(&mut self, att: &Attachment, area: Rect) -> bool {
-        let Some(path) = att.local_path.clone() else {
-            return false;
-        };
-        self.place_as(&att.id, &path, (area, true), Kind::Tile, true)
+        self.place_as(&att.id, &path, (area, under), Kind::Tile, under)
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
@@ -539,6 +535,12 @@ impl ImageCache {
     /// every picture again.
     pub fn screen_cleared(&mut self) {
         self.screen.cleared();
+    }
+
+    /// The terminal has the focus again and can have dropped pictures. The next flush sends the
+    /// pixels of every picture that it places again.
+    pub fn focus_gained(&mut self) {
+        self.screen.focus_gained();
     }
 
     /// The terminal keeps a picture until a delete. When the TUI quits, it deletes all of them.

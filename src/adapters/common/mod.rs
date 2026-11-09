@@ -84,11 +84,12 @@ impl NameCache {
     }
 }
 
-/// FNV-1a, 64 bit: stable across Rust releases, unlike `DefaultHasher`.
-pub fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
+/// The members of a group as an announce carries them: names without ourselves, and the full
+/// count with ourselves. A Telegram channel or megagroup has the count only.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Members {
+    pub names: Vec<String>,
+    pub count: Option<u32>,
 }
 
 /// A sender-chosen timestamp, clamped to a day into the future. Signal names messages by the
@@ -311,12 +312,6 @@ mod tests {
             (now + day..now + day + 60_000).contains(&clamped),
             "{clamped}"
         );
-    }
-
-    #[test]
-    fn fnv1a_hash_is_stable() {
-        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
-        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     }
 
     #[test]

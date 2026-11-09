@@ -451,13 +451,13 @@ fn attachments_size_only_local_pictures() {
     pic.local_path = Some(png(dir.path(), "p.png", 10, 10));
     assert_eq!(cache.size_for(&pic, 40, 20), None);
     cache.begin_frame(SCREEN);
-    cache.place(&pic, Rect::new(0, 0, 4, 2));
+    cache.place(&pic, Rect::new(0, 0, 4, 2), false);
     assert!(cache.placed().is_empty(), "nothing placed while decoding");
     finish_decode(&mut cache, &mut rx);
     assert!(cache.size_for(&pic, 40, 20).is_some());
     cache.begin_frame(SCREEN);
-    cache.place(&pic, Rect::new(0, 0, 4, 2));
-    cache.place(&pdf, Rect::new(0, 0, 4, 2));
+    cache.place(&pic, Rect::new(0, 0, 4, 2), false);
+    cache.place(&pdf, Rect::new(0, 0, 4, 2), false);
     let placed = cache.placed();
     assert_eq!(placed.len(), 1, "the picture is placed, the PDF is not");
     assert_eq!(placed[0].cells, Rect::new(0, 0, 4, 2));
@@ -470,17 +470,17 @@ fn a_tile_decodes_at_its_first_place_and_gets_a_copy_of_its_own() {
     let mut pic = Attachment::new("p".into(), "image/png");
     let tile = Rect::new(0, 0, 4, 2);
     cache.begin_frame(SCREEN);
-    assert!(!cache.place_tile(&pic, tile), "not downloaded");
+    assert!(!cache.place_tile(&pic, tile, false), "not downloaded");
     pic.local_path = Some(png(dir.path(), "p.png", 120, 40));
     assert!(
-        !cache.place_tile(&pic, tile),
+        !cache.place_tile(&pic, tile, false),
         "the first place starts the decode"
     );
     assert!(cache.is_pending("p"));
     finish_decode(&mut cache, &mut rx);
     cache.begin_frame(SCREEN);
-    assert!(cache.place_tile(&pic, tile));
-    cache.place(&pic, tile);
+    assert!(cache.place_tile(&pic, tile, false));
+    cache.place(&pic, tile, false);
     let placed = cache.placed();
     assert_eq!(
         placed.len(),
@@ -522,7 +522,7 @@ fn chat_pictures_get_rounded_corners_and_message_pictures_keep_theirs() {
 
     cache.begin_frame(SCREEN);
     assert!(cache.place_path(&key, &path, Rect::new(0, 0, 4, 2), false));
-    cache.place(&photo, Rect::new(10, 0, 10, 5));
+    cache.place(&photo, Rect::new(10, 0, 10, 5), false);
     assert_eq!(placed_alpha(&cache, 0, 0, 0), 0, "a chat picture");
     assert_eq!(placed_alpha(&cache, 0, 20, 20), 255);
     assert_eq!(placed_alpha(&cache, 1, 0, 0), 255, "a message picture");

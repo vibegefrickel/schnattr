@@ -230,14 +230,16 @@ fn draw_picture_row(
         for p in row {
             let area = Rect::new(rect.x + p.x, top as u16, p.cols, p.rows);
             let att = &m.attachments[p.att];
-            match p.shows {
-                Shows::Fitted => images.place(att, area),
-                Shows::Tile => {
-                    if !images.place_tile(att, area) {
-                        draw_tile_placeholder(f, images, att, area, align);
-                    }
+            let placed = match p.shows {
+                Shows::Fitted => images.place(att, area, m.from_me),
+                Shows::Tile => images.place_tile(att, area, false),
+                Shows::More(count) => {
+                    draw_more_tile(f, images, att, count, area);
+                    true
                 }
-                Shows::More(count) => draw_more_tile(f, images, att, count, area),
+            };
+            if !placed {
+                draw_picture_placeholder(f, images, att, area, align);
             }
         }
     } else if end > i64::from(rect.y) && top < bottom {
@@ -267,9 +269,9 @@ fn draw_picture_row(
     }
 }
 
-/// The text in a tile while its picture has no bitmap: the loading line of a decode, else the
-/// card of the picture (not downloaded, or a failed decode).
-fn draw_tile_placeholder(
+/// The text in a picture box or a tile while its picture has no bitmap: the loading line of a
+/// decode, else the card of the picture (not downloaded, or a failed decode).
+fn draw_picture_placeholder(
     f: &mut Frame<'_>,
     images: &ImageCache,
     att: &Attachment,
@@ -284,9 +286,8 @@ fn draw_tile_placeholder(
     f.render_widget(placeholder.wrap(Wrap { trim: true }).alignment(align), area);
 }
 
-/// The last tile of a full grid: the count of the other pictures in its middle, as dim text.
-/// The tile has no picture, because the terminal draws pictures above the text. It has no
-/// ground either, because a box of cells touches the tiles next to it.
+/// The last tile of a full grid: the sixth picture dimmed under the cells, a border, and the
+/// count of the other pictures on a black ground, so the count stays readable.
 fn draw_more_tile(
     f: &mut Frame<'_>,
     images: &mut ImageCache,
@@ -295,7 +296,7 @@ fn draw_more_tile(
     area: Rect,
 ) {
     // The sixth picture sits dimmed under the text, and the border and the count stay on top.
-    images.place_tile_under(att, area);
+    images.place_tile(att, area, true);
     draw_more_frame(f, count, area);
 }
 

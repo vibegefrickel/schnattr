@@ -101,6 +101,10 @@ herdr is Rust and ratatui, so the UX reference and the stack match.
 
 ratatui-image, sqlx and the protocol crates are the only additions to the set of herdr.
 
+`rust-toolchain.toml` follows the current stable (edition 2024). The lint set is in `Cargo.toml`
+(`[lints]`: clippy `pedantic` plus some restriction lints) and `clippy.toml`. The other tool files
+are `rustfmt.toml`, `deny.toml`, `rust-analyzer.toml` and `.editorconfig`.
+
 ## 4. Architecture
 
 ### 4.1 Crate layout
@@ -197,10 +201,43 @@ IPC (same Mac only):
 Event flow:
 
 1. Each adapter sends its `Event`s into one channel.
-2. The dispatcher (`daemon/events.rs`) writes them to the store.
+2. The dispatcher (`daemon/events/`) writes them to the store.
 3. The dispatcher turns the stored result into `ipc::Push` values for the clients.
 4. Conversation rows follow 200 ms after messages and reads (debounced). They carry the unread
-   count and the order, which only the store computes.
+   count and the order, which only the store computes. The TUI never takes them from messages.
+
+The dispatcher sanitizes network text once (`sanitize_event`):
+
+- It strips control characters except `\n` and `\t`, and the bidi overrides U+202D and U+202E.
+- Balanced embeddings (U+202A, U+202B with U+202C) and isolates (U+2066 to U+2068 with U+2069)
+  stay for Arabic and Hebrew. An unbalanced opener or closer goes.
+
+Unlisted chats (`Store::delete_unlisted`): one listing cannot delete history, and the network cannot
+delete what the user keeps.
+
+- `conversations.unlisted` is 0 (listed), 1 (missed once) or 2 (gone). `unlisted_since` holds the
+  `SystemTime` of the first miss.
+- A first miss in a listing (`Event::ConversationsComplete`) writes 1 (`Unlisted::Marked`).
+  Clients see no change, and sends work. Only 2 sets `Conversation::unlisted`.
+- A miss less than 24 hours after the first miss (`SWEEP_CONFIRM`) changes nothing, so a reconnect
+  is not a second day. A later miss deletes the chat with its messages (`Unlisted::Removed`). On a
+  Slack free plan, the local copy is the only copy of messages older than 90 days.
+- A pinned chat or a chat with a draft stays (`Unlisted::Kept`). When it is gone, it gets 2, a
+  push and one `info` line per run (`Daemon::kept_logged`). `:delete`, an unpin or a cleared draft
+  releases it (`Store::release_unlisted`). `:block` still deletes it.
+- A chat with activity after the snapshot stays. A listing that names the chat
+  (`Store::relist_listed`), a message and an announce clear the mark. `Event::ConversationRemoved`
+  deletes at once. The sweep leaves no marker in `deleted_chats`.
+
+Delete a chat (`:delete`, `Request::DeleteConversation`, `daemon/deleted.rs`) is local first:
+
+1. `Store::forget_conversation` forgets the rows under a marker (`deleted_chats`).
+2. `Command::DeleteConversation` deletes the chat for us on the network.
+3. `dispatch` ignores messages and reads up to the marker, and tombstones and edits of messages
+   that it no longer holds (`past_delete`). It parks new announcements in memory, and a newer
+   message brings the chat back under its parked row.
+4. A merge (`MergeConversation`) gives `into` the later marker of the two chats
+   (`merge_conversation`, `Daemon::carry_delete`). `from` keeps its own marker.
 
 Store (`~/Library/Application Support/schnattr/schnattr.db`, sqlx and SQLite in WAL mode):
 
@@ -354,8 +391,9 @@ it acts.
 - The tabs are the first group of the status bar (`status::tabs`). The first tab is All (a globe).
   Then one tab follows for each network, in the order of the config file. Each tab has one space on
   both sides.
-- A tab only filters the chat list (`App::tab`). The daemon knows nothing about tabs. Each tab
-  remembers its selected chat (`App::tab_selection`). The TUI does not save the tab state.
+- A tab only filters the chat list (`App::tab` filters `App::sidebar_items()`). The daemon knows
+  nothing about tabs. `sidebar_sel` is an index into that filtered list. Each tab remembers its
+  selected chat (`App::tab_selection`). The TUI does not save the tab state.
 - The color of a tab shows the connection state of its network. All is always green. The current tab
   is bold on the dark gray ground of a selected row (`Color::DarkGray`). It is never reverse video,
   because reverse video puts a block in the state color next to the mode block.
@@ -394,14 +432,15 @@ it acts.
   middle part with the shape of its box. Each chat picture keeps 1 transparent pixel on each side,
   so two pictures in the list have 2 px between them. Message pictures keep hard corners.
 - The list hides Signal contacts without a message, because the contact sync of the phone makes a
-  chat of each contact (`app::list::is_empty_contact`). The finder and an open chat show them.
+  chat of each contact (`app::list::is_empty_contact`). The finder and an open chat show them. This
+  is a view filter of `sidebar_items`, and the daemon keeps every row.
 - The finder (`f`) keeps one row per chat, with the network marker and the group marker
   (`sidebar::draw_list`).
 
 ### 5.4 Chat header and timeline
 
-- The chat header has four rows while the chat area is wide enough (`header::HEADER_ROWS`,
-  `TITLE_MIN_COLS`). The area also needs 6 rows or more: four rows, the rule and one timeline row.
+- The chat header has four rows while the chat area is wide enough (`frame::header::HEADER_ROWS`,
+  `PICTURE_MAX_COLUMNS` + 2 + `TEXT_MIN_COLUMNS`, 24 columns). The area also needs 6 rows or more: four rows, the rule and one timeline row.
   The picture, or the stand-in, is at the left. Next to it:
   - Row 1: the name, bold. The header shows no unread pill.
   - Row 2: the second row of the list, in `dim()`. The red details (`read-only`,
@@ -485,20 +524,54 @@ minute, also while the app is idle.
 ### 5.6 Images
 
 - Pictures need the Kitty graphics protocol. At start, the TUI queries the terminal
-  (`Picker::from_query_stdio`) for the protocol and the cell size. The engine of the frame
-  (`frame::kitty`) sends each picture once and places it directly, one placement per place. Each
-  frame places every picture again, and a focus gain sends the pixels again. Without the Kitty
-  protocol, the TUI shows no pictures and no picture boxes, and the status line says so once.
-- Each box gets its own copy at the exact pixel size of the box, so the engine places it 1:1.
+  (`Picker::from_query_stdio`) for the protocol and the cell size.
+- The engine of the frame (`frame::kitty`) sends each picture once (`a=t`). It places the picture
+  with `a=p`, `c=`, `r=` and one placement id per place. Each frame places every picture again (a
+  few bytes, no pixels), so a dropped placement comes back.
+- After a resize or a `terminal.clear()`, the engine sends the pixels of every picture again
+  (`ImageCache::screen_cleared`). After a focus gain of the terminal, each picture sends its pixels
+  again at its next placement (`ImageCache::focus_gained`). The pictures still count for the
+  budget, and an old placement still gets its delete. `tui::draw` puts the cells and the
+  pictures of a frame into one synchronized update (`backend::PictureOutput`).
+- Above `kitty::TERMINAL_BUDGET` (128 MB), the engine deletes the oldest pictures off screen. The
+  terminal evicts pictures without placement silently: Ghostty at 320 MB, and herdr stores each
+  picture twice. After an eviction, the engine believes that the terminal holds the picture and
+  only places it, and nothing shows. So the budget stays far under that limit.
+- Without the Kitty protocol, `ImageCache::shows_pictures` is false. Then the list has no picture
+  column, and the header has one row. The first status line after the connect shows
+  `images::NO_PICTURES` once per run.
+- Each box gets its own copy with its own Kitty id, because the engine does not scale
+  (`Entry::copy_for`, at most `MAX_COPIES`). The header and the list share one cache key
+  (`avatar_key`, `stand_in_key`). A copy is a `copies::Bitmap`, RGB8 or RGBA8.
+- A chat picture copy has the exact pixel size of its box. Message pictures and tiles go out at
+  most `copies::MESSAGE_MAX_PX` (1024 px) on the long side, and the terminal scales them into their
+  cells.
 - If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The TUI
-  limits the height of a picture, so a message always fits the viewport.
+  limits the height of a picture, so a message always fits the viewport. A message picture never
+  grows, and transparent pixels fill the rest of its box (`images::copies`).
 - A chat picture and the stand-in fill their box: the middle part of the picture with the shape of
-  the box, rounded, with 1 transparent pixel on each side.
+  the box, rounded, with 1 transparent pixel on each side. The box copy is cut to the shape of its
+  box less 1 px on each side (`copies::CHAT_INSET`). It is sized to that exact size with
+  `FilterType::Triangle` and rounded (`images::corners::round_corners`, `CORNER_RADIUS`, 10 % of
+  the shorter side). Then it goes into the middle of a transparent box (`copies::chat_copy`). So
+  the soft edge is one screen pixel, and two list pictures keep 2 px between them. Message pictures
+  and tiles keep hard corners.
+- The cells cannot dim a picture, because the terminal draws it over them. So while the list is
+  dimmed, it places a dimmed copy. That copy is the rounded bright copy of the same box with alpha
+  × 0.5 (`images::copies::DIMMED_ALPHA`), sent as RGBA. A focus change decodes no file.
 - One picture in a message keeps its aspect. Two or more pictures make a grid of square tiles: each
-  tile is a third of the width, 3 per row, 2 rows at most, with 4 px between the tiles. With 7 or
-  more pictures, tiles 1 to 5 show the first 5 pictures, and the sixth tile shows `+N more` as dim
-  text (`+N` when the tile is narrow). Own messages align the rows right. Files that are not
-  pictures stay cards under the grid. `o` opens the gallery of the whole chat.
+  tile is a third of the width, 3 per row, 2 rows at most (`layout::measure_tiles`, `tile_size`,
+  `MAX_TILES`). The cells of the tiles touch. Each tile copy (`copies::Kind::Tile`, `tile_copy`) is
+  the middle of the picture in a transparent inset of `TILE_INSET` (2 px), with hard corners. So two
+  tiles have 4 px between them, across and down.
+- With 7 or more pictures, tiles 1 to 5 show the first 5 pictures. The sixth tile is the more tile.
+  It places the sixth picture dimmed under its cells, with a z index below the cell grounds
+  (`Placements::place_under`). It shows a border and `+N more` on a black ground. A narrow tile
+  shows `+N` only.
+- A picture that is not downloaded still gets a tile with its card text. `layout::in_grid` decides
+  which attachments are cards, for the measure and for the draw. Own messages align the rows right.
+  Files that are not pictures stay cards under the grid. `o` opens the gallery of the whole chat.
+- Tiles need no picture size, so a tile decodes only at its first place (`ImageCache::place_tile`).
 - Decoding (`tui/images/decode.rs`) applies the EXIF orientation. HEIC goes through QuickLook
   (`qlmanage`), with `sips` as the fallback, each with a limit of 10 s (`CONVERTER_TIMEOUT`). `sips`
   alone loses the rotation of HEIC.
@@ -561,6 +634,10 @@ minute, also while the app is idle.
     waits up to 5 s for the end of the file, and the mode shows `■ 0:07 stopping`. The thread sends
     the result back as `Msg::RecordingStopped`. ffmpeg exits with 255 after a SIGINT, and that
     counts as a whole file. The file goes out as `Request::SendFile` with `voice: true`.
+  - The adapter side (`SendFile::voice`, `common::voice_send`) measures the duration (`ffprobe`)
+    and the samples (`ffmpeg`, 8 kHz mono) at send time. So a retry gives the same values. A wrong
+    container goes out as a plain file. Without `ffprobe` or `ffmpeg`, the voice message has no
+    duration and no waveform (`warn` once per run).
   - Esc kills ffmpeg at once and deletes the file. A `Recording` that drops unsent and a quit do the
     same.
   - Every other key, the mouse, a paste and a notification click do nothing (`App::records`). The
@@ -626,6 +703,16 @@ minute, also while the app is idle.
   includes a change that the phone made. Replayed history at start does not do this.
 - The adapter caches group pictures for each version. It fetches a changed group picture at the
   next start or contact sync. Contact profile pictures stay as presage stored them.
+- Since presage `aeaedf9`, a text with an https link fetches a preview from the Mac
+  (`fetch_link_previews`: 10 s, 2 MB, no internal hosts). The host sees the IP. No opt-out exists.
+- The presage store has sqlx migrations (`left_groups` since `aeaedf9`). So an older build refuses
+  a store that a newer build opened (`docs/todo.md`, "Before each release").
+- A group of the storage service can show up without messages.
+- A voice note is an upload with `voice_note: Some(true)`, `audio/aac` and no file name
+  (`send::with_duration`).
+- Polls are Signal only (`MsgKind::Poll`, `Message::poll`). `Command::Vote` is one above our
+  stored vote, and `Commands::vote` defaults to `CANNOT_VOTE` on the other networks. A vote with a
+  lower `PollVote::count` than the stored vote changes nothing. A re-import keeps the stored votes.
 - No signal-cli fallback exists. If presage breaks, pin the last rev that works. Patch it
   locally. Report the fix upstream.
 
@@ -637,7 +724,8 @@ minute, also while the app is idle.
 - `crabstep` decodes the `attributedBody` typedstream. schnattr does not use
   `imessage-database`, because its rusqlite cannot link next to the sqlx of presage.
 - The adapter polls `chat.db` every 2 s for new rows. The poll also sees edits and unsends
-  (`date_retracted`). Tapbacks become reactions.
+  (`date_retracted`). Tapbacks become reactions. The read poll starts at least seven days back
+  (`State::read_floor`).
 - The chat list holds only chats with live messages. A deleted chat keeps a `chat` row while its
   messages sit in Recently Deleted.
 - Sends go through `osascript`. Direct chats send by participant. iMessage groups send by chat
@@ -678,6 +766,8 @@ minute, also while the app is idle.
   asks for a picture again after 7 days or on `PictureUpdate`. `pictures.json` keeps the index.
 - Media from before the link is not available. The adapter does not ask the phone to upload an
   expired file again.
+- A voice note is an `AudioMessage` with `ptt`, `media::VOICE_MIME`, the duration in seconds and a
+  waveform of 64 bytes (`send::voice_options`).
 - Mute uses `mute_chat` / `unmute_chat` (app state). Delete a chat uses `delete_chat`.
 - Block reports the newest incoming message, blocks the contact or leaves the group, and deletes
   the chat.
@@ -701,6 +791,7 @@ minute, also while the app is idle.
 - A live group message whose update carries no user (short updates of basic groups) takes a
   name that schnattr saw before. Otherwise, the sender is "Telegram user". Only a message
   without a sender id (a channel post) takes the chat title.
+- A voice note is a document with only `DocumentAttributeAudio` (`send::voice_media`).
 - Mute uses `account.updateNotifySettings`. Delete a chat deletes the history.
 - The read state is shared: a read in schnattr marks the chat as read on Telegram, also with
   `read_receipts = "never"`.

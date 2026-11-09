@@ -110,7 +110,7 @@ impl State {
         let peer_ref = dialog.peer_ref();
         let (read_in, read_out, muted) = dialog_info(&dialog.raw);
         let mut conv = self.conversation(peer, muted);
-        self.members_for(client, peer, &peer_ref, &mut conv).await;
+        self.members_for(peer, &peer_ref, &conv);
         if conv.avatar.is_none() {
             conv.avatar = self.fetch_avatar(client, peer, &peer_ref).await;
         }

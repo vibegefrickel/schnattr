@@ -11,7 +11,8 @@ use std::{
 
 use anyhow::{Context as _, Result, anyhow};
 
-use super::{fnv1a, lock, remove_stale_temporaries, temporary_path};
+use super::{lock, remove_stale_temporaries, temporary_path};
+use crate::hash::fnv1a;
 use crate::{adapter::permanent, model::Attachment};
 
 /// Attach a fetched file to `att`, or log why the fetch failed. The attachment stays in the

@@ -56,8 +56,7 @@ pub(crate) struct Pixels<'a> {
 pub(crate) struct Placements {
     cells: Vec<(u32, Rect)>,
     /// The pictures that sit under the text and the cell backgrounds (`UNDER_CELLS`), so text,
-    /// lines and a colored ground on top
-    /// stay readable.
+    /// lines and a colored ground on top stay readable.
     under: HashSet<u32>,
     /// An overlay covers the screen, so no picture shows in this frame.
     hidden: bool,
@@ -127,8 +126,12 @@ struct Stored {
 pub(crate) struct Screen {
     stored: HashMap<u32, Stored>,
     /// The pictures that the terminal can still store after a clear: a terminal that kept them
-    /// through a focus loss still needs their delete. They count for no budget.
+    /// through the clear still needs their delete. They count for no budget.
     maybe_stored: HashSet<u32>,
+    /// The stored pictures whose pixels go out again at their next placement: after a focus
+    /// gain, the terminal or a multiplexer can have dropped them. They still count for the
+    /// budget.
+    resend: HashSet<u32>,
     /// The sum of the bytes in `stored`.
     stored_bytes: usize,
     /// The cells by picture id and placement id.
@@ -153,6 +156,7 @@ impl Screen {
         Self {
             stored: HashMap::new(),
             maybe_stored: HashSet::new(),
+            resend: HashSet::new(),
             stored_bytes: 0,
             placed: HashMap::new(),
             size: None,
@@ -222,8 +226,17 @@ impl Screen {
     pub(crate) fn cleared(&mut self) {
         self.maybe_stored
             .extend(self.stored.drain().map(|(id, _)| id));
+        self.resend.clear();
         self.stored_bytes = 0;
         self.placed.clear();
+    }
+
+    /// The terminal has the focus again. A terminal or a multiplexer can drop pictures while
+    /// another app has the focus, so each picture sends its pixels again at its next placement.
+    /// Nothing cleared the screen: the pictures still count for the budget, and a placement that
+    /// the next frame does not use still gets its delete.
+    pub(crate) fn focus_gained(&mut self) {
+        self.resend.extend(self.stored.keys());
     }
 
     /// Deletes every stored picture, so the terminal frees its memory when the app quits.
@@ -259,21 +272,26 @@ impl Screen {
         id: u32,
         pixels: &mut impl FnMut(u32) -> Option<Pixels<'a>>,
     ) -> bool {
-        if !self.stored.contains_key(&id) {
+        if !self.stored.contains_key(&id) || self.resend.contains(&id) {
             let Some(picture) = pixels(id) else {
                 return false;
             };
             transmit(bytes, id, &picture);
             self.maybe_stored.remove(&id);
+            self.resend.remove(&id);
             let size = stored_size(&picture);
             self.stored_bytes += size;
-            self.stored.insert(
+            let old = self.stored.insert(
                 id,
                 Stored {
                     bytes: size,
                     used: 0,
                 },
             );
+            // A send with the same id replaces the pixels in the terminal.
+            if let Some(old) = old {
+                self.stored_bytes = self.stored_bytes.saturating_sub(old.bytes);
+            }
         }
         if let Some(stored) = self.stored.get_mut(&id) {
             stored.used = self.updates;
@@ -307,6 +325,7 @@ impl Screen {
     /// terminal did not store it.
     fn forget(&mut self, id: u32) -> bool {
         self.placed.retain(|(placed, _), _| *placed != id);
+        self.resend.remove(&id);
         let Some(stored) = self.stored.remove(&id) else {
             return false;
         };
@@ -357,7 +376,9 @@ fn transmit(bytes: &mut Vec<u8>, id: u32, picture: &Pixels<'_>) {
                     .as_bytes(),
             );
         } else {
-            bytes.extend_from_slice(format!("\x1b_Gm={more};").as_bytes());
+            // Some terminals take `q` from the last chunk, so each chunk repeats it. Else an
+            // `OK` answer can arrive on stdin as keys.
+            bytes.extend_from_slice(format!("\x1b_Gq=2,m={more};").as_bytes());
         }
         bytes.extend_from_slice(chunk);
         bytes.extend_from_slice(b"\x1b\\");

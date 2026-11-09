@@ -75,8 +75,8 @@ pub(super) async fn send(
 /// shape is the one of `WhatsApp` Web: `3EB0` and 18 upper-case hex digits.
 pub(super) fn stable_message_id(conv: &ConvId, key: i64) -> String {
     let seed = format!("{conv}\0{key}");
-    let first = common::fnv1a(seed.as_bytes());
-    let second = common::fnv1a(format!("{seed}\0salt").as_bytes());
+    let first = crate::hash::fnv1a(seed.as_bytes());
+    let second = crate::hash::fnv1a(format!("{seed}\0salt").as_bytes());
     format!("3EB0{first:016X}{:02X}", second & 0xff)
 }
 

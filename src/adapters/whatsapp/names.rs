@@ -20,7 +20,7 @@ use whatsapp_rust::{
 use super::{Live, State, ids::is_group};
 use crate::{
     adapter::Event,
-    adapters::common::{self, lock},
+    adapters::common::{self, Members, lock},
     model::{ConvKind, Conversation, now_ms},
 };
 
@@ -191,14 +191,6 @@ impl State {
         let count = u32::try_from(meta.participants.len()).ok();
         (title, Members { names, count })
     }
-}
-
-/// The members of a group as an announce carries them: names without ourselves, and the full
-/// count with ourselves.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(super) struct Members {
-    pub(super) names: Vec<String>,
-    pub(super) count: Option<u32>,
 }
 
 /// Whether a member is our own account, by any of its JIDs.

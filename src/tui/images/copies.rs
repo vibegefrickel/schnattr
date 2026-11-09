@@ -46,8 +46,9 @@ pub(super) const TILE_INSET: u32 = 2;
 pub(super) enum Kind {
     /// The picture of a chat or its stand-in: it fills its box and has rounded corners.
     Chat,
-    /// A picture of a message: it never grows and keeps its hard corners.
-    Message,
+    /// A picture of a message: it never grows and keeps its hard corners. An own message
+    /// (`right`) puts it at the right edge of its box, so it sits flush right.
+    Message { right: bool },
     /// A tile in the grid of a message with two or more pictures: the middle of the picture
     /// fills the box less `TILE_INSET`, with hard corners.
     Tile,
@@ -122,7 +123,7 @@ pub(super) struct BoxCopy {
 pub(super) fn boxed(source: &DynamicImage, size: (u32, u32), kind: Kind) -> Bitmap {
     Bitmap::of(match kind {
         Kind::Chat => chat_copy(source, size),
-        Kind::Message => padded(&fit(source, size), size),
+        Kind::Message { right } => padded(&fit(source, size), size, right),
         Kind::Tile => tile_copy(source, size),
     })
 }
@@ -217,9 +218,10 @@ fn fit(image: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicImag
     image.resize(box_width, box_height, FilterType::Triangle)
 }
 
-/// `image` in the top left corner of a transparent box of `size`, so the engine shows it 1:1.
-/// A picture that fills the box stays RGB.
-fn padded(image: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicImage {
+/// `image` at the top of a transparent box of `size`, at the left edge or at the `right` edge.
+/// The cells of the box are rounded up, so the picture keeps its size. A picture that fills the
+/// box stays RGB.
+fn padded(image: &DynamicImage, (box_width, box_height): (u32, u32), right: bool) -> DynamicImage {
     let (width, height) = (image.width(), image.height());
     if width >= box_width && height >= box_height {
         return if image.color().has_alpha() {
@@ -229,13 +231,21 @@ fn padded(image: &DynamicImage, (box_width, box_height): (u32, u32)) -> DynamicI
         };
     }
     let mut canvas = RgbaImage::new(box_width.max(width), box_height.max(height));
-    image::imageops::replace(&mut canvas, &image.to_rgba8(), 0, 0);
+    let x = if right {
+        i64::from(canvas.width() - width)
+    } else {
+        0
+    };
+    image::imageops::replace(&mut canvas, &image.to_rgba8(), x, 0);
     DynamicImage::ImageRgba8(canvas)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The picture of a message from another person.
+    const LEFT: Kind = Kind::Message { right: false };
 
     fn alpha(bitmap: &Bitmap, x: u32, y: u32) -> u8 {
         bitmap.to_rgba8().get_pixel(x, y).0[3]
@@ -282,7 +292,7 @@ mod tests {
     #[test]
     fn a_message_copy_keeps_its_aspect_and_its_hard_corners() {
         let photo = DynamicImage::new_rgb8(1200, 900);
-        let copy = boxed(&photo, (600, 460), Kind::Message);
+        let copy = boxed(&photo, (600, 460), LEFT);
         assert_eq!(copy.dimensions(), (600, 460), "the exact box");
         assert_eq!(alpha(&copy, 0, 0), 255, "a hard corner");
         assert_eq!(
@@ -292,15 +302,29 @@ mod tests {
         );
         assert_eq!(alpha(&copy, 0, 450), 0, "transparent below it");
 
-        let exact = boxed(&DynamicImage::new_rgb8(30, 20), (30, 20), Kind::Message);
+        let exact = boxed(&DynamicImage::new_rgb8(30, 20), (30, 20), LEFT);
         assert!(
             matches!(exact, Bitmap::Rgb(_)),
             "a picture that fills its box stays RGB"
         );
-        let small = boxed(&DynamicImage::new_rgb8(35, 25), (40, 40), Kind::Message);
+        let small = boxed(&DynamicImage::new_rgb8(35, 25), (40, 40), LEFT);
         assert_eq!(small.dimensions(), (40, 40), "never grown");
         assert_eq!(alpha(&small, 34, 24), 255);
         assert_eq!(alpha(&small, 35, 0), 0);
+    }
+
+    #[test]
+    fn an_own_message_copy_sits_at_the_right_edge_of_its_box() {
+        let own = boxed(
+            &DynamicImage::new_rgb8(35, 25),
+            (40, 40),
+            Kind::Message { right: true },
+        );
+        assert_eq!(own.dimensions(), (40, 40));
+        assert_eq!(alpha(&own, 4, 0), 0, "transparent at the left");
+        assert_eq!(alpha(&own, 5, 0), 255);
+        assert_eq!(alpha(&own, 39, 24), 255, "flush right");
+        assert_eq!(alpha(&own, 39, 25), 0, "transparent below it");
     }
 
     #[test]
@@ -377,13 +401,9 @@ mod tests {
 
     #[test]
     fn message_and_tile_copies_stay_under_the_cap_and_chat_copies_do_not() {
-        assert_eq!(capped((3200, 1600), Kind::Message), (1024, 512));
+        assert_eq!(capped((3200, 1600), LEFT), (1024, 512));
         assert_eq!(capped((1600, 1600), Kind::Tile), (1024, 1024));
-        assert_eq!(
-            capped((800, 400), Kind::Message),
-            (800, 400),
-            "small enough"
-        );
+        assert_eq!(capped((800, 400), LEFT), (800, 400), "small enough");
         assert_eq!(
             capped((3200, 1600), Kind::Chat),
             (3200, 1600),

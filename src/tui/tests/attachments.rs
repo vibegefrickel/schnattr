@@ -581,6 +581,32 @@ fn a_tile_without_its_picture_names_it_and_other_files_stay_cards() {
     assert_eq!(rect.bottom(), tile_bottom + 1, "the card is the last row");
 }
 
+#[test]
+fn a_single_picture_that_the_cache_evicted_says_that_it_loads() {
+    let (dir, mut app) = fixture();
+    let mut m = fixtures::message("p", "signal:alice", 1_700_000_000_000, false, "photo");
+    m.attachments.push(Attachment {
+        filename: Some("beach.png".into()),
+        local_path: Some(png(dir.path(), "beach.png", 100, 60)),
+        ..Attachment::new("p:a0".into(), "image/png")
+    });
+    // A finished decode leaves the size for the layout. The slot is gone, as after an eviction.
+    app.images.ready(
+        "p:a0".into(),
+        1,
+        Some(image::DynamicImage::new_rgb8(100, 60)),
+    );
+    assert!(!app.images.is_ready("p:a0"));
+    open_alone(&mut app, m);
+    let (s, painted) = render_painted(&mut app, 120, 40);
+    assert!(!painted, "no bitmap yet");
+    // The box is 10 columns wide, so the line wraps.
+    assert!(
+        s.contains("loading") && s.contains("picture…"),
+        "the box is not empty:\n{s}"
+    );
+}
+
 /// `render`, plus whether the render placed a picture on the open message.
 fn render_painted(app: &mut App, w: u16, h: u16) -> (String, bool) {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();

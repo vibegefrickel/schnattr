@@ -3,7 +3,7 @@
 
 use wa::message::protocol_message::Type as PType;
 
-use crate::adapters::common::{Commands as _, NameCache, VoiceInfo};
+use crate::adapters::common::{Commands as _, Members, NameCache, VoiceInfo};
 use whatsapp_rust::prelude::Event as WaEvent;
 use whatsapp_rust::prelude::*;
 
@@ -33,10 +33,7 @@ use super::{
         MediaRef, VOICE_MIME, download_params, media_target, media_type_from_name, media_type_name,
         save_media,
     },
-    names::{
-        Members, Picture, Pictures, describe_failure, has_picture, is_due, picture_path,
-        rate_limited,
-    },
+    names::{Picture, Pictures, describe_failure, has_picture, is_due, picture_path, rate_limited},
     receipts::{read_range, receipt_batches},
     send::{
         Origin, Writer, edited_event, key_text, media_type_of, sent_attachment, target_key,

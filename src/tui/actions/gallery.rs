@@ -2,6 +2,8 @@
 //!
 //! The command gets one file, and the viewer (phewr) shows the folder of that file in the order
 //! of the names. So the TUI writes one folder per chat with links that it names in chat order.
+//! The daemon deletes the old folders and the leftovers of a stopped TUI
+//! (`daemon::prune`, `GALLERY_AGE`).
 
 use std::{
     io,
@@ -10,12 +12,11 @@ use std::{
         Mutex, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
 };
 
 use super::attachments::{launch, on_disk};
 use crate::{
-    adapters::common::fnv1a,
+    hash::fnv1a,
     ipc::{Request, Response},
     model::{ConvId, MediaItem, Message},
     tui::{
@@ -26,9 +27,6 @@ use crate::{
 
 /// The fewest digits of a link name. phewr sorts by name, so each name has the same width.
 const NAME_DIGITS: usize = 5;
-
-/// A temporary folder older than this is a leftover of a TUI that stopped during a write.
-const LEFTOVER_AGE: Duration = Duration::from_secs(60);
 
 /// Makes the names of the temporary folders of this process unique.
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -130,7 +128,6 @@ fn write_folder(
     };
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     std::fs::create_dir_all(root)?;
-    remove_leftovers(root);
     let width = items.len().to_string().len().max(NAME_DIGITS);
     let names: Vec<String> = items
         .iter()
@@ -172,22 +169,6 @@ fn replace(fresh: &Path, dir: &Path) -> io::Result<()> {
     std::fs::rename(fresh, dir)?;
     let _ = std::fs::remove_dir_all(&old);
     Ok(())
-}
-
-/// Remove the temporary folders that a stopped TUI left in `root`.
-fn remove_leftovers(root: &Path) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > LEFTOVER_AGE));
-        if entry.file_name().to_string_lossy().starts_with('.') && old {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
 }
 
 #[cfg(test)]

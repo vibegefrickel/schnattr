@@ -155,7 +155,7 @@ pub(super) fn random_id_of(conv: &ConvId, key: i64, payload: &str) -> i64 {
     let hash = if key == 0 {
         RandomState::new().hash_one(now_ms())
     } else {
-        common::fnv1a(format!("{conv}\0{key}\0{payload}").as_bytes())
+        crate::hash::fnv1a(format!("{conv}\0{key}\0{payload}").as_bytes())
     };
     hash.cast_signed()
 }

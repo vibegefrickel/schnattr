@@ -350,8 +350,8 @@ shows the number of members and their names over two rows, the most recent write
 - `a`, or `ctrl+a` while you write, attaches files. If yazi is installed, it opens and you select
   one or more files. Otherwise you type a path, and Tab completes it. Each file goes out as one
   message.
-- `o` opens the pictures of a message together, or the first other attachment or link. schnattr
-  downloads missing files first.
+- `o` opens a picture or a video in the gallery of the whole chat, and any other attachment or a
+  link in Quick Look (see "Config"). schnattr downloads missing files first.
 - `f` finds a chat. It ignores case and accents, and the letters do not have to be next to each
   other: `mir` finds "Mira" and "Mila Rose". Enter opens the chat.
 - `/` searches messages: in all networks from the All tab, in one network from a network tab, or

@@ -4,7 +4,7 @@
 
 use image::{DynamicImage, Rgba, RgbaImage};
 
-use crate::adapters::common::fnv1a;
+use crate::hash::fnv1a;
 
 /// The edge of the bitmap in pixels. The copy for a box shrinks it to the box.
 pub(super) const SIZE: u32 = 128;

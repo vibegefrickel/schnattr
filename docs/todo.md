@@ -4,9 +4,11 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ## Open work
 
-### Next session (from 2026-11-07)
+### Next session (from 2026-11-09)
 
-1. Install the build of `main` (`just install`) and run the "TUI of 2026-11-07" checks below. On
+1. Install the build of `main` (`just install`). The installed binary of 2026-11-09 01:21 is older
+   than `18ae09a` (the more tile under the cells). Then run the "Pictures of 2026-11-08" and the
+   "TUI of 2026-11-07" checks below. On
    2026-11-07 the status bar, the omnibox, the chat list, the chat header, the pictures and the day
    rules changed. The adapters now announce group members as names. Nobody looked at these changes
    in a real terminal yet. Restart the daemon once, so the member names come. For full-size WhatsApp
@@ -18,7 +20,7 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-07 the tree has 1 348 tests and `just check` passes. The last coverage run, on
+3. On 2026-11-09 the tree has 1 427 tests and `just check` passes. The last coverage run, on
    2026-11-04, gave 94.9 % of the lines (see "Known limits"). The tarball is reproducible.
    The first start of a store from before version 10 copies it to `before-v9.db` and
    `before-v10.db`. Store version 10 is in daily use from 2026-11-04.
@@ -29,9 +31,33 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 ### Code
 
 The items of the review of 2026-11-07 are done (commit `5844bdd`), and the large files are
-split (commits `fc774d2` and `ee9ee31`). One cleanup is left: shrink AGENTS.md to about 400
-lines (the rules, the gotchas and the layout). The details of the look of the TUI move to
-section 5 of `docs/plan.md`.
+split (commits `fc774d2` and `ee9ee31`). The splits are pure code motion. The review of
+2026-11-09 found these items. The fixes are in the tree and not committed yet:
+
+- A focus gain keeps the budget count and the placements (`Screen::focus_gained`). Before, it
+  used `cleared`, and then the budget did not count the pictures that the terminal still held.
+- iMessage groups count us (`participants_count`). The header showed one member too few.
+- The unread total of the status bar is a view sum of the pushed counts. AGENTS.md names it as
+  the one exception.
+- A single picture without its bitmap shows "loading picture…" or its card, as a tile does.
+- Own single pictures sit flush right (`Kind::Message { right }`).
+- Telegram: the member pass keeps the newest title of a group. Channels and megagroups without a
+  count wait for the paced pass too. `through_floods` waits at most `MAX_FLOOD_WAITS` (3) times
+  for one group.
+- AGENTS.md has about 420 lines. The look of the TUI and the details of the procedures moved to
+  `docs/plan.md` (sections 3.1, 4.4, 5 and 6) and `docs/frame-refactor.md`.
+- `fnv1a` is in `src/hash.rs`, and `Members` is in `common`. The daemon is the one owner of the
+  gallery cleanup. `place_tile` takes `under`. Each chunk of a transmit has `q=2`.
+
+`ImageCache::sizes` and `forgotten` stay without a prune. They hold about 50 bytes per picture
+key, so 10 000 pictures in one run take about 1 MB.
+
+Open:
+
+- Sync the frame into youtr after the go of the youtr session (`just frame-check` fails now).
+- `docs/picture-refactor.md` (decision 2) moves the release to a Homebrew formula from source.
+  AGENTS.md and the "Release" section below still describe the universal binary. Rework both
+  before 0.1.0.
 
 ### Live checks
 
@@ -57,9 +83,6 @@ item fails, write the problem under it.
 - [ ] The hidden prompt (`schnattr login slack.<name>` or the Telegram 2FA password): a pasted
       token arrives as one piece, and after Ctrl-C the terminal echoes again.
 - [ ] `schnattr logout` with a locked Keychain reports the item that is still there.
-- [x] The first start of a build with store version 8 migrates the version 7 store and writes
-      `backups/before-v8.db`. The log has one line for it. Delete that file by hand after this
-      check.
 - [ ] Pin a Telegram or Slack chat. Then leave or archive it on the phone. The list dims the
       chat with the marker, the header says "not on Telegram any more", and enter shows the
       refusal. After an unpin, the chat goes away at once.
@@ -67,15 +90,22 @@ item fails, write the problem under it.
 #### Pictures of 2026-11-08 (the Kitty engine)
 
 - [ ] A message with 2 to 6 pictures shows square tiles, 3 per row, with small even gaps. A message
-      with 7 or more pictures shows 5 pictures and `+N more`. A single picture keeps its aspect.
-
+      with 7 or more pictures shows 5 pictures and a sixth tile: the sixth picture dimmed, with a
+      border and `+N more` on a black ground. A single picture keeps its aspect.
 - [ ] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
       focus between the list and the chat, and open and close the help (`?`). No picture goes
-      away, the list pictures dim and come back, and no text shows under an old picture.
+      away, the list pictures dim and come back, and no text shows under an old picture. On
+      2026-11-09, pictures went away under herdr and stayed in plain Ghostty. The fault is in
+      herdr. `docs/picture-refactor.md` (phase 5) is the fix.
 - [ ] Terminal memory: in Activity Monitor (Memory), note the memory of Ghostty and of herdr before
       the start, after a chat shows, and after a scroll. Compare with the build before
       `e5e85da`. `footprint -p $(pgrep -x ghostty)` gives a byte count.
 - [ ] Resize the Ghostty window. The pictures come back.
+- [ ] An own message with one picture: the picture touches the right edge of the chat. A picture
+      of another person touches the left edge.
+- [ ] Switch to another app and back ten times while a chat with pictures shows. The pictures stay,
+      and the memory of Ghostty does not grow with each switch.
+- [ ] An iMessage group: the header count includes us (a group of 4 people says 4).
 - [ ] In Terminal.app: the list has no empty picture column, the header has one row, and the
       status line names the Kitty graphics protocol once.
 - [ ] The chat pictures and the stand-ins have rounded corners, also in the dimmed list.
@@ -93,7 +123,7 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
-- [ ] The TUI dims the pane without the focus. Pictures stay bright.
+- [ ] The TUI dims the pane without the focus. Message pictures stay bright.
 - [ ] On every tab, each chat has two rows. The picture or the generated stand-in (a colored
       disc with one person, two for a group) is at the left. The first row has the name, with
       the unread pill at the right. The second row has `󰭹  4 days ago`, with the marker icons
@@ -336,11 +366,11 @@ There is no CI. Do these steps on the maintainer machine.
   `ZIMAGETYPE = 'PHOTO'` without data. Only the Contacts framework loads them. schnattr reads
   the database only.
 - A Telegram delete of a message that the adapter does not remember gets lost. After a start, the
-  adapter remembers the newest messages of each chat only. A fix needs the daemon. The daemon must
-  ignore a tombstone for an id that it does not hold. `merge_message` must keep `from_me` and the
-  sender of the stored row for a tombstone. Then the adapter can emit a channel tombstone without
-  memory. A private-chat delete carries no chat, so the daemon must find the row by account and
-  network id.
+  adapter remembers the newest messages of each chat only. `merge_message` already keeps the
+  author of the stored row for a tombstone. The daemon must also ignore a tombstone for an id that
+  it does not hold (today only `past_delete` does this). Then the adapter can emit a channel
+  tombstone without memory. A private-chat delete carries no chat, so the daemon must find the row
+  by account and network id.
 - Some Signal message rows have an id with the clamped time, because the clock of the sender was
   more than one day ahead. These rows can have a duplicate under the sent time. Such a row has an id
   time that differs from its `ts`. Delete the row with the clamped id.

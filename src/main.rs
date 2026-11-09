@@ -5,6 +5,7 @@ mod adapters;
 mod cli;
 mod config;
 mod daemon;
+mod hash;
 mod ipc;
 mod log_file;
 mod macos;

@@ -72,7 +72,7 @@ struct State {
     origins: Mutex<LruCache<String, send::Origin>>,
     pictures: names::Pictures,
     /// The members of each group whose metadata this run read, by chat key.
-    members: Mutex<HashMap<String, names::Members>>,
+    members: Mutex<HashMap<String, common::Members>>,
 }
 
 const NOT_AVAILABLE: &str = "WhatsApp account is not available";

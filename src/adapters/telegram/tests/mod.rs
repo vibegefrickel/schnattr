@@ -38,7 +38,7 @@ use super::{
         check_password, complete_login, login_url, sign_in_interactive, sign_in_qr, signed_in,
     },
     media::{fetch_now, media_of, message_parts, quarantined},
-    names::{MEMBERS_PACE, Members, members_wait, peer_title, through_floods},
+    names::{MAX_FLOOD_WAITS, MEMBERS_PACE, members_wait, peer_title, through_floods},
     persist,
     send::{
         Sent, VOICE_MIME, edited_message, file_media, file_payload, message_of, notify_settings,
@@ -55,7 +55,7 @@ use crate::{
         Adapter as _, AdapterContext, AdapterEvent, Command, Event, MarkRead, React, SendFile,
         SendText, drain_events, is_permanent, test_context,
     },
-    adapters::common,
+    adapters::common::{self, Members},
     model::{
         Attachment, ConnState, ConvId, ConvKind, Delivery, Message, MsgKind, Network, Receipt,
         now_ms,

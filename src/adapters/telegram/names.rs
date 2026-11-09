@@ -12,7 +12,7 @@ use grammers_session::types::PeerRef;
 use super::{State, import::flood_wait};
 use crate::{
     adapter::Event,
-    adapters::common::{self, lock},
+    adapters::common::{self, Members, lock},
     model::{ConvKind, Conversation},
 };
 
@@ -173,68 +173,60 @@ impl State {
             && (conv.participants_count.is_none() || small_group_id(p).is_some())
     }
 
-    /// The members of a group for its import: a channel or megagroup without a count asks
-    /// `channels.getFullChannel` at once, as before. A small group waits for the paced pass
-    /// after the import, so a start with many groups costs no burst of requests.
-    pub(super) async fn members_for(
-        &self,
-        client: &Client,
-        p: &Peer,
-        peer_ref: &PeerRef,
-        conv: &mut Conversation,
-    ) {
-        if !self.members_due(p, conv) {
-            return;
-        }
-        if small_group_id(p).is_some() {
+    /// Queues a group whose members are due for the paced pass after the import: a small group
+    /// for its names, a channel or megagroup without a count for its count. So a start with
+    /// many groups costs no burst of requests.
+    pub(super) fn members_for(&self, p: &Peer, peer_ref: &PeerRef, conv: &Conversation) {
+        if self.members_due(p, conv) {
             lock(&self.members_queue).push(Due {
                 peer: p.clone(),
                 peer_ref: *peer_ref,
             });
-        } else if let Some(members) = self.fetch_members(client, p, peer_ref).await {
-            conv.participants = members.names;
-            conv.participants_count = members.count.or(conv.participants_count);
         }
     }
 
-    /// Fetch the members of each queued small group, one group at a time with `MEMBERS_PACE`
-    /// before each request, and announce the group with its names. A failed fetch announces
-    /// nothing, so the store keeps the names of an earlier run.
+    /// Fetch the members of each queued group, one group at a time with `MEMBERS_PACE` before
+    /// each request, and announce the group with them. A failed fetch announces nothing, so the
+    /// store keeps the names of an earlier run.
     pub(super) async fn fetch_queued_members(&self, client: &Client) {
         let queued = std::mem::take(&mut *lock(&self.members_queue));
         for due in queued {
             tokio::time::sleep(MEMBERS_PACE).await;
-            if self.fetch_paced(client, &due).await.is_none() {
-                tracing::debug!(
-                    "telegram: no member list for {}",
-                    self.chat_of(due.peer.id())
-                );
+            let chat = self.chat_of(due.peer.id());
+            if self
+                .fetch_members(client, &due.peer, &due.peer_ref)
+                .await
+                .is_none()
+            {
+                tracing::debug!("telegram: no member list for {chat}");
                 continue;
             }
-            let conv = self.conversation(&due.peer, None);
+            // A live update can rename the group during the pass, and `titles` holds its newest
+            // title. The queued peer still has the title of the import.
+            let title = lock(&self.titles).get(&chat).cloned();
+            let mut conv = self.conversation(&due.peer, None);
+            if let Some(title) = title {
+                lock(&self.titles).insert(chat, title.clone());
+                conv.title = title;
+            }
             self.ctx.emit(Event::Conversation(conv)).await;
         }
     }
 
     /// The members of a group from its full chat: names and count of a small group
     /// (`messages.getFullChat`), the count only of a channel or megagroup
-    /// (`channels.getFullChannel`), so that a large group costs no member listing.
+    /// (`channels.getFullChannel`), so that a large group costs no member listing. A
+    /// `FLOOD_WAIT` over the limit of grammers is waited out (`through_floods`), so one wait
+    /// does not fail the rest of the pass.
     pub(super) async fn fetch_members(
         &self,
         client: &Client,
         p: &Peer,
         peer_ref: &PeerRef,
     ) -> Option<Members> {
-        let full = full_chat(client, p, peer_ref).await?.ok()?;
+        let chat = self.chat_of(p.id());
+        let full = through_floods(chat, || full_chat(client, p, peer_ref)).await?;
         self.keep_members(client, p, full)
-    }
-
-    /// The members of a group of the paced pass. A `FLOOD_WAIT` over the limit of grammers is
-    /// waited out, as the backfill does, so one wait does not fail the rest of the pass.
-    async fn fetch_paced(&self, client: &Client, due: &Due) -> Option<Members> {
-        let chat = self.chat_of(due.peer.id());
-        let full = through_floods(chat, || full_chat(client, &due.peer, &due.peer_ref)).await?;
-        self.keep_members(client, &due.peer, full)
     }
 
     /// The members of a full chat, remembered for the run.
@@ -314,18 +306,23 @@ async fn full_chat(
     })
 }
 
-/// Asks with `ask` again after each `FLOOD_WAIT` of `chat`, once the wait is over. `None` for a
-/// peer without a full chat and for every other error, which skips the group.
+/// Asks with `ask` again after each `FLOOD_WAIT` of `chat`, once the wait is over, at most
+/// `MAX_FLOOD_WAITS` times. `None` for a peer without a full chat, for every other error and
+/// after the last wait, which skips the group.
 pub(super) async fn through_floods<T, F, Fut>(chat: i64, mut ask: F) -> Option<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<Result<T, InvocationError>>>,
 {
-    loop {
+    for waits in 0.. {
         match ask().await? {
             Ok(answer) => return Some(answer),
             Err(e) => {
                 let wait = members_wait(&e)?;
+                if waits == MAX_FLOOD_WAITS {
+                    tracing::info!("telegram: member list of {chat}: {e}; skipped");
+                    return None;
+                }
                 tracing::info!(
                     "telegram: member list of {chat}: {e}; waiting {}s",
                     wait.as_secs()
@@ -334,7 +331,12 @@ where
             }
         }
     }
+    None
 }
+
+/// The `FLOOD_WAIT`s that the member pass waits out for one group. A group that hits more of
+/// them keeps the names of an earlier run, and the pass goes on.
+pub(super) const MAX_FLOOD_WAITS: u32 = 3;
 
 /// How long the paced pass waits after a failed member request before it asks again: the
 /// `FLOOD_WAIT` of Telegram. `None` for every other error, which skips the group.
@@ -353,12 +355,4 @@ pub(super) const MEMBERS_PACE: Duration = Duration::from_secs(2);
 pub(super) struct Due {
     pub(super) peer: Peer,
     pub(super) peer_ref: PeerRef,
-}
-
-/// The members of a group as an announce carries them: names without ourselves (small groups
-/// only) and the full count with ourselves.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(super) struct Members {
-    pub(super) names: Vec<String>,
-    pub(super) count: Option<u32>,
 }

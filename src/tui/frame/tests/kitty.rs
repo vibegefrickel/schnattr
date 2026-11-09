@@ -216,7 +216,12 @@ fn a_large_picture_goes_out_in_chunks() {
         "16 KB of base64 in 4 KB chunks, then the place"
     );
     assert!(text.contains("q=2,m=1;"));
-    assert!(text.contains("\x1b_Gm=0;"));
+    assert_eq!(
+        text.matches("\x1b_Gq=2,m=").count(),
+        3,
+        "each further chunk stays quiet too"
+    );
+    assert!(text.contains("\x1b_Gq=2,m=0;"));
     assert_eq!(text.matches("\x1b[?2026h").count(), 1, "one update");
 }
 
@@ -262,6 +267,41 @@ fn the_quit_deletes_every_stored_picture() {
         format!("{BEGIN}\x1b_Ga=d,d=I,i=3,q=2\x1b\\\x1b_Ga=d,d=I,i=17,q=2\x1b\\{END}")
     );
     assert_eq!(screen.stored_bytes(), 0);
+}
+
+#[test]
+fn a_focus_gain_sends_the_pixels_again_and_keeps_the_budget_and_the_placements() {
+    // Each picture of 2 x 2 pixels counts 16 bytes, so the budget holds two of them.
+    let mut screen = Screen::with_budget(40);
+    let cells = |row| Rect::new(0, row, 4, 2);
+    update(&mut screen, &[(1, cells(0)), (2, cells(2))], &[]);
+    screen.focus_gained();
+    let after = update(&mut screen, &[(2, cells(2))], &[]);
+    assert!(
+        after.contains("a=d,d=i,i=1,p=1,"),
+        "nothing cleared the screen, so the old placement needs its delete: {after:?}"
+    );
+    assert!(
+        after.contains("a=t,f=24,t=d,s=2,v=2,i=2,"),
+        "2 goes out again"
+    );
+    assert_eq!(
+        screen.stored_bytes(),
+        32,
+        "a resend replaces, it adds nothing"
+    );
+    assert!(
+        !update(&mut screen, &[(2, cells(2))], &[]).contains("a=t,"),
+        "one resend is enough"
+    );
+    let third = update(&mut screen, &[(2, cells(2)), (3, cells(4))], &[]);
+    assert!(
+        third.contains("a=d,d=I,i=1,"),
+        "1 still counts for the budget, so the trim deletes it: {third:?}"
+    );
+    assert_eq!(screen.stored_bytes(), 32);
+    let back = update(&mut screen, &[(1, cells(0))], &[]);
+    assert!(back.contains("a=t,f=24,t=d,s=2,v=2,i=1,"), "sent again");
 }
 
 #[test]
