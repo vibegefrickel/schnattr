@@ -376,9 +376,8 @@ fn transmit(bytes: &mut Vec<u8>, id: u32, picture: &Pixels<'_>) {
                     .as_bytes(),
             );
         } else {
-            // Some terminals take `q` from the last chunk, so each chunk repeats it. Else an
-            // `OK` answer can arrive on stdin as keys.
-            bytes.extend_from_slice(format!("\x1b_Gq=2,m={more};").as_bytes());
+            // A further chunk carries `m` only, as the protocol shows it.
+            bytes.extend_from_slice(format!("\x1b_Gm={more};").as_bytes());
         }
         bytes.extend_from_slice(chunk);
         bytes.extend_from_slice(b"\x1b\\");

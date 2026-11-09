@@ -267,6 +267,46 @@ fn more_pictures_than_the_cache_holds_are_decoded_once_for_the_layout() {
 }
 
 #[test]
+fn a_full_cache_keeps_the_avatars_that_the_list_asks_for_while_they_decode() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let shown: Vec<String> = (0..MAX_ENTRIES.get())
+        .map(|n| format!("shown{n}"))
+        .collect();
+    for key in &shown {
+        cache.insert_decoded(key.clone(), Some(DynamicImage::new_rgb8(2, 2)));
+    }
+    let avatars: Vec<(String, PathBuf)> = (0..22)
+        .map(|n| {
+            let key = avatar_key(&ConvId::new("signal", format!("chat{n}")));
+            (key, png(dir.path(), &format!("a{n}.png"), 8, 8))
+        })
+        .collect();
+    // Each frame draws the full cache and asks for the size of each avatar, as the list does.
+    let frame = |cache: &mut ImageCache| {
+        cache.begin_frame(SCREEN);
+        for key in &shown {
+            cache.mark_drawn(key);
+        }
+        avatars
+            .iter()
+            .filter(|(key, path)| cache.size_for_path(key, path, 4, 2).is_some())
+            .count()
+    };
+    let mut decoded = 0;
+    while frame(&mut cache) < avatars.len() {
+        finish_decode(&mut cache, &mut rx);
+        decoded += 1;
+        assert!(decoded <= avatars.len(), "the avatars evict each other");
+    }
+    assert_eq!(
+        cache.decodes_started(),
+        avatars.len() as u64,
+        "each avatar decodes once"
+    );
+}
+
+#[test]
 fn at_most_two_decodes_run_and_the_newest_request_goes_first() {
     let dir = tempfile::tempdir().unwrap();
     let (mut cache, mut rx) = cache(dir.path());

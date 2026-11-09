@@ -384,9 +384,15 @@ impl ImageCache {
         {
             return Some(self.cells(key, size, max_cols, max_rows));
         }
-        let entry = self.load(key, path)?;
-        let size = (entry.width_px, entry.height_px);
-        Some(self.cells(key, size, max_cols, max_rows))
+        let size = self
+            .load(key, path)
+            .map(|entry| (entry.width_px, entry.height_px));
+        // The list and the header ask for the size of an avatar that they show. So the avatar
+        // stays pinned while it decodes, and the next decode start cannot evict it.
+        if key.starts_with(AVATAR_PREFIX) {
+            self.mark_drawn(key);
+        }
+        Some(self.cells(key, size?, max_cols, max_rows))
     }
 
     /// Like `size_for_path`, for the generated picture of a chat without one. The first ask

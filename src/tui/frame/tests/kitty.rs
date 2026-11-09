@@ -217,11 +217,11 @@ fn a_large_picture_goes_out_in_chunks() {
     );
     assert!(text.contains("q=2,m=1;"));
     assert_eq!(
-        text.matches("\x1b_Gq=2,m=").count(),
+        text.matches("\x1b_Gm=").count(),
         3,
-        "each further chunk stays quiet too"
+        "a further chunk carries m only"
     );
-    assert!(text.contains("\x1b_Gq=2,m=0;"));
+    assert!(text.contains("\x1b_Gm=0;"));
     assert_eq!(text.matches("\x1b[?2026h").count(), 1, "one update");
 }
 
