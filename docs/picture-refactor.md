@@ -64,12 +64,17 @@ The maintainer decided these items on 2026-11-09:
    (`turbo`, `heic`, `jxl`, `sips`) run in the three projects. The universal binary and the curl
    installer of the release plan of schnattr change with this decision: the release steps in
    `docs/todo.md` and the recipes in `packaging/` need a rework before 0.1.0. That rework is not
-   part of this plan.
+   part of this plan. youtr is the exception (decision of the maintainer, 2026-11-09): it decodes
+   only JPEG, PNG and WebP thumbnails and links no native library. youtr takes the module with
+   `heic`, `jxl` and `turbo` turned off, and it keeps its prebuilt binary and its `packaging/`
+   until its own release rework in Q1 2027.
 3. **The frame engine moves.** `frame/kitty.rs` moves into `src/pictures/kitty/`, merged with the
    phewr output. The frame keeps only the `Pictures` trait and stays free of pictures.
 4. **Only changed placements.** Only a new or a moved placement goes out, as in phewr. The resend
    after a focus gain stays. The "place every picture on each frame" fix of 2026-11-08 goes,
-   because herdr replays placements itself.
+   because herdr replays placements itself. youtr keeps placing every picture on each frame until
+   the self check of phase 5 works under herdr. If the self check does not work, youtr keeps that
+   policy or takes the resend after a scroll stops.
 
 ## The module
 
@@ -88,7 +93,9 @@ src/pictures/
              the resend after a clear, the cell size
 ```
 
-Each project declares the dependencies of the module in its own `Cargo.toml`: `image`,
+The module must build and pass its tests with `heic`, `jxl` and `turbo` turned off, because youtr
+takes it that way. Then its `Cargo.toml` has no `libheif-rs`, `turbojpeg` or `jxl-oxide`. Each
+project declares the dependencies of the module in its own `Cargo.toml`: `image`,
 `fast_image_resize`, `moxcms`, `jxl-oxide`, `kamadak-exif`, `turbojpeg`, `libheif-rs`, `base64`,
 `rayon` and `lru`, with the same versions as phewr. The sync makes sure that the versions agree.
 
@@ -212,7 +219,11 @@ Done when the "lost pictures" count of phase 0 is 0 in herdr for each app.
 
 ### Phase 6: youtr takes the module (youtr repository)
 
-1. After the go of the youtr session, phewr runs `just pictures-sync ../youtr`. The download of
+Phase 6 comes after phase 5, so the placement policy of youtr follows the result of the self check
+(decision 4).
+
+1. After the go of the youtr session, phewr runs `just pictures-sync ../youtr`. youtr turns
+   `heic`, `jxl` and `turbo` off (decision 2). The download of
    thumbnails stays in youtr. The decode, the shape and the Kitty layer come from the module.
 2. Remove the youtr copies of the box copy, the corners and the dim.
 
@@ -249,5 +260,6 @@ The maintainer runs the scenarios that need a real terminal. The workers write t
 - The frame stays with schnattr as its master copy. A frame sync into youtr needs the explicit go
   of the youtr session.
 - youtr names no sibling project in its code and docs.
+- youtr links no native library and keeps its release packaging until Q1 2027 (decision 2).
 - Each worker runs with `--review auto`. The orchestrator lists each finding of the pre-review and
   each answer of the worker in the merge report.
