@@ -443,8 +443,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   herdr stores each picture twice. The engine then believes a picture is stored and only places
   it, and nothing shows. So the budget stays far under that limit, and message pictures and tiles
   go out at most `copies::MESSAGE_MAX_PX` (1024 px) on the long side. The terminal scales them
-  into their cells. The more tile places the dimmed sixth picture under its text (`z=-1`,
-  `Placements::place_under`), with a border and the count on top.
+  into their cells. The more tile places the dimmed sixth picture under its cells (a z index below
+  the cell grounds, `Placements::place_under`), with a border and the count on a black ground.
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
   `ImageCache::hide` (`kitty::Placements::hide`) before the help box.
 - **Kitty only, and the TUI says so.** Without the Kitty protocol, `ImageCache::shows_pictures` is

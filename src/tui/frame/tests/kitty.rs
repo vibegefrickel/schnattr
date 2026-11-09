@@ -312,6 +312,9 @@ fn a_picture_under_the_text_gets_a_negative_z() {
         })
         .unwrap();
     let out = String::from_utf8(out).unwrap();
-    assert!(out.contains("a=p,i=7,p=1,c=4,r=2,C=1,z=-1,q=2"), "{out:?}");
+    assert!(
+        out.contains("a=p,i=7,p=1,c=4,r=2,C=1,z=-1073741825,q=2"),
+        "{out:?}"
+    );
     assert!(out.contains("a=p,i=8,p=1,c=4,r=2,C=1,q=2"), "{out:?}");
 }

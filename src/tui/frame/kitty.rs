@@ -29,6 +29,10 @@ use ratatui::layout::Rect;
 /// also for a picture that goes out as RGB, so it is an upper limit.
 pub(crate) const TERMINAL_BUDGET: usize = 128 * 1024 * 1024;
 
+/// The z index of a picture under its cells. Below -1073741824, the terminal draws it under the
+/// cell backgrounds too, so a cell with a ground color stays readable on top of it.
+const UNDER_CELLS: i64 = -1_073_741_825;
+
 /// The base64 bytes of one transmit chunk, as the protocol allows.
 const CHUNK: usize = 4096;
 
@@ -51,7 +55,8 @@ pub(crate) struct Pixels<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct Placements {
     cells: Vec<(u32, Rect)>,
-    /// The pictures that sit under the text of their cells (`z=-1`), so text and lines on top
+    /// The pictures that sit under the text and the cell backgrounds (`UNDER_CELLS`), so text,
+    /// lines and a colored ground on top
     /// stay readable.
     under: HashSet<u32>,
     /// An overlay covers the screen, so no picture shows in this frame.
@@ -377,11 +382,15 @@ fn without_alpha(data: &[u8]) -> Vec<u8> {
 }
 
 /// `a=p`: the picture fills these cells. `C=1` keeps the cursor where it is. A picture `under`
-/// the text gets `z=-1`: the terminal draws it below the text of its cells.
+/// the text gets `UNDER_CELLS`: the terminal draws it below the text and the cell backgrounds.
 fn place(bytes: &mut Vec<u8>, (id, placement): (u32, u32), cells: Rect, under: bool) {
     let (row, column) = (cells.y + 1, cells.x + 1);
     let (columns, rows) = (cells.width, cells.height);
-    let z = if under { ",z=-1" } else { "" };
+    let z = if under {
+        format!(",z={UNDER_CELLS}")
+    } else {
+        String::new()
+    };
     bytes.extend_from_slice(
         format!(
             "\x1b[{row};{column}H\x1b_Ga=p,i={id},p={placement},c={columns},r={rows},C=1{z},q=2\x1b\\"

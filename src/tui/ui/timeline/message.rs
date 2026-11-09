@@ -311,22 +311,26 @@ fn draw_more_frame(f: &mut Frame<'_>, count: usize, area: Rect) {
         1.min(inner.height),
     );
     f.render_widget(
-        Paragraph::new(more_text(count, inner.width))
-            .alignment(Alignment::Center)
-            .style(Style::default().add_modifier(Modifier::BOLD)),
+        // The count sits on a black ground, so it stays readable over the dimmed picture.
+        Paragraph::new(Line::from(Span::styled(
+            more_text(count, inner.width),
+            Style::default()
+                .fg(Color::White)
+                .bg(Color::Black)
+                .add_modifier(Modifier::BOLD),
+        )))
+        .alignment(Alignment::Center),
         middle,
     );
 }
 
-/// The text of the more tile: the count of the pictures that do not show. A tile narrower than
-/// the full text shows only the count.
+/// The text of the more tile with a space at each end for its ground: the count of the pictures
+/// that do not show. A narrower tile shows only the count, and the narrowest drops the spaces.
 fn more_text(count: usize, width: u16) -> String {
-    let text = format!("+{count} more");
-    if display_width(&text) > usize::from(width) {
-        format!("+{count}")
-    } else {
-        text
-    }
+    [format!(" +{count} more "), format!(" +{count} ")]
+        .into_iter()
+        .find(|text| display_width(text) <= usize::from(width))
+        .unwrap_or_else(|| format!("+{count}"))
 }
 
 /// What each message draws with besides itself: the time zone, and where our recordings lie.
