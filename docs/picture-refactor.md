@@ -1,7 +1,8 @@
 # The shared picture pipeline: refactor plan
 
-Status: draft of 2026-11-09. No phase started. The maintainer decided the four items of
-"Decisions" on 2026-11-09 and starts the work later.
+Status: a copy of the draft of 2026-11-09. The master of the plan, with the status of each
+phase, is `docs/picture-refactor.md` in phewr. Phase 1 is done there (`6b7482a`). Phase 4 is
+the first phase in schnattr.
 
 phewr, schnattr and youtr each decode, shape and send pictures to the terminal. phewr does this
 best: it is the fastest, it has the most formats, and it measured each step. This plan makes
