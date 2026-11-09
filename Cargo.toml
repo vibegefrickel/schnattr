@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 
-# Not on crates.io: releases are universal macOS binaries on Codeberg (`just release`).
+# Not on crates.io and not released: each user builds from the git repository (`just install`).
 publish = false
 description = "Terminal chat client for Signal, iMessage, WhatsApp, Telegram and Slack on macOS"
 license = "AGPL-3.0-only"
@@ -175,11 +175,3 @@ tokio = { version = "1", features = ["test-util"] }
 
 [profile.release]
 debug = 1
-
-# Published binaries (`just dist`): release without debug info, stripped, thin LTO. Day-to-day
-# release builds keep line tables for readable backtraces.
-[profile.dist]
-inherits = "release"
-debug = false
-strip = "symbols"
-lto = "thin"

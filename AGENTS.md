@@ -17,10 +17,10 @@ Signal, iMessage and Telegram are in daily use. WhatsApp is linked and in testin
 a real workspace. MS Teams is out of scope. The stack follows herdr (`docs/plan.md` 3.1).
 User-facing text says "chat", and code says "conversation".
 
-schnattr is not published. The maintainer is the only user, on one Mac, and tests schnattr until the
-end of 2026. Version 0.1.0 will be the first release, in Q1 2027 at the earliest. Until then, the
-Codeberg repository holds only the source for the dotfiles install (`just install`). Write the
-first-run, permission and error texts for other people, who read them after the release.
+schnattr is not published. The maintainer is the only user, on one Mac. There is no release, no
+package and no installer, and none is planned before Q1 2027. The only way to get schnattr is to
+clone the repository and run `just install`. Write the first-run, permission and error texts for
+other people, who build it the same way.
 
 ## Build, test, run
 
@@ -34,9 +34,6 @@ just run             # build, then the TUI; it starts the daemon or replaces a s
 just install         # build, then copy to ~/.local/bin (PREFIX); `just uninstall` removes it
 just hooks           # install the pre-commit hook (fmt + clippy); `git commit -n` skips it once
 just fmt | lint | doc | deny | outdated | coverage | doctor | daemon-stop | log   # `just --list`
-just dist            # universal macOS binary in dist/ (both targets, lipo, ad-hoc codesign, sha256)
-just render          # dist + the filled formula and install.sh in dist/, publishes nothing
-just release         # check + tag + Codeberg release + tap + pages (maintainer only, see below)
 just frame-sync [TARGET]   # copy src/tui/frame/ to TARGET (../youtr), write SOURCE, fmt + clippy
 just frame-check [TARGET]  # fail when the copy in TARGET drifted from the master copy
 ```
@@ -52,14 +49,6 @@ rest. The lint set is in `Cargo.toml` (`[lints]`) and `clippy.toml` (`docs/plan.
   TUI cannot open the log, it runs without one and says so.
 - Config: `~/.config/schnattr/config.toml`. Data: `~/Library/Application Support/schnattr/` (store,
   socket, `accounts/<account>/`). Media: `~/Library/Caches/schnattr/media/<account>/`.
-
-### Release (maintainer only)
-
-CAUTION: Do not run `just release` unless the maintainer asks for it. It publishes to Codeberg.
-
-Until the maintainer asks for it, do not prepare or change release steps. Keep the recipes and
-`packaging/` as they are. The justfile comments and `docs/todo.md`, section "Release", describe the
-steps and what the release needs.
 
 ## Rules
 
@@ -237,9 +226,10 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
                   short tokens), read_markers.rs, drafts.rs, outbox.rs, merge.rs, tests/
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
-                  frame/ (the shared frame: split, lines, entry, header, bar, help, text, clock,
-                  Pictures, and kitty, the picture engine, master copy for youtr), actions/ (what
-                  keys do, gallery.rs), ui/ (one file per widget, pictures.rs, timeline/),
+                  frame/ (the shared frame: split, lines, style, entry, header, bar, help, text,
+                  clock, Pictures, and kitty, the picture engine, master copy for youtr),
+                  actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
+                  timeline/),
                   images.rs (copies, corners, decode, stand_in), and
                   one file each: keys, events, tasks, start, backend, command, find, drafts,
                   voice, attach, notify, format, compose. tests/

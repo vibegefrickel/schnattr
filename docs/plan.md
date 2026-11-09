@@ -8,11 +8,11 @@ terms, licences and enforcement history.
 
 `schnattr` is a terminal chat client for macOS. It shows the direct chats and group chats of
 several networks in one list, with pictures in the timeline (Kitty graphics protocol). It is for
-one user with personal accounts on one Mac. The release is a universal macOS binary under
-AGPL-3.0-only. The maintainer builds and publishes it from their own Mac. There is no CI.
+one user with personal accounts on one Mac. The licence is AGPL-3.0-only. There is no release,
+no package and no CI: each user clones the repository and builds schnattr with `just install`.
 
 AGPL-3.0-only is the licence of presage and libsignal-service-rs, which schnattr links in
-process. Each release ships with its source (the tag on Codeberg).
+process. The source is the git repository.
 
 The table lists the networks in the order of priority. The section "Legal feasibility per network"
 gives the legal basis of each network.
@@ -95,7 +95,7 @@ herdr is Rust and ratatui, so the UX reference and the stack match.
 | Logging          | tracing 0.1 and tracing-subscriber (`env-filter`)                 | same                                         |
 | Text             | unicode-width 0.2, unicode-segmentation 1                         | same                                         |
 | Time             | time 0.3 (`formatting`)                                           | same                                         |
-| Images           | none (child PTY output passes through)                            | ratatui-image 11, kitty backend only         |
+| Images           | none (child PTY output passes through)                            | ratatui-image 11 (terminal query only), own Kitty engine |
 | Storage          | none                                                              | sqlx and SQLite, Keychain through `security` |
 | Protocols        | none                                                              | presage, `crabstep`, whatsapp-rust, grammers, reqwest |
 
@@ -706,7 +706,7 @@ minute, also while the app is idle.
 - Since presage `aeaedf9`, a text with an https link fetches a preview from the Mac
   (`fetch_link_previews`: 10 s, 2 MB, no internal hosts). The host sees the IP. No opt-out exists.
 - The presage store has sqlx migrations (`left_groups` since `aeaedf9`). So an older build refuses
-  a store that a newer build opened (`docs/todo.md`, "Before each release").
+  a store that a newer build opened (`docs/todo.md`, "Dependency updates").
 - A group of the storage service can show up without messages.
 - A voice note is an upload with `voice_note: Some(true)`, `audio/aac` and no file name
   (`send::with_duration`).
@@ -801,9 +801,8 @@ minute, also while the app is idle.
 
 `docs/slack.md` has the design and each API call.
 
-- schnattr uses an own Slack app in each workspace, with user-token scopes
-  (`channels:history groups:history im:history mpim:history channels:read groups:read im:read
-  mpim:read users:read chat:write files:read files:write`). Socket Mode (app-level `xapp` token)
+- schnattr uses an own Slack app in each workspace, with the 21 user-token scopes of
+  `slack::login::USER_SCOPES` (`docs/slack.md`, section 2.3). Socket Mode (app-level `xapp` token)
   delivers the events. Files download from `files.slack.com` with the user token.
 - A self-built app that is not distributed counts as internal. So the rate clamp for apps outside
   the Marketplace (1 request a minute on history) does not apply.
@@ -867,10 +866,10 @@ A send does not wait for the network. The design follows the phone apps: an outb
 | WhatsApp account ban                                        | schnattr has an opt-in gate. Use a secondary number for tests.                                                   |
 | A macOS release changes the `chat.db` schema or AppleScript | schnattr uses its own SQL. If the change breaks the adapter, fix it. Of the groups, schnattr sends only to iMessage groups. |
 | Full Disk Access and Automation prompts                     | `schnattr doctor` reports the permissions, the readability of `chat.db` and the Automation of Messages.app. |
-| Build complexity                                            | schnattr uses grammers instead of TDLib, ratatui-image with the kitty backend only, one libsqlite3-sys.            |
+| Build complexity                                            | schnattr uses grammers instead of TDLib, ratatui-image only for the terminal query, one libsqlite3-sys. |
 | Device slot exhaustion (WhatsApp 4, Signal 5)               | `schnattr logout` frees the slot.                                                                    |
 | A large history import (busy iMessage groups)               | The import runs per conversation in the background. The UI is usable at once.                        |
-| Upstream drift (no CI)                                      | Before each release, run the upstream checks of `docs/todo.md` by hand.                              |
+| Upstream drift (no CI)                                      | Before a dependency update, run the upstream checks of `docs/todo.md` by hand.                       |
 
 ## 9. Sources
 
@@ -887,8 +886,8 @@ A send does not wait for the network. The design follows the phone apps: an outb
 ## 10. Status
 
 One binary runs as the daemon and as the TUI. The table in the section "Goal and scope" shows
-the state of each network. No version is published. The maintainer postponed the release of 0.1.0 to
-Q1 2027 at the earliest. `docs/todo.md` lists the steps for 0.1.0.
+the state of each network. There is no release and no package, and none is planned before Q1
+2027. schnattr is built from the git repository.
 
 Daemon:
 

@@ -34,8 +34,8 @@ It talks to the daemon over a local socket. If no daemon runs, the TUI starts on
 keeps running after you quit the TUI, so messages still arrive. If the daemon stops because of
 an internal error, it stays stopped until you start the TUI again.
 
-**Status:** schnattr is in development and has no release yet. The maintainer tests it until the
-end of 2026. The first release will come in Q1 2027 at the earliest.
+**Status:** schnattr is in development. There is no release, no package and no installer. To get
+schnattr, clone the repository and build it as "Install" shows.
 
 ## Install
 
@@ -48,7 +48,7 @@ cd schnattr
 just install
 ```
 
-`just install` builds a release binary and copies it to `~/.local/bin/schnattr`. Set `PREFIX` to
+`just install` builds an optimized binary and copies it to `~/.local/bin/schnattr`. Set `PREFIX` to
 install into another prefix. `just uninstall` removes the binary again.
 
 Pictures need a terminal with the Kitty graphics protocol: Ghostty, Kitty or WezTerm, also inside
@@ -126,20 +126,18 @@ WhatsApp's terms do not allow unofficial clients, and Meta can ban your account.
 
 1. Add `acknowledge_unofficial = true` to `[accounts.whatsapp]`. Without it, the account stays
    off.
-2. Run `schnattr daemon stop`. Start `schnattr`, then quit it with `q`. The pairing runs in the
-   daemon, so the daemon must run.
+2. Start `schnattr`, then quit it with `q`. The daemon keeps running.
 3. Run `schnattr login whatsapp`.
 4. Scan the QR code with the WhatsApp app (Linked devices).
 
-WhatsApp sends the chat history only once, to the first connection after the pairing. This is
-why the pairing runs in the daemon.
+WhatsApp sends the chat history only once, to the first connection after the pairing. So the
+pairing runs in the daemon, and `schnattr login whatsapp` needs a running daemon.
 
 ### Slack
 
 Slack needs a small internal app of your own in each workspace. Slack does not review such apps.
 
 1. Add `[accounts.slack.<workspace>]` to the config file, for example `[accounts.slack.acme]`.
-   Then run `schnattr daemon stop`.
 2. Run `schnattr login slack.acme`. It shows the steps and the app manifest, then waits for two
    tokens.
 3. Open <https://api.slack.com/apps>. Select Create New App > From a manifest. Then select the
@@ -350,8 +348,8 @@ shows the number of members and their names over two rows, the most recent write
 - `a`, or `ctrl+a` while you write, attaches files. If yazi is installed, it opens and you select
   one or more files. Otherwise you type a path, and Tab completes it. Each file goes out as one
   message.
-- `o` opens a picture or a video in the gallery of the whole chat, and any other attachment or a
-  link in Quick Look (see "Config"). schnattr downloads missing files first.
+- `o` opens a picture or a video in the gallery of the whole chat, any other attachment in Quick
+  Look, and a link in your browser (see "Config"). schnattr downloads missing files first.
 - `f` finds a chat. It ignores case and accents, and the letters do not have to be next to each
   other: `mir` finds "Mira" and "Mila Rose". Enter opens the chat.
 - `/` searches messages: in all networks from the All tab, in one network from a network tab, or

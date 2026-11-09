@@ -120,7 +120,7 @@ impl Run for WhatsappAdapter {
         state.pictures.want_due(now_ms());
         state.want_pictures_of(&state.ctx.stored_chats);
         // One-off cleanup: builds before October 2026 stored `status@broadcast` as a chat.
-        // Remove this step after the 0.1.0 release.
+        // Remove this step when no store from before October 2026 is left.
         if state
             .ctx
             .stored_chats

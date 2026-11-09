@@ -20,7 +20,7 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-09 the tree has 1 427 tests and `just check` passes. The last coverage run, on
+3. On 2026-11-09 the tree has 1 430 tests and `just check` passes. The last coverage run, on
    2026-11-04, gave 94.9 % of the lines (see "Known limits"). The tarball is reproducible.
    The first start of a store from before version 10 copies it to `before-v9.db` and
    `before-v10.db`. Store version 10 is in daily use from 2026-11-04.
@@ -32,7 +32,7 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 The items of the review of 2026-11-07 are done (commit `5844bdd`), and the large files are
 split (commits `fc774d2` and `ee9ee31`). The splits are pure code motion. The review of
-2026-11-09 found these items. The fixes are in the tree and not committed yet:
+2026-11-09 found these items. Commit `3b7c73a` has the fixes:
 
 - A focus gain keeps the budget count and the placements (`Screen::focus_gained`). Before, it
   used `cleared`, and then the budget did not count the pictures that the terminal still held.
@@ -55,9 +55,6 @@ key, so 10 000 pictures in one run take about 1 MB.
 Open:
 
 - Sync the frame into youtr after the go of the youtr session (`just frame-check` fails now).
-- `docs/picture-refactor.md` (decision 2) moves the release to a Homebrew formula from source.
-  AGENTS.md and the "Release" section below still describe the universal binary. Rework both
-  before 0.1.0.
 
 ### Live checks
 
@@ -151,8 +148,8 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       more than 30 loaded messages on one recent day gets a rule for each hour
       (`Today, 14:00`). The rules do not break `j`, `k`, the mouse or the unread "new"
       rule.
-- [ ] `:notify` silences the notifications of this run: the bell shows `quiet`, and a message
-      shows no notification. `:notify` again brings them back.
+- [ ] `:notify` silences the notifications of this run: the bell is red and crossed out (`quiet`
+      with text icons), and a message shows no notification. `:notify` again brings them back.
 - [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
 - [ ] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
       whole. Fewer tabs show, and `H` and `L` still reach every tab.
@@ -291,50 +288,10 @@ delete or reply.
       at `warn` ("catch-up of …: connection error"). If it stays noisy, lower that to `debug` like
       the Socket Mode drop after a sleep.
 
-## Release
+## Dependency updates
 
-The maintainer postponed the release to Q1 2027 at the earliest. The maintainer tests schnattr until
-the end of 2026. Until then, the maintainer only pushes the source to Codeberg for the dotfiles
-install (`just install`). Unless the maintainer asks for it, do not start the steps below before
-that date.
-
-The maintainer prepares the release locally. The preparation publishes nothing. `just render` builds
-the universal binary and writes the formula and the installer into `dist/`.
-
-1. On Codeberg, create the empty repositories `schnattr`, `homebrew-tap` and `pages` under
-   `webgefrickel`.
-2. Create a Codeberg API token with repository read and write access. Run
-   `export CODEBERG_TOKEN=...`.
-3. Add a DNS CNAME record: `schnattr.webgefrickel.de` → `webgefrickel.codeberg.page`. Read the
-   Codeberg Pages documentation for the current records.
-4. Run `git remote add origin git@codeberg.org:webgefrickel/schnattr.git`. Then push `main`.
-5. Clone `homebrew-tap` and `pages` next to this repository.
-6. Add `Formula/.gitkeep` to the tap. Add `.domains` with `schnattr.webgefrickel.de` to pages.
-   Commit and push both repositories once.
-7. Rewrite the status text for 0.1.0 in README.md ("Install", the "not published" lines), AGENTS.md
-   ("What this is") and this file. From then on, the maintainer publishes schnattr. The README goes
-   into the release asset. Commit and push the release preparation. Then run `just release`. If a
-   step fails, run it again: each step looks first and continues.
-8. Make sure that the release and its asset are on Codeberg.
-9. On a clean macOS account, run
-   `curl -fsSL https://schnattr.webgefrickel.de/install.sh | sh`.
-10. Run these commands in order:
-    `brew tap webgefrickel/tap https://codeberg.org/webgefrickel/homebrew-tap.git`,
-    `brew install webgefrickel/tap/schnattr`, `brew test schnattr` and
-    `brew audit --strict webgefrickel/tap/schnattr`.
-11. Without Full Disk Access, the iMessage account and `schnattr doctor` tell you what to grant.
-
-Autostart at login (`brew services`) is not part of 0.1.0. When launchd starts a daemon, macOS holds
-its Full Disk Access grant against the `schnattr` binary. macOS does not hold it against the
-terminal app that the README and `schnattr doctor` name. A later release can add a `service` block
-with its own permission text, and the doctor must then test the daemon process, not its own.
-
-Each change to the store needs a migration step (AGENTS.md, "Store schema"). This rule applies now,
-and it applies after 0.1.0.
-
-### Before each release
-
-There is no CI. Do these steps on the maintainer machine.
+There is no CI and no release. Do these steps on the maintainer machine before a dependency
+update and from time to time.
 
 1. Look for a newer presage revision. If there is one, examine the safety-number hook again.
    See "Known limits". Take a new revision only after the one-day Signal keep-alive watch of
@@ -345,6 +302,8 @@ There is no CI. Do these steps on the maintainer machine.
 2. Look for newer versions of whatsapp-rust and grammers. Read their changelogs for protocol
    changes. Run `just outdated` and `just deny`.
 3. Run `just check`. Then run `schnattr doctor`. Send and receive one message on each network.
+
+Each change to the store needs a migration step (AGENTS.md, "Store schema").
 
 ## Network limits
 

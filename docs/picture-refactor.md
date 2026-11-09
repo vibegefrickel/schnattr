@@ -60,15 +60,12 @@ The maintainer decided these items on 2026-11-09:
    file with the sums, and refuses a copy with edits of its own, as `just frame-sync` does. The
    code must pass the union of the lint tables of the three projects. A sync into a project needs
    the explicit go of the session of that project.
-2. **Homebrew from source for schnattr and youtr.** The release builds from source through a
-   Homebrew formula with `depends_on "libheif"` and `depends_on "jpeg-turbo"`. So all decoders
-   (`turbo`, `heic`, `jxl`, `sips`) run in the three projects. The universal binary and the curl
-   installer of the release plan of schnattr change with this decision: the release steps in
-   `docs/todo.md` and the recipes in `packaging/` need a rework before 0.1.0. That rework is not
-   part of this plan. youtr is the exception (decision of the maintainer, 2026-11-09): it decodes
-   only JPEG, PNG and WebP thumbnails and links no native library. youtr takes the module with
-   `heic`, `jxl` and `turbo` turned off, and it keeps its prebuilt binary and its `packaging/`
-   until its own release rework in Q1 2027.
+2. **Built from source, no release.** There is no release, no package and no installer for any of
+   the projects (decision of the maintainer, 2026-11-09). Each user clones a repository and runs
+   `just install`. schnattr and phewr link the Homebrew `libheif` and `jpeg-turbo` at build time,
+   so all decoders (`turbo`, `heic`, `jxl`, `sips`) run there. youtr decodes only JPEG, PNG and
+   WebP thumbnails and links no native library: it takes the module with `heic`, `jxl` and
+   `turbo` turned off.
 3. **The frame engine moves.** `frame/kitty.rs` moves into `src/pictures/kitty/`, merged with the
    phewr output. The frame keeps only the `Pictures` trait and stays free of pictures.
 4. **Only changed placements.** Only a new or a moved placement goes out, as in phewr. The resend
@@ -245,8 +242,6 @@ The maintainer runs the scenarios that need a real terminal. The workers write t
 
 ## Risks
 
-- **The release plan of schnattr changes.** A Homebrew formula from source replaces the universal
-  binary and the curl installer (decision 2). The release steps need a rework before 0.1.0.
 - **Three copies of a large module.** The `SOURCE` check of each copy and the refusal of the sync
   keep the copies equal. The module must pass three lint tables.
 - **herdr changes.** A new herdr version can fix or change the delivery. The self check of phase 5
@@ -261,6 +256,6 @@ The maintainer runs the scenarios that need a real terminal. The workers write t
 - The frame stays with schnattr as its master copy. A frame sync into youtr needs the explicit go
   of the youtr session.
 - youtr names no sibling project in its code and docs.
-- youtr links no native library and keeps its release packaging until Q1 2027 (decision 2).
+- youtr links no native library (decision 2).
 - Each worker runs with `--review auto`. The orchestrator lists each finding of the pre-review and
   each answer of the worker in the merge report.

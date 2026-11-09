@@ -1,14 +1,14 @@
 # The shared screen frame: refactor plan
 
-Status (2026-11-08): phases 1, 2, 3a and 4 are done in schnattr (`995ff3f`, `8b160c7`,
-`ff9766a`, `e5e85da`). Two syncs into the youtr main checkout ran (3b). Phase 3c, the youtr worker,
-and the move of youtr to the frame engine run in youtr. On 2026-11-09, `5598a6b`, `b9c608c` and
-`18ae09a` changed `kitty.rs` and `tests/kitty.rs` after the last sync, so `just frame-check`
-fails. The youtr copy has no edits of its own. The next sync needs the go of the youtr session. The file list of `frame/` in the code is
-the current interface. The `Pictures` trait has `size`, `place(shade, cells) -> bool`,
-`stand_in_size`, `place_stand_in(shade, cells)`, `font_size` and `shows_pictures` (default
-`true`). With `shows_pictures` false, `draw_entry` has no picture column, and `draw_header` has
-one row. The sketch below was the target before phase 1.
+Status (2026-11-09): phases 1, 2, 3a and 4 are done in schnattr (`995ff3f`, `8b160c7`,
+`ff9766a`, `e5e85da`). Five syncs into the youtr main checkout ran (3b). The last sync copied the
+frame of `b9c608c`. Phase 3c, the youtr worker, and the move of youtr to the frame engine run in
+youtr. After the last sync, `18ae09a` and `3b7c73a` changed `kitty.rs` and `tests/kitty.rs`, so
+`just frame-check` fails. The youtr copy has no edits of its own. The next sync needs the go of
+the youtr session. The file list of `frame/` in the code is the current interface. The `Pictures`
+trait has `size`, `place(shade, cells) -> bool`, `stand_in_size`, `place_stand_in(shade, cells)`,
+`font_size` and `shows_pictures` (default `true`). With `shows_pictures` false, `draw_entry` has
+no picture column, and `draw_header` has one row. The sketch below was the target before phase 1.
 
 The engine interface (`frame/kitty.rs`: `Pixels`, `Placements`, `Screen`, `TERMINAL_BUDGET`,
 `BEGIN_SYNC`, `END_SYNC`):
@@ -125,9 +125,9 @@ both:
 - Names are full words: `frame`, not `f`. youtr has no short names in its `clippy.toml`.
 - The frame imports only `ratatui`, `ratatui-image` (`FontSize`), `unicode-width`,
   `unicode-segmentation`, `base64` (only `kitty.rs`) and `std`. It imports no `chrono`, no
-  `time`, no `insta`, no `image` and no type of either app. youtr needs `base64` in its
-  `Cargo.toml` before the sync of the engine. `truncate_width` cuts by grapheme, so it needs `unicode-segmentation`. Phase 3 adds
-  `unicode-segmentation = "1"` to the `Cargo.toml` of youtr.
+  `time`, no `insta`, no `image` and no type of either app. `truncate_width` cuts by grapheme, so
+  it needs `unicode-segmentation`. The `Cargo.toml` of youtr has `base64` and
+  `unicode-segmentation = "1"`.
 - The inputs are plain view structs, for example `EntryView` and `BarView`. The frame reads no app
   state.
 - The tests use `TestBackend` and plain asserts, because youtr has no `insta`. The snapshots of
@@ -387,7 +387,6 @@ load the youtr memory:
   `doc-valid-idents` of youtr allows only `YouTube`.
 - A youtr test module above about 300 lines moves into a `tests/` directory with one file per
   topic.
-- youtr has no release before Q1 2027. Do not change its release recipes or `packaging/`.
 
 ### The state of youtr on 2026-11-08
 

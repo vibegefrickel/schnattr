@@ -3,6 +3,4 @@
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy", "rust-analyzer", "rust-src", "llvm-tools-preview"]
-# Both Mac architectures, so `just dist` can build the universal release binary.
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 profile = "minimal"
