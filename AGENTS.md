@@ -264,8 +264,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service).
-- **Picture libraries:** the justfile links the Homebrew libjpeg-turbo statically through the
-  `TURBOJPEG_*` exports. libheif links dynamically. The `mod pictures;` line in `main.rs` holds the
+- **Picture libraries:** turbojpeg-sys finds the Homebrew libjpeg-turbo through pkgconf (feature
+  `pkg-config`, no `cmake`). libjpeg-turbo and libheif link dynamically. The `mod pictures;` line in `main.rs` holds the
   lint level of the module, and the `kitty-*` features in `Cargo.toml` turn on the engine parts.
 
 ### Daemon, store and IPC
