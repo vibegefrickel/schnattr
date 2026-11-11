@@ -485,8 +485,8 @@ or the composer.
 
 The user types the search (`/`), the find (`f`) and the command line (`:`) in the omnibox. `?` shows
 the help overlay with all keys. `:help` shows the commands. `README.md`, section "Keys", explains
-them. The help shows one column when two columns do not fit the width and one column fits the
-height. Otherwise it keeps two columns. The date and time of the status bar redraw at each full
+them. When two columns do not fit the width and one column fits the height, the help shows one
+column. Otherwise it keeps two columns. The date and time of the status bar redraw at each full
 minute, also while the app is idle.
 
 | Focus             | Keys                                                                      |
@@ -525,9 +525,8 @@ minute, also while the app is idle.
 
 - Pictures need the Kitty graphics protocol. At start, the TUI queries the terminal
   (`Picker::from_query_stdio`) for the protocol and the cell size.
-- The picture module `src/pictures/` is a copy of phewr (`61c5256`, with all decoders). It
-  decodes, resizes, shapes the copies, runs the decode jobs and writes the Kitty output. Never edit
-  the copy. phewr runs `just pictures-sync`, and `src/pictures/SOURCE` holds the sums.
+- The picture module `src/pictures/` is a copy of phewr, with all decoders. It decodes, resizes,
+  shapes the copies, runs the decode jobs and writes the Kitty output. Never edit the copy. phewr runs `just pictures-sync`, and `src/pictures/SOURCE` holds the sums.
   `src/tui/images.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
 - The probe at the start picks the transfer medium (`tui::probe_transfer`). A local terminal that
   reads a temp file gets `t=t`, another terminal gets `t=d`, and SSH gets PNG.

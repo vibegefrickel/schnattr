@@ -4,15 +4,14 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ## Open work
 
-### Next session (from 2026-11-09)
+### Next steps (from 2026-11-11)
 
-1. Install the build of `main` (`just install`). The installed binary of 2026-11-09 01:21 is older
-   than `18ae09a` (the more tile under the cells). Then run the "Pictures of 2026-11-08" and the
-   "TUI of 2026-11-07" checks below. On
-   2026-11-07 the status bar, the omnibox, the chat list, the chat header, the pictures and the day
-   rules changed. The adapters now announce group members as names. Nobody looked at these changes
-   in a real terminal yet. Restart the daemon once, so the member names come. For full-size WhatsApp
-   group pictures at once, stop the daemon. Then delete the WhatsApp `avatars/` cache and
+1. Do the "Pictures" and the "TUI of 2026-11-07" checks below with the installed build. On
+   2026-11-07 the status bar, the omnibox, the chat list, the chat header, the pictures and the
+   day rules changed, and the adapters started to announce group members as names. Of these
+   changes, only the pane switches (2026-11-09) and ten scrolls under herdr (2026-11-11) ran in a
+   real terminal. Restart the daemon once, so the member names come. For full-size WhatsApp group
+   pictures at once, stop the daemon. Then delete the WhatsApp `avatars/` cache and
    `pictures.json` (see the WhatsApp checks).
 2. Continue the live checks. On 2026-11-03 the maintainer did the TUI checks and the Signal checks
    with a partner. The maintainer also tested the voice message in mpv, the Signal send with Wi-Fi
@@ -20,58 +19,42 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-09 the tree has 1 430 tests and `just check` passes. The last coverage run, on
-   2026-11-04, gave 94.9 % of the lines (see "Known limits"). The tarball is reproducible.
-   The first start of a store from before version 10 copies it to `before-v9.db` and
-   `before-v10.db`. Store version 10 is in daily use from 2026-11-04.
-   Delete `backups/before-v10.db` by hand.
-4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The
-   next presage update gets the same one-day watch.
-5. Delete `~/Library/Caches/schnattr/thumbs` by hand. It holds old HEIC conversions, and nothing
-   writes there now.
+3. On 2026-11-11 the tree has 1 716 tests (9 skipped), and `just check` passes. The last
+   coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
+   is in daily use from 2026-11-04, and its backup copy is deleted.
+4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
+   presage update gets the same one-day watch.
+5. grammers 0.12 is out, and schnattr pins 0.11. Read its changelog before an update (see
+   "Dependency updates").
 
 ### Code
 
-The items of the review of 2026-11-07 are done (commit `5844bdd`), and the large files are
-split (commits `fc774d2` and `ee9ee31`). The splits are pure code motion. The review of
-2026-11-09 found these items. Commit `3b7c73a` has the fixes:
+The reviews of 2026-11-07 and 2026-11-09 are done, and the large files are split (`5844bdd`,
+`fc774d2`, `ee9ee31`, `3b7c73a`). The git log has the details. Two shared modules are in the
+tree:
 
-- A focus gain keeps the budget count and the placements (`Screen::focus_gained`). Before, it
-  used `cleared`, and then the budget did not count the pictures that the terminal still held.
-- iMessage groups count us (`participants_count`). The header showed one member too few.
-- The unread total of the status bar is a view sum of the pushed counts. AGENTS.md names it as
-  the one exception.
-- A single picture without its bitmap shows "loading picture…" or its card, as a tile does.
-- Own single pictures sit flush right (`Kind::Message { right }`).
-- Telegram: the member pass keeps the newest title of a group. Channels and megagroups without a
-  count wait for the paced pass too. `through_floods` waits at most `MAX_FLOOD_WAITS` (3) times
-  for one group.
-- AGENTS.md has about 420 lines. The look of the TUI and the details of the procedures moved to
-  `docs/plan.md` (sections 3.1, 4.4, 5 and 6) and `docs/frame-refactor.md`.
-- `fnv1a` is in `src/hash.rs`, and `Members` is in `common`. The daemon is the one owner of the
-  gallery cleanup. `place_tile` takes `under`. Each chunk of a transmit has `q=2`.
+- `src/tui/frame/` is the master copy of the screen frame. youtr holds a copy (`just frame-sync`,
+  `just frame-check`). The copy matched on 2026-11-11 (youtr `31fbeba`). `docs/frame-refactor.md`
+  has the interface and the rules. Each sync needs the go of the youtr session.
+- `src/pictures/` is a copy of the picture module of phewr. Never edit it: a change starts in
+  phewr, and `just pictures-sync` in phewr copies it after the go of the schnattr session. The
+  copy matched the master on 2026-11-11 (`just pictures-check ../schnattr` in phewr).
+  `docs/picture-refactor.md` has the plan, and `docs/plan.md`, section 5.6, has the details.
+  schnattr turns on the features `kitty-flush`, `kitty-events`, `kitty-layers` and
+  `kitty-overlay`. The self check of the Kitty placements (`Screen::with_self_check`,
+  `pictures::kitty::answers`) stays off, because schnattr loses no picture in herdr (ten scrolls,
+  0 missing, 2026-11-11). If it ever loses pictures, turn the self check on and feed the crossterm
+  events through `AnswerKeys`, as phewr does.
 
-`ImageCache::sizes` and `forgotten` stay without a prune. They hold about 50 bytes per picture
-key, so 10 000 pictures in one run take about 1 MB.
+Open code items:
 
-Phase 4 of `docs/picture-refactor.md` is merged (commit `8f45abc`). schnattr uses the copied
-module `src/pictures/` of phewr for the decode, the box shapes, the decode jobs and the Kitty
-output. `docs/plan.md`, section 5.6, has the details.
-
-Phase 5 is synced from phewr `be56574` (2026-11-11): the module has the self check of the Kitty
-placements (`Screen::with_self_check`, `pictures::kitty::answers`). schnattr leaves it off, because
-it loses no picture in herdr (ten scrolls, 0 missing, measured on 2026-11-11). If it ever loses
-pictures, turn the self check on and feed the crossterm events through `AnswerKeys`, as phewr does.
-
-Phase 4b is synced from phewr `da45195`: schnattr turns on the features `kitty-flush`,
-`kitty-events`, `kitty-layers` and `kitty-overlay`, takes moxcms 0.9.2, and the module stops a
-`sips` run after 10 s. The `allow` on `mod pictures;` and `images/converter.rs` are gone.
-
-Open:
-
-- Do not sync the frame into youtr before youtr takes the picture module (phase 6). The frame of
-  schnattr has no `kitty` module now, so `just frame-check ../youtr` reports a drift. See
-  `docs/frame-refactor.md`.
+- `ImageCache::sizes` and `forgotten` have no prune. They hold about 50 bytes per picture key, so
+  10 000 pictures in one run take about 1 MB. This is accepted.
+- "Known limits" names three code changes that wait for a reason to do them: the Telegram
+  tombstone without memory, the WhatsApp `get_participating()` call after the history sync, and
+  the Signal profile picture refresh through a presage patch.
+- The open questions of `docs/frame-refactor.md` (a shared `age`, a shared list scroll) stay open
+  until youtr needs them.
 
 ### Live checks
 
@@ -101,7 +84,7 @@ item fails, write the problem under it.
       chat with the marker, the header says "not on Telegram any more", and enter shows the
       refusal. After an unpin, the chat goes away at once.
 
-#### Pictures of 2026-11-08 (the Kitty engine)
+#### Pictures (the Kitty engine of 2026-11-08 and the picture module of 2026-11-09)
 
 - [ ] A message with 2 to 6 pictures shows square tiles, 3 per row, with small even gaps. A message
       with 7 or more pictures shows 5 pictures and a sixth tile: the sixth picture dimmed, with a
@@ -109,8 +92,9 @@ item fails, write the problem under it.
 - [ ] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
       focus between the list and the chat, and open and close the help (`?`). No picture goes
       away, the list pictures dim and come back, and no text shows under an old picture. On
-      2026-11-09, pictures went away under herdr and stayed in plain Ghostty. The fault is in
-      herdr. `docs/picture-refactor.md` (phase 5) is the fix.
+      2026-11-09, pictures went away under herdr and stayed in plain Ghostty. On 2026-11-11, with
+      the picture module, ten scrolls under herdr lost 0 pictures. The focus change and the help
+      are still open.
 - [ ] Terminal memory: in Activity Monitor (Memory), note the memory of Ghostty and of herdr before
       the start, after a chat shows, and after a scroll. Compare with the build before
       `e5e85da`. `footprint -p $(pgrep -x ghostty)` gives a byte count.
@@ -123,9 +107,6 @@ item fails, write the problem under it.
 - [ ] In Terminal.app: the list has no empty picture column, the header has one row, and the
       status line names the Kitty graphics protocol once.
 - [ ] The chat pictures and the stand-ins have rounded corners, also in the dimmed list.
-
-#### Pictures of 2026-11-09 (the picture module)
-
 - [ ] Start the TUI in Ghostty without SSH. At `info`, the log says "Pictures go to the terminal
       as temp file (t=t)."
 - [ ] A HEIC photo in a chat shows upright, in its colors.
