@@ -58,6 +58,11 @@ Phase 4 of `docs/picture-refactor.md` is merged (commit `8f45abc`). schnattr use
 module `src/pictures/` of phewr for the decode, the box shapes, the decode jobs and the Kitty
 output. `docs/plan.md`, section 5.6, has the details.
 
+Phase 5 is synced from phewr `be56574` (2026-11-11): the module has the self check of the Kitty
+placements (`Screen::with_self_check`, `pictures::kitty::answers`). schnattr leaves it off, because
+it loses no picture in herdr (ten scrolls, 0 missing, measured on 2026-11-11). If it ever loses
+pictures, turn the self check on and feed the crossterm events through `AnswerKeys`, as phewr does.
+
 Phase 4b is synced from phewr `da45195`: schnattr turns on the features `kitty-flush`,
 `kitty-events`, `kitty-layers` and `kitty-overlay`, takes moxcms 0.9.2, and the module stops a
 `sips` run after 10 s. The `allow` on `mod pictures;` and `images/converter.rs` are gone.
