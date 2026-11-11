@@ -30,7 +30,7 @@ pub(crate) use header::{HEADER_ROWS, draw_header};
 pub(crate) use help::column_rows;
 pub(crate) use help::{COLUMN_GAP, HelpView, Section, draw_help, help_box};
 pub(crate) use lines::{dim_pane, divider};
-pub(crate) use pictures::{Pictures, Shade};
+pub(crate) use pictures::{CellSize, Pictures, Shade};
 pub(crate) use split::split;
 pub(crate) use style::{dim, pill, secondary, selection, unfocused_selection};
 pub(crate) use text::{display_width, spans_width, spread, truncate_width};

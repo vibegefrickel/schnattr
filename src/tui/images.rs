@@ -20,13 +20,10 @@ use std::{
 use image::DynamicImage;
 use lru::LruCache;
 use ratatui::layout::Rect;
-use ratatui_image::{
-    FontSize,
-    picker::{Picker, ProtocolType},
-};
+use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc;
 
-use super::tasks::Msg;
+use super::{frame::CellSize, tasks::Msg};
 use crate::{
     hash::fnv1a,
     model::{Attachment, ConvId},
@@ -426,8 +423,12 @@ impl ImageCache {
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
-    pub fn font_size(&self) -> FontSize {
-        self.picker.font_size()
+    pub fn font_size(&self) -> CellSize {
+        let font = self.picker.font_size();
+        CellSize {
+            width: font.width,
+            height: font.height,
+        }
     }
 
     /// A decode for `key` is running. The timeline shows a placeholder in the meantime.

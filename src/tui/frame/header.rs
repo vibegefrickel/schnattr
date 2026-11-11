@@ -67,7 +67,7 @@ pub(crate) fn draw_header(
         }
         (Some(picture), None) => {
             // The box of the stand-in is square in cells of the font, as wide as a picture at most.
-            let columns = square_columns(picture.font_size(), HEADER_ROWS).min(PICTURE_MAX_COLUMNS);
+            let columns = square_columns(picture.cell_size(), HEADER_ROWS).min(PICTURE_MAX_COLUMNS);
             let stand_in = Rect::new(header.x + 1, header.y, columns, header.height);
             place_stand_in_centered(picture, Shade::Header, stand_in);
             beside(header, columns + 2)

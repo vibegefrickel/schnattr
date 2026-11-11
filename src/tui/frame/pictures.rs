@@ -2,7 +2,13 @@
 //! puts the picture into the placements of the picture engine of the app.
 
 use ratatui::layout::Rect;
-use ratatui_image::FontSize;
+
+/// The pixel size of one terminal cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CellSize {
+    pub(crate) width: u16,
+    pub(crate) height: u16,
+}
 
 /// Which form of a picture a place shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +38,7 @@ pub(crate) trait Pictures {
     /// Puts the stand-in on `cells` in this frame.
     fn place_stand_in(&mut self, shade: Shade, cells: Rect);
     /// The pixels of one cell, so a picture box can be square.
-    fn font_size(&self) -> FontSize;
+    fn cell_size(&self) -> CellSize;
     /// Whether the terminal can show pictures. Without pictures, the list entry and the header
     /// have no picture box, and the text takes the width.
     fn shows_pictures(&self) -> bool {

@@ -7,9 +7,8 @@ mod text;
 mod widgets;
 
 use ratatui::{Frame, Terminal, backend::TestBackend, buffer::Buffer, layout::Rect};
-use ratatui_image::FontSize;
 
-use super::{Pictures, Shade};
+use super::{CellSize, Pictures, Shade};
 
 /// A picture engine that keeps a log of its calls. It has a picture of `size` cells, or none.
 #[derive(Default)]
@@ -20,7 +19,7 @@ struct FakePictures {
     placed: Vec<(&'static str, Shade, Rect)>,
     /// The pixels of one cell. Without it, a cell of 8 x 16, which makes a box of 2 rows 4
     /// columns wide.
-    font: Option<FontSize>,
+    font: Option<CellSize>,
     /// The terminal shows no pictures.
     no_pictures: bool,
 }
@@ -47,8 +46,8 @@ impl Pictures for FakePictures {
         self.placed.push(("stand-in", shade, cells));
     }
 
-    fn font_size(&self) -> FontSize {
-        self.font.unwrap_or(FontSize {
+    fn cell_size(&self) -> CellSize {
+        self.font.unwrap_or(CellSize {
             width: 8,
             height: 16,
         })

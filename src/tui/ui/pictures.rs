@@ -5,12 +5,11 @@
 use std::path::PathBuf;
 
 use ratatui::layout::Rect;
-use ratatui_image::FontSize;
 
 use crate::{
     model::{ConvId, ConvKind, Conversation},
     tui::{
-        frame::{Pictures, Shade},
+        frame::{CellSize, Pictures, Shade},
         images::{ImageCache, avatar_key, stand_in_key},
     },
 };
@@ -92,7 +91,7 @@ impl Pictures for Placed<'_> {
             .place_stand_in(&key, cells, shade == Shade::Dimmed);
     }
 
-    fn font_size(&self) -> FontSize {
+    fn cell_size(&self) -> CellSize {
         self.images.font_size()
     }
 

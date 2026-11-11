@@ -5,7 +5,6 @@ use ratatui::{
     text::Line,
     widgets::{Paragraph, Wrap},
 };
-use ratatui_image::FontSize;
 
 use super::{
     Item, ItemKind, Layout, Measured, Picture, Shows,
@@ -15,7 +14,11 @@ use super::{
 };
 use crate::{
     model::{Attachment, Message},
-    tui::{App, frame::square_columns, images::ImageCache},
+    tui::{
+        App,
+        frame::{CellSize, square_columns},
+        images::ImageCache,
+    },
 };
 
 /// Tiles side by side in one row of the grid of a message. Further tiles wrap.
@@ -238,7 +241,7 @@ pub(crate) fn measure_grid(
 /// Up to `MAX_TILES` square tiles in rows of `GRID_COLUMNS`, own rows packed right. The tiles
 /// touch, because each tile copy has a transparent inset (`copies::TILE_INSET`). With more
 /// pictures, the last tile is the more tile. A picture that is not downloaded gets a tile too.
-fn measure_tiles(font: FontSize, m: &Message, width: u16, max_rows: u16) -> (Vec<Picture>, u16) {
+fn measure_tiles(font: CellSize, m: &Message, width: u16, max_rows: u16) -> (Vec<Picture>, u16) {
     let shown: Vec<usize> = m
         .attachments
         .iter()
@@ -281,7 +284,7 @@ fn measure_tiles(font: FontSize, m: &Message, width: u16, max_rows: u16) -> (Vec
 
 /// The columns and the rows of one square tile: a third of `width`. A tile taller than
 /// `max_rows` gets fewer columns and stays square.
-pub(crate) fn tile_size(font: FontSize, width: u16, max_rows: u16) -> (u16, u16) {
+pub(crate) fn tile_size(font: CellSize, width: u16, max_rows: u16) -> (u16, u16) {
     let cols = (width / GRID_COLUMNS).max(1);
     let rows = square_rows(font, cols);
     if rows <= max_rows {
@@ -293,7 +296,7 @@ pub(crate) fn tile_size(font: FontSize, width: u16, max_rows: u16) -> (u16, u16)
 
 /// The rows that make a box of `columns` columns square in cells of `font`. A cell of 1:2 gives
 /// one row per two columns. At least 1.
-fn square_rows(font: FontSize, columns: u16) -> u16 {
+fn square_rows(font: CellSize, columns: u16) -> u16 {
     let (width, height) = (u32::from(font.width.max(1)), u32::from(font.height.max(1)));
     let rows = (u32::from(columns) * width + height / 2) / height;
     u16::try_from(rows).unwrap_or(u16::MAX).max(1)

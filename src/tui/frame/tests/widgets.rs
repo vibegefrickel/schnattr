@@ -5,11 +5,10 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
 };
-use ratatui_image::FontSize;
 
 use super::super::{
-    BarText, BarView, EntryView, ModeView, Pictures, Shade, draw_bar, draw_entry, draw_header,
-    square_columns,
+    BarText, BarView, CellSize, EntryView, ModeView, Pictures, Shade, draw_bar, draw_entry,
+    draw_header, square_columns,
 };
 use super::{FakePictures, drawn, row};
 
@@ -68,7 +67,7 @@ fn a_dimmed_entry_without_the_dark_form_shows_the_dimmed_stand_in() {
 
 #[test]
 fn a_square_box_takes_its_columns_from_the_cell_size() {
-    let font = |width, height| FontSize { width, height };
+    let font = |width, height| CellSize { width, height };
     assert_eq!(square_columns(font(8, 16), 2), 4, "a cell of 1:2");
     assert_eq!(square_columns(font(10, 20), 2), 4);
     assert_eq!(square_columns(font(8, 16), 4), 8);
@@ -88,7 +87,7 @@ fn a_square_box_takes_its_columns_from_the_cell_size() {
 fn the_entry_picture_box_is_square_in_cells_of_the_font() {
     let mut pictures = FakePictures {
         size: Some((6, 2)),
-        font: Some(FontSize {
+        font: Some(CellSize {
             width: 8,
             height: 24,
         }),
@@ -105,7 +104,7 @@ fn the_entry_picture_box_is_square_in_cells_of_the_font() {
     );
 
     let mut pictures = FakePictures {
-        font: Some(FontSize {
+        font: Some(CellSize {
             width: 16,
             height: 16,
         }),
@@ -176,7 +175,7 @@ fn the_header_centers_the_stand_in_in_its_box_while_there_is_no_picture() {
 fn the_stand_in_box_of_the_header_is_square_in_cells_of_the_font() {
     let header_with = |width, height| {
         let mut pictures = FakePictures {
-            font: Some(FontSize { width, height }),
+            font: Some(CellSize { width, height }),
             ..FakePictures::default()
         };
         let mut areas = None;

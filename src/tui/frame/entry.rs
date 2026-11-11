@@ -8,10 +8,9 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use ratatui_image::FontSize;
 
 use super::{
-    pictures::{Pictures, Shade, place_centered},
+    pictures::{CellSize, Pictures, Shade, place_centered},
     style::{pill, secondary, selection, unfocused_selection},
     text::spread,
 };
@@ -21,8 +20,8 @@ pub(crate) const ENTRY_ROWS: u16 = 2;
 
 /// The columns that make a box of `rows` rows square in cells of `font`. A cell of 1:2 gives
 /// two columns per row. At least 1.
-pub(crate) fn square_columns(font: FontSize, rows: u16) -> u16 {
-    let (width, height) = (u32::from(font.width.max(1)), u32::from(font.height.max(1)));
+pub(crate) fn square_columns(cell: CellSize, rows: u16) -> u16 {
+    let (width, height) = (u32::from(cell.width.max(1)), u32::from(cell.height.max(1)));
     let columns = (u32::from(rows) * height + width / 2) / width;
     u16::try_from(columns).unwrap_or(u16::MAX).max(1)
 }
@@ -53,7 +52,7 @@ pub(crate) fn draw_entry(
     area: Rect,
 ) {
     let columns = if picture.shows_pictures() {
-        square_columns(picture.font_size(), ENTRY_ROWS).min(area.width)
+        square_columns(picture.cell_size(), ENTRY_ROWS).min(area.width)
     } else {
         0
     };
