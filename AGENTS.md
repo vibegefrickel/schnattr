@@ -230,7 +230,7 @@ src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, questio
                   clock, Pictures, master copy for youtr),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images.rs (the cache, the box copies, the decode jobs),
-                  images/ (converter, stand_in), and
+                  images/ (stand_in), and
                   one file each: keys, events, tasks, start, backend, command, find, drafts,
                   voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
@@ -266,7 +266,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `phonenumber` (through libsignal-service).
 - **Picture libraries:** the justfile links the Homebrew libjpeg-turbo statically through the
   `TURBOJPEG_*` exports. libheif links dynamically. The `mod pictures;` line in `main.rs` holds the
-  lint levels of the module. `moxcms` stays at `=0.9.1` until the next sync from phewr.
+  lint level of the module, and the `kitty-*` features in `Cargo.toml` turn on the engine parts.
 
 ### Daemon, store and IPC
 
@@ -394,7 +394,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`ImageCache::placed`, `picture_colors`), not the cell colors.
 - **Decodes run on the rayon pool of the module** (`spawn_job`, `MAX_DECODES`), draw asks before
   layout asks (`ImageCache::size_for`). `decode_caught` must stay, because a panic in a rayon job
-  ends the process. A decode through `sips` gets 10 s (`images/converter.rs`).
+  ends the process. The module stops a `sips` run after 10 s (`SIPS_TIMEOUT`).
 - **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).
 - **Render tests** drive `actions` against a fake daemon (`fixture_with_fake`), with `App::now`
   pinned. After an intended visual change, run `just snapshots` and read the `.snap` diff. When a

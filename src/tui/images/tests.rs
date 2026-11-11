@@ -686,47 +686,8 @@ fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
 }
 
 #[test]
-#[cfg(all(feature = "sips", target_os = "macos"))]
-fn a_converter_that_runs_out_of_time_is_given_up() {
-    let started = Instant::now();
-    let late = converter::within(Duration::from_millis(50), || {
-        std::thread::sleep(Duration::from_secs(5));
-        1
-    });
-    assert_eq!(late, None);
-    assert!(started.elapsed() < Duration::from_secs(2), "not waited for");
-    assert_eq!(converter::within(Duration::from_secs(5), || 2), Some(2));
-    assert_eq!(
-        converter::within(Duration::from_secs(5), || -> u8 { panic!("a bad file") }),
-        None,
-        "a panic counts as failed"
-    );
-}
-
-#[test]
-#[cfg(all(feature = "sips", target_os = "macos"))]
-fn a_decode_that_runs_out_of_time_frees_its_worker() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut cache, mut rx) = cache();
-    cache.decoder = |_| {
-        converter::within(Duration::from_millis(50), || {
-            std::thread::sleep(Duration::from_secs(5));
-            DynamicImage::new_rgb8(2, 2)
-        })
-    };
-    let path = png(dir.path(), "hangs.png", 4, 4);
-    assert_eq!(cache.size_for_path("h", &path, 40, 20), None);
-    finish_decode(&mut cache, &mut rx);
-    assert!(matches!(
-        cache.entries.peek("h").unwrap().state,
-        State::Failed
-    ));
-    assert!(cache.jobs.is_idle(), "the worker is free again");
-}
-
-#[test]
 #[cfg(all(feature = "heic", feature = "sips", target_os = "macos"))]
-fn a_heic_photo_under_another_extension_decodes_through_the_converter() {
+fn a_heic_photo_under_another_extension_decodes_through_sips() {
     use libheif_rs::{CompressionFormat, ImageOrientation};
     let dir = tempfile::tempdir().unwrap();
     let photo = dir.path().join("contact-0123.img");

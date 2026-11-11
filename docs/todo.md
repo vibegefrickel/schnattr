@@ -58,12 +58,12 @@ Phase 4 of `docs/picture-refactor.md` is merged (commit `8f45abc`). schnattr use
 module `src/pictures/` of phewr for the decode, the box shapes, the decode jobs and the Kitty
 output. `docs/plan.md`, section 5.6, has the details.
 
+Phase 4b is synced from phewr `da45195`: schnattr turns on the features `kitty-flush`,
+`kitty-events`, `kitty-layers` and `kitty-overlay`, takes moxcms 0.9.2, and the module stops a
+`sips` run after 10 s. The `allow` on `mod pictures;` and `images/converter.rs` are gone.
+
 Open:
 
-- Phase 4b in phewr: a feature per part of the engine interface, the extension route, the `sips`
-  kill, and the newer master with moxcms 0.9.2. Then sync the module into schnattr. Remove the
-  `allow(unfulfilled_lint_expectations)` on `mod pictures;` and the `moxcms = "=0.9.1"` pin. If
-  the master has a time limit for `sips`, remove the limit of schnattr (`images/converter.rs`).
 - Do not sync the frame into youtr before youtr takes the picture module (phase 6). The frame of
   schnattr has no `kitty` module now, so `just frame-check ../youtr` reports a drift. See
   `docs/frame-refactor.md`.

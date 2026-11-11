@@ -587,10 +587,9 @@ minute, also while the app is idle.
   libjpeg-turbo decodes JPEG, and the `image` crate decodes the other rasters. jxl-oxide decodes
   JPEG XL. `sips` decodes camera RAW, PSD, PDF, SVG and the other ImageIO formats. The cache fits
   each picture into `MAX_DECODE_PX` (1200 px) in sRGB.
-- A decode through `sips` gets 10 s (`images/converter.rs`, `CONVERTER_TIMEOUT`). After that, the
-  worker is free, and that file fails until the next start. The `sips` process runs until it ends
-  by itself. A file that no other decoder reads tries `sips` once, because avatars and contact
-  photos are `.img` files.
+- The module stops a `sips` run after 10 s and kills the process (`SIPS_TIMEOUT`). A file with an
+  extension that the module does not list tries `sips` once after a failed raster decode, because
+  avatars and contact photos are `.img` files.
 - Decodes run on the rayon pool of the module (`spawn_job`), at most `MAX_DECODES` at a time, and
   one per key. A draw ask ranks in the order of the screen and starts at once. A layout ask
   (`ImageCache::size_for`) ranks behind the draw asks, the newest first, and starts at the flush.

@@ -11,21 +11,12 @@ mod log_file;
 mod macos;
 mod model;
 mod paths;
-// The picture module is a copy of phewr, and schnattr uses only a part of it. The module expects
-// `dead_code` on the parts of its interface that an app can leave unused. schnattr uses all of
-// some of these parts (`place_under`, `hide`, `resized`), so those expectations stay unfulfilled.
+// The picture module is a copy of phewr, and schnattr uses only a part of it: the `kitty-*`
+// features in `Cargo.toml` turn on the engine parts that schnattr calls.
 #[expect(
     dead_code,
     unused_imports,
     reason = "schnattr uses a part of the picture module"
-)]
-#[expect(
-    clippy::allow_attributes,
-    reason = "an expect cannot hold the unfulfilled expectations inside the picture module"
-)]
-#[allow(
-    unfulfilled_lint_expectations,
-    reason = "the module expects dead code in the parts that schnattr uses in full"
 )]
 mod pictures;
 mod prompt;

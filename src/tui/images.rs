@@ -5,7 +5,6 @@
 //! After each draw, `flush` sends the changes to the terminal.
 
 #[cfg(all(feature = "sips", target_os = "macos"))]
-mod converter;
 mod stand_in;
 #[cfg(test)]
 mod tests;
@@ -132,25 +131,9 @@ fn decode_for_box(path: &Path) -> io::Result<Decoded> {
     decode_image(path, Some(edge), EmbeddedThumbnail::Deny)
 }
 
-/// `decode_for_box` with the macOS converter. A file of the `sips` route runs within the time
-/// limit of `converter`. A file that the other decoders cannot read tries `sips` once: avatars
-/// and contact photos are `.img` files, and a HEIC photo among them needs it.
-#[cfg(all(feature = "sips", target_os = "macos"))]
-fn decode_routed(path: &Path) -> Option<Decoded> {
-    use crate::pictures::decode::{Route, sips};
-    if Route::for_path(path) == Route::Sips {
-        return converter::within_limit(path, decode_for_box);
-    }
-    decode_for_box(path).ok().or_else(|| {
-        let through_sips = |path: &Path| sips::decode(path, Some((MAX_DECODE_PX, MAX_DECODE_PX)));
-        path.is_file()
-            .then(|| converter::within_limit(path, through_sips))
-            .flatten()
-    })
-}
-
-/// `decode_for_box` without the macOS converter.
-#[cfg(not(all(feature = "sips", target_os = "macos")))]
+/// The decode of `path`. The module picks the route by the extension, tries `sips` once for a
+/// file with an unknown extension (a HEIC contact photo under `.img`), and stops `sips` after its
+/// time limit.
 fn decode_routed(path: &Path) -> Option<Decoded> {
     decode_for_box(path).ok()
 }
