@@ -61,8 +61,8 @@ both:
   `unsafe_code`.
 - Every item is `pub(crate)` or `pub(super)`, never `pub`, because youtr fails on `unreachable_pub`.
 - Names are full words: `frame`, not `f`. youtr has no short names in its `clippy.toml`.
-- The frame imports only `ratatui`, `ratatui-image` (`FontSize`), `unicode-width`,
-  `unicode-segmentation` and `std`. It imports no `base64`, no `chrono`, no `time`, no `insta`,
+- The frame imports only `ratatui`, `unicode-width`, `unicode-segmentation` and `std`. The
+  cell size is its own `pictures::CellSize`. It imports no `base64`, no `chrono`, no `time`, no `insta`,
   no `image` and no type of either app.
 - The inputs are plain view structs, for example `EntryView` and `BarView`. The frame reads no app
   state.

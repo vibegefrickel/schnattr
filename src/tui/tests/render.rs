@@ -176,8 +176,8 @@ fn snapshot_narrow() {
     insta::assert_snapshot!(render(&mut app, 40, 12));
 }
 
-/// The picker of the tests has the fixed cell of the halfblocks picker, so the snapshots keep a
-/// list picture of 4 columns.
+/// The terminal of the tests has a cell of 10 x 20 pixels, so the snapshots keep a list
+/// picture of 4 columns.
 #[test]
 fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
     let (_dir, app) = fixture();
@@ -189,7 +189,7 @@ fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
 /// `app` in a terminal without the Kitty graphics protocol.
 fn without_kitty(app: &mut App) {
     app.images = ImageCache::new(
-        Picker::halfblocks(),
+        TerminalAnswers::without_kitty(),
         KittyBackend::default(),
         app.tasks.sender(),
     );

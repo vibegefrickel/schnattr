@@ -10,7 +10,6 @@ use std::{
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend};
-use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::{
@@ -21,6 +20,7 @@ use super::{
     images::ImageCache,
     keys::handle_key,
     tasks::{Msg, Page, Responder, Tasks, Unsent},
+    terminal::TerminalAnswers,
     ui,
 };
 use crate::{
@@ -110,7 +110,11 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         data_dir: dir.path().join("data"),
         cache_dir: dir.path().join("cache"),
     };
-    let images = ImageCache::new(kitty_picker(), KittyBackend::default(), tasks.sender());
+    let images = ImageCache::new(
+        TerminalAnswers::kitty((10, 20)),
+        KittyBackend::default(),
+        tasks.sender(),
+    );
     // Never a real notification from a test: `notify::show` is not compiled in tests, and
     // `events::on_message` records the notification in `Notified::shown` instead.
     let cfg = Config::default();
@@ -414,14 +418,6 @@ fn render_buffer(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
 
 /// The colour that `png` paints its pictures with.
 const PNG_COLOR: (u8, u8, u8) = (200, 30, 30);
-
-/// A picker that answers for the Kitty graphics protocol, with a cell of 10 x 20 pixels, as
-/// the halfblocks picker has it.
-fn kitty_picker() -> Picker {
-    let mut picker = Picker::halfblocks();
-    picker.set_protocol_type(ProtocolType::Kitty);
-    picker
-}
 
 /// The colours of the visible pixels of the pictures that the last render placed on cells in
 /// `area`, without repeats. The rest of the UI draws no pictures.

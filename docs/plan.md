@@ -76,7 +76,7 @@ breach of the terms stays a contract matter, and the remedy of the vendor is ter
 | iMessage             | sqlx on `chat.db`, `crabstep` for the typedstream `attributedBody`     | sqlite and hand-written typedstream parsing                            | sqlite through C, hand-written parsing     |
 | WhatsApp             | whatsapp-rust 0.7 (MIT, active, media, groups, history sync)           | Baileys 7.x (worst ban record, wraps a Rust wasm bridge anyway)        | none                                       |
 | Telegram             | grammers (active, Codeberg), tdlib-rs 1.4                              | gramjs (archived 2026-07), fork `teleproto` (active)                   | TDLib through C FFI only                   |
-| TUI and Kitty images | ratatui 0.30 and ratatui-image 11                                      | ink 7 and ink-picture (needs sharp), OpenTUI (Bun only)                | libvaxis (good native Kitty support)       |
+| TUI and Kitty images | ratatui 0.30 and the own Kitty engine (`pictures/`)                    | ink 7 and ink-picture (needs sharp), OpenTUI (Bun only)                | libvaxis (good native Kitty support)       |
 | Local build          | `cargo build`, one binary                                              | needs Node 22 or newer, or Bun                                         | one binary                                 |
 | Verdict              | **chosen**                                                             | runner-up, weak Signal and iMessage support                            | no protocol ecosystem                      |
 
@@ -95,11 +95,11 @@ herdr is Rust and ratatui, so the UX reference and the stack match.
 | Logging          | tracing 0.1 and tracing-subscriber (`env-filter`)                 | same                                         |
 | Text             | unicode-width 0.2, unicode-segmentation 1                         | same                                         |
 | Time             | time 0.3 (`formatting`)                                           | same                                         |
-| Images           | none (child PTY output passes through)                            | ratatui-image 11 (terminal query only), own Kitty engine |
+| Images           | none (child PTY output passes through)                            | own Kitty engine (`pictures/`), own tty query |
 | Storage          | none                                                              | sqlx and SQLite, Keychain through `security` |
 | Protocols        | none                                                              | presage, `crabstep`, whatsapp-rust, grammers, reqwest |
 
-ratatui-image, sqlx and the protocol crates are the only additions to the set of herdr.
+sqlx and the protocol crates are the only additions to the set of herdr.
 
 `rust-toolchain.toml` follows the current stable (edition 2024). The lint set is in `Cargo.toml`
 (`[lints]`: clippy `pedantic` plus some restriction lints) and `clippy.toml`. The other tool files
@@ -523,8 +523,9 @@ minute, also while the app is idle.
 
 ### 5.6 Images
 
-- Pictures need the Kitty graphics protocol. At start, the TUI queries the terminal
-  (`Picker::from_query_stdio`) for the protocol and the cell size.
+- Pictures need the Kitty graphics protocol. At start, the TUI asks the tty for the cell size
+  and sends a Kitty probe (`tui::terminal::TerminalAnswers::query`), in raw mode before the
+  reader of the keys starts.
 - The picture module `src/pictures/` is a copy of phewr, with all decoders. It decodes, resizes,
   shapes the copies, runs the decode jobs and writes the Kitty output. Never edit the copy. phewr runs `just pictures-sync`, and `src/pictures/SOURCE` holds the sums.
   `src/tui/images.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
@@ -890,7 +891,7 @@ A send does not wait for the network. The design follows the phone apps: an outb
 | WhatsApp account ban                                        | schnattr has an opt-in gate. Use a secondary number for tests.                                                   |
 | A macOS release changes the `chat.db` schema or AppleScript | schnattr uses its own SQL. If the change breaks the adapter, fix it. Of the groups, schnattr sends only to iMessage groups. |
 | Full Disk Access and Automation prompts                     | `schnattr doctor` reports the permissions, the readability of `chat.db` and the Automation of Messages.app. |
-| Build complexity                                            | schnattr uses grammers instead of TDLib, ratatui-image only for the terminal query, one libsqlite3-sys. |
+| Build complexity                                            | schnattr uses grammers instead of TDLib, its own tty query for the cell size, one libsqlite3-sys.    |
 | Device slot exhaustion (WhatsApp 4, Signal 5)               | `schnattr logout` frees the slot.                                                                    |
 | A large history import (busy iMessage groups)               | The import runs per conversation in the background. The UI is usable at once.                        |
 | Upstream drift (no CI)                                      | Before a dependency update, run the upstream checks of `docs/todo.md` by hand.                       |
@@ -898,7 +899,7 @@ A send does not wait for the network. The design follows the phone apps: an outb
 ## 9. Sources
 
 - herdr: https://github.com/herdrdev/herdr · https://herdr.dev/docs/keyboard/
-- ratatui: https://github.com/ratatui/ratatui/releases · ratatui-image: https://github.com/ratatui/ratatui-image
+- ratatui: https://github.com/ratatui/ratatui/releases
 - Kitty graphics protocol: https://sw.kovidgoyal.net/kitty/graphics-protocol/
 - Signal legal: https://signal.org/legal/ · libsignal: https://github.com/signalapp/libsignal · presage: https://github.com/whisperfish/presage · linked devices: https://support.signal.org/hc/en-us/articles/360007320551-Linked-Devices
 - iMessage: imessage-exporter / imessage-database: https://github.com/ReagentX/imessage-exporter · Tahoe AppleScript fallback: https://github.com/BlueBubblesApp/bluebubbles-server/pull/832 · imessage-rs: https://github.com/dadrian/imessage-rs

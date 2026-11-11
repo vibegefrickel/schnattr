@@ -20,10 +20,9 @@ use std::{
 use image::DynamicImage;
 use lru::LruCache;
 use ratatui::layout::Rect;
-use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc;
 
-use super::{frame::CellSize, tasks::Msg};
+use super::{frame::CellSize, tasks::Msg, terminal::TerminalAnswers};
 use crate::{
     hash::fnv1a,
     model::{Attachment, ConvId},
@@ -141,8 +140,8 @@ fn file_stamp(path: &Path) -> File {
 }
 
 pub struct ImageCache {
-    /// The answer of the terminal query: the cell size in pixels and the graphics protocol.
-    picker: Picker,
+    /// The answers of the terminal query: the cell size in pixels and the graphics protocol.
+    terminal: TerminalAnswers,
     entries: LruCache<String, Slot>,
     /// The pixel size of each message picture after its first decode. The layout reads it, so
     /// only drawing holds or decodes a bitmap. A chat with more pictures than `MAX_ENTRIES` then
@@ -338,17 +337,21 @@ impl Entry {
 }
 
 impl ImageCache {
-    /// A cache for the terminal that `picker` describes. `backend` carries the transfer medium
+    /// A cache for the terminal that `terminal` describes. `backend` carries the transfer medium
     /// that the probe of the terminal picked.
-    pub fn new(picker: Picker, backend: KittyBackend, tx: mpsc::UnboundedSender<Msg>) -> Self {
-        if picker.protocol_type() != ProtocolType::Kitty {
+    pub fn new(
+        terminal: TerminalAnswers,
+        backend: KittyBackend,
+        tx: mpsc::UnboundedSender<Msg>,
+    ) -> Self {
+        if !terminal.kitty {
             tracing::info!(
                 "The terminal does not answer for the Kitty graphics protocol, so schnattr \
                  shows no pictures."
             );
         }
         Self {
-            picker,
+            terminal,
             entries: LruCache::unbounded(),
             sizes: HashMap::new(),
             jobs: JobSlots::new(MAX_DECODES),
@@ -372,7 +375,7 @@ impl ImageCache {
     /// protocol. In another terminal, the cache gives no sizes, and the list and the header
     /// draw no picture box (`frame::Pictures::shows_pictures`).
     pub fn shows_pictures(&self) -> bool {
-        self.picker.protocol_type() == ProtocolType::Kitty
+        self.terminal.kitty
     }
 
     /// The notice for a terminal without pictures, once per run. `None` after the first call
@@ -424,11 +427,7 @@ impl ImageCache {
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
     pub fn font_size(&self) -> CellSize {
-        let font = self.picker.font_size();
-        CellSize {
-            width: font.width,
-            height: font.height,
-        }
+        self.terminal.cell
     }
 
     /// A decode for `key` is running. The timeline shows a placeholder in the meantime.
@@ -522,8 +521,8 @@ impl ImageCache {
 
     /// The pixels of one cell, at least 1 x 1.
     fn cell_pixels(&self) -> (u32, u32) {
-        let font = self.picker.font_size();
-        (u32::from(font.width).max(1), u32::from(font.height).max(1))
+        let cell = self.terminal.cell;
+        (u32::from(cell.width).max(1), u32::from(cell.height).max(1))
     }
 
     /// Puts the picture of the file `path` under `key` on `cells` in this frame, as the

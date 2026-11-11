@@ -12,17 +12,14 @@ pub(super) fn png(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
     path
 }
 
-/// A picker that answers for the Kitty graphics protocol, with a cell of 10 x 20 pixels.
-fn kitty_picker() -> Picker {
-    let mut picker = Picker::halfblocks();
-    picker.set_protocol_type(ProtocolType::Kitty);
-    picker
-}
-
 fn cache() -> (ImageCache, mpsc::UnboundedReceiver<Msg>) {
     let (tx, rx) = mpsc::unbounded_channel();
     (
-        ImageCache::new(kitty_picker(), KittyBackend::default(), tx),
+        ImageCache::new(
+            TerminalAnswers::kitty((10, 20)),
+            KittyBackend::default(),
+            tx,
+        ),
         rx,
     )
 }
@@ -177,8 +174,8 @@ fn pictures_are_sized_after_decoding_with_their_aspect_ratio() {
     assert!(cols < 40);
 
     // A big area (large display) reserves no more than the own pixels of the picture.
-    let font = cache.picker.font_size();
-    let (fw, fh) = (u32::from(font.width), u32::from(font.height));
+    let cell = cache.terminal.cell;
+    let (fw, fh) = (u32::from(cell.width), u32::from(cell.height));
     let (cols, rows) = cache.size_for_path("w", &wide, 500, 300).unwrap();
     assert_eq!(
         (u32::from(cols), u32::from(rows)),
@@ -362,7 +359,11 @@ fn the_least_recently_used_picture_is_evicted_when_full() {
 fn a_terminal_without_the_kitty_protocol_gets_no_pictures() {
     let dir = tempfile::tempdir().unwrap();
     let (tx, _rx) = mpsc::unbounded_channel();
-    let mut cache = ImageCache::new(Picker::halfblocks(), KittyBackend::default(), tx);
+    let mut cache = ImageCache::new(
+        TerminalAnswers::without_kitty(),
+        KittyBackend::default(),
+        tx,
+    );
     assert!(!cache.shows_pictures());
     let path = png(dir.path(), "p.png", 40, 40);
     assert_eq!(cache.size_for_path("p", &path, 40, 20), None);

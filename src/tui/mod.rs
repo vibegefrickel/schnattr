@@ -18,6 +18,7 @@ mod keys;
 mod notify;
 mod start;
 mod tasks;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -32,7 +33,6 @@ use std::{
 use anyhow::{Context as _, Result};
 use crossterm::event::{Event as CEvent, KeyEventKind};
 use ratatui::backend::CrosstermBackend;
-use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -50,6 +50,7 @@ use backend::PictureOutput;
 use images::ImageCache;
 use start::ensure_daemon;
 use tasks::Tasks;
+use terminal::TerminalAnswers;
 
 /// The loop wakes this often to expire status lines and flush a debounced sidebar open.
 const TICK: Duration = Duration::from_millis(100);
@@ -64,13 +65,13 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     let (tasks, msg_rx) = Tasks::unconnected();
 
-    // Query the terminal before raw mode.
-    let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
-
     install_panic_hook();
     let mut terminal = init_terminal().inspect_err(|_| ratatui::restore())?;
-    let backend = probe_transfer(picker.protocol_type() == ProtocolType::Kitty);
-    let images = ImageCache::new(picker, backend, tasks.sender());
+    // The queries read the tty themselves, so they run in raw mode before the reader of the
+    // keys starts.
+    let answers = TerminalAnswers::query();
+    let backend = probe_transfer(answers.kitty);
+    let images = ImageCache::new(answers, backend, tasks.sender());
     let _ = crossterm::execute!(
         std::io::stdout(),
         crossterm::event::EnableBracketedPaste,

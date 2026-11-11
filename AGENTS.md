@@ -231,8 +231,8 @@ src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, questio
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images.rs (the cache, the box copies, the decode jobs),
                   images/ (stand_in), and
-                  one file each: keys, events, tasks, start, backend, command, find, drafts,
-                  voice, attach, notify, format, compose. tests/
+                  one file each: keys, events, tasks, start, backend, terminal, command, find,
+                  drafts, voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
 src/adapters/     mod.rs (build per account), common/, sqlite_files.rs, contacts.rs, <network>/
 src/model/        Network, ConvId, Conversation, Message and the shared test rows (fixtures.rs)
@@ -389,8 +389,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `layout::measure_tiles`, `layout::in_grid`).
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
   `ImageCache::hide` (`pictures::kitty::screen::Placements::hide`) before the help box.
-- **Kitty only, and the TUI says so** (`ImageCache::shows_pictures`). The test picker answers for
-  Kitty with a cell of 10 x 20 px (`tests::kitty_picker`). Render tests read the placements
+- **Kitty only, and the TUI says so** (`ImageCache::shows_pictures`). `terminal.rs` asks the tty for
+  the cell size and the Kitty probe at the start (`TerminalAnswers::query`). The tests answer for
+  Kitty with a cell of 10 x 20 px (`TerminalAnswers::kitty`). Render tests read the placements
   (`ImageCache::placed`, `picture_colors`), not the cell colors.
 - **Decodes run on the rayon pool of the module** (`spawn_job`, `MAX_DECODES`), draw asks before
   layout asks (`ImageCache::size_for`). `decode_caught` must stay, because a panic in a rayon job
