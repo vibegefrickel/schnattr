@@ -50,7 +50,9 @@ use super::{
     ids::{message_id, parse_remote, thread_remote},
     import::{conversations, import},
     is_linked, load_manager,
-    media::{self, VOICE_MIME, attachment, from_pointer, pointer_of, save, spec_for},
+    media::{
+        self, VOICE_MIME, attachment, from_pointer, long_text_pointer, pointer_of, save, spec_for,
+    },
     names::{
         Names, Picture, contact_avatar, describe_thread, group_avatar, member_key, profile_name,
         settle_picture, version_name,

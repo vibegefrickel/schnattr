@@ -14,7 +14,7 @@ pub use self::{
     conversation::{ConvKind, Conversation, Draft},
     message::{
         Attachment, Author, Delivery, ME, MediaItem, Message, MsgKind, Poll, PollVote, Reaction,
-        Receipt,
+        Receipt, is_long_text_mime,
     },
 };
 

@@ -67,6 +67,46 @@ async fn re_emitted_messages_keep_reactions_attachments_and_delivery() {
 }
 
 #[tokio::test]
+async fn a_re_import_with_the_full_text_drops_the_stored_long_text_file() {
+    let h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let long_text = |path: Option<&str>| Attachment {
+        size: Some(3000),
+        local_path: path.map(Into::into),
+        ..Attachment::new("signal:+49:1:a0".into(), "text/x-signal-plain")
+    };
+    let photo = |index: u8| Attachment {
+        size: Some(10),
+        local_path: Some("/tmp/x.jpg".into()),
+        ..Attachment::new(format!("signal:+49:1:a{index}"), "image/jpeg")
+    };
+    // An earlier run stored the cut body with the long text as a file.
+    let mut first = incoming("signal:+49:1", "signal:+49", 10, "cut");
+    first.attachments = vec![long_text(Some("/tmp/attachment.bin")), photo(1)];
+    h.daemon.event("signal", Event::Message(first)).await;
+
+    // A fetch that fails again (a pointer-only re-emit) keeps the file.
+    let mut cut = incoming("signal:+49:1", "signal:+49", 10, "cut");
+    cut.attachments = vec![long_text(None), photo(1)];
+    cut.attachments[1].local_path = None;
+    h.daemon.event("signal", Event::Message(cut)).await;
+    let stored = h.daemon.stored_msg("signal:+49:1").await;
+    assert_eq!(stored.body, "cut");
+    assert_eq!(stored.attachments.len(), 2);
+    assert!(stored.attachments[0].local_path.is_some());
+
+    // The adapter fetched the text into the body: the file goes, the photo stays.
+    let mut full = incoming("signal:+49:1", "signal:+49", 10, "cut and the rest");
+    full.attachments = vec![photo(1)];
+    h.daemon.event("signal", Event::Message(full)).await;
+    let stored = h.daemon.stored_msg("signal:+49:1").await;
+    assert_eq!(stored.body, "cut and the rest");
+    assert_eq!(stored.attachments.len(), 1);
+    assert_eq!(stored.attachments[0].id, "signal:+49:1:a1");
+    assert!(stored.attachments[0].local_path.is_some());
+}
+
+#[tokio::test]
 async fn a_re_import_that_demotes_a_file_drops_the_stored_path() {
     let h = harness().await;
     h.daemon.put_conv("imessage:+49").await;

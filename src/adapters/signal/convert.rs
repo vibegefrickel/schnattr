@@ -16,7 +16,7 @@ use presage::{
 use super::{
     Mgr,
     ids::{message_id, thread_remote},
-    media::attachment,
+    media::{attachment, long_text, long_text_pointer},
     names::{Names, describe_thread},
     send::stored_author,
     updates::read_events,
@@ -195,7 +195,8 @@ async fn edit(
 ) -> Vec<Event> {
     match (em.target_sent_timestamp, &em.data_message) {
         (Some(target), Some(dm)) if by_author(account, thread, incoming, target).await => {
-            edit_message(account.ctx, incoming, target, dm)
+            let (body, _) = body_of(account.manager, dm, incoming.live).await;
+            edit_message(account.ctx, incoming, target, dm, body)
         }
         _ => vec![],
     }
@@ -309,14 +310,13 @@ async fn data_message(
         return vec![];
     }
     names.authors.remember(remote, sent, *sender_sid);
-    let body = match &dm.poll_create {
-        Some(poll) => poll.question.clone(),
-        None => dm.body.clone(),
-    }
-    .unwrap_or_default();
+    let (body, long_text) = body_of(manager, dm, live).await;
     let id = message_id(&ctx.account, remote, sent);
     let mut attachments = Vec::new();
     for (i, ap) in dm.attachments.iter().enumerate() {
+        if Some(i) == long_text {
+            continue;
+        }
         attachments.push(attachment(manager, ctx, &id, i, ap, live).await);
     }
     let author = incoming.author();
@@ -326,6 +326,21 @@ async fn data_message(
         poll: poll_of(dm),
         ..Message::new(id, conv.clone(), ts as i64, author, kind_of(dm), body)
     })]
+}
+
+/// The text of a message: the question of a poll, the full text of a long message, else the
+/// body. With the full text comes the position of the long-text attachment, which the message
+/// then does not show as a file. When its fetch fails, the cut body and the file stay.
+async fn body_of(manager: &Mgr, dm: &DataMessage, live: bool) -> (String, Option<usize>) {
+    if let Some(poll) = &dm.poll_create {
+        return (poll.question.clone().unwrap_or_default(), None);
+    }
+    if let Some((index, ap)) = long_text_pointer(dm)
+        && let Some(text) = long_text(manager, ap, live).await
+    {
+        return (text, Some(index));
+    }
+    (dm.body.clone().unwrap_or_default(), None)
 }
 
 /// Reactions and deletes address an earlier message. They need neither names nor attachments.
@@ -450,15 +465,16 @@ pub(super) fn quote_id(ctx: &AdapterContext, remote: &str, dm: &DataMessage) -> 
         .map(|qid| message_id(&ctx.account, remote, qid))
 }
 
-/// An edit as the message it replaces: the id of the target and the edit time.
+/// An edit as the message it replaces: the id of the target, the edit time and `body`, the
+/// text that [`body_of`] gave.
 pub(super) fn edit_message(
     ctx: &AdapterContext,
     incoming: Incoming<'_>,
     target: u64,
     dm: &DataMessage,
+    body: String,
 ) -> Vec<Event> {
     let id = message_id(&ctx.account, incoming.remote, target);
-    let body = dm.body.clone().unwrap_or_default();
     let author = incoming.author();
     vec![Event::Message(Message {
         edited_at: Some(dm.timestamp.unwrap_or(0) as i64),

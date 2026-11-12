@@ -324,6 +324,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   link starts with an empty presage store.
 - Group members get names from the local stores only (`names::stored_member_name`), else `short_id`,
   because Signal-Server rate-limits profile fetches.
+- A body over 2048 bytes arrives cut. The full text is an attachment of the type
+  `text/x-signal-plain`, and `convert::body_of` makes it the body (`media::long_text`).
 
 ### Telegram
 

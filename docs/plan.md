@@ -735,6 +735,12 @@ minute, also while the app is idle.
 - A group of the storage service can show up without messages.
 - A voice note is an upload with `voice_note: Some(true)`, `audio/aac` and no file name
   (`send::with_duration`).
+- The Signal apps cut a body at 2048 bytes and send the full text as an attachment of the type
+  `text/x-signal-plain` (`model::is_long_text_mime`). The adapter fetches that attachment and
+  uses its text as the body, for a message and for an edit (`convert::body_of`). The message then
+  does not show it as a file. If the fetch fails, the cut body and the file stay, and the next
+  import tries again. When a later import brings the full text, the merge drops the stored file
+  (`merge_message`).
 - Polls are Signal only (`MsgKind::Poll`, `Message::poll`). `Command::Vote` is one above our
   stored vote, and `Commands::vote` defaults to `CANNOT_VOTE` on the other networks. A vote with a
   lower `PollVote::count` than the stored vote changes nothing. A re-import keeps the stored votes.

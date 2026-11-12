@@ -5,14 +5,54 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
 use base64::prelude::*;
-use presage::libsignal_service::{proto::AttachmentPointer, sender::AttachmentSpec};
+use presage::libsignal_service::{
+    content::DataMessage, proto::AttachmentPointer, sender::AttachmentSpec,
+};
 use prost::Message as _;
 
 use super::Mgr;
-use crate::{adapter::AdapterContext, adapters::common, model::Attachment};
+use crate::{
+    adapter::AdapterContext,
+    adapters::common,
+    model::{Attachment, is_long_text_mime},
+};
 
 /// The initial import does not fetch attachments larger than this.
 const IMPORT_ATTACHMENT_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// The long-text attachment of a message, with its position: the text that the body lacks
+/// (`model::LONG_TEXT_MIME`).
+pub(super) fn long_text_pointer(dm: &DataMessage) -> Option<(usize, &AttachmentPointer)> {
+    dm.attachments
+        .iter()
+        .enumerate()
+        .find(|(_, ap)| ap.content_type.as_deref().is_some_and(is_long_text_mime))
+}
+
+/// The full text of a long message. The same size policy as for a file applies. When the
+/// fetch fails, the result is `None`: the cut body and the file stay, and the next import
+/// tries again.
+pub(super) async fn long_text(manager: &Mgr, ap: &AttachmentPointer, live: bool) -> Option<String> {
+    let size = ap.size.map(u64::from);
+    if !common::should_fetch(live, size, IMPORT_ATTACHMENT_LIMIT) {
+        return None;
+    }
+    let limit = common::fetch_limit(live, IMPORT_ATTACHMENT_LIMIT);
+    match fetch_text(manager, ap, limit).await {
+        Ok(text) => Some(text),
+        Err(e) => {
+            tracing::warn!("signal: fetch long text: {e:#}");
+            None
+        }
+    }
+}
+
+/// Download the long text and decode it as UTF-8.
+async fn fetch_text(manager: &Mgr, ap: &AttachmentPointer, limit: u64) -> Result<String> {
+    let bytes = manager.get_attachment(ap).await?;
+    common::check_fetched(bytes.len(), Some(limit))?;
+    String::from_utf8(bytes).context("long text is not UTF-8")
+}
 
 /// An attachment of a received message. When the policy allows it, the adapter fetches the file
 /// at once.

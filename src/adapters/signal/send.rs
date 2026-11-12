@@ -482,7 +482,8 @@ pub(super) fn edit_echo(
         sender_sid: &me_sid,
         live: true,
     };
-    edit.data_message
-        .as_ref()
-        .map_or_else(Vec::new, |dm| convert::edit_message(ctx, own, target, dm))
+    edit.data_message.as_ref().map_or_else(Vec::new, |dm| {
+        let body = dm.body.clone().unwrap_or_default();
+        convert::edit_message(ctx, own, target, dm, body)
+    })
 }

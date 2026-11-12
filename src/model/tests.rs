@@ -105,6 +105,14 @@ fn attachments_are_images_unless_svg() {
 }
 
 #[test]
+fn the_long_text_of_a_signal_message_is_known_by_its_type() {
+    assert!(Attachment::new("a".into(), "text/x-signal-plain").is_long_text());
+    assert!(is_long_text_mime("Text/X-Signal-Plain; charset=utf-8"));
+    assert!(!is_long_text_mime("text/plain"));
+    assert!(!Attachment::new("a".into(), "application/octet-stream").is_long_text());
+}
+
+#[test]
 fn attachment_display_name_prefers_filename_then_path_then_mime() {
     let named = Attachment {
         filename: Some("holiday.jpg".into()),

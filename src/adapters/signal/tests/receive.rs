@@ -743,6 +743,23 @@ async fn attachments_reactions_and_deletes_go_through_convert() {
         "size unknown: not fetched"
     );
 
+    // A long text whose fetch fails (the pointer has no digest) keeps the cut body and the
+    // file, so the next import can try again.
+    let long = DataMessage {
+        body: Some("cut".into()),
+        attachments: vec![AttachmentPointer {
+            content_type: Some("text/x-signal-plain".into()),
+            size: Some(3000),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let events = live(&manager, &ctx, &names, &data(UUID, 1_720, long)).await;
+    let m = message(&events[0]);
+    assert_eq!((m.kind, m.body.as_str()), (MsgKind::Text, "cut"));
+    assert_eq!(m.attachments[0].id, format!("signal:{UUID}:1720:a0"));
+    assert_eq!(m.attachments[0].mime, "text/x-signal-plain");
+
     let reaction = DataMessage {
         reaction: Some(data_message::Reaction {
             emoji: Some("👍".into()),

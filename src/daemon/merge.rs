@@ -166,7 +166,7 @@ fn same_account(account: &str, from: &ConvId, into: &ConvId) -> bool {
 /// keeps its author. An edit only brings new text, and only from the author of the message.
 /// Adapters without a store (`WhatsApp`) stamp it with the edit time, which must not move the
 /// message in the timeline.
-pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
+pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
     if delivery_rank(&old.delivery) > delivery_rank(&m.delivery) {
         m.delivery = old.delivery.clone();
     }
@@ -216,6 +216,11 @@ pub(super) fn merge_message(mut m: Message, old: Message) -> Message {
     if let (Some(poll), Some(stored)) = (m.poll.as_mut(), old.poll) {
         poll.votes = stored.votes;
         poll.closed = stored.closed;
+    }
+    if !m.attachments.iter().any(Attachment::is_long_text) {
+        // The adapter fetched the long text of a Signal message into the body. The file that
+        // an earlier run stored for it says nothing more.
+        old.attachments.retain(|a| !a.is_long_text());
     }
     keep_measurements(&mut m.attachments, &old.attachments);
     if m.attachments.iter().all(|a| a.local_path.is_none())

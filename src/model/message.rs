@@ -77,6 +77,18 @@ pub struct Attachment {
     pub remote_ref: Option<String>,
 }
 
+/// The type of the attachment that carries the full text of a long Signal message. The Signal
+/// apps cut a body at 2048 bytes and send the whole text this way.
+const LONG_TEXT_MIME: &str = "text/x-signal-plain";
+
+/// Whether `mime` names the long text of a Signal message, in any letter case and with or
+/// without parameters.
+pub fn is_long_text_mime(mime: &str) -> bool {
+    mime.split(';')
+        .next()
+        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case(LONG_TEXT_MIME))
+}
+
 impl Attachment {
     /// An attachment with nothing known but its id and mime type. Adapters fill in the rest.
     pub fn new(id: String, mime: impl Into<String>) -> Self {
@@ -100,6 +112,11 @@ impl Attachment {
     /// A video goes into the gallery of the chat, as a picture does.
     pub fn is_video(&self) -> bool {
         self.mime.starts_with("video/")
+    }
+    /// Whether this is the full text of a long Signal message. Once the adapter fetched it, the
+    /// body holds the text, and the file says nothing more.
+    pub fn is_long_text(&self) -> bool {
+        is_long_text_mime(&self.mime)
     }
     pub fn display_name(&self) -> String {
         self.filename

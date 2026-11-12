@@ -171,6 +171,36 @@ fn pointers_become_attachments_and_round_trip_through_remote_ref() {
     assert!(bare.filename.is_none() && bare.size.is_none());
 }
 
+#[test]
+fn the_long_text_attachment_is_found_by_its_type() {
+    let long = |mime: &str| AttachmentPointer {
+        content_type: Some(mime.into()),
+        size: Some(3000),
+        ..Default::default()
+    };
+    let photo = AttachmentPointer {
+        content_type: Some("image/png".into()),
+        ..Default::default()
+    };
+    let dm = DataMessage {
+        body: Some("cut".into()),
+        attachments: vec![photo.clone(), long("Text/X-Signal-Plain; charset=utf-8")],
+        ..Default::default()
+    };
+    let (index, ap) = long_text_pointer(&dm).unwrap();
+    assert_eq!(index, 1);
+    assert_eq!(ap.size, Some(3000));
+    let plain = DataMessage {
+        attachments: vec![photo, long("text/plain")],
+        ..Default::default()
+    };
+    assert!(
+        long_text_pointer(&plain).is_none(),
+        "a plain text file is a file"
+    );
+    assert!(long_text_pointer(&text("short")).is_none());
+}
+
 /// A message from Alice in her DM.
 fn incoming<'a>(conv: &'a ConvId, sid: &'a ServiceId, from_me: bool) -> Incoming<'a> {
     Incoming {
@@ -345,7 +375,8 @@ fn edits_address_the_original_and_carry_the_edit_time() {
         timestamp: Some(1_800),
         ..Default::default()
     };
-    let events = edit_message(&ctx, incoming(&conv, &sid, false), 1_600, &dm);
+    let body = dm.body.clone().unwrap();
+    let events = edit_message(&ctx, incoming(&conv, &sid, false), 1_600, &dm, body);
     let [Event::Message(m)] = &events[..] else {
         panic!("{events:?}")
     };
