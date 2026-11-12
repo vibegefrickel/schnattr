@@ -99,9 +99,9 @@ pub(super) async fn unblock(client: &Arc<Client>, conv: &ConvId) -> Result<bool>
     }
 }
 
-/// Mute forever or unmute through app state, which the phone and other devices follow. The
-/// index names the chat the way the phone does (`wire_chat`: LID on a LID-migrated account).
-/// If not, the phone files the mute under a chat that it does not show.
+/// Mute forever or unmute through app state. The phone and other devices follow it. The index
+/// names the chat the way the phone does (`wire_chat`: LID on a LID-migrated account). If not,
+/// the phone files the mute under a chat that it does not show.
 pub(super) async fn set_muted(client: &Client, conv: &ConvId, muted: bool) -> Result<()> {
     let jid: Jid = conv
         .remote

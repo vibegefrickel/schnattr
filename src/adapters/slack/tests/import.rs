@@ -281,7 +281,7 @@ async fn the_import_lists_names_reads_and_pages_in_order_then_the_backfill_resum
 }
 
 /// The backfill after the import above: the thread of #general (most recent) first, then the
-/// DM's older page, its media left for later; a second pass has nothing left to do.
+/// DM's older page, its media left for later. A second pass has nothing left to do.
 async fn backfill_after_import(
     routes: &Routes,
     state: &Arc<State>,
@@ -425,7 +425,7 @@ async fn a_partial_member_list_still_shows_its_people_and_the_self_dm_is_dropped
     assert!(!state.known.lock().unwrap().contains("D5"));
     assert_eq!(state.file.lock().unwrap().im_with("U0456"), None);
 
-    // Live, the self DM is asked about and dropped.
+    // Live, the adapter asks about the self DM and drops it.
     routes.ok(
         "conversations.info",
         r#"{"ok":true,"channel":{"id":"D5","is_im":true,"user":"U0456"}}"#,
@@ -567,7 +567,7 @@ async fn every_channel_but_archived_ones_comes_and_a_failed_first_page_is_backfi
             .any(|e| matches!(e, Event::Conversation(c) if c.id.remote == "C1")),
         "an archived channel that Slack lists anyway is left out"
     );
-    // No history page can be fetched: the backfill starts from the newest one.
+    // The import can fetch no history page: the backfill starts from the newest one.
     for channel in ["C2", "C3"] {
         assert!(
             state
@@ -636,7 +636,7 @@ async fn a_failed_import_is_tried_again_before_the_backfill() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = state(&routes, own_file());
     let _import = spawn_import(Arc::clone(&state));
-    // The first listing fails (no answer); then the 5 s backoff passes at once.
+    // The first listing fails (no answer). Then the 5 s backoff passes at once.
     while requests_to(&routes, "/api/users.conversations").is_empty() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -672,7 +672,7 @@ async fn only_users_slack_does_not_know_are_left_unnamed() {
     let routes = Routes::start().await;
     let (state, _rx, _dir) = state(&routes, own_file());
     let ids = || BTreeSet::from(["U7".to_owned(), "U8".to_owned()]);
-    // U7 is unknown to Slack; U8's lookup fails on the way (no answer).
+    // U7 is unknown to Slack. U8's lookup fails on the way (no answer).
     failed(&routes, "users.info", "user_not_found");
     state.ensure_users(ids(), Priority::User).await;
     assert!(state.names.knows_user("U7") && !state.names.knows_user("U8"));

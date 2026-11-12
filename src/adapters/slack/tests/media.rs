@@ -173,7 +173,7 @@ async fn a_live_file_arrives_as_a_pointer_first_and_fetched_right_after() {
     assert!(fetched.attachments[0].local_path.is_some(), "then the file");
 }
 
-/// A server that answers one request with the raw bytes `reply`, then closes; the base URL
+/// A server that answers one request with the raw bytes `reply`, then closes. The base URL
 /// ends in a slash.
 async fn raw_once(reply: Vec<u8>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -198,7 +198,7 @@ async fn a_file_error_status_or_a_redirect_away_is_reported_and_leaves_no_file()
         .unwrap_err();
     assert!(err.to_string().contains("HTTP 404"), "{err:#}");
 
-    // A redirect to another host: the token is not sent there.
+    // A redirect to another host: the client does not send the token there.
     let elsewhere = raw_once(typed(200, "text/plain", "secret").into_bytes()).await;
     let redirect = format!(
         "HTTP/1.1 302 Found\r\nlocation: {elsewhere}x\r\ncontent-length: 0\r\n\
@@ -238,7 +238,7 @@ async fn a_download_declared_too_large_is_refused_for_good() {
 async fn a_download_that_breaks_off_leaves_neither_the_file_nor_its_part() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cut.bin");
-    // The head promises 100 bytes; 10 come.
+    // The head promises 100 bytes, and 10 come.
     let mut reply = b"HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\n\
         content-length: 100\r\nconnection: close\r\n\r\n"
         .to_vec();
@@ -271,7 +271,7 @@ async fn a_picture_above_the_limit_is_not_cached_however_it_is_announced() {
             .unwrap()
             .is_none()
     );
-    // Not declared: the body is counted as it comes, until the server closes.
+    // Not declared: the client counts the body as it comes, until the server closes.
     let mut reply =
         b"HTTP/1.1 200 OK\r\ncontent-type: image/png\r\nconnection: close\r\n\r\n".to_vec();
     reply.extend_from_slice(over.as_bytes());

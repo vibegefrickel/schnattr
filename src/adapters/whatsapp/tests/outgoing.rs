@@ -48,7 +48,7 @@ async fn targets_resolve_ids_and_remember_authors() {
     assert!(unknown.origin.is_none(), "nothing seen yet");
     unknown.ensure_own().unwrap();
 
-    // converting a message records its author under the schnattr id
+    // A conversion records the author of the message under the schnattr id.
     st.convert(
         None,
         incoming("MSG1", false, "Bea", 5_000, false),
@@ -123,11 +123,11 @@ async fn reaction_targets_know_their_writer_from_the_wire_or_the_store() {
     // Our own message sent from schnattr: our JID, in the group's mode (resolved live).
     let mine = target(&group, "whatsapp:123-456@g.us:MINE").await;
     assert_eq!(writer(&mine, "anything"), (true, Writer::Us));
-    // Before a restart: only the store knows; ours by `ME`, theirs by the stored id.
+    // Before a restart, only the store knows: ours by `ME`, theirs by the stored id.
     let old = target(&group, "whatsapp:123-456@g.us:OLD").await;
     assert_eq!(writer(&old, ME), (true, Writer::Us));
     assert_eq!(writer(&old, CHAT), (false, Writer::Stored(CHAT.into())));
-    // Direct chats never name a participant; `from_me` still comes from the store.
+    // Direct chats never name a participant. `from_me` still comes from the store.
     let seen = target(&dm, "whatsapp:4917000000@s.whatsapp.net:DM").await;
     assert_eq!(writer(&seen, ME), (false, Writer::Direct), "the wire wins");
     let old_dm = target(&dm, "whatsapp:4917000000@s.whatsapp.net:OLD").await;

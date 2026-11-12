@@ -30,7 +30,8 @@ fn socket_mode_frames_are_acknowledged_and_events_handled_once() {
         action(&retry, &mut seen),
         Action::Envelope { ack, event: None } if ack == r#"{"envelope_id":"e2"}"#
     ));
-    // Envelopes the app has no use for are acknowledged too; unsubscribed events are ignored.
+    // The loop acknowledges envelopes that the app has no use for too. It ignores unsubscribed
+    // events.
     let slash = r#"{"type":"slash_commands","envelope_id":"e3","payload":{"command":"/x"}}"#;
     assert!(matches!(
         action(slash, &mut seen),
@@ -462,7 +463,7 @@ async fn write_text(socket: &mut TcpStream, text: &str) {
     socket.write_all(&frame).await.unwrap();
 }
 
-/// The client's next text frame (clients mask theirs); other frames are skipped.
+/// The client's next text frame (clients mask theirs). The function skips other frames.
 async fn read_text(socket: &mut TcpStream) -> String {
     loop {
         let mut head = [0u8; 2];

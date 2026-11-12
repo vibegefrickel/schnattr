@@ -854,7 +854,7 @@ mod tests {
 
     #[test]
     fn extension_for_jpeg_is_jpg_not_jfif() {
-        // mime_guess' first choice for JPEG is "jfif", which macOS cannot open.
+        // The first choice of mime_guess for JPEG is "jfif". macOS cannot open that extension.
         assert_eq!(extension_for("image/jpeg", None), "jpg");
         assert_eq!(extension_for("video/quicktime", None), "mov");
         assert_eq!(extension_for("audio/ogg", None), "ogg");

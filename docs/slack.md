@@ -1,8 +1,7 @@
 # Slack adapter: design notes
 
-This file tells how the Slack adapter works and why. `docs/plan.md` holds the overview (sections
-"Legal feasibility per network" and "Per-network adapter notes"). The API facts come from
-docs.slack.dev. The sources are at the end (`[n]`).
+`docs/plan.md` holds the overview (sections "Legal feasibility per network" and "Per-network
+adapter notes"). The API facts come from docs.slack.dev. The sources are at the end (`[n]`).
 
 The code refers to sections 2.3, 5 and 6.1 of this file by number. Keep these numbers.
 
@@ -317,7 +316,7 @@ mentions for the name lookups.
   Then it tries the same call again, at most 5 times. A user action waits at most 45 s in
   total, because the outbox gives a send 180 s.
 - The Tier 1 wait for a Socket Mode ticket comes before the 30 s timeout of the connection
-  (`Api::pace_connection`). When the minute is used up, a reconnect is slow but does not fail.
+  (`Api::pace_connection`). When the minute has no call left, a reconnect is slow but does not fail.
 
 ### 6.2 Start-up import
 
@@ -388,7 +387,7 @@ read sync and no typing. Instead, `tick` polls the read position every 60 s, on 
 interval that commands do not restart:
 
 - It asks `conversations.info` for at most 20 conversations with incoming messages past their
-  read position. The conversation that was asked longest ago goes first.
+  read position. The conversation with the oldest ask goes first.
 - A channel that nobody opened in Slack (zero `last_read`) gets a turn only every 10th
   round.
 - If `last_read` moved forward, the adapter emits `Event::Read`. A read position never moves

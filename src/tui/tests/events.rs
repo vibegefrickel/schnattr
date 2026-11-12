@@ -574,7 +574,7 @@ async fn resync_reloads_the_list_and_then_the_open_chat() {
 
 #[tokio::test]
 async fn resync_closes_an_open_chat_the_reloaded_list_no_longer_has() {
-    // After `logout signal` the daemon lists only iMessage; Alice, open in the TUI, is gone.
+    // After `logout signal` the daemon lists only iMessage. Alice, open in the TUI, is gone.
     let (_dir, mut app, mut fake) = fixture_with_fake(|req| match req {
         Request::Conversations => Ok(Response::Conversations(vec![Conversation::new(
             conv("imessage:chat1"),
@@ -848,7 +848,7 @@ async fn a_merge_brings_the_merged_draft_and_leaves_other_chats_alone() {
     );
     assert_eq!(app.drafts.saved.body, "from the old key");
 
-    // Neither open nor selected: only the row goes; a merge into a chat not listed is a removal.
+    // Neither open nor selected: only the row goes. A merge into a chat not listed is a removal.
     app.sidebar_sel = app.position_of(&conv("imessage:chat1")).unwrap();
     daemon_push(
         &mut app,

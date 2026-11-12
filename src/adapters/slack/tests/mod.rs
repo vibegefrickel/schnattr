@@ -166,8 +166,9 @@ fn typed(status: u16, content_type: &str, body: &str) -> String {
     )
 }
 
-/// A local server answering by path: each canned answer once, in the order given for its path;
-/// a request without one gets a Slack error. Requests are kept (lower-cased) for the asserts.
+/// A local server that answers by path: each canned answer once, in the order given for its
+/// path. A request without one gets a Slack error. The server keeps the requests (lower-cased)
+/// for the asserts.
 struct Routes {
     base: String,
     answers: Arc<StdMutex<Vec<(String, String)>>>,
@@ -214,7 +215,7 @@ impl Routes {
             .push((path.to_lowercase(), reply));
     }
 
-    /// An `ok` Web API answer for `method`; `BASE` in `body` becomes the server's URL.
+    /// An `ok` Web API answer for `method`. `BASE` in `body` becomes the server's URL.
     fn ok(&self, method: &str, body: &str) {
         self.on(
             &format!("/api/{method}"),
@@ -400,7 +401,8 @@ fn failed(routes: &Routes, method: &str, code: &str) {
 
 const HELLO: &str = r#"{"type":"hello","num_connections":1,"debug_info":{"host":"applink-1"}}"#;
 
-/// A scripted Socket Mode connection: the test pushes frames, what the loop sends is kept.
+/// A scripted Socket Mode connection: the test pushes frames, and the socket keeps what the
+/// loop sends.
 struct FakeSocket {
     frames: mpsc::UnboundedReceiver<Result<Frame>>,
     sent: mpsc::UnboundedSender<Frame>,
@@ -417,7 +419,7 @@ impl Socket for FakeSocket {
     }
 }
 
-/// The test's end of a [`FakeSocket`]; dropping it closes the connection.
+/// The test's end of a [`FakeSocket`]. A drop closes the connection.
 struct Remote {
     frames: mpsc::UnboundedSender<Result<Frame>>,
     sent: mpsc::UnboundedReceiver<Frame>,
@@ -457,7 +459,7 @@ fn fake_socket() -> (FakeSocket, Remote) {
     )
 }
 
-/// Hands out its connections (or failures) in order; with none left the network is down.
+/// Hands out its connections (or failures) in order. With none left, the network is down.
 #[derive(Default)]
 struct FakeLink {
     sockets: StdMutex<VecDeque<Result<FakeSocket>>>,
@@ -609,7 +611,7 @@ fn capture_logs() -> (tracing::subscriber::DefaultGuard, LogSink) {
 struct LogSink(Arc<StdMutex<Vec<u8>>>);
 
 impl LogSink {
-    /// The lines with `needle` since the last call; the sink is empty after it.
+    /// The lines with `needle` since the last call. The sink is empty after it.
     fn take(&self, needle: &str) -> Vec<String> {
         let bytes = std::mem::take(&mut *self.0.lock().unwrap());
         String::from_utf8(bytes)

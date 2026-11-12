@@ -182,7 +182,7 @@ async fn replies_go_to_the_thread_root_looked_up_once() {
         Some("slack.acme:C1:1712345700.000000")
     );
 
-    // The same target again, and our own reply just sent: both remembered.
+    // The same target again, and our own reply just sent: the cache remembers both.
     routes.ok("chat.postMessage", &posted("1712345902.000000"));
     routes.ok("chat.postMessage", &posted("1712345903.000000"));
     state.send_text(&c1(), "two".into(), reply).await.unwrap();
@@ -491,7 +491,7 @@ async fn files_go_up_in_three_steps_with_size_caption_and_thread() {
     }
     assert_eq!(routes.requests().len(), 6);
 
-    // A failed upload stops before the file is shared, and is retried.
+    // A failed upload stops before the share, and the outbox retries it.
     routes.ok(
         "files.getUploadURLExternal",
         r#"{"ok":true,"upload_url":"BASEupload/v1/ghi","file_id":"F11"}"#,
@@ -551,7 +551,7 @@ async fn reading_marks_the_newest_always_and_the_poll_keeps_quiet() {
     );
     assert!(drain_events(&mut rx).is_empty());
 
-    // A failed mark is reported, so the daemon tries again after the next reconnect.
+    // The adapter reports a failed mark, so the daemon tries again after the next reconnect.
     failed(&routes, "conversations.mark", "internal_error");
     let receipts = vec![receipt("1712345803.000000")];
     let answer = handler.mark_read(MarkRead::new(c1(), receipts, true)).await;
@@ -611,7 +611,7 @@ async fn a_file_sent_in_reply_goes_into_the_thread() {
         "files.completeUploadExternal",
         r#"{"ok":true,"files":[{"id":"F7","title":"note.txt"}]}"#,
     );
-    // The reply target is a thread reply; its root is asked of Slack.
+    // The reply target is a thread reply, so the adapter asks Slack for its root.
     routes.ok(
         "conversations.replies",
         r#"{"ok":true,"messages":[{"user":"U1","text":"root","ts":"1712345600.000100",

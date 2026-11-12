@@ -52,8 +52,8 @@ pub(super) async fn sign_in_interactive(
 
 /// QR login (<https://core.telegram.org/api/qr-login>): the phone approves this session, so no
 /// code must arrive. For third-party `api_ids`, Telegram answers `sentCodeTypeApp` and delivers
-/// nothing, and a resend fails with `SEND_CODE_UNAVAILABLE`. Polls `auth.exportLoginToken`
-/// until the phone uses the token.
+/// nothing, and a resend fails with `SEND_CODE_UNAVAILABLE`. The function polls
+/// `auth.exportLoginToken` until the phone uses the token.
 pub(super) async fn sign_in_qr(
     client: &Client,
     session: &FileSession,

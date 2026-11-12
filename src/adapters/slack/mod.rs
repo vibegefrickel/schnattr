@@ -329,7 +329,7 @@ enum Ended {
     Shutdown,
     /// Slack refused a token: the account needs `schnattr login`.
     SignedOut,
-    /// The restart of the daemon handles it.
+    /// The daemon restarts the adapter after it.
     Failed(anyhow::Error),
 }
 

@@ -108,7 +108,7 @@ async fn round_trip_history_unread_and_search() {
             .is_empty()
     );
 
-    // mark_all_read: per account, local only
+    // `mark_all_read` works per account and stays local.
     store
         .put_msg(&msg(
             "imessage:x:1",
@@ -144,7 +144,7 @@ async fn round_trip_history_unread_and_search() {
     );
     assert!(store.delete_message("imessage:x:1").await.unwrap());
 
-    // outbox: enqueue, due, backoff, permanent failure, retry, done
+    // The outbox: enqueue, due, backoff, permanent failure, retry and done.
     let conv_id: ConvId = "signal:alice".parse().unwrap();
     let id = store.queue_text(&conv_id, "later", None).await;
     assert_eq!(store.outbox_due("signal", 0).await.unwrap().len(), 1);
@@ -196,7 +196,7 @@ async fn round_trip_history_unread_and_search() {
     assert!(store.delete_message("signal:alice:2").await.unwrap());
     assert!(!store.delete_message("signal:alice:2").await.unwrap());
 
-    // reopening keeps data and the fts index
+    // A reopen keeps the data and the FTS index.
     drop(store);
     let store = Store::open(&dir.path().join("t.db")).await.unwrap();
     assert_eq!(store.counts().await.unwrap(), (1, 2));

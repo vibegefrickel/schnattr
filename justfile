@@ -1,5 +1,5 @@
-# Task runner. `just` lists the recipes; `just check` is what a commit has to pass.
-# Homebrew's rustup is keg-only, so the toolchain shims are put on PATH here.
+# Task runner. `just` lists the recipes. `just check` is what a commit must pass.
+# Homebrew's rustup is keg-only, so each recipe puts the toolchain shims on PATH.
 
 set shell := ["zsh", "-euo", "pipefail", "-c"]
 export PATH := "/opt/homebrew/opt/rustup/bin:" + env("PATH")
@@ -17,7 +17,7 @@ fmt:
 fmt-check:
     cargo fmt --check
 
-# Clippy over all targets; every warning is an error here, the lint table lives in Cargo.toml.
+# Clippy over all targets. Every warning is an error here, and the lint table lives in Cargo.toml.
 lint:
     cargo clippy --release --all-targets -- -D warnings
 
@@ -26,7 +26,7 @@ fix:
     cargo clippy --release --all-targets --fix --allow-dirty --allow-staged
     cargo fmt
 
-# Tests through nextest (one process per test, better output); falls back to `cargo test`.
+# Tests through nextest (one process per test, better output). Without nextest, `cargo test` runs.
 test *ARGS:
     if command -v cargo-nextest >/dev/null; then cargo nextest run --release {{ARGS}}; else cargo test --release {{ARGS}}; fi
 
@@ -48,7 +48,7 @@ doc:
 deny:
     cargo deny check
 
-# What `cargo update` would change.
+# What `cargo update` will change.
 outdated:
     cargo update --dry-run --verbose 2>&1 | grep -E '^\s*(Updating|Unchanged)' || true
 

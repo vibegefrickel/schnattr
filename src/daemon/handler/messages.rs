@@ -211,7 +211,7 @@ impl Daemon {
                 reply,
             })
             .await?;
-        // The row is re-read: reactions or receipts stored during the download stay.
+        // The store reads the row again, so reactions or receipts stored during the download stay.
         let attach = |m: &mut Message| {
             let Some(a) = m.attachments.iter_mut().find(|a| a.id == attachment_id) else {
                 return false;

@@ -1,6 +1,6 @@
-# schnattr - Design Plan
+# schnattr - Design plan
 
-The direction is a simple local tool. The stack mirrors herdr.
+schnattr is a local tool. The stack mirrors herdr.
 This plan is not legal advice. The section "Legal feasibility per network" is a reading of vendor
 terms, licences and enforcement history.
 
@@ -293,7 +293,7 @@ Naming: user-facing text says "chat". Code says "conversation".
 
 ## 5. TUI and UX
 
-`README.md`, sections "Keys" and "How schnattr behaves", describes the TUI for users. `AGENTS.md`,
+`README.md`, sections "Keys" and "How schnattr behaves", describe the TUI for users. `AGENTS.md`,
 section "TUI", has the rules for TUI code. This section gives the design: what the TUI shows and how
 it acts.
 
@@ -593,7 +593,7 @@ minute, also while the app is idle.
 - Decodes run on the rayon pool of the module (`spawn_job`), at most `MAX_DECODES` at a time, and
   one per key. A draw ask ranks in the order of the screen and starts at once. A layout ask
   (`ImageCache::size_for`) ranks behind the draw asks, the newest first, and starts at the flush.
-  The first draw starts 16 decodes, as before the picture module.
+  The first draw starts 16 decodes.
 - Each decode has a number, so a late decode never replaces a newer one. A decode that panics
   counts as failed (`decode_caught`), and the cache tries it again after 15 s. `decode_caught` must
   stay, because a panic in a rayon job ends the process. Avatars compare their file stamp each
@@ -923,7 +923,7 @@ A send does not wait for the network. The design follows the phone apps: an outb
 
 One binary runs as the daemon and as the TUI. The table in the section "Goal and scope" shows
 the state of each network. There is no release and no package, and none is planned before Q1
-2027. schnattr is built from the git repository.
+2027. The user builds schnattr from the git repository.
 
 Daemon:
 

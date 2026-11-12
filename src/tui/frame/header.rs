@@ -16,8 +16,8 @@ use super::{
 pub(crate) const HEADER_ROWS: u16 = 4;
 /// The widest a header picture gets.
 const PICTURE_MAX_COLUMNS: u16 = 12;
-/// A picture is shown only with this much room beside it for the text: Kitty cannot clip,
-/// so a picture wider than the header draws over the divider and the list.
+/// The header shows a picture only with this much room beside it for the text: Kitty cannot
+/// clip, so a picture wider than the header draws over the divider and the list.
 const TEXT_MIN_COLUMNS: u16 = 10;
 
 /// Where the header put its parts.

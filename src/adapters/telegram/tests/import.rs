@@ -531,7 +531,8 @@ async fn imported_and_live_messages_bring_their_reactions() {
         matches!(&events[..], [Event::Message(_)]),
         "a new message has no reactions to replace: {events:?}"
     );
-    // A stored one (edit, start-up import) is replaced by none: a removal made offline.
+    // For a stored one (edit, start-up import), an empty list replaces them: a removal made
+    // offline.
     st.emit_message(&client, &plain, true, true).await;
     let events = drain_events(&mut rx);
     assert!(

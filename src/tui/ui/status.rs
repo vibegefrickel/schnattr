@@ -2,8 +2,8 @@
 //! left to right: the mode block, the network tabs, then centered the status text while the
 //! omnibox cannot show it and the hint of the mode, at the right the chat, the unread total
 //! and the date and time, and at the right edge the icons of the run (the bell of the
-//! notifications, the daemon link; green or red). Parts are set apart by two spaces, never
-//! by a divider.
+//! notifications, the daemon link, green or red). Two spaces set the parts apart, never a
+//! divider.
 
 use ratatui::{
     Frame,
@@ -36,7 +36,7 @@ const TITLE_CELLS: usize = 40;
 /// hint) centered in the free room, the right edge and the icons of the run at the end. The
 /// right edge gives up its groups from the left when the middle does not fit whole, and keeps
 /// the time whole as long as the bar has room: the tabs give way to the icons and the time.
-/// Returns where the tabs landed, for the mouse; `H` and `L` reach the tabs that are left out.
+/// Returns where the tabs landed, for the mouse. `H` and `L` reach the tabs that are left out.
 pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
     let mode = app.mode();
     let mut middle = Vec::with_capacity(2);
@@ -90,8 +90,8 @@ fn state(fine: bool) -> Style {
     Style::default().fg(if fine { Color::Green } else { Color::Red })
 }
 
-/// One tab for All, then one per network, in the color of the connection state of the network;
-/// the current one bold on the dark gray ground of a selected row. The bar leaves out a tab
+/// One tab for All, then one per network, in the color of the connection state of the network.
+/// The current one is bold on the dark gray ground of a selected row. The bar leaves out a tab
 /// that does not fit.
 fn tabs(app: &App) -> Vec<Span<'static>> {
     app.tabs()
@@ -105,7 +105,7 @@ fn tabs(app: &App) -> Vec<Span<'static>> {
             let mut style = Style::default().fg(color);
             if tab == app.tab {
                 // The ground of the selected chat row in the unfocused list, not reverse video:
-                // a block in the state color would sit next to the block of the mode.
+                // a block in the state color sits next to the block of the mode.
                 style = style
                     .patch(unfocused_selection())
                     .add_modifier(Modifier::BOLD);
@@ -118,7 +118,7 @@ fn tabs(app: &App) -> Vec<Span<'static>> {
 /// The globe for All, the network glyph (or name) for the rest, one space on each side. A
 /// nerd glyph gets one more space after it: a terminal draws the glyph over the empty cell
 /// that follows it (ghostty, kitty), so the glyph takes two cells and sits between one space
-/// on each side. With one space, it would sit against the mode block.
+/// on each side. With one space, it sits against the mode block.
 fn tab_label(icons: Icons, tab: Option<Network>) -> String {
     match (icons, tab) {
         (Icons::Nerd, None) => " \u{F0AC}  ".to_owned(), // fa-globe
@@ -254,8 +254,8 @@ fn title(app: &App) -> String {
     }
 }
 
-/// The message being replied to; the target of a restored draft can lie outside the loaded
-/// page. The reply is sent all the same, so the title is never hidden.
+/// The message that the reply answers. The target of a restored draft can lie outside the
+/// loaded page. The reply goes out all the same, so the title is never hidden.
 fn reply_title(app: &App, reply: &str) -> String {
     let Some(m) = app.timeline.messages.iter().find(|m| m.id == reply) else {
         return "replying to (not loaded)".to_owned();
@@ -279,7 +279,7 @@ fn stopping(app: &App) -> bool {
     )
 }
 
-/// The poll, the keys, then the options by number; on a short line the last options drop
+/// The poll, the keys, then the options by number. On a short line the last options drop
 /// first, so the keys stay in view.
 fn vote_parts(app: &App) -> Vec<String> {
     let ComposerMode::Vote { message_id } = &app.composer.mode else {

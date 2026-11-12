@@ -107,7 +107,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
     }
 }
 
-/// Left clicks pick a tab, chat, message or search hit, or move the focus; the wheel is `j` / `k`
+/// Left clicks pick a tab, chat, message or search hit, or move the focus. The wheel is `j` / `k`
 /// under the pointer, whatever has the focus. Like a key, both cancel a pending question.
 pub fn handle_mouse(app: &mut App, ev: MouseEvent) {
     // A click must not move the focus out of a recording: only enter or esc ends it.
@@ -196,7 +196,7 @@ fn wheel(app: &mut App, at: Position, down: bool) {
         return;
     }
     if let Some(search) = &mut app.search {
-        // The list behind a search stays put; the results move.
+        // The list behind a search stays put. The results move.
         if app.hits.main.contains(at) {
             search.sel = stepped(search.sel, search.results.len(), down);
         }
@@ -264,7 +264,7 @@ fn handle_record_key(app: &mut App, code: KeyCode) {
 }
 
 fn handle_composer_key(app: &mut App, key: KeyEvent, ctrl: bool) {
-    // Digits are quick picks while reacting; the typed-emoji path stays open for the rest.
+    // Digits are quick picks while reacting. The typed-emoji path stays open for the rest.
     if let ComposerMode::React { message_id } = &app.composer.mode
         && let KeyCode::Char(c @ '1'..='6') = key.code
         && let Some(emoji) = c
@@ -297,8 +297,8 @@ fn handle_composer_key(app: &mut App, key: KeyEvent, ctrl: bool) {
     }
 }
 
-/// Movement only moves the highlight; the conversation opens from the tick once the keys
-/// pause, so holding `j` does not fetch every chat on the way down.
+/// Movement only moves the highlight. The conversation opens from the tick after the keys
+/// pause, so a held `j` does not fetch every chat on the way down.
 fn handle_sidebar_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Char('j') | KeyCode::Down => {
@@ -321,7 +321,7 @@ fn handle_sidebar_key(app: &mut App, key: KeyEvent) {
             open_selected(app);
             if app.open.is_some() {
                 app.focus = Focus::Timeline;
-                // Only an already open chat has messages to mark; a new one is marked read
+                // Only an already open chat has messages to mark. A new one gets its read
                 // when its history page arrives.
                 mark_read(app);
             }
@@ -339,7 +339,7 @@ fn handle_sidebar_key(app: &mut App, key: KeyEvent) {
     }
 }
 
-/// Bindings shared by sidebar and timeline; true when the key was one of them.
+/// The bindings that the sidebar and the timeline share. True when the key was one of them.
 fn handle_shared_key(app: &mut App, key: KeyEvent) -> bool {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     match key.code {

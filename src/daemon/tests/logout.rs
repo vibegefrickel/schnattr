@@ -144,7 +144,7 @@ async fn logout_revokes_pauses_and_removes_everything_of_the_account() {
     assert!(!paths.account_dir("signal").exists());
     assert!(!paths.media_dir("signal").exists());
     assert!(paths.account_dir("telegram").exists());
-    // Today's copy is made again in the background, without the account, and replaces both.
+    // A background task makes today's copy again, without the account. It replaces both.
     let after = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let [copy] = &backups()[..]

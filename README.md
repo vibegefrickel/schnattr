@@ -76,7 +76,7 @@ These tools are optional:
 4. Log in to each account with `schnattr login <account>` (see [Log in](#log-in)).
 5. Give schnattr the macOS permissions (see [Permissions](#permissions)).
 6. Run `schnattr doctor`. It shows the state of the config, the permissions, the stores, the
-   daemon and each account, and it tells you what is missing.
+   daemon and each account. It tells you what is missing.
 7. Start `schnattr` again.
 
 ## Commands
@@ -330,11 +330,11 @@ You type everything in the last line, as in vim: messages, the chat finder (`f`)
 search (`/`) and commands (`:`). That line also shows the messages of schnattr and its
 questions. A long message grows the line upwards. The status bar above it starts with the
 mode: `NORMAL`, `INSERT`, `EDIT`, `REACT`, `VOTE`, `RECORD`, `ATTACH`, `FILTER`, `SEARCH`,
-`COMMAND` or `CONFIRM`. Then come the network tabs. The middle shows what the mode works on, for example
-the message that you reply to. At the right, it shows the chat, the number of unread messages
-and the date and time. At its right edge are the bell of the notifications and the link to the
-daemon. The chat list and the chat fill the rest of the screen. schnattr dims the one without
-the focus.
+`COMMAND` or `CONFIRM`. Then come the network tabs. The middle shows what the mode works on, for
+example the message that you reply to. At the right, it shows the chat, the number of unread
+messages and the date and time. At its right edge are the bell of the notifications and the link
+to the daemon. The chat list and the chat fill the rest of the screen. schnattr dims the one
+without the focus.
 
 Each chat in the list has two rows. The first row is its picture, its name and the number of
 unread messages. The second row is the network and how long ago the chat was active

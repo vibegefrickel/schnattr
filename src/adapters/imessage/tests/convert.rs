@@ -4,13 +4,13 @@ use super::*;
 
 #[test]
 fn apple_dates_convert_both_ways() {
-    // 2026-10-04 09:20:52 UTC as a sample value
+    // The sample value is 2026-10-04 09:20:52 UTC.
     let raw: i64 = 812_798_452_000_000_000;
     let ms = apple_to_unix_ms(raw);
     assert_eq!(ms, 1_791_105_652_000);
     assert_eq!(unix_ms_to_apple(ms), raw);
     assert_eq!(apple_to_unix_ms(0), 0);
-    // seconds-precision legacy rows
+    // Very old rows hold seconds.
     assert_eq!(apple_to_unix_ms(812_798_452), 1_791_105_652_000);
     // Corrupt rows: no overflow (a panic in debug builds).
     for raw in [i64::MIN, i64::MAX, -10_000_000_000, 10_000_000_000] {

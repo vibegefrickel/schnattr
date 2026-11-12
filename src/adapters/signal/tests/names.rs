@@ -154,7 +154,7 @@ async fn pictures_are_fetched_once_and_then_read_from_the_media_cache() {
         .save_group(GROUP_KEY, group("Climbing", "avatar/path", &[UUID]))
         .await
         .unwrap();
-    // Saving a group replaces its row, which cascades away presage's cached picture.
+    // A saved group replaces its row, and the cascade deletes the cached picture of presage.
     store
         .save_group_avatar(GROUP_KEY, &b"crowd".to_vec())
         .await

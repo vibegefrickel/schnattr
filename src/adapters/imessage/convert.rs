@@ -56,7 +56,7 @@ pub(super) async fn convert(
     let text_col: Option<String> = r.get("text");
     let blob: Option<Vec<u8>> = r.get("body");
     let text = body_text(text_col, blob.as_deref()).unwrap_or_default();
-    let text = text.replace('\u{fffc}', "").trim().to_owned(); // object replacement chars mark attachment slots
+    let text = text.replace('\u{fffc}', "").trim().to_owned(); // U+FFFC marks an attachment slot
 
     let item_type: i64 = r.get("item_type");
     let group_action = int(r, "group_action_type");
@@ -84,7 +84,7 @@ pub(super) async fn convert(
     } else if kind == MsgKind::Text && body.is_empty() && !attachments.is_empty() {
         kind = MsgKind::Media;
     } else if kind == MsgKind::Text && body.is_empty() && attachments.is_empty() {
-        return Ok(vec![]); // nothing we can show (for example, an undecodable balloon payload)
+        return Ok(vec![]); // nothing to show (for example, an undecodable balloon payload)
     }
 
     let delivery = if from_me {

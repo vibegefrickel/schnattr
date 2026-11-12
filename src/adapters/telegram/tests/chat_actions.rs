@@ -151,7 +151,8 @@ async fn chat_actions_fail_transiently_offline_and_answer_false_where_nothing_ap
     let channel = ConvId::new("telegram", CHANNEL.to_string());
     let nobody = ConvId::new("telegram", "nope");
 
-    // Block: a user is blocked, a group or channel is left; offline each fails but can retry.
+    // Block: the adapter blocks a user and leaves a group or channel. Offline, each fails, and
+    // a retry can help.
     for conv in [&user, &group, &channel] {
         let err = st.block(&client, conv).await.unwrap_err();
         assert!(!is_permanent(&err), "{}: {err:#}", conv.remote);

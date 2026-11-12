@@ -82,7 +82,7 @@ async fn renames_archives_joins_and_leaves_change_the_conversation_list() {
         );
     };
     info(r#"{"id":"C1","name":"renamed","num_members":3}"#);
-    // Joining #dev: asked once to decide, once to describe.
+    // Joining #dev: the adapter asks once to decide, once to describe.
     info(r#"{"id":"C5","name":"dev","num_members":7}"#);
     info(r#"{"id":"C5","name":"dev","num_members":7,"last_read":"1712345000.000000"}"#);
     for json in [
@@ -439,10 +439,10 @@ fn coverage_turns_stale_on_a_fresh_connection_until_caught_up() {
 async fn events_of_conversations_that_cannot_be_described_change_nothing() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = live_state(&routes, &["C1"]);
-    // An event without a channel is never looked up.
+    // The adapter never looks up an event without a channel.
     assert!(!state.admit("").await);
     assert!(routes.requests().is_empty());
-    // Slack refuses to describe a stranger: its events are not taken.
+    // Slack refuses to describe a stranger: the adapter does not take its events.
     failed(&routes, "conversations.info", "channel_not_found");
     assert!(!state.admit("C7").await);
     assert!(!state.known.lock().unwrap().contains("C7"));
@@ -486,7 +486,7 @@ async fn an_unarchived_chat_is_announced_again_or_met_for_the_first_time() {
         ("C1", "#back")
     );
 
-    // Not imported yet: asked once to decide, once to describe.
+    // Not imported yet: the adapter asks once to decide, once to describe.
     for _ in 0..2 {
         routes.ok(
             "conversations.info",
@@ -542,7 +542,7 @@ async fn a_refused_channel_is_asked_about_once_until_we_join_it() {
     }
     assert_eq!(asked(), 2, "one question for each refused channel");
 
-    // An hour later, Slack is asked again.
+    // An hour later, the adapter asks Slack again.
     let past = crate::model::now_ms() - 60 * 60 * 1000 - 1;
     state.refused.lock().unwrap().put("C7".into(), past);
     failed(&routes, "conversations.info", "channel_not_found");
@@ -550,7 +550,7 @@ async fn a_refused_channel_is_asked_about_once_until_we_join_it() {
     assert!(!state.admit("C7").await);
     assert_eq!(asked(), 3, "asked again once");
 
-    // We join: Slack is asked again, and the channel comes in.
+    // We join: the adapter asks Slack again, and the channel comes in.
     let before = asked();
     routes.ok(
         "conversations.info",

@@ -389,7 +389,7 @@ async fn votes_are_recorded_on_the_poll_until_its_author_closes_it() {
     assert!(m.poll.as_ref().unwrap().closed);
     assert_eq!(votes(&m)[0], ("alice-uuid".to_owned(), vec![1], 2));
 
-    // A vote outside the options, or on several options of a single-choice poll, is dropped.
+    // The daemon drops a vote outside the options, or on several options of a single-choice poll.
     h.daemon.event("signal", vote(alice(vec![3], 4))).await;
     h.daemon.event("signal", vote(alice(vec![0, 1], 4))).await;
     assert_eq!(
@@ -798,7 +798,7 @@ async fn a_complete_reaction_list_replaces_the_stored_one_and_pushes_only_change
         "the kept 👍 is ours, the one from U1 is gone"
     );
 
-    // A list for an unknown message is dropped.
+    // The daemon drops a list for an unknown message.
     let unknown = Event::Reactions {
         conv: "signal:+49".parse().unwrap(),
         message_id: "signal:+49:nope".into(),
@@ -905,7 +905,7 @@ async fn edits_and_deletes_from_another_sender_do_not_take_over_a_message() {
         m.sender = "Bob".into();
         m.sender_id = "bob-uuid".into();
     };
-    // A group member edits Alice's message and ours: both are refused.
+    // A group member edits Alice's message and ours: the daemon refuses both.
     for (message_id, body) in [("signal:+49:1", "alice 1"), ("signal:+49:4", "me")] {
         let mut edit = incoming(message_id, "signal:+49", 40, "spoofed");
         bob(&mut edit);

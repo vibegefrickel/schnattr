@@ -417,7 +417,8 @@ async fn reads_elsewhere_and_mark_all_read_never_widen_what_is_owed() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     no_command(&mut h.commands);
 
-    // Owed again, then read on another device past it: the network has it, nothing is resent.
+    // Owed again, then read on another device past it: the network has it, and the daemon
+    // resends nothing.
     let late = incoming("signal:+49:5", "signal:+49", 40, "alice 5");
     h.daemon.put_msg(&late).await;
     read_offline(&mut h, &conv, 40).await;

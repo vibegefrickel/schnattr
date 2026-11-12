@@ -119,7 +119,7 @@ async fn converts_text_reaction_revoke_edit_and_media() {
         other => panic!("{other:?}"),
     }
 
-    // nothing to show: an empty message yields no events
+    // An empty message has nothing to show, so it yields no events.
     assert!(
         st.convert(
             None,

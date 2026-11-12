@@ -57,8 +57,8 @@ impl Store {
             .filename(path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
-            // WAL with NORMAL survives a crash: the last transactions can be lost, but nothing
-            // is corrupted. FULL fsyncs twice per message during an import.
+            // WAL with NORMAL survives a crash: the crash loses at most the last transactions
+            // and corrupts nothing. FULL fsyncs twice per message during an import.
             .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
             .foreign_keys(true)
             // Long write transactions (a merge, a logout, mark-all-read) run beside the
@@ -151,9 +151,9 @@ impl Store {
     }
 
     /// Today's copy of the store in `dir` (`schnattr-YYYY-MM-DD.db`), unless there is one. The
-    /// oldest daily copies beyond `keep` are removed. Returns the new file. The store holds
-    /// history that a linked device never gets again. A Time Machine copy of a live WAL database
-    /// is no backup.
+    /// function removes the oldest daily copies beyond `keep`. Returns the new file. The store
+    /// holds history that a linked device never gets again. A Time Machine copy of a live WAL
+    /// database is no backup.
     pub async fn backup(&self, dir: &Path, keep: usize) -> Result<Option<PathBuf>> {
         tokio::fs::create_dir_all(dir).await?;
         let today = time::OffsetDateTime::now_utc().date();

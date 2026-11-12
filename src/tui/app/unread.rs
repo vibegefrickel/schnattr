@@ -8,8 +8,8 @@ pub fn unread_before(messages: &[Message], unread: u32) -> u32 {
     unread.saturating_sub(incoming as u32)
 }
 
-/// The first of the last `unread` incoming messages; the oldest loaded one when fewer are
-/// loaded, since the rest of the unread ones lie before it.
+/// The first of the last `unread` incoming messages. When fewer are loaded, the oldest loaded
+/// one, because the rest of the unread ones lie before it.
 pub fn first_unread(messages: &[Message], unread: u32) -> Option<&Message> {
     let n = (unread as usize).checked_sub(1)?;
     messages

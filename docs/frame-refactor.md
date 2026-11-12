@@ -1,9 +1,10 @@
 # The shared screen frame
 
-schnattr and youtr draw the same screen: a list pane with two-row entries, a main pane with a
-header, one divider line, a dimmed pane without the focus, a status bar and a help box. Both
-projects share this frame as one module. schnattr holds the master copy in `src/tui/frame/`, and
-a recipe copies it into youtr. This file holds the rules of the module and of the sync.
+schnattr and youtr draw the same screen. It has a list pane with two-row entries and a main pane
+with a header. One divider line, a dimmed pane without the focus, a status bar and a help box
+complete it. Both projects share this frame as one module. schnattr holds the master copy in
+`src/tui/frame/`, and a recipe copies it into youtr. This file holds the rules of the module and
+of the sync.
 
 Status (2026-11-11): the plan of 2026-11-08 is done. Phases 1, 2, 3a and 4 ran in schnattr
 (`995ff3f`, `8b160c7`, `ff9766a`, `e5e85da`). Phase 3c ran in youtr. Six syncs copied the frame
@@ -16,9 +17,10 @@ the frame has no `kitty` module. The file list below is the current interface.
 1. schnattr is the master. When the two projects differ, schnattr wins, except for the three
    youtr behaviors of decision 3.
 2. The projects share the frame as a copied module, not as a crate.
-3. Three youtr behaviors are in the master copy: the clock of the status bar redraws at each full
-   minute, the list picture takes its columns from the cell size of the font (`square_columns`),
-   and the help box shows one column on a screen narrower than 80 columns.
+3. Three youtr behaviors are in the master copy:
+   - The clock of the status bar redraws at each full minute.
+   - The list picture takes its columns from the cell size of the font (`square_columns`).
+   - The help box shows one column on a screen narrower than 80 columns.
 
 ## Scope
 
@@ -62,8 +64,8 @@ both:
 - Every item is `pub(crate)` or `pub(super)`, never `pub`, because youtr fails on `unreachable_pub`.
 - Names are full words: `frame`, not `f`. youtr has no short names in its `clippy.toml`.
 - The frame imports only `ratatui`, `unicode-width`, `unicode-segmentation` and `std`. The
-  cell size is its own `pictures::CellSize`. It imports no `base64`, no `chrono`, no `time`, no `insta`,
-  no `image` and no type of either app.
+  cell size is its own `pictures::CellSize`. It imports no `base64`, no `chrono`, no `time`, no
+  `insta`, no `image` and no type of either app.
 - The inputs are plain view structs, for example `EntryView` and `BarView`. The frame reads no app
   state.
 - The tests use `TestBackend` and plain asserts, because youtr has no `insta`. The snapshots of

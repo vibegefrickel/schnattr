@@ -1,7 +1,7 @@
 //! Daily housekeeping. The daemon holds the media cache to its size cap, oldest files first.
 //! Attachments that pointed at an evicted file become pointer-only again, so the TUI downloads
-//! them and does not open a missing path. The daemon never deletes messages, and the files can
-//! be downloaded again. Then the daemon copies the store (`BACKUPS_KEPT` daily copies) and
+//! them and does not open a missing path. The daemon never deletes messages, and the TUI can
+//! download the files again. Then the daemon copies the store (`BACKUPS_KEPT` daily copies) and
 //! optimizes it.
 
 use std::{

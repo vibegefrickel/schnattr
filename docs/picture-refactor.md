@@ -2,10 +2,10 @@
 
 phewr, schnattr and youtr each decode, shape and send pictures to the terminal. phewr does this
 best: it is the fastest, it has the most formats, and it measured each step. So phewr owns one
-picture module, and schnattr and youtr hold a copy of it, as youtr holds a copy of the screen
-frame of schnattr (`docs/frame-refactor.md`). This file holds the decisions, the interface and
-the sync. The master of the plan, with the status of each phase, is `docs/picture-refactor.md` in
-phewr. `docs/plan.md`, section 5.6, says how schnattr uses the module.
+picture module, and schnattr and youtr hold a copy of it. youtr holds the screen frame of
+schnattr the same way (`docs/frame-refactor.md`). This file holds the decisions, the interface
+and the sync. The master of the plan, with the status of each phase, is
+`docs/picture-refactor.md` in phewr. `docs/plan.md`, section 5.6, says how schnattr uses the module.
 
 Status (2026-11-11): phase 4 is merged in schnattr (`8f45abc`), and the syncs of phases 4b and 5
 followed. youtr took the module in phase 6. Phase 7, the test matrix, is open. The "Pictures"
@@ -77,17 +77,21 @@ The interface for an app:
   transfers up to the byte cap, and the changed placements, in one synchronized update.
 - Events from the app: resize, clear, focus gain, overlay on, quit.
 
-What stays in each app: the stand-in picture of schnattr, the download of youtr, the folder scan,
-the video and the loops of phewr, and the keys of each app for its pictures.
+What stays in each app:
+
+- the stand-in picture of schnattr
+- the download of youtr
+- the folder scan, the video and the loops of phewr
+- the keys of each app for its pictures
 
 ## The rules of the Kitty layer
 
 These rules make the output fast and keep every picture on screen:
 
 1. **Transfer medium.** A local terminal gets `t=t`: the pixels go into a temp file, and the
-   terminal reads and deletes it. A transfer then is about 100 bytes on the pty. Over SSH, or if
-   the probe fails, the transfer is `t=d` or a PNG (`f=100`). An environment variable overrides
-   the choice (`SCHNATTR_KITTY_TRANSFER`).
+   terminal reads and deletes it. A transfer then is about 100 bytes on the pty. If the session
+   runs over SSH or the probe fails, the transfer is `t=d` or a PNG (`f=100`). An environment
+   variable overrides the choice (`SCHNATTR_KITTY_TRANSFER`).
 2. **Pixel format.** RGB (`f=24`) for an opaque picture, RGBA (`f=32`) only with transparent
    pixels.
 3. **Byte cap per pass.** A pass writes at most 4 MB of new pixels, in the order of the screen,
@@ -100,7 +104,7 @@ These rules make the output fast and keep every picture on screen:
    it, the oldest pictures off screen get `a=d,d=I`. A clear or a focus gain keeps their ids for a
    later delete (`maybe_stored`).
 6. **Recovery.** After a resize, a clear, a focus gain or the end of an overlay, the next passes
-   send the pictures on screen again, within the byte cap.
+   send the pictures on screen again. They stay within the byte cap.
 7. **Self check.** The layer can place with `q=1` (`Screen::with_self_check`). Then the terminal
    answers an error for a picture that it does not hold (`ENOENT`), and the layer sends that
    picture again. The app feeds the APC answers through `AnswerKeys`, next to the key events.
@@ -139,7 +143,15 @@ phewr owns the sync. A change of the module starts in the phewr repository.
 | 7 | The test matrix: each app, each terminal, each scenario | open, the maintainer runs it |
 
 The test matrix of phase 7: Ghostty, Ghostty inside herdr, Kitty, WezTerm, Terminal.app (text
-only) and SSH to the same Mac. The scenarios are the first start, ten scrolls up and down, a
-resize, a focus change to another app and back, the help overlay, a chat with more than 500
-pictures, and the quit. When no picture goes away, and each measure is equal to or better than
-the baseline of phewr, the plan is done.
+only) and SSH to the same Mac. The scenarios are:
+
+- the first start
+- ten scrolls up and down
+- a resize
+- a focus change to another app and back
+- the help overlay
+- a chat with more than 500 pictures
+- the quit
+
+When no picture goes away, and each measure is equal to or better than the baseline of phewr,
+the plan is done.

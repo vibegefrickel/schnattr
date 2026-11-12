@@ -172,9 +172,9 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
     }
     if m.kind == MsgKind::Deleted {
         // A delete does not move a message (WhatsApp stamps the revoke time), and an already
-        // read message must not become unread by its delete. A delete names no author that we
-        // trust (Telegram names none, a group member can send one for any message). So the
-        // stored author stays, and our message never turns into an unread incoming one.
+        // read message must not become unread by its delete. A delete names no author that the
+        // daemon trusts (Telegram names none, a group member can send one for any message). So
+        // the stored author stays, and our message never turns into an unread incoming one.
         m.ts = old.ts;
         m.sender = old.sender;
         m.sender_id = old.sender_id;

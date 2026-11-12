@@ -47,7 +47,7 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
         .as_ref()
         .map(|picture| picture.with(&mut app.images));
     // The picture needs all four rows above the rule and one row of the timeline: Kitty cannot
-    // clip, so in a shorter header it would draw over the rule and the timeline.
+    // clip, so in a shorter header it draws over the rule and the timeline.
     let header = frame::draw_header(
         f,
         placed
@@ -65,7 +65,7 @@ pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
 }
 
 /// The name, then the second row of the list with the details before its markers, then the
-/// members of a group over two rows beside a picture; all of it on one line without one.
+/// members of a group over two rows beside a picture. Without a picture, all of it is one line.
 fn header_lines(app: &App, c: &Conversation, single_row: bool, width: usize) -> Vec<Line<'static>> {
     // One column of padding at the left.
     let width = width.saturating_sub(1);
@@ -175,8 +175,8 @@ fn members(c: &Conversation, messages: &[Message], width: usize) -> Vec<String> 
 }
 
 /// `names` after `prefix` in whole names over at most two rows, each name with a comma before
-/// the next; when not all show, `…` follows the last shown name. A name wider than a row is
-/// left out, and the fill stops when both rows are full, so a group of a thousand members
+/// the next. When not all show, `…` follows the last shown name. The fill leaves out a name
+/// wider than a row, and it stops when both rows are full, so a group of a thousand members
 /// looks only at what shows.
 fn wrap_names(prefix: &str, names: &[&str], width: usize) -> Vec<String> {
     let mut rows = vec![vec![prefix.to_owned()]];
@@ -328,7 +328,7 @@ fn separator() -> Span<'static> {
     Span::styled("  ·  ", dim())
 }
 
-/// Details are separated by a dot; the first one stands alone.
+/// A dot separates the details. The first one stands alone.
 fn push_detail<'a>(details: &mut Vec<Span<'a>>, span: Span<'a>) {
     if !details.is_empty() {
         details.push(separator());

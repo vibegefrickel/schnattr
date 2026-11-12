@@ -177,7 +177,7 @@ fn errors_stay_until_dismissed_and_notices_restart_their_time() {
     assert!(!expire_status(&mut app, t0 + STATUS_SHOWN_FOR));
     assert!(expire_status(&mut app, t0 + STATUS_SHOWN_FOR * 2));
 
-    // Login hints are alerts too; esc in the list dismisses them.
+    // Login hints are alerts too. Esc in the list dismisses them.
     daemon_push(&mut app, "telegram", Push::LoginRequired);
     assert!(!expire_status(&mut app, t0 + STATUS_SHOWN_FOR * 99));
     app.focus = Focus::Sidebar;
@@ -232,7 +232,7 @@ fn alerts_arriving_together_share_the_line_and_esc_dismisses_them_one_by_one() {
     assert_eq!(app.status.text, "");
     assert!(app.status.alerts.is_empty());
 
-    // A notice in between replaces the line; a later alert starts a new line, not a reunion.
+    // A notice in between replaces the line. A later alert starts a new line, not a reunion.
     app.status.alert("one");
     app.status.notice("Queued");
     app.status.alert("two");
@@ -269,7 +269,7 @@ fn colon_opens_the_command_line_in_the_list_and_the_chat_and_esc_closes_it() {
         assert!(app.command.is_none());
         assert_eq!(app.status.text, "Queued", "and comes back");
     }
-    // Backspace on an empty line closes it too; ctrl+u and ctrl+w edit it.
+    // Backspace on an empty line closes it too. ctrl+u and ctrl+w edit it.
     press(&mut app, ":pin");
     handle_key(&mut app, ctrl('u'));
     assert_eq!(command_line(&app), Some(("", vec![])));

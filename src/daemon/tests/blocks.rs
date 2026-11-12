@@ -117,7 +117,7 @@ async fn block_reports_the_newest_incoming_message_and_keeps_the_chat_out() {
         |e| matches!(e, Push::ConversationRemoved { conv } if *conv == id),
     );
 
-    // Whatever the network still says about the chat is dropped.
+    // The daemon drops whatever the network still says about the chat.
     let spam = incoming("signal:+49:9", "signal:+49", 90, "spam again");
     for event in [
         Event::Conversation(conv("signal:+49")),
@@ -142,7 +142,7 @@ async fn block_reports_the_newest_incoming_message_and_keeps_the_chat_out() {
         pushes.try_recv(),
         Err(broadcast::error::TryRecvError::Empty)
     ));
-    // Other chats of the account are untouched.
+    // Other chats of the account stay as they are.
     let other = incoming("signal:+31:1", "signal:+31", 95, "hello");
     daemon.event("signal", Event::Message(other)).await;
     assert!(

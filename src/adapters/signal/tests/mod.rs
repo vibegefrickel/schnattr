@@ -130,7 +130,7 @@ async fn manager(dir: &Path) -> Mgr {
         "profile_key": BASE64_STANDARD.encode([0u8; 32]),
     });
     store
-        // From a string: the profile key is deserialized as a borrowed `&str`.
+        // From a string, serde reads the profile key as a borrowed `&str`.
         .save_registration_data(&serde_json::from_str(&registration.to_string()).unwrap())
         .await
         .unwrap();

@@ -112,7 +112,7 @@ fn service_messages_are_described_or_hidden() {
 #[test]
 fn reactions_name_who_reacted_and_count_the_rest() {
     let name = |id: i64| (id == 7).then(|| "Bob".to_owned());
-    // Bob and two people Telegram only counts gave 👍; someone we cannot name gave 🔥.
+    // Bob and two people that Telegram only counts gave 👍. Someone we cannot name gave 🔥.
     let raw = reactions(
         vec![counted("👍", 3, false), counted("🔥", 1, false)],
         Some(vec![reacted(7, "👍"), reacted(8, "🔥")]),
@@ -180,7 +180,7 @@ fn our_own_reaction_is_me_however_telegram_marks_it() {
     assert_eq!(shown(&got), ["👍 me me", "👍 Bob 7"]);
     assert_eq!(got[0].ts, 2_000);
 
-    // A `min` list carries no flags; our user id still says it is ours.
+    // A `min` list carries no flags. Our user id still says it is ours.
     let mut min = reactions(vec![counted("😂", 1, false)], Some(vec![reacted(ME, "😂")]));
     min.min = true;
     assert_eq!(shown(&reactions_of(&min, ME, 5, name)), ["😂 me me"]);

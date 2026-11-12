@@ -381,8 +381,8 @@ fn card_name(att: &Attachment, from_me: bool, voice_dir: &Path) -> String {
     }
 }
 
-/// Reactions as "emoji name" chunks packed into lines no wider than `width`, so nothing is
-/// cut off on narrow terminals.
+/// Reactions as "emoji name" chunks packed into lines no wider than `width`, so a narrow
+/// terminal cuts nothing off.
 pub(super) fn reaction_lines(m: &Message, width: u16) -> Vec<String> {
     let width = usize::from(width.max(8));
     let mut lines: Vec<String> = Vec::new();

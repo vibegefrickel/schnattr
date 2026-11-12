@@ -31,8 +31,8 @@ async fn signalled(kind: SignalKind) {
     }
 }
 
-/// Stop adapters first, so presage and `WhatsApp` finish their store writes before we exit.
-/// Abandon a stuck adapter after five seconds, so it does not block the shutdown.
+/// Stop adapters first, so presage and `WhatsApp` finish their store writes before the process
+/// exits. Abandon a stuck adapter after five seconds, so it does not block the shutdown.
 pub(super) async fn shutdown(daemon: &Daemon, sd_tx: watch::Sender<bool>, tasks: BackgroundTasks) {
     for a in daemon.adapters.values() {
         let _ = a.cmds.send(Command::Shutdown).await;

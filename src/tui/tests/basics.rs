@@ -349,7 +349,7 @@ fn reaction_emoji_show_in_emoji_style() {
 #[tokio::test]
 async fn the_same_heart_takes_our_reaction_back_in_either_spelling() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
-    // Telegram spells our heart without U+FE0F; the quick pick 1 is ❤️ with it.
+    // Telegram spells our heart without U+FE0F. The quick pick 1 is ❤️ with it.
     app.timeline.messages[2]
         .reactions
         .push(Reaction::new("❤", crate::model::Author::Me, 1));
@@ -393,7 +393,7 @@ fn a_trim_keeps_messages_of_one_timestamp_together() {
     use crate::tui::app::MAX_LOADED_MESSAGES as MAX;
     let (_dir, mut app) = fixture();
     let template = app.timeline.messages[0].clone();
-    // Ten messages over the bound; those in `run` share one timestamp.
+    // Ten messages over the bound. Those in `run` share one timestamp.
     let window = |app: &mut App, run: std::ops::RangeInclusive<usize>| {
         app.timeline.messages = (0..MAX + 10)
             .map(|i| Message {

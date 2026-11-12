@@ -285,7 +285,7 @@ async fn the_limiter_allows_a_burst_then_paces_at_eighty_percent_of_the_tier() {
         minute >= Duration::from_secs(59) && minute <= Duration::from_secs(61),
         "50 calls in about a minute: {minute:?}"
     );
-    // Buckets are per method; Tier 2 (20/min) bursts 4 and then waits 3.75 s.
+    // Buckets are per method. Tier 2 (20/min) bursts 4 and then waits 3.75 s.
     let other = tokio::time::Instant::now();
     for _ in 0..5 {
         limiter.acquire_as("users.list", Priority::User).await;
@@ -318,7 +318,7 @@ async fn a_socket_ticket_is_tier_one_and_removing_a_reaction_tier_two() {
         .acquire_as("apps.connections.open", Priority::Background)
         .await;
     assert_eq!(start.elapsed(), Duration::from_secs(150));
-    // `reactions.remove` is Tier 2 (burst 4, then 3.75 s); `reactions.add` stays Tier 3.
+    // `reactions.remove` is Tier 2 (burst 4, then 3.75 s), and `reactions.add` stays Tier 3.
     let remove = tokio::time::Instant::now();
     for _ in 0..5 {
         limiter.acquire_as("reactions.remove", Priority::User).await;

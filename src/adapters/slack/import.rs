@@ -28,12 +28,12 @@ use crate::{
     model::{ConvId, Message, MsgKind, now_ms},
 };
 
-/// Messages per backfill page; internal apps can ask for up to 999, 200 keeps answers small.
+/// Messages per backfill page. Internal apps can ask for up to 999, and 200 keeps answers small.
 pub(super) const PAGE: usize = 200;
 /// What `users.conversations` lists: DMs, group DMs and both kinds of channels.
 const TYPES: &str = "im,mpim,public_channel,private_channel";
-/// Conversations a catch-up asks at user pace, the most recently active; the rest at the
-/// backfill's.
+/// Conversations that a catch-up asks at user pace, the most recently active. The rest come at
+/// the pace of the backfill.
 const CATCH_UP_URGENT: usize = 20;
 
 /// How much of a page's media is fetched with it.
@@ -147,7 +147,7 @@ impl Coverage {
         current
     }
 
-    /// A fresh connection is up: whatever was current can have missed events; the
+    /// A fresh connection is up: whatever was current can have missed events. The result is the
     /// conversations to catch up.
     pub(super) fn connected(&mut self) -> BTreeSet<String> {
         self.links += 1;
@@ -161,7 +161,8 @@ impl Coverage {
         self.link = None;
     }
 
-    /// The conversations a catch-up still has to ask; none while no connection is up.
+    /// The conversations that a catch-up still has to ask. There are none while no connection
+    /// is up.
     pub(super) fn due(&self) -> BTreeSet<String> {
         if self.link.is_some() {
             self.stale.clone()
@@ -285,8 +286,8 @@ impl State {
     }
 
     /// Announce the conversations and the people without a DM, then the complete list (only
-    /// when the member list came `whole`: a partial one drops people); progress of
-    /// conversations no longer listed is dropped.
+    /// when the member list came `whole`: a partial one drops people). The function drops the
+    /// progress of conversations that the list no longer holds.
     async fn announce(&self, chosen: &[ChannelJson], members: &[UserJson], whole: bool) {
         for ch in chosen {
             if !ch.is_im && !ch.is_mpim {
@@ -323,8 +324,8 @@ impl State {
         }
     }
 
-    /// Describe one conversation, take over its read position and import its newest page; how
-    /// many messages that were.
+    /// Describe one conversation, take over its read position and import its newest page. The
+    /// result is how many messages that were.
     async fn import_conversation(&self, ch: &ChannelJson) -> usize {
         let (conv, last_read) = self.describe(ch).await;
         self.ctx.emit(Event::Conversation(conv)).await;
@@ -367,8 +368,8 @@ impl State {
         imported
     }
 
-    /// Convert and emit `messages` (emitted oldest first), their authors' names looked up first;
-    /// how many became messages.
+    /// Convert and emit `messages` (emitted oldest first), their authors' names looked up first.
+    /// The result is how many became messages.
     pub(super) async fn emit_page(
         &self,
         channel: &str,
@@ -409,7 +410,7 @@ impl State {
 
     /// Emit a message with its files fetched as `media` says. A live message with files goes
     /// out at once with its pointers and again with the paths from a side task, so the event
-    /// worker never waits a download out; without a shared self (tests) the fetch is inline.
+    /// worker never waits a download out. Without a shared self (tests) the fetch is inline.
     async fn emit_with_media(&self, msg: Message, files: &[FileJson], media: Media) {
         let this = lock(&self.this).upgrade();
         match (media, this) {
@@ -467,7 +468,7 @@ impl State {
         self.ask(priority, "conversations.history", &params).await
     }
 
-    /// Catch up after every fresh connection, beside the live events; a reconnect while it
+    /// Catch up after every fresh connection, beside the live events. A reconnect while it
     /// runs adds to its work instead of starting it over.
     #[expect(clippy::infinite_loop, reason = "aborted with the session")]
     pub(super) async fn catching_up(self: Arc<Self>) {
@@ -478,10 +479,10 @@ impl State {
     }
 
     /// Each stale conversation's messages since the newest one seen, the most recently active
-    /// first and those at user pace, round after round while reconnects leave some stale; it
+    /// first and those at user pace, round after round while reconnects leave some stale. It
     /// stops while no connection is up. What one page does not reach is a gap for the
-    /// backfill, which also takes the threads to ask again. Edits and deletions of older
-    /// messages while we were away are not revisited: Socket Mode replays nothing and no
+    /// backfill, which also takes the threads to ask again. The catch-up does not revisit edits
+    /// and deletions of older messages while we were away: Socket Mode replays nothing, and no
     /// history page after the newest message seen lists them.
     pub(super) async fn catch_up(&self) {
         let (mut asked, mut caught) = (0, 0);
@@ -510,7 +511,7 @@ impl State {
         );
     }
 
-    /// The conversations still to catch up, in order; `None` when there are none or no
+    /// The conversations still to catch up, in order. It is `None` when there are none or no
     /// connection is up.
     fn catch_up_due(&self) -> Option<Vec<String>> {
         let due = lock(&self.coverage).due();
@@ -519,8 +520,8 @@ impl State {
     }
 
     /// The newest page after `channel`'s newest message seen, which no live event moved since
-    /// the connection was lost; how many messages it brought. An unreadable conversation is
-    /// covered without a request.
+    /// the connection was lost. The result is how many messages it brought. An unreadable
+    /// conversation counts as covered without a request.
     pub(super) async fn catch_up_conversation(&self, channel: &str, priority: Priority) -> usize {
         let link = lock(&self.coverage).link();
         let progress = self.progress_of(channel);

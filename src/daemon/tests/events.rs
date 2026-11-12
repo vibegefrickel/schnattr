@@ -19,8 +19,8 @@ async fn complete_list_drops_stale_conversations_and_read_moves_the_marker() {
             Event::Message(incoming("signal:+49:2", "signal:+49", 20, "b")),
         )
         .await;
-    // Deleted beside the event loop, at a listing a day after the first miss. The daemon
-    // pushes the removal once the rows are gone.
+    // The sweep deletes it beside the event loop, at a listing a day after the first miss. After
+    // the rows are gone, the daemon pushes the removal.
     let listed = ["signal:+49".parse().unwrap()];
     assert!(listing(&mut h, &listed).await.is_empty());
     h.daemon
@@ -573,7 +573,7 @@ async fn touched_conversations_are_pushed_after_the_debounce() {
             Event::Message(incoming("signal:+49:1", "signal:+49", 10, "hi")),
         )
         .await;
-    // A conversation that disappeared before the push is skipped.
+    // The push skips a conversation that disappeared before it.
     h.daemon.touch("signal:+50".parse().unwrap()).await;
     let pushed = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -743,7 +743,7 @@ async fn a_store_busy_for_every_attempt_loses_the_message_and_the_chat_row() {
     daemon.put_conv("signal:+49").await;
     writer.execute("BEGIN IMMEDIATE").await.unwrap();
 
-    // Three attempts with a pause between them, then the message is given up.
+    // Three attempts with a pause between them, then the dispatcher gives the message up.
     let started = Instant::now();
     let message = Event::Message(incoming("signal:+49:1", "signal:+49", 10, "hi"));
     daemon.dispatch_retrying(from("signal", message)).await;

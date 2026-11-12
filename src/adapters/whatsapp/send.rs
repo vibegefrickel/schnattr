@@ -372,7 +372,7 @@ async fn participant(client: &Client, group: &Jid, writer: Writer) -> Option<Str
     let jid = match writer {
         Writer::Direct => return None,
         Writer::Wire(participant) => return Some(participant),
-        // If we do not know our LID yet, a LID group still gets our phone JID rather than none.
+        // If we do not know our LID yet, a LID group gets our phone JID instead of none.
         Writer::Us if lid_addressed(client, group).await => client.lid().or_else(|| client.pn()),
         Writer::Us => client.pn(),
         Writer::Stored(id) => {
@@ -423,8 +423,8 @@ pub(super) fn edited_event(conv: ConvId, message_id: String, body: String, ts: i
     Event::Message(message)
 }
 
-/// An empty text takes our reaction back. `send_reaction` also handles announcement groups,
-/// which only accept encrypted reactions.
+/// An empty text takes our reaction back. `send_reaction` also covers announcement groups. They
+/// accept only encrypted reactions.
 pub(super) async fn react(client: &Arc<Client>, state: &Arc<State>, reaction: React) -> Result<()> {
     let React {
         conv,

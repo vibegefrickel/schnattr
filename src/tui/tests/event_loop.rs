@@ -183,7 +183,7 @@ async fn a_daemon_of_this_build_is_used_and_loads_everything() {
 }
 
 /// The event loop at `width` x 24 that connects through `connect`, fed with terminal events by
-/// `drive`; the result of the loop, the result of `drive` and the screen at its end.
+/// `drive`. Returns the result of the loop, the result of `drive` and the screen at its end.
 async fn run_event_loop_with<F: Future>(
     paths: &Paths,
     width: u16,
@@ -513,7 +513,7 @@ async fn the_event_loop_draws_handles_input_and_reconnects() {
         }));
         keys.send(Ok(CEvent::FocusLost)).unwrap();
         keys.send(Ok(CEvent::Key(key(KeyCode::Char('?'))))).unwrap();
-        // The daemon goes away; a few ticks find nobody, then a new one takes the socket.
+        // The daemon goes away. A few ticks find nobody, then a new one takes the socket.
         let _ = first.stop.send(true);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let second = Running::start(at);
@@ -556,7 +556,7 @@ async fn reconnect_returns_the_accounts_and_chats_of_a_running_daemon() {
 }
 
 /// The event loop against a daemon of this build on `paths`, fed with terminal events by
-/// `drive`; the result of the loop and the screen at its end.
+/// `drive`. Returns the result of the loop and the screen at its end.
 async fn run_event_loop<F: Future>(
     paths: &Paths,
     drive: impl FnOnce(
@@ -595,7 +595,7 @@ async fn a_newer_daemon_is_left_alone_and_the_reconnects_stop() {
         let _ = first.stop.send(true);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let newer = Running::start_build(at, Some(format!("1-{}", u64::MAX)));
-        // Many ticks: each one would try again without the stop.
+        // Many ticks: without the stop, each one tries again.
         tokio::time::sleep(Duration::from_millis(800)).await;
         keys.send(Ok(CEvent::Key(key(KeyCode::Char('q'))))).unwrap();
         newer

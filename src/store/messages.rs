@@ -24,7 +24,7 @@ impl Store {
     /// chat. The row merges with the stored one (`merge(new, old)`), so the store does not
     /// overwrite a change that a download or the media pruner made meanwhile. The activity of
     /// the chat moves to the message, and its `unlisted` mark goes. For our own message, the
-    /// read marker moves up to it (nobody answers without reading). Returns what was stored.
+    /// read marker moves up to it (nobody answers without reading). Returns the stored row.
     pub async fn store_message(
         &self,
         m: Message,
@@ -125,10 +125,10 @@ impl Store {
 
     /// A full page ends inside a run of equal timestamps (albums, imports with second
     /// resolution). Add the rest of that run, so the `ts` cursor of the next page skips nothing.
-    /// The run is read in the direction of the page (`older`: by descending `seq`, as `history`
-    /// pages). It is capped at `EDGE_RUN_MAX` rows beyond the page, because Signal senders
-    /// choose their timestamps. Without the cap, a flood on one timestamp makes every page as
-    /// large as the flood. Paging skips the rest of such a run.
+    /// The function reads the run in the direction of the page (`older`: by descending `seq`,
+    /// as `history` pages). The cap is `EDGE_RUN_MAX` rows beyond the page, because Signal
+    /// senders choose their timestamps. Without the cap, a flood on one timestamp makes every
+    /// page as large as the flood. Paging skips the rest of such a run.
     async fn complete_edge(
         &self,
         conv: &ConvId,
@@ -239,8 +239,8 @@ impl Store {
         upto_ts: i64,
         limit: usize,
     ) -> Result<Vec<Receipt>> {
-        // Only the newest `limit`: a receipt pass sends that many, and the older ones are given
-        // up anyway. A long-owed range must not load a whole chat.
+        // Only the newest `limit`: a receipt pass sends that many, and the daemon gives the
+        // older ones up anyway. A long-owed range must not load a whole chat.
         let rows = sqlx::query(
             "SELECT data FROM messages WHERE conv = ? AND from_me = 0 AND ts > ? AND ts <= ?
              ORDER BY ts DESC LIMIT ?",

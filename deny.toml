@@ -40,7 +40,7 @@ confidence-threshold = 0.8
 private = { ignore = true }
 
 [bans]
-# Several versions of one crate are the SQLite story this project already fights with;
+# Several versions of one crate are the SQLite story that this project already fights with. They are
 # reported, not fatal. Git dependencies without a version count as wildcards here.
 multiple-versions = "warn"
 wildcards = "warn"

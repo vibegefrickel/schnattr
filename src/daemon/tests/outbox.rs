@@ -21,7 +21,7 @@ async fn outbox_marks_permanent_failures_and_replaces_optimistic_copies() {
     assert_eq!(pending.len(), 2);
     assert!(pending.iter().all(|m| m.delivery == Delivery::Pending));
 
-    // The fake adapter: the first send is refused for good, the second succeeds.
+    // The fake adapter refuses the first send for good and accepts the second.
     let mut outcomes = vec![Ok(()), Err(permanent(anyhow::anyhow!("not linked")))];
     let answerer = tokio::spawn(async move {
         while let Some(cmd) = h.commands.recv().await {
@@ -191,7 +191,7 @@ async fn a_send_the_adapter_never_answers_times_out_and_is_queued_again() {
     let Some(Command::SendText(_, reply)) = h.commands.recv().await else {
         panic!("not a send");
     };
-    // `reply` is kept, not dropped: a dropped reply fails the send at once. The clock
+    // The test keeps `reply`, because a dropped reply fails the send at once. The clock
     // is paused only for the jump: the store's worker threads need real time.
     let started = Instant::now();
     tokio::time::pause();
@@ -293,7 +293,7 @@ async fn a_failed_send_holds_back_the_later_sends_of_its_chat_across_passes() {
     tokio::time::resume();
     tokio::time::sleep(Duration::from_millis(200)).await;
     no_command(&mut h.commands);
-    // Once the first is due, both go out in order.
+    // When the first is due, both go out in order.
     h.daemon.store.outbox_retry(first.id).await.unwrap();
     h.daemon.wake_outbox("signal");
     for body in ["first", "second"] {

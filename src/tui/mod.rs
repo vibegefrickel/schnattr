@@ -435,9 +435,10 @@ fn read_terminal_events() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
     key_rx
 }
 
-/// The terminal reader stops reading (`read_terminal_events`) …
+/// The terminal reader stops reading (`read_terminal_events`).
 static READER_PAUSED: AtomicBool = AtomicBool::new(false);
-/// … and says so. Then nothing that it already polled is in flight at the start of a picker.
+/// The paused reader says that it stopped. Then nothing that it already polled is in flight at
+/// the start of a picker.
 static READER_IDLE: AtomicBool = AtomicBool::new(false);
 
 /// Hold the terminal reader. It gives up the wait after half a second.

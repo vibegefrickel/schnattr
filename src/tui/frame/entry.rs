@@ -18,7 +18,7 @@ use super::{
 /// The rows of one entry, which are the rows of its picture.
 pub(crate) const ENTRY_ROWS: u16 = 2;
 
-/// The columns that make a box of `rows` rows square in cells of `font`. A cell of 1:2 gives
+/// The columns that make a box of `rows` rows square in cells of `cell`. A cell of 1:2 gives
 /// two columns per row. At least 1.
 pub(crate) fn square_columns(cell: CellSize, rows: u16) -> u16 {
     let (width, height) = (u32::from(cell.width.max(1)), u32::from(cell.height.max(1)));

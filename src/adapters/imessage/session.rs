@@ -38,7 +38,7 @@ pub(super) fn delivery_final(s: &DeliveryState) -> bool {
 }
 
 pub async fn open(path: &Path) -> Result<SqlitePool> {
-    // read_only but NOT immutable: immutable ignores chat.db-wal where the newest rows live.
+    // Read-only, never immutable: immutable ignores chat.db-wal, and the newest rows live there.
     let opts = SqliteConnectOptions::new().filename(path).read_only(true);
     SqlitePool::connect_with(opts).await.with_context(|| {
         format!(

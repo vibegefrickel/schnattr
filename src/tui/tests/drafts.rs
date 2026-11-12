@@ -21,12 +21,12 @@ async fn switching_chats_saves_the_draft_left_and_restores_the_one_opened() {
         Some(crate::model::Draft::of("see you", Some("m2"))),
         "the list has it before the daemon's push"
     );
-    // Back again: Alice's draft returns; Family's, untouched, is not sent.
+    // Back again: Alice's draft returns. Family's draft is untouched, and the TUI does not send it.
     actions::click_conversation(&mut app, 0);
     assert_eq!(composer_state(&app), ("see you", Some("m2"), 7));
     fake.settle(&mut app).await;
     assert_eq!(saved_drafts(&fake).len(), 1);
-    // A chat without a draft opens with an empty composer; the emptied one is dropped.
+    // A chat without a draft opens with an empty composer. The TUI drops the emptied one.
     app.convs[1].draft = None;
     compose::clear(&mut app);
     app.composer.reply_to = None;
@@ -240,7 +240,7 @@ async fn a_mode_puts_the_draft_aside_and_gives_it_back() {
         [("signal:alice".into(), "half".into(), Some("m1".into()))],
         "saved once, when the first mode took the composer"
     );
-    // A path to attach stays across a switch; the new chat's draft follows when it ends.
+    // A path to attach stays across a switch. The new chat's draft follows when it ends.
     app.focus = Focus::Timeline;
     press(&mut app, "a/tmp/x");
     actions::click_conversation(&mut app, 1);

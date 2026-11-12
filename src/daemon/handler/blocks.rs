@@ -48,7 +48,7 @@ impl Daemon {
                 .or_else(|| on_network.find(|m| !m.from_me));
             (newest, last_incoming)
         };
-        // Waits for an event about the chat that `dispatch` stores right now. The daemon
+        // This write waits for an event about the chat that `dispatch` stores right now. The daemon
         // refuses a second block of the same chat, because its failure undoes the first one.
         if !self.blocked.write().await.insert(conv.clone()) {
             return Err(anyhow!("already blocking {conv}"));
@@ -107,7 +107,8 @@ impl Daemon {
         Ok(Response::Unblocked { on_network })
     }
 
-    /// The adapter's answer to a block: stored and removed on success, taken back otherwise.
+    /// The adapter's answer to a block. On success, the daemon stores the block and hides the
+    /// chat. On a failure, it takes the block back.
     async fn settle_block(&self, conv: &ConvId, answer: Result<bool>) -> Result<bool> {
         let stored = match answer {
             Ok(on_network) => self

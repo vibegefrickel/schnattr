@@ -150,7 +150,7 @@ fn pasted_tokens_need_their_prefix() {
     }
 }
 
-/// Run the adapter against `base` until the queued `Shutdown`; a send on the way.
+/// Run the adapter against `base` until the queued `Shutdown`, with a send on the way.
 async fn run_until_shutdown(
     base: &str,
     credentials: fn(&str) -> Result<SlackTokens>,

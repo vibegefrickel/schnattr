@@ -296,7 +296,7 @@ impl Store {
         Ok(())
     }
 
-    /// Forget a block. If no block was stored, returns `false`.
+    /// Forget a block. If the store held no block, returns `false`.
     pub async fn unblock_conversation(&self, conv: &ConvId) -> Result<bool> {
         let done = sqlx::query("DELETE FROM blocked WHERE conv = ?")
             .bind(conv.to_string())

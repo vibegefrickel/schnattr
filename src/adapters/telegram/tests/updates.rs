@@ -463,7 +463,8 @@ async fn reaction_updates_replace_a_messages_reactions() {
         "added, changed, taken back"
     );
 
-    // A `min` update cannot tell ours: the daemon keeps it; counts carry the message's date.
+    // A `min` update cannot tell ours, so the daemon keeps it. Counts carry the date of the
+    // message.
     let mut min = reactions(vec![counted("👍", 2, false)], None);
     min.min = true;
     st.on_raw(update(CHAT, min)).await;

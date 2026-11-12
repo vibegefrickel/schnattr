@@ -4,7 +4,7 @@
 use super::{App, Focus};
 use crate::model::ConvId;
 
-/// A pending confirmation on the status line; the very next key or click answers it. Only
+/// A pending confirmation on the status line. The very next key or click answers it. Only
 /// `:delete`, `:block` and `:logout` ask, and `y` confirms.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Question {

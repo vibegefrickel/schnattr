@@ -81,7 +81,7 @@ impl Mode {
         }
     }
 
-    /// The letter in the short block; `?` for a question, because `C` is the command line.
+    /// The letter in the short block. A question gets `?`, because `C` is the command line.
     pub fn letter(self) -> char {
         match self {
             Self::Confirm => '?',
@@ -111,10 +111,10 @@ pub struct Search {
     pub results: Vec<Message>,
     pub sel: usize,
     pub editing: bool,
-    /// The request whose results this search waits for (`App::search_generation`); a reply
-    /// to any other, or to a query edited since, is dropped.
+    /// The request whose results this search waits for (`App::search_generation`). The TUI
+    /// drops a reply to any other, or to a query edited since.
     pub asked: Option<u64>,
-    /// Where it searches, decided by where `/` was pressed; esc goes back there.
+    /// Where it searches, decided by where the user pressed `/`. Esc goes back there.
     pub scope: SearchScope,
 }
 
@@ -132,7 +132,7 @@ pub enum ComposerMode {
     Vote { message_id: String },
     /// The text replaces the body of our own `message_id`.
     Edit { message_id: String },
-    /// A voice message records (`App::voice`); the text is the draft, untouched. `seconds`
+    /// A voice message records (`App::voice`). The text is the draft, untouched. `seconds`
     /// counts up on each tick. `stopping`: ffmpeg finishes the file after enter or the limit.
     Record { seconds: u64, stopping: bool },
 }
@@ -147,9 +147,9 @@ pub struct TimelineView {
     pub cursor: usize,
     /// The open chat's unread count when it was opened: opening marks it read right after.
     pub unread_at_open: u32,
-    /// The first message that was unread when the chat opened; the timeline marks it "new".
+    /// The first message that was unread when the chat opened. The timeline marks it "new".
     pub unread_marker: Option<String>,
-    /// Unread messages older than the marker when it is only the oldest loaded message; an
+    /// Unread messages older than the marker when it is only the oldest loaded message. An
     /// older page moves the marker back while some remain.
     pub unread_beyond: u32,
     pub top_line: Option<usize>,
@@ -164,8 +164,8 @@ pub struct TimelineView {
     /// The loaded window ends at the chat's newest message. Not after a jump to an old search
     /// hit or a trim from that end: live messages then stay out until paging down reaches it.
     pub newest_reached: bool,
-    /// Bumped every time a conversation is opened, so history pages requested for an earlier
-    /// view of the same conversation are ignored when they arrive late.
+    /// Each open of a conversation bumps it, so the TUI ignores the history pages of an
+    /// earlier view of the same conversation when they arrive late.
     pub open_generation: u64,
     /// Wrapped line counts of the text block (header, quote, body) per message id: (text width,
     /// body length, lines). Measuring every message on every frame is the main cost of the UI.
@@ -207,7 +207,7 @@ pub struct ComposerState {
     pub completion: Option<super::attach::Completion>,
     /// The file picker command for `a` (placeholders unfilled), `None` to type paths.
     pub picker: Option<Vec<String>>,
-    /// `a` asked for the picker for this chat; the event loop hands it the terminal.
+    /// `a` asked for the picker for this chat. The event loop hands it the terminal.
     pub pending_picker: Option<ConvId>,
     /// Where the last attached file was, so the picker starts there next time.
     pub last_attach_dir: Option<std::path::PathBuf>,
@@ -218,7 +218,7 @@ pub struct ComposerState {
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
 pub struct CommandLine {
     pub text: String,
-    /// The names an ambiguous Tab listed; they show after the text until the next edit.
+    /// The names that an ambiguous Tab listed. They show after the text until the next edit.
     pub candidates: Vec<&'static str>,
 }
 
@@ -231,7 +231,7 @@ pub struct StatusLine {
     /// Errors and hints that need action, oldest first: shown joined as one status line that
     /// stays until esc dismisses them one by one or the next status line replaces it.
     pub alerts: Vec<String>,
-    /// A `:delete`, `:block` or `:logout` waiting for its `y`; anything else cancels it.
+    /// A `:delete`, `:block` or `:logout` that waits for its `y`. Any other key cancels it.
     pub question: Option<Question>,
 }
 
@@ -243,7 +243,7 @@ pub struct App {
     pub paths: Paths,
     pub cfg: Config,
     pub offset: time::UtcOffset,
-    /// The current time for the status bar; tests pin it, so a render is reproducible.
+    /// The current time for the status bar. Tests pin it, so a render is reproducible.
     pub now: fn() -> time::OffsetDateTime,
     /// How notifications go out in this run: the config value at start, flipped by `:notify`.
     /// The bell on the bar shows it.
@@ -257,7 +257,7 @@ pub struct App {
     pub tab: Option<Network>,
     /// Where everything was drawn last, for the mouse.
     pub hits: Hits,
-    /// The chat each tab had selected when it was left; coming back selects it again.
+    /// The chat that each tab had selected when the user left it. A return selects it again.
     pub tab_selection: HashMap<Option<Network>, ConvId>,
     /// Index into `sidebar_items`, the conversations of the current tab.
     pub sidebar_sel: usize,
@@ -268,7 +268,7 @@ pub struct App {
     /// The open chat's draft and what the daemon has of it.
     pub drafts: Drafts,
     pub status: StatusLine,
-    /// `:` opened the command line; keys type into it until enter or esc.
+    /// `:` opened the command line. Keys type into it until enter or esc.
     pub command: Option<CommandLine>,
     pub images: ImageCache,
     pub tasks: Tasks,
@@ -277,7 +277,7 @@ pub struct App {
     pub show_help: bool,
     /// Which overlay `show_help` shows: the keys (`?`) or the commands (`:help`).
     pub help: HelpPage,
-    /// `ctrl+b` hides the chat list; the chat and the composer then take the whole width. Each
+    /// `ctrl+b` hides the chat list. The chat and the composer then take the whole width. Each
     /// start shows it.
     pub show_list: bool,
     /// terminal-notifier, when `tui::run` found it on PATH: notifications go through it.
@@ -289,18 +289,18 @@ pub struct App {
     pub notified: super::notify::Notified,
     /// Bumped for every search request, so a late reply cannot fill a newer search.
     pub search_generation: u64,
-    /// The first conversation list has not come yet: mutes are unknown, so nothing notifies.
+    /// The first conversation list did not come yet: mutes are unknown, so nothing notifies.
     pub loading: bool,
     /// A full conversation list fetch is in flight (one, however many unknown messages arrive).
     pub conversations_refresh_pending: bool,
     /// A resync asked for the open chat to be fetched again once the list confirms it exists.
     pub reopen_after_reload: bool,
-    /// Sidebar movement opens the selected conversation only once the keys have paused.
+    /// Sidebar movement opens the selected conversation only after the keys pause.
     pub pending_open: Option<Instant>,
     /// A push batch showed new messages of this open chat: one read for the whole batch.
     pub read_after_pushes: Option<ConvId>,
     pub search: Option<Search>,
-    /// The chat finder; while it is open the list shows its matches from every network.
+    /// The chat finder. While it is open, the list shows its matches from every network.
     pub find: Option<Find>,
     pub terminal_focused: bool,
     pub quit: bool,
@@ -422,7 +422,7 @@ impl TimelineView {
         self.messages.len().saturating_sub(1)
     }
 
-    /// A history page replaces the loaded window; `more` says the daemon has older rows.
+    /// A history page replaces the loaded window. `more` says that the daemon has older rows.
     pub fn replace_page(&mut self, messages: Vec<Message>, more: bool) {
         let kept: HashSet<&str> = messages.iter().map(|m| m.id.as_str()).collect();
         self.line_cache.retain(|id, _| kept.contains(id.as_str()));
@@ -443,7 +443,7 @@ impl TimelineView {
         self.messages.get(self.cursor)
     }
 
-    /// A live message into the loaded window; true when it is new there. A changed one replaces
+    /// A live message into the loaded window, true when it is new there. A changed one replaces
     /// its row (false). One newer than a window that does not reach the newest stays out
     /// (false): between the two lie messages not loaded.
     pub fn upsert_message(&mut self, m: Message) -> bool {
@@ -474,8 +474,8 @@ impl TimelineView {
         true
     }
 
-    /// Keep the loaded window bounded, dropping the end far from the cursor and the line counts
-    /// of what it drops; it can always be paged in again. Pages are bounded by timestamp, so
+    /// Keep the loaded window bounded. It drops the end far from the cursor and the line counts
+    /// of what it drops. A page can always come in again. Pages are bounded by timestamp, so
     /// the cut never splits messages of one timestamp: the part dropped lies on the far side
     /// of the bound and never comes back. The run stays loaded instead, a window over the
     /// bound by its size.
@@ -579,7 +579,7 @@ impl StatusLine {
         }
     }
 
-    /// Esc on the status line: the oldest alert goes, the others stay; any other line clears.
+    /// Esc on the status line: the oldest alert goes, the others stay. Any other line clears.
     pub fn dismiss(&mut self) {
         if self.alerts_shown() {
             self.alerts.remove(0);

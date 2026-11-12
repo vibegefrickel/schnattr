@@ -366,7 +366,7 @@ async fn a_blocked_chat_drops_its_draft_and_a_removed_one_keeps_it() {
     assert!(e.contains("blocked"), "{e}");
     while pushes.try_recv().is_ok() {}
 
-    // Removed by the network: the draft is the user's, so the chat stays with it.
+    // The network removed it. The draft is the user's, so the chat stays with it.
     let gone: ConvId = "signal:+31".parse().unwrap();
     daemon.put_conv("signal:+31").await;
     daemon.handle(set_draft(&gone, "unsent", None)).await;

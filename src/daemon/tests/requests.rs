@@ -512,7 +512,7 @@ async fn download_asks_the_adapter_once_and_remembers_the_path() {
         |e| matches!(e, Push::Message(m) if m.attachments[0].local_path.is_some()),
     );
 
-    // Second time: served from the store.
+    // The second time, the store serves it.
     let r = daemon
         .handle(Request::Download {
             message_id: "signal:+49:7".into(),

@@ -302,8 +302,9 @@ impl Daemon {
     }
 }
 
-/// A thread that we did not see as a conversation yet (a brand-new DM, for example). Announce
-/// it with what the first message tells us. The adapter's real description replaces it later.
+/// A thread that the daemon did not see as a conversation yet (a brand-new DM, for example).
+/// The placeholder carries what the first message tells. The adapter's real description
+/// replaces it later.
 fn placeholder_conversation(network: Network, m: &Message) -> Conversation {
     let group = m.conv.remote.starts_with("g:");
     let title = if group {

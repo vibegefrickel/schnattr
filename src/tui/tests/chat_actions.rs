@@ -210,7 +210,7 @@ async fn a_reply_target_outside_the_page_shows_and_both_attach_paths_answer_it()
             })
             .collect::<Vec<_>>()
     };
-    // Typed: attach mode puts the draft aside; the file answers its target all the same.
+    // Typed: attach mode puts the draft aside. The file answers its target all the same.
     app.focus = Focus::Timeline;
     press(&mut app, "a");
     compose::paste(&mut app, &file.display().to_string());
@@ -443,7 +443,7 @@ async fn vote_prefills_our_pick_and_sends_the_typed_numbers() {
         ),
         "{s}"
     );
-    // The hint has the width between the icons and the time; at 128 columns the last option
+    // The hint has the width between the icons and the time. At 128 columns the last option
     // drops.
     let short = render(&mut app, 128, 30);
     assert!(
@@ -549,7 +549,7 @@ async fn edit_prefills_our_own_text_and_refuses_the_rest() {
         app.composer.text.len(),
         "cursor at the end"
     );
-    // The refusal above still leads the bar; without it, the hint has the room.
+    // The refusal above still leads the bar. Without it, the hint has the room.
     app.status.dismiss();
     let s = render(&mut app, 100, 30);
     assert!(s.contains("edit message, enter saves"), "{s}");

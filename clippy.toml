@@ -1,5 +1,5 @@
 # Thresholds for the lint table in Cargo.toml ([lints.clippy]).
-# Tests may unwrap: a failing unwrap there is the assertion.
+# Tests can unwrap: a failing unwrap there is the assertion.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-dbg-in-tests = true
@@ -7,7 +7,7 @@ allow-print-in-tests = true
 allow-panic-in-tests = true
 # Private binary: no exported API to keep stable.
 avoid-breaking-exported-api = false
-# Small functions with one-line docs (AGENTS.md); the defaults are already strict enough.
+# Small functions with one-line docs (AGENTS.md). The defaults are already strict enough.
 too-many-arguments-threshold = 7
 too-many-lines-threshold = 150
 cognitive-complexity-threshold = 25

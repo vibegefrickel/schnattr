@@ -65,7 +65,7 @@ fn the_first_unread_message_is_counted_from_the_newest_incoming_one() {
     assert_eq!(first_unread(&[], 3).map(|m| m.id.as_str()), None);
 }
 
-/// Incoming and own messages of `conv`, alternating, oldest first; ids `<prefix><i>`.
+/// Incoming and own messages of `conv`, alternating, oldest first, with the ids `<prefix><i>`.
 fn mixed_page(conv: &str, prefix: &str, n: usize) -> Vec<Message> {
     (0..n)
         .map(|i| {
@@ -91,13 +91,13 @@ async fn opening_an_unread_chat_marks_the_first_unread_message_and_keeps_it() {
     );
     assert!(render(&mut app, 100, 30).contains("─ new ─"));
 
-    // Opening marks the chat read; the separator stays while it is open.
+    // Opening marks the chat read. The separator stays while it is open.
     let mut read = app.convs[1].clone();
     read.unread = 0;
     app.upsert_conv(read);
     assert_eq!(app.timeline.unread_marker.as_deref(), Some("a2"));
 
-    // An older page goes in front; the separator follows its message, and so does the cursor.
+    // An older page goes in front. The separator follows its message, and so does the cursor.
     let older = mixed_page("imessage:chat1", "o", 3)
         .into_iter()
         .map(|m| Message {
@@ -284,7 +284,7 @@ fn f_finds_across_tabs_and_enter_opens_the_chat_ready_to_write() {
     assert_eq!(app.focus, Focus::Sidebar);
     assert_eq!(listed(&app).len(), 3, "every network, whatever the tab");
 
-    // j and k are text here; ctrl+w and ctrl+u edit the query.
+    // j and k are text here. ctrl+w and ctrl+u edit the query.
     press(&mut app, "jk");
     assert_eq!(app.find.as_ref().unwrap().query, "jk");
     assert!(listed(&app).is_empty());
@@ -379,7 +379,7 @@ fn esc_and_backspace_leave_the_finder_without_changing_anything() {
     assert!(app.find.is_none(), "backspace on an empty query leaves");
     assert_eq!((app.sidebar_sel, app.focus), (1, Focus::Sidebar));
 
-    // Enter without a match does nothing; in a search, f is text.
+    // Enter without a match does nothing. In a search, f is text.
     press(&mut app, "fzzz");
     handle_key(&mut app, key(KeyCode::Enter));
     assert!(app.find.is_some());
@@ -475,8 +475,8 @@ fn nothing_opens_behind_the_finder_and_esc_opens_the_held_back_selection() {
     assert!(actions::flush_pending_open(&mut app, later));
     assert_eq!(app.open, Some(conv("imessage:chat1")));
 
-    // So does the next chat after the open one is removed; the finder was started from the
-    // chat, but with nothing open esc leaves the focus on the list.
+    // So does the next chat after the open one is removed. The finder started from the chat,
+    // but with nothing open esc leaves the focus on the list.
     app.focus = Focus::Timeline;
     press(&mut app, "f");
     daemon_push(

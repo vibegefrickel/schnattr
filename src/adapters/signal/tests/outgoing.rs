@@ -168,7 +168,8 @@ async fn sends_to_a_malformed_conversation_are_not_retried() {
     .await
     .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
-    // The file does not exist: an upload attempt fails with a transient I/O error.
+    // The file does not exist. An upload fails with a transient I/O error, so the chat check
+    // comes first.
     let missing = dir.path().join("missing.jpg");
     let file = SendFile {
         path: missing,

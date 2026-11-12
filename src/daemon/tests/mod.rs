@@ -59,7 +59,8 @@ struct Harness {
     dir: tempfile::TempDir,
     daemon: Arc<Daemon>,
     pushes: broadcast::Receiver<Pushed>,
-    /// The command inbox of the fake Signal adapter. The inboxes of other accounts are dropped.
+    /// The command inbox of the fake Signal adapter. The harness drops the inboxes of other
+    /// accounts.
     commands: mpsc::Receiver<Command>,
     /// The fake Signal supervisor's inbox: a test that pauses answers it from here.
     control: mpsc::Receiver<Control>,
@@ -191,7 +192,7 @@ fn expect_push(rx: &mut broadcast::Receiver<Pushed>, pred: impl Fn(&Push) -> boo
     panic!("expected push not broadcast");
 }
 
-/// `expect_push` for an event broadcast by background work: waits up to five seconds.
+/// `expect_push` for a push from background work. It waits up to five seconds.
 async fn wait_push(rx: &mut broadcast::Receiver<Pushed>, pred: impl Fn(&Push) -> bool) -> Push {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -493,8 +494,8 @@ fn answer_delete_conversation(
     })
 }
 
-/// The seeded thread `signal:+49`, deleted with the network agreeing. The pushes so far are
-/// drained.
+/// The seeded thread `signal:+49`, deleted with the network agreeing. This function drains the
+/// pushes so far.
 async fn deleted_thread(h: &mut Harness) -> ConvId {
     seed_thread_on(&h.daemon).await;
     let id: ConvId = "signal:+49".parse().unwrap();

@@ -23,8 +23,9 @@ const RECEIPT_TIMEOUT: Duration = Duration::from_secs(60);
 /// network keeps refusing does not come back on every reconnect forever.
 pub(super) const MAX_PASSES: i64 = 5;
 
-/// Record the adapter's answer for `owed`. Delivered and permanently refused ranges are settled
-/// (never retried). A transient failure keeps them owed. Return whether the range is settled.
+/// Record the adapter's answer for `owed`. This function settles delivered and permanently
+/// refused ranges and never retries them. A transient failure keeps them owed. Return whether
+/// the range is settled.
 async fn settle(store: &Store, owed: &OwedReceipts, outcome: Result<()>) -> bool {
     if !settles(owed, outcome) {
         return false;

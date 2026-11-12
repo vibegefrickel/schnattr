@@ -779,7 +779,7 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     let style = list_style(&mut app, "yesterday");
     assert!(style.add_modifier.contains(Modifier::DIM), "{style:?}");
     assert_ne!(style.fg, Some(Color::DarkGray), "{style:?}");
-    // The network glyph has no color there: on the gray ground, a color would be a colored
+    // The network glyph has no color there: on the gray ground, a color makes a colored
     // block. The ground is the gray of the palette, as herdr draws its active tab.
     let glyph = Network::Signal.icon();
     let style = list_style(&mut app, glyph);
@@ -1311,7 +1311,8 @@ fn a_tall_draft_scrolls_to_keep_the_cursor_visible() {
 fn the_composer_cursor_inside_a_wrapped_word_sits_on_its_row() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Composer;
-    // 80 columns, 77 for the text after the prompt and the padding: the long word wraps as a whole onto the second row.
+    // 80 columns, 77 for the text after the prompt and the padding: the long word wraps as a
+    // whole onto the second row.
     let wide = "日".repeat(3);
     compose::insert(
         &mut app,

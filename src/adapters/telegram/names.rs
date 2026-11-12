@@ -35,7 +35,7 @@ pub(super) fn peer_title(p: &Peer) -> String {
             .unwrap_or("(group)")
             .to_owned(),
         Peer::Channel(c) => c.title().to_owned(),
-        // Communities (layer 230) are groups of chats; schnattr lists their chats, not them.
+        // Communities (layer 230) are groups of chats. schnattr lists their chats, not them.
         Peer::Community(c) => c.raw.title.clone(),
     }
 }
@@ -54,7 +54,7 @@ fn to_count(n: i32) -> u32 {
     n.max(0) as u32
 }
 
-/// Member count the peer object itself carries; megagroups and channels often omit it.
+/// The member count that the peer object itself carries. Megagroups and channels often omit it.
 fn own_count(p: &Peer) -> Option<u32> {
     match p {
         Peer::Group(g) => match &g.raw {
@@ -90,7 +90,7 @@ fn is_channel_like(p: &Peer) -> bool {
 impl State {
     pub(super) fn user_name(&self, p: &Peer) -> String {
         let title = peer_title(p);
-        // Users without a name in Telegram: try the macOS Contacts by phone number.
+        // For a user without a name in Telegram, the macOS Contacts by phone number come next.
         if let Peer::User(u) = p
             && u.full_name().trim().is_empty()
             && let Some(n) = u
@@ -102,8 +102,8 @@ impl State {
         title
     }
 
-    /// The chat as the daemon stores it; `muted` is the dialog's notify setting, `None` where
-    /// the caller has none at hand (a live update), so the stored mute stays.
+    /// The chat as the daemon stores it. `muted` is the notify setting of the dialog. A caller
+    /// without one at hand (a live update) passes `None`, so the stored mute stays.
     pub(super) fn conversation(&self, p: &Peer, muted: Option<bool>) -> Conversation {
         let chat = self.chat_of(p.id());
         let title = self.user_name(p);
@@ -134,7 +134,7 @@ impl State {
         Some(common::avatar_path(&self.ctx.media_dir, &name))
     }
 
-    /// Download the profile picture once; returns the path when a picture exists.
+    /// Download the profile picture once. If a picture exists, the result is its path.
     pub(super) async fn fetch_avatar(
         &self,
         client: &Client,
@@ -215,9 +215,9 @@ impl State {
 
     /// The members of a group from its full chat: names and count of a small group
     /// (`messages.getFullChat`), the count only of a channel or megagroup
-    /// (`channels.getFullChannel`), so that a large group costs no member listing. A
-    /// `FLOOD_WAIT` over the limit of grammers is waited out (`through_floods`), so one wait
-    /// does not fail the rest of the pass.
+    /// (`channels.getFullChannel`), so that a large group costs no member listing.
+    /// `through_floods` waits out a `FLOOD_WAIT` over the limit of grammers, so one wait does
+    /// not fail the rest of the pass.
     pub(super) async fn fetch_members(
         &self,
         client: &Client,

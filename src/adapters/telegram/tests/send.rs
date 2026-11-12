@@ -377,7 +377,7 @@ async fn sends_need_a_known_chat_and_fail_transiently_offline() {
     send.key = 1;
     let err = st.send_file(&client, send).await.unwrap_err();
     assert!(format!("{err:#}").contains("upload"), "{err:#}");
-    // Offline the mark fails and stays owed; a chat we cannot resolve has nothing to mark.
+    // Offline, the mark fails and stays owed. A chat that we cannot resolve has nothing to mark.
     let read = [read_receipt("telegram:4711:9")];
     assert!(st.mark_read(&client, &conv, &read).await.is_err());
     let unknown = ConvId::new("telegram", "nope");

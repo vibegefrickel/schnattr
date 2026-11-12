@@ -5,8 +5,8 @@ use crate::model::{ConnState, ConvId, ConvKind, Conversation, Network};
 
 impl App {
     /// Change the conversation list and re-sort it, pinned chats first, each part newest first.
-    /// The selection stays on the chat it was on; if that is gone, on the open chat; else on
-    /// the nearest row.
+    /// The selection stays on the chat it was on. If that is gone, it goes to the open chat,
+    /// else to the nearest row.
     pub fn update_convs(&mut self, change: impl FnOnce(&mut Vec<Conversation>)) {
         let selected = self.selected_id();
 
@@ -36,8 +36,8 @@ impl App {
         self.sidebar_sel = stepped(self.sidebar_sel, self.sidebar_items().len(), down);
     }
 
-    /// The sidebar shows the current tab's conversations, pinned first, newest activity first;
-    /// while finding, the matches of every network, best first.
+    /// The sidebar shows the current tab's conversations, pinned first, newest activity first.
+    /// While finding, it shows the matches of every network, best first.
     pub fn sidebar_items(&self) -> Vec<&Conversation> {
         if let Some(find) = &self.find {
             return find.matches(&self.convs);
@@ -86,7 +86,7 @@ impl App {
     }
 
     /// The next chat of the current tab with unread messages after the selection, wrapping
-    /// around; muted chats are skipped, and so is the open one.
+    /// around. It skips muted chats and the open one.
     pub fn next_unread(&self) -> Option<usize> {
         let items = self.sidebar_items();
         let n = items.len();
@@ -123,7 +123,7 @@ impl App {
 }
 
 /// A Signal contact without a message: the phone's contact sync makes a chat of each contact,
-/// and the Signal app lists none of them. The list hides it; the finder still finds it, and an
+/// and the Signal app lists none of them. The list hides it. The finder still finds it, and an
 /// open one stays in view.
 pub fn is_empty_contact(c: &Conversation) -> bool {
     c.network == Network::Signal

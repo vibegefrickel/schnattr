@@ -327,7 +327,7 @@ async fn the_link_probe_tells_a_registered_store_from_a_fresh_or_locked_one() {
         .await
         .unwrap();
     assert!(is_linked(&fresh).await.unwrap());
-    // Held by a writer: unknown, not "not linked".
+    // A store that a writer holds is unknown, not "not linked".
     sqlx::raw_sql("BEGIN EXCLUSIVE")
         .execute(&mut conn)
         .await
@@ -362,7 +362,7 @@ async fn a_chat_delete_goes_to_our_own_devices_as_a_delete_for_me_sync() {
         None,
         Vec::new(),
     );
-    // Without a message to name (an empty chat, only queued sends), nothing is sent.
+    // Without a message to name (an empty chat, only queued sends), the adapter sends nothing.
     assert!(
         !commands::delete_for_me(&mut wire, me, &conv, &[])
             .await

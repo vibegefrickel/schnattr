@@ -97,7 +97,7 @@ async fn offline_downloads_fail_and_read_markers_say_so() {
     assert!(err.to_string().starts_with("download: "), "{err:#}");
 
     // Offline, receipts and the read sync fail transiently: the daemon keeps them owed. The
-    // read sync goes out without `notify_senders` too; without receipts nothing goes out.
+    // read sync goes out without `notify_senders` too. Without receipts, nothing goes out.
     for notify_senders in [true, false] {
         let receipts = vec![wa_receipt(CHAT, "A", CHAT)];
         let conv = ConvId::new("whatsapp", CHAT);
@@ -221,7 +221,7 @@ fn a_chat_delete_up_to_our_own_reply_names_it_without_a_participant() {
         true,
         "stop it",
     );
-    // `block` passes the newest incoming message's author; our own key must not carry it.
+    // `block` passes the author of the newest incoming message. Our own key must not carry it.
     let range = delete_range(&group, &mine, Some(&lid)).unwrap();
     assert_eq!(range.last_message_timestamp, Some(1_700_000_100));
     let [message] = &range.messages[..] else {

@@ -51,7 +51,7 @@ pub(super) struct MediaFields<'a> {
     length: Option<u64>,
     width: Option<u32>,
     height: Option<u32>,
-    /// The length of audio, which the apps show next to a voice note.
+    /// The length of audio. The apps show it next to a voice note.
     duration_ms: Option<u32>,
     direct_path: Option<&'a str>,
     media_key: Option<&'a [u8]>,
@@ -240,7 +240,7 @@ impl State {
             );
         }
         if body.is_empty() && attachments.is_empty() {
-            return vec![]; // key distribution, app-state, polls, calls: nothing to show
+            return vec![]; // key distribution, app state, polls and calls have nothing to show
         }
         let kind = if media
             .iter()

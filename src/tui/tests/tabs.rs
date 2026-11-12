@@ -520,8 +520,8 @@ fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
         "the tabs after the mode, the icons at the right edge:\n{s}"
     );
     assert!(lines[0].contains("Alice Example"), "the list on top:\n{s}");
-    // Narrower, the tabs that have no room beside the mode, the time and the icons are left
-    // out; `H` and `L` still reach them. The time and the icons stay whole.
+    // Narrower, the bar leaves out the tabs that have no room beside the mode, the time and
+    // the icons. `H` and `L` still reach them. The time and the icons stay whole.
     let right = " Thu 16 Nov 22:13  notify  daemon ";
     for (width, shown) in [(60, 2), (40, 0)] {
         let s = render(&mut app, width, 30);
@@ -627,7 +627,7 @@ fn every_tab_remembers_its_selected_chat() {
     actions::flush_pending_open(&mut app, later);
     assert_eq!(app.open, Some(conv("signal:g:abcd")));
 
-    // iMessage opens its own chat; back on All the group is selected and opened again.
+    // iMessage opens its own chat. Back on All, the group is selected and opens again.
     press(&mut app, "LL");
     assert_eq!(app.tab, Some(Network::Imessage));
     actions::flush_pending_open(&mut app, later);

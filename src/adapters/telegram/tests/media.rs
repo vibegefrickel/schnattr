@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Static stickers are pictures with their emoji as text; animated and video ones stay text.
+/// Static stickers are pictures with their emoji as text. Animated and video ones stay text.
 #[test]
 fn stickers_are_pictures_only_when_static() {
     let sticker = |mime: &str| {

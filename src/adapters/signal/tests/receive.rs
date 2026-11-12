@@ -301,7 +301,8 @@ async fn group_change_from_phone_re_describes_the_thread() {
         panic!("{events:?}")
     };
 
-    // A group change made on the phone arrives as a Sent transcript and re-describes.
+    // A group change from the phone arrives as a Sent transcript. The adapter describes the
+    // group again.
     let sent = content(
         OWN,
         1_000,
@@ -839,7 +840,7 @@ async fn polls_and_votes_go_through_convert() {
     let events = live(&manager, &ctx, &names, &data(BOB, 1_750, no_target)).await;
     assert!(events.is_empty(), "a vote without a target: {events:?}");
 
-    // Our vote from the phone arrives as a sync transcript and is filed under ME.
+    // Our vote from the phone arrives as a sync transcript. The adapter files it under ME.
     let transcript = content(
         OWN,
         1_800,

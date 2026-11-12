@@ -124,7 +124,7 @@ fn tab_completes_cycles_and_reports() {
     handle_key(&mut app, key(KeyCode::BackTab));
     assert_eq!(app.composer.text, format!("{base}a1.txt"));
 
-    // Editing starts over; a single match completes, a directory gets its slash.
+    // Editing starts over. A single match completes, and a directory gets its slash.
     app.composer.text = format!("{base}al");
     tab(&mut app);
     assert_eq!(app.composer.text, format!("{base}album/"));
@@ -846,7 +846,7 @@ async fn a_failed_download_is_reported_and_the_other_pictures_still_show() {
         "the one on disk and the one that arrived: {opened:?}"
     );
 
-    // The launch line took the status; the failure stays in the alert queue.
+    // The launch line took the status. The failure stays in the alert queue.
     assert!(
         app.status
             .alert_line()

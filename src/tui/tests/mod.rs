@@ -62,7 +62,7 @@ impl Fake {
         self.sent.lock().unwrap().clone()
     }
 
-    /// Collect results until the fake has been quiet for a moment, applying each to `app`.
+    /// Collect results until the fake is quiet for a moment, and apply each to `app`.
     async fn settle(&mut self, app: &mut App) -> usize {
         let mut n = 0;
         while let Ok(Some(msg)) =
@@ -94,7 +94,7 @@ pub(super) fn fixture() -> (tempfile::TempDir, App) {
     fixture_with(Tasks::detached())
 }
 
-/// The fixture wired to a fake daemon; see `fake_tasks`.
+/// The fixture wired to a fake daemon (`fake_tasks`).
 fn fixture_with_fake(
     answer: impl Fn(&Request) -> Result<Response> + Send + Sync + 'static,
 ) -> (tempfile::TempDir, App, Fake) {
@@ -313,7 +313,7 @@ fn png(dir: &std::path::Path, name: &str, w: u32, h: u32) -> std::path::PathBuf 
 }
 
 /// A daemon answering hello with `build`, the fixture's lists, an empty history, `Ok`
-/// otherwise; `Shutdown` stops it. Every request is logged.
+/// otherwise. `Shutdown` stops it. It logs every request.
 struct SocketDaemon {
     /// `None`: not a daemon at all, every request fails.
     build: Option<String>,
@@ -519,7 +519,7 @@ fn listed(app: &App) -> Vec<&str> {
         .collect()
 }
 
-/// The fixture against a fake daemon, the composer's draft belonging to the open chat (Alice);
+/// The fixture against a fake daemon, the composer's draft belonging to the open chat (Alice).
 /// Family and the group hold drafts of their own.
 fn drafting() -> (tempfile::TempDir, App, Fake) {
     let (dir, mut app, fake) = fixture_with_fake(history_fake(Vec::new()));

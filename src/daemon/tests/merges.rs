@@ -213,7 +213,7 @@ async fn a_merge_into_a_blocked_chat_forgets_the_old_key() {
         "{pushed:?}"
     );
 
-    // Named again once it is gone: nothing to forget, nothing pushed.
+    // Named again after it is gone: nothing to forget, nothing pushed.
     h.daemon
         .dispatch(merge_event("signal:old", "signal:new"))
         .await

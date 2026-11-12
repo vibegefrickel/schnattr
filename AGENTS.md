@@ -118,8 +118,8 @@ rest. The lint set is in `Cargo.toml` (`[lints]`) and `clippy.toml` (`docs/plan.
   from `Author::of(from_me, name, id)`. Each adapter also emits `Event::Identity { ids }` with its
   own network ids, and the daemon files content from them under `ME`. iMessage uses a flag only.
 - **Reactions:** Slack allows more than one per sender, the others one
-  (`Network::one_reaction_per_sender`). Emoji stay as the network spells them (Telegram `❤` without
-  U+FE0F). The TUI compares them through `format::emoji_style`.
+  (`Network::one_reaction_per_sender`). Emoji stay as the network spells them (Telegram `❤`
+  without U+FE0F). The TUI compares them through `format::emoji_style`.
 - **Polls are Signal only** (`MsgKind::Poll`, `Message::poll`, `docs/plan.md` 6.1). A vote with a
   lower `PollVote::count` than the stored vote changes nothing.
 - **Note to self and Saved Messages are out of scope.** Each adapter ignores them.
@@ -265,8 +265,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service).
 - **Picture libraries:** turbojpeg-sys finds the Homebrew libjpeg-turbo through pkgconf (feature
-  `pkg-config`, no `cmake`). libjpeg-turbo and libheif link dynamically. The `mod pictures;` line in `main.rs` holds the
-  lint level of the module, and the `kitty-*` features in `Cargo.toml` turn on the engine parts.
+  `pkg-config`, no `cmake`). libjpeg-turbo and libheif link dynamically. The `mod pictures;` line
+  in `main.rs` holds the lint level of the module, and the `kitty-*` features in `Cargo.toml` turn
+  on the engine parts.
 
 ### Daemon, store and IPC
 

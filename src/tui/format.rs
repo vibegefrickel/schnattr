@@ -1,6 +1,6 @@
 //! Formatting helpers shared by the widgets.
 
-/// Time only for today, weekday + date within the year, full date otherwise.
+/// The time for today, the weekday and the date within the year, else the full date.
 pub fn fmt_when(ts: i64, offset: time::UtcOffset) -> String {
     let Ok(t) = time::OffsetDateTime::from_unix_timestamp(ts / 1000) else {
         return String::new();

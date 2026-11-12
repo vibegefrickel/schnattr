@@ -27,7 +27,7 @@ use crate::{
 /// Title of a group whose metadata is not (yet) known.
 const GROUP_PLACEHOLDER: &str = "(group)";
 
-/// `+<number>` for a phone-number JID; LID and group JIDs have no number to show or look up.
+/// `+<number>` for a phone-number JID. LID and group JIDs have no number to show or look up.
 fn phone_of(chat_key: &str) -> Option<String> {
     let user = chat_key.strip_suffix("@s.whatsapp.net")?;
     Some(format!("+{user}"))
@@ -81,7 +81,7 @@ impl State {
     }
 
     /// Cached title, else the group metadata (remembered for next time), else a placeholder.
-    /// A failed refresh keeps the cached title rather than blanking a known group. The members
+    /// A failed refresh keeps the cached title, so a known group never goes blank. The members
     /// of this run come with a cached title, because an announce replaces the stored members.
     async fn group_description(
         &self,
@@ -229,14 +229,14 @@ fn push_name_of(p: &GroupParticipant) -> Option<&str> {
         .or(p.username.as_deref())
 }
 
-/// A checked picture is asked for again after a week; a `PictureUpdate` asks at once.
+/// The worker asks for a checked picture again after a week. A `PictureUpdate` asks at once.
 const PICTURE_REFRESH_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Pause between two picture requests: the first sync announces hundreds of chats at once,
 /// and a burst of profile queries is what gets a linked device rate limited.
 const PICTURE_PACE: Duration = Duration::from_secs(2);
 /// The wait after "too many requests" when `WhatsApp` names no `backoff` of its own.
 const PICTURE_BACKOFF: Duration = Duration::from_secs(300);
-/// A full picture is a few hundred kB; anything larger is not a picture worth caching.
+/// A full picture is a few hundred kB. Anything larger is not a picture worth caching.
 const PICTURE_LIMIT: u64 = 1024 * 1024;
 /// How long the picture worker waits for a connection before it looks again.
 const CONNECTED_WAIT: Duration = Duration::from_secs(3600);
@@ -282,8 +282,8 @@ impl Pictures {
         lock(&self.known).get(chat)?.id.clone()
     }
 
-    /// Queue `chat` unless it is queued already or was checked within the refresh time;
-    /// `force` skips the latter. Returns whether it was queued.
+    /// Queue `chat` unless it is queued already or was checked within the refresh time.
+    /// `force` skips the refresh time. The result says whether the chat was queued.
     pub(super) fn want(&self, chat: &str, force: bool, now_ms: i64) -> bool {
         if !force && !is_due(lock(&self.known).get(chat), now_ms) {
             return false;
@@ -307,13 +307,13 @@ impl Pictures {
         }
     }
 
-    /// The worker is done with `chat`; the next announce can queue it again.
+    /// The worker is done with `chat`. The next announce can queue it again.
     pub(super) fn taken(&self, chat: &str) {
         lock(&self.queued).remove(chat);
     }
 
-    /// Remember the chat's picture id as of `now_ms` and save the index; returns the id it
-    /// replaces.
+    /// Remember the chat's picture id as of `now_ms` and save the index. The result is the id
+    /// that it replaces.
     pub(super) fn record(&self, chat: &str, id: Option<String>, now_ms: i64) -> Option<String> {
         let (old, json) = {
             let mut known = lock(&self.known);
@@ -339,7 +339,7 @@ pub(super) fn is_due(picture: Option<&Picture>, now_ms: i64) -> bool {
     picture.is_none_or(|p| now_ms.saturating_sub(p.checked_ms) >= PICTURE_REFRESH_MS)
 }
 
-/// People and groups have pictures; broadcasts, newsletters and the like are not asked.
+/// People and groups have pictures. The worker does not ask for broadcasts and newsletters.
 pub(super) fn has_picture(jid: &Jid) -> bool {
     is_group(jid) || jid.is_pn() || jid.is_lid()
 }
@@ -366,7 +366,7 @@ pub(super) fn describe_failure(e: &ContactError) -> String {
     }
 }
 
-/// Where the chat's picture with this id is cached; a new picture gets a new file.
+/// Where the chat's picture with this id is cached. A new picture gets a new file.
 pub(super) fn picture_path(media_dir: &Path, chat: &str, id: &str) -> PathBuf {
     common::avatar_path(media_dir, &format!("{chat}-{id}.jpg"))
 }

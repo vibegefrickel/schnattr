@@ -132,7 +132,7 @@ async fn the_mode_block_counts_the_seconds_and_the_draft_stays() {
     let narrow = render(&mut app, 50, 24);
     assert!(narrow.contains(" ●7 "), "{narrow}");
 
-    // Every other key does nothing; the draft is unchanged.
+    // Every other key does nothing. The draft is unchanged.
     press(&mut app, "xq:i");
     handle_key(&mut app, ctrl('a'));
     assert_eq!(app.mode(), Mode::Record);

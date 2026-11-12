@@ -21,7 +21,7 @@ pub(crate) fn unfocused_selection() -> Style {
 }
 
 /// Secondary text (the second row, the markers, a faint name): dim, but readable on the
-/// selected entry too. There the dark gray would vanish: the faint dark on the gray selection
+/// selected entry too. There the dark gray vanishes: the faint dark on the gray selection
 /// of the focused list, the lighter gray on the dark gray ground of the unfocused one.
 pub(crate) fn secondary(selected: bool, focused: bool) -> Style {
     match (selected, focused) {

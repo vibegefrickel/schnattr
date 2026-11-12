@@ -156,7 +156,7 @@ fn read_receipt(message_id: &str) -> Receipt {
 }
 
 // Offline grammers objects: a client whose sender pool never runs answers every request with
-// `Dropped` at once, and tl objects are decoded from their wire form with every flag unset.
+// `Dropped` at once. The tests decode tl objects from their wire form with every flag unset.
 
 /// A client without a running sender pool: every request fails at once.
 fn offline(session: &Arc<FileSession>) -> Client {
@@ -180,7 +180,7 @@ fn now_s() -> i32 {
     (now_ms() / 1000) as i32
 }
 
-/// A tl object from its wire form; `write` serializes the fields that no flag guards.
+/// A tl object from its wire form. `write` serializes the fields that no flag guards.
 fn decode<T: tl::Deserializable>(write: impl FnOnce(&mut Vec<u8>)) -> T {
     let mut buf = Vec::new();
     write(&mut buf);
@@ -208,7 +208,7 @@ fn user(client: &Client, u: tl::types::User) -> Peer {
     Peer::User(User::from_raw(client, u.into()))
 }
 
-/// A channel with an access hash; the caller sets `broadcast` or `megagroup`.
+/// A channel with an access hash. The caller sets `broadcast` or `megagroup`.
 fn raw_channel(id: i64, title: &str) -> tl::types::Channel {
     let mut c: tl::types::Channel = decode(|b| {
         0u32.serialize(b);
@@ -363,7 +363,7 @@ fn emoji(e: &str) -> tl::enums::Reaction {
     tl::types::ReactionEmoji { emoticon: e.into() }.into()
 }
 
-/// `count` reactions with `e`; `ours` marks one of them as chosen by us.
+/// `count` reactions with `e`. `ours` marks one of them as chosen by us.
 fn counted(e: &str, count: i32, ours: bool) -> tl::enums::ReactionCount {
     tl::types::ReactionCount {
         chosen_order: ours.then_some(0),

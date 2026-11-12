@@ -30,7 +30,7 @@ async fn session_persists_and_is_private() {
         again.dc_option(4).unwrap().is_some(),
         "known DC options survive"
     );
-    // nothing changed: flush is a no-op
+    // Nothing changed, so the flush writes nothing.
     again.flush().unwrap();
 }
 
@@ -291,8 +291,8 @@ async fn serving_ends_with_shutdown_and_saves_the_session() {
     let (conn, _updates) = connection(&st, Duration::from_secs(3600)).await;
     let (tx, cmds) = mpsc::channel(4);
     tx.send(Command::Shutdown).await.unwrap();
-    // A stream that received nothing has no update state to write (grammers 0.11); the
-    // session is saved on shutdown when anything else changed it.
+    // A stream that received nothing has no update state to write (grammers 0.11). When
+    // anything else changed the session, the shutdown saves it.
     st.session.touch();
     serve(Arc::clone(&st), conn, cmds).await.unwrap();
     let events = drain_events(&mut rx);
@@ -420,7 +420,7 @@ async fn a_shutdown_during_an_update_still_emits_that_update() {
         .unwrap();
     let (tx, cmds) = mpsc::channel(4);
     let serving = tokio::spawn(serve(Arc::clone(&st), conn, cmds));
-    // Identity and Connected fill the channel; the new message is now stuck in its emit.
+    // Identity and Connected fill the channel. The new message is now stuck in its emit.
     tokio::time::sleep(Duration::from_millis(10)).await;
     tx.send(Command::Shutdown).await.unwrap();
     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -458,8 +458,8 @@ async fn closing_survives_a_failed_save_and_a_dead_pool() {
     blocked.touch();
     persist(&conn.stream, &blocked).await;
     conn.pool_task.abort();
-    // grammers 0.11 writes no update state for a stream that received nothing; a dirty
-    // session is still written by the close.
+    // grammers 0.11 writes no update state for a stream that received nothing. The close still
+    // writes a dirty session.
     st.session.touch();
     conn.close(&st.session).await;
     assert!(dir.path().join("telegram.json").exists());

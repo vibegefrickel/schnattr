@@ -1,6 +1,6 @@
 # schnattr todo
 
-This file lists the open work. `docs/plan.md` has the details in its section "Status".
+`docs/plan.md` has the details in its section "Status".
 
 ## Handoff
 
@@ -19,8 +19,8 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
   a long Signal message.
 - Health: `just check` passes on 2026-11-12 with 1 724 tests (9 skipped). `just frame-check` and
   `just pictures-check ../schnattr` (in phewr) match. The review of 2026-11-12 found two points,
-  both fixed and uncommitted: the "Downloading N of M files…" line of `S` counted the long-text
-  file in M, and an edit of a long Signal message kept the stored long-text file.
+  both fixed and uncommitted. The "Downloading N of M files…" line of `S` counted the long-text
+  file in M. An edit of a long Signal message kept the stored long-text file.
 
 ## Open work
 
@@ -41,7 +41,7 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
    partner) and the rest.
 3. On 2026-11-12 the tree has 1 724 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
-   is in daily use from 2026-11-04, and its backup copy is deleted.
+   is in daily use from 2026-11-04, and the maintainer deleted its backup copy.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
    presage update gets the same one-day watch.
 5. grammers 0.12 is out, and schnattr pins 0.11. Read its changelog before an update (see
@@ -49,9 +49,9 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
 
 ### Code
 
-The reviews of 2026-11-07 and 2026-11-09 are done, and the large files are split (`5844bdd`,
-`fc774d2`, `ee9ee31`, `3b7c73a`). The git log has the details. Two shared modules are in the
-tree:
+The reviews of 2026-11-07 and 2026-11-09 are done, and the commits `5844bdd`, `fc774d2`,
+`ee9ee31` and `3b7c73a` split the large files. The git log has the details. Two shared modules
+are in the tree:
 
 - `src/tui/frame/` is the master copy of the screen frame. youtr holds a copy (`just frame-sync`,
   `just frame-check`). The copy matched on 2026-11-11 (youtr `31fbeba`). `docs/frame-refactor.md`
@@ -69,7 +69,7 @@ tree:
 Open code items:
 
 - `ImageCache::sizes` and `forgotten` have no prune. They hold about 50 bytes per picture key, so
-  10 000 pictures in one run take about 1 MB. This is accepted.
+  10 000 pictures in one run take about 1 MB. The maintainer accepts this.
 - "Known limits" names three code changes that wait for a reason to do them: the Telegram
   tombstone without memory, the WhatsApp `get_participating()` call after the history sync, and
   the Signal profile picture refresh through a presage patch.
@@ -183,9 +183,9 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
 - [ ] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
       whole. Fewer tabs show, and `H` and `L` still reach every tab.
-- [ ] The list pictures and the stand-ins dim while the chat or the composer has the focus, and
-      they are bright again at once when the list gets the focus. No old picture stays on
-      screen after the change.
+- [ ] The list pictures and the stand-ins dim while the chat or the composer has the focus. When
+      the list gets the focus, they are bright again at once. No old picture stays on screen
+      after the change.
 - [ ] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. Then:
   - `o` on a picture in a chat with many cached pictures and videos: phewr opens in a new
     Ghostty window with that picture selected, in the order of the chat.
@@ -239,7 +239,7 @@ delete or reply.
 
 - [x] Signal: send a file (`a`), react, edit, delete. The other side sees our read receipt.
 - [x] Signal: edit a message in schnattr. Then restart the daemon. The edit stays (the import
-      used to list the edit before its original and lost it).
+      of an earlier build listed the edit before its original and lost it).
 - [x] Signal: open a voice message with `o`. mpv plays it (`[open]` in the config), and Music
       does not get it.
 - [ ] iMessage: receive a text and a picture. Send a text and a file. Do this in a direct chat
@@ -249,7 +249,7 @@ delete or reply.
       Telegram). In an iMessage and a Slack chat, the other side gets an audio file that
       plays. The first `m` makes macOS ask for the Microphone.
 - [ ] Telegram: receive a text and a picture. Send a text, a reply and a file. React, edit,
-      delete. The chat on the phone is read after we read it in schnattr.
+      delete. After we read the chat in schnattr, the phone shows it as read.
 - [ ] WhatsApp: receive a text and a picture. Send a text, a reply and a file. React, edit,
       delete. The other side sees blue ticks.
 - [ ] Slack: receive a text and a picture. Send a text, a reply in a thread and a file. React,

@@ -239,7 +239,7 @@ async fn a_catch_up_asks_once_more_after_a_broken_connection() {
     assert_eq!(c1.newest, "1712345900.000000");
     assert!(c1.gaps.is_empty(), "the second answer leaves no gap");
 
-    // A Slack error is an answer: it is not asked again.
+    // A Slack error is an answer: the catch-up does not ask again.
     state.coverage.lock().unwrap().connected();
     state.catch_up().await;
     assert_eq!(requests_to(&routes, "/api/conversations.history").len(), 3);
