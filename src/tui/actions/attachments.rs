@@ -193,10 +193,40 @@ fn open_pictures(app: &mut App, m: &Message, cmd: &str) {
     }
 }
 
-/// The first web link in a message body.
+/// The first web link in a message body, without the punctuation of the sentence around it.
 pub(in crate::tui) fn first_link(body: &str) -> Option<&str> {
     body.split_whitespace()
         .find(|w| w.starts_with("http://") || w.starts_with("https://"))
+        .map(trim_punctuation)
+}
+
+/// A word without the sentence punctuation after a link. A closing bracket stays when the link
+/// opens one itself, because Wikipedia names end in `_(film)`.
+fn trim_punctuation(word: &str) -> &str {
+    let mut link = word;
+    loop {
+        let trimmed = link.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"']);
+        let trimmed = match trimmed.chars().next_back() {
+            Some(close @ (')' | ']' | '}' | '>')) => {
+                let open = match close {
+                    ')' => '(',
+                    ']' => '[',
+                    '}' => '{',
+                    _ => '<',
+                };
+                if trimmed.matches(open).count() < trimmed.matches(close).count() {
+                    trimmed.strip_suffix(close).unwrap_or(trimmed)
+                } else {
+                    trimmed
+                }
+            }
+            _ => trimmed,
+        };
+        if trimmed.len() == link.len() {
+            return link;
+        }
+        link = trimmed;
+    }
 }
 
 /// Start `cmd args…` detached and say what happened for the status line. `cmd` is a command

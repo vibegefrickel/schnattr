@@ -35,6 +35,20 @@ fn links_and_launches() {
         Some("https://example.org")
     );
     assert_eq!(first_link("ftp://nope www.example.org"), None);
+    assert_eq!(
+        first_link("read https://example.org/a,b, then"),
+        Some("https://example.org/a,b"),
+        "the comma of the sentence is not part of the link"
+    );
+    assert_eq!(
+        first_link("(see https://example.org/x?q=1)."),
+        Some("https://example.org/x?q=1")
+    );
+    assert_eq!(
+        first_link("https://en.wikipedia.org/wiki/Heat_(film)"),
+        Some("https://en.wikipedia.org/wiki/Heat_(film)"),
+        "a bracket that the link opens stays"
+    );
     assert_eq!(launch("true", &["arg", "two"]), "true arg two");
     assert!(launch("/nonexistent/opener", &["arg"]).starts_with("/nonexistent/opener arg: "));
     assert_eq!(
