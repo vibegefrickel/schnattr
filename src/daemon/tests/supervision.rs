@@ -11,6 +11,7 @@ fn supervised(build: Builder) -> Supervised {
         config_dir: "/nonexistent/config".into(),
         data_dir: "/nonexistent/data".into(),
         cache_dir: "/nonexistent/cache".into(),
+        downloads_dir: "/nonexistent/downloads".into(),
     };
     Supervised {
         account: "signal".into(),

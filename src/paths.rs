@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 
 #[derive(Clone, Debug)]
-#[expect(clippy::struct_field_names, reason = "they are the three directories")]
+#[expect(clippy::struct_field_names, reason = "they are the four directories")]
 pub struct Paths {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
+    /// Where `S` saves the attachments of a message: the Downloads folder of the user.
+    pub downloads_dir: PathBuf,
 }
 
 impl Paths {
@@ -30,6 +32,7 @@ impl Paths {
             config_dir,
             data_dir: home.join("Library/Application Support/schnattr"),
             cache_dir: home.join("Library/Caches/schnattr"),
+            downloads_dir: home.join("Downloads"),
         }
     }
 
@@ -96,6 +99,7 @@ impl Paths {
             config_dir: root.join("config"),
             data_dir: root.join("data"),
             cache_dir: root.join("cache"),
+            downloads_dir: root.join("downloads"),
         }
     }
 }
@@ -159,6 +163,7 @@ mod tests {
         let p = Paths::from_env().unwrap();
         assert!(p.data_dir.starts_with(home_dir().unwrap()));
         assert!(p.cache_dir.starts_with(home_dir().unwrap()));
+        assert_eq!(p.downloads_dir, home_dir().unwrap().join("Downloads"));
         assert!(p.config_dir.ends_with("schnattr"));
     }
 

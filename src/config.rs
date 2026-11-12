@@ -488,6 +488,7 @@ mod tests {
             config_dir: dir.path().join("config"),
             data_dir: dir.path().join("data"),
             cache_dir: dir.path().join("cache"),
+            downloads_dir: dir.path().join("downloads"),
         };
         let (cfg, created) = load(&paths).unwrap();
         assert!(created);

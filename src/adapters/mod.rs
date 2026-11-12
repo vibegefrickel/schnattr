@@ -68,6 +68,7 @@ mod tests {
             config_dir: "/tmp/schnattr-test/config".into(),
             data_dir: "/tmp/schnattr-test/data".into(),
             cache_dir: "/tmp/schnattr-test/cache".into(),
+            downloads_dir: "/tmp/schnattr-test/downloads".into(),
         }
     }
 

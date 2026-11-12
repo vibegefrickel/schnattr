@@ -56,6 +56,7 @@ const COLUMNS: [&[Section]; 2] = [
                 ("a ctrl+a", "attach a file"),
                 ("m", "record a voice message"),
                 ("o l enter", "open attachment or link"),
+                ("S", "save files to Downloads"),
                 ("y", "copy the text"),
                 ("x", "react: 1–6 or an emoji"),
                 ("v", "vote on a poll"),

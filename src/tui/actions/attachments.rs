@@ -7,7 +7,7 @@ use crate::{
 };
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -192,6 +192,143 @@ fn open_pictures(app: &mut App, m: &Message, cmd: &str) {
         });
     }
 }
+
+/// `S`: save every attachment of the selected message to the Downloads folder. A file on disk
+/// copies at once, and a missing file downloads first. The long text of a Signal message is the
+/// body already, so it stays out.
+pub fn save_attachments(app: &mut App) {
+    let Some(m) = app.timeline.messages.get(app.timeline.cursor).cloned() else {
+        return;
+    };
+    let files: Vec<&Attachment> = m.attachments.iter().filter(|a| !a.is_long_text()).collect();
+    if files.is_empty() {
+        app.status.text = "No attachment to save".into();
+        return;
+    }
+    let downloads = app.paths.downloads_dir.clone();
+    let tally = Arc::new(Mutex::new(Tally::new(files.len())));
+    let mut missing = Vec::new();
+    let mut status = None;
+    for att in files {
+        let name = att.display_name();
+        status = match on_disk(att) {
+            Some(path) => record(&tally, save_copy(&downloads, &name, &path)),
+            None if att.remote_ref.is_some() => {
+                missing.push(att);
+                None
+            }
+            None => record(&tally, Err(format!("{name} is not available"))),
+        };
+    }
+    if missing.is_empty() {
+        app.status.text = status.unwrap_or_default();
+        return;
+    }
+    let (fetched, total) = (missing.len(), m.attachments.len());
+    app.status.text = format!("Downloading {fetched} of {total} files…");
+    for att in missing {
+        let req = Request::Download {
+            message_id: m.id.clone(),
+            attachment_id: att.id.clone(),
+        };
+        let (tally, downloads, name) = (Arc::clone(&tally), downloads.clone(), att.display_name());
+        app.tasks.request(req, move |res| {
+            let saved = match res {
+                Ok(Response::Path(path)) => save_copy(&downloads, &name, &path),
+                Ok(_) => Err(format!("{name}: unexpected answer")),
+                Err(e) => Err(tasks::failure_text("download", &e)),
+            };
+            record(&tally, saved).map(Msg::Status)
+        });
+    }
+}
+
+/// The count of one `S`: how many files are done and saved, and the last error.
+struct Tally {
+    total: usize,
+    done: usize,
+    saved: usize,
+    error: Option<String>,
+}
+
+impl Tally {
+    fn new(total: usize) -> Self {
+        Self {
+            total,
+            done: 0,
+            saved: 0,
+            error: None,
+        }
+    }
+
+    /// The status line, once every file is done. One line names the last error only.
+    fn report(&self) -> String {
+        let files = if self.total == 1 { "file" } else { "files" };
+        match &self.error {
+            None => format!("Saved {} {files} to Downloads", self.saved),
+            Some(e) => format!(
+                "Saved {} of {} {files} to Downloads: {e}",
+                self.saved, self.total
+            ),
+        }
+    }
+}
+
+/// Count one `saved` file and give the report when it was the last one.
+fn record(tally: &Mutex<Tally>, saved: Result<PathBuf, String>) -> Option<String> {
+    let mut tally = tally.lock().ok()?;
+    tally.done += 1;
+    match saved {
+        Ok(_) => tally.saved += 1,
+        Err(e) => tally.error = Some(e),
+    }
+    (tally.done == tally.total).then(|| tally.report())
+}
+
+/// Copy `source` into `downloads` as `name`, beside an earlier file of that name. The copy keeps
+/// the quarantine attribute, as a copy in Finder does.
+fn save_copy(downloads: &Path, name: &str, source: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(downloads).map_err(|e| format!("{}: {e}", downloads.display()))?;
+    let target = free_name(downloads, &download_name(name));
+    std::fs::copy(source, &target)
+        .map(|_| target)
+        .map_err(|e| format!("{name}: {e}"))
+}
+
+/// A file name for the Downloads folder: the name as the sender gave it, without a directory
+/// and without a leading dot, so the file shows in Finder.
+pub(in crate::tui) fn download_name(name: &str) -> String {
+    let base = name
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .trim_start_matches('.');
+    if base.is_empty() {
+        "attachment".to_owned()
+    } else {
+        base.to_owned()
+    }
+}
+
+/// `name` in `dir`, or `name 2`, `name 3`, … before the extension, when the name is taken.
+pub(in crate::tui) fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+        _ => (name, String::new()),
+    };
+    (2..=FREE_NAME_TRIES)
+        .map(|n| dir.join(format!("{stem} {n}{extension}")))
+        .find(|path| !path.exists())
+        .unwrap_or(first)
+}
+
+/// How many numbered names `free_name` tries. After that many copies, the copy overwrites.
+const FREE_NAME_TRIES: usize = 10_000;
 
 /// The first web link in a message body, without the punctuation of the sentence around it.
 pub(in crate::tui) fn first_link(body: &str) -> Option<&str> {

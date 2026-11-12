@@ -109,6 +109,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         config_dir: dir.path().join("config"),
         data_dir: dir.path().join("data"),
         cache_dir: dir.path().join("cache"),
+        downloads_dir: dir.path().join("downloads"),
     };
     let images = ImageCache::new(
         TerminalAnswers::kitty((10, 20)),

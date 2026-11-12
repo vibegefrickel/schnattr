@@ -633,6 +633,11 @@ minute, also while the app is idle.
   cache, never from `~/Library/Messages`.
 - Telegram static stickers show as pictures. Animated stickers show as "<emoji> (sticker)".
 - `y` copies the message text to the clipboard (`pbcopy`).
+- `S` saves every attachment of the message to `~/Downloads` (`actions::save_attachments`,
+  `Paths::downloads_dir`). A file on disk copies at once, and a missing file downloads first. The
+  copy keeps the quarantine attribute and the name of the sender. A taken name gets ` 2`, ` 3`, …
+  before the extension (`free_name`). The long text of a Signal message is the body and stays out.
+  The status line counts the saved files and names the last error.
 - `a` attaches files. It gives the terminal to an external picker (`attach_picker`, yazi by
   default):
   1. `a` only sets `app.composer.pending_picker`.

@@ -73,6 +73,7 @@ async fn harness_with(read_receipts: ReadReceipts, extra: &[(&str, Network)]) ->
         config_dir: dir.path().join("config"),
         data_dir: dir.path().join("data"),
         cache_dir: dir.path().join("cache"),
+        downloads_dir: dir.path().join("downloads"),
     };
     let store = Store::open(&dir.path().join("t.db")).await.unwrap();
     let (tx, commands) = mpsc::channel(8);
@@ -123,6 +124,7 @@ async fn impatient_daemon(
         config_dir: dir.join("config"),
         data_dir: dir.join("data"),
         cache_dir: dir.join("cache"),
+        downloads_dir: dir.join("downloads"),
     };
     let store = Store::open_impatient(&path, wait).await.unwrap();
     let daemon = Daemon::for_test(store, paths, BTreeMap::new(), ReadReceipts::OnOpen);

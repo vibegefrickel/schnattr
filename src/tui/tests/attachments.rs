@@ -1022,3 +1022,132 @@ async fn more_pictures_on_screen_than_the_cache_holds_all_show_and_stay() {
     }
     assert_eq!(ready(&app), keys.len(), "the photos stay");
 }
+
+// ---------------------------------------------------------------------------------------------
+// `S`: save every attachment of the message to Downloads
+
+#[tokio::test]
+async fn capital_s_saves_each_file_of_the_message_to_downloads_and_numbers_a_taken_name() {
+    use crate::adapters::common::quarantine_of;
+    let fetched = std::path::PathBuf::from("/tmp/schnattr-test/fetched-for-downloads.jpg");
+    std::fs::create_dir_all(fetched.parent().unwrap()).unwrap();
+    std::fs::write(&fetched, b"jpeg").unwrap();
+    let (dir, mut app, mut fake) = fixture_with_fake({
+        let fetched = fetched.clone();
+        move |req| match req {
+            Request::Download { .. } => Ok(Response::Path(fetched.clone())),
+            _ => Ok(Response::Ok),
+        }
+    });
+    let on_disk = dir.path().join("cache/invoice.pdf");
+    std::fs::create_dir_all(on_disk.parent().unwrap()).unwrap();
+    std::fs::write(&on_disk, b"pdf").unwrap();
+    assert!(
+        std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "com.apple.quarantine", "0081;0;schnattr;"])
+            .arg(&on_disk)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut m = fixtures::message("p", "signal:alice", 1_700_000_000_000, false, "");
+    m.attachments.push(Attachment {
+        filename: Some("Invoice 2026.pdf".into()),
+        local_path: Some(on_disk),
+        ..Attachment::new("p:a0".into(), "application/pdf")
+    });
+    m.attachments.push(Attachment {
+        filename: Some("beach.jpg".into()),
+        remote_ref: Some("r".into()),
+        ..Attachment::new("p:a1".into(), "image/jpeg")
+    });
+    m.attachments.push(Attachment {
+        filename: Some("lost.bin".into()),
+        ..Attachment::new("p:a2".into(), "application/octet-stream")
+    });
+    m.attachments.push(Attachment {
+        remote_ref: Some("r".into()),
+        ..Attachment::new("p:a3".into(), "text/x-signal-plain")
+    });
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+
+    press(&mut app, "S");
+    assert_eq!(app.status.text, "Downloading 1 of 4 files…");
+    fake.settle(&mut app).await;
+    assert_eq!(
+        app.status.text,
+        "Saved 2 of 3 files to Downloads: lost.bin is not available"
+    );
+    let downloads = app.paths.downloads_dir.clone();
+    let saved = |names: &[&str]| {
+        let mut got: Vec<String> = std::fs::read_dir(&downloads)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        got.sort();
+        assert_eq!(got, names);
+    };
+    saved(&["Invoice 2026.pdf", "beach.jpg"]);
+    assert_eq!(
+        std::fs::read(downloads.join("Invoice 2026.pdf")).unwrap(),
+        b"pdf"
+    );
+    assert_eq!(std::fs::read(downloads.join("beach.jpg")).unwrap(), b"jpeg");
+    assert_eq!(
+        quarantine_of(&downloads.join("Invoice 2026.pdf")).as_deref(),
+        Some("0081;0;schnattr;"),
+        "the copy keeps the quarantine attribute"
+    );
+    let reqs = fake.requests();
+    assert!(
+        matches!(&reqs[..], [Request::Download { message_id, attachment_id }]
+            if message_id == "p" && attachment_id == "p:a1"),
+        "the long text never downloads: {reqs:?}"
+    );
+
+    // A second save keeps the first copies.
+    press(&mut app, "S");
+    fake.settle(&mut app).await;
+    saved(&[
+        "Invoice 2026 2.pdf",
+        "Invoice 2026.pdf",
+        "beach 2.jpg",
+        "beach.jpg",
+    ]);
+}
+
+#[test]
+fn capital_s_without_an_attachment_says_so_and_download_names_stay_plain() {
+    use crate::tui::actions::{download_name, free_name};
+    let (_dir, mut app) = fixture();
+    app.timeline.messages = vec![fixtures::message(
+        "p",
+        "signal:alice",
+        1_700_000_000_000,
+        false,
+        "text only",
+    )];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    press(&mut app, "S");
+    assert_eq!(app.status.text, "No attachment to save");
+
+    assert_eq!(download_name("Invoice 2026.pdf"), "Invoice 2026.pdf");
+    assert_eq!(download_name("../etc/passwd"), "passwd");
+    assert_eq!(download_name("a:b.txt"), "b.txt");
+    assert_eq!(download_name(".hidden"), "hidden");
+    assert_eq!(download_name(" . "), "attachment");
+    assert_eq!(download_name("image/jpeg"), "jpeg");
+
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(free_name(dir.path(), "a.txt"), dir.path().join("a.txt"));
+    std::fs::write(dir.path().join("a.txt"), b"").unwrap();
+    std::fs::write(dir.path().join("a 2.txt"), b"").unwrap();
+    assert_eq!(free_name(dir.path(), "a.txt"), dir.path().join("a 3.txt"));
+    std::fs::write(dir.path().join("noext"), b"").unwrap();
+    assert_eq!(free_name(dir.path(), "noext"), dir.path().join("noext 2"));
+    std::fs::write(dir.path().join(".rc"), b"").unwrap();
+    assert_eq!(free_name(dir.path(), ".rc"), dir.path().join(".rc 2"));
+}

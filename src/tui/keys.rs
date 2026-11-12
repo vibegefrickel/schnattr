@@ -11,10 +11,10 @@ use super::{
         QUICK_REACTIONS, cancel_mode, cancel_recording, click_conversation, close_search,
         complete_command, confirm, cycle_tab, drop_hidden_question, edit_search_query,
         jump_to_result, load_older, mark_read, open_attachment, open_command, open_next_unread,
-        open_selected, retry_send, run_command, run_search, scroll_tall_message, select_tab,
-        send_reaction, send_recording, start_attach, start_edit, start_react, start_recording,
-        start_search, start_vote, step_down, step_up, submit_composer, to_newest, toggle_list,
-        yank,
+        open_selected, retry_send, run_command, run_search, save_attachments, scroll_tall_message,
+        select_tab, send_reaction, send_recording, start_attach, start_edit, start_react,
+        start_recording, start_search, start_vote, step_down, step_up, submit_composer, to_newest,
+        toggle_list, yank,
     },
     app::{ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
     compose::{self, LineEdit},
@@ -248,6 +248,7 @@ fn handle_timeline_key(app: &mut App, key: KeyEvent, ctrl: bool) {
         KeyCode::Char('e') => start_edit(app),
         KeyCode::Char('o' | 'l') | KeyCode::Enter | KeyCode::Right => open_attachment(app),
         KeyCode::Char('s') => retry_send(app),
+        KeyCode::Char('S') => save_attachments(app),
         KeyCode::Char('y') => yank(app),
         _ => {}
     }
