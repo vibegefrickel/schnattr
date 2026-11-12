@@ -356,6 +356,8 @@ shows the number of members and their names over two rows, the most recent write
   message.
 - `o` opens a picture or a video in the gallery of the whole chat, any other attachment in Quick
   Look, and a link in your browser (see "Config"). schnattr downloads missing files first.
+- `S` saves every file of a message to `~/Downloads`, under the name of the sender. A taken name
+  gets ` 2`, ` 3` and so on before the extension. schnattr downloads missing files first.
 - `f` finds a chat. It ignores case and accents, and the letters do not have to be next to each
   other: `mir` finds "Mira" and "Mila Rose". Enter opens the chat.
 - `/` searches messages: in all networks from the All tab, in one network from a network tab, or

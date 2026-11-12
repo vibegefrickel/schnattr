@@ -185,6 +185,11 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
         m.poll = None;
         return m;
     }
+    if !m.attachments.iter().any(Attachment::is_long_text) {
+        // The adapter fetched the long text of a Signal message into the body, or an edit
+        // replaced the text. The file that an earlier run stored for it says nothing more.
+        old.attachments.retain(|a| !a.is_long_text());
+    }
     if m.edited_at.is_some() {
         if !same_author(&m, &old) {
             log_refused_edit(&old);
@@ -216,11 +221,6 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
     if let (Some(poll), Some(stored)) = (m.poll.as_mut(), old.poll) {
         poll.votes = stored.votes;
         poll.closed = stored.closed;
-    }
-    if !m.attachments.iter().any(Attachment::is_long_text) {
-        // The adapter fetched the long text of a Signal message into the body. The file that
-        // an earlier run stored for it says nothing more.
-        old.attachments.retain(|a| !a.is_long_text());
     }
     keep_measurements(&mut m.attachments, &old.attachments);
     if m.attachments.iter().all(|a| a.local_path.is_none())

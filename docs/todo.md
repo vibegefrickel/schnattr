@@ -2,6 +2,26 @@
 
 This file lists the open work. `docs/plan.md` has the details in its section "Status".
 
+## Handoff
+
+- Date: 2026-11-12
+- Commit: 4e6e7b9
+- Done: `S` saves the files of a message to Downloads (`4e6e7b9`). A link in a message loses
+  the sentence punctuation after it (`d94fc38`). A long Signal message gets its full text from
+  the `text/x-signal-plain` attachment (`6139112`). ratatui-image is out, and `tui/terminal.rs`
+  asks the tty for the cell size and the Kitty probe itself (`8f896c9`). The picture module came
+  in sync with phewr three times: the `sips` time limit, the Kitty answers, the `kitty-*`
+  features and the TIFF and HEIF readers (`f4e7213`, `ee3e6a1`, `72794cc`). libjpeg-turbo links
+  dynamically through pkgconf (`bda9c28`). The three refactor docs are shorter (`1b74126`).
+- Open (agent): nothing from the review of 2026-11-12.
+- Open (user): commit the edits of 2026-11-12: the two review fixes, the todo and the README. Do
+  the live checks under "Pictures" and "TUI of 2026-11-07", and the new checks for `S` and for
+  a long Signal message.
+- Health: `just check` passes on 2026-11-12 with 1 724 tests (9 skipped). `just frame-check` and
+  `just pictures-check ../schnattr` (in phewr) match. The review of 2026-11-12 found two points,
+  both fixed and uncommitted: the "Downloading N of M files…" line of `S` counted the long-text
+  file in M, and an edit of a long Signal message kept the stored long-text file.
+
 ## Open work
 
 ### Next steps (from 2026-11-11)
@@ -19,7 +39,7 @@ This file lists the open work. `docs/plan.md` has the details in its section "St
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-11 the tree has 1 716 tests (9 skipped), and `just check` passes. The last
+3. On 2026-11-12 the tree has 1 724 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
    is in daily use from 2026-11-04, and its backup copy is deleted.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
@@ -119,6 +139,9 @@ item fails, write the problem under it.
 The status bar, the omnibox, the two-row list and the day rules exist only in the render tests
 so far. Look at them in a real terminal, in herdr and at 60 columns.
 
+- [ ] `S` on a message with two files: both land in `~/Downloads` under the names of the sender.
+      `S` again adds ` 2` before the extension. A file that is not downloaded downloads first. On
+      a message without a file, the status line says "No attachment to save".
 - [ ] The status bar sits directly under the list and the chat. The mode block changes color
       with the mode (NORMAL red, INSERT green, FILTER and SEARCH blue, COMMAND yellow). The
       tabs follow the mode block, and the current tab is bold on a dark gray ground, not a
@@ -234,6 +257,8 @@ delete or reply.
 
 #### Signal
 
+- [ ] Send a message over 2048 bytes from the phone. schnattr shows the full text and no file.
+      An edit of that message shows the full new text.
 - [x] Stop the network for a long time while a send waits, for example with Wi-Fi off. When the
       network is back, the message arrives once.
 - [ ] Use `:block` on a contact. The phone shows the contact under Settings > Privacy >

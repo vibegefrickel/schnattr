@@ -107,6 +107,39 @@ async fn a_re_import_with_the_full_text_drops_the_stored_long_text_file() {
 }
 
 #[tokio::test]
+async fn an_edit_with_the_full_text_drops_the_stored_long_text_file() {
+    let h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let mut first = incoming("signal:+49:1", "signal:+49", 10, "cut");
+    first.attachments = vec![
+        Attachment {
+            size: Some(3000),
+            local_path: Some("/tmp/attachment.bin".into()),
+            ..Attachment::new("signal:+49:1:a0".into(), "text/x-signal-plain")
+        },
+        Attachment {
+            size: Some(10),
+            local_path: Some("/tmp/x.jpg".into()),
+            ..Attachment::new("signal:+49:1:a1".into(), "image/jpeg")
+        },
+    ];
+    h.daemon.event("signal", Event::Message(first)).await;
+
+    // The edit brings the full new text and no attachments: the file goes, the photo stays.
+    let mut edit = incoming("signal:+49:1", "signal:+49", 10, "the full new text");
+    edit.edited_at = Some(500);
+    h.daemon.event("signal", Event::Message(edit)).await;
+    let stored = h.daemon.stored_msg("signal:+49:1").await;
+    assert_eq!(
+        (stored.body.as_str(), stored.edited_at),
+        ("the full new text", Some(500))
+    );
+    assert_eq!(stored.attachments.len(), 1);
+    assert_eq!(stored.attachments[0].id, "signal:+49:1:a1");
+    assert!(stored.attachments[0].local_path.is_some());
+}
+
+#[tokio::test]
 async fn a_re_import_that_demotes_a_file_drops_the_stored_path() {
     let h = harness().await;
     h.daemon.put_conv("imessage:+49").await;

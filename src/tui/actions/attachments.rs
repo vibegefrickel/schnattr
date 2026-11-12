@@ -206,7 +206,8 @@ pub fn save_attachments(app: &mut App) {
         return;
     }
     let downloads = app.paths.downloads_dir.clone();
-    let tally = Arc::new(Mutex::new(Tally::new(files.len())));
+    let total = files.len();
+    let tally = Arc::new(Mutex::new(Tally::new(total)));
     let mut missing = Vec::new();
     let mut status = None;
     for att in files {
@@ -224,7 +225,7 @@ pub fn save_attachments(app: &mut App) {
         app.status.text = status.unwrap_or_default();
         return;
     }
-    let (fetched, total) = (missing.len(), m.attachments.len());
+    let fetched = missing.len();
     app.status.text = format!("Downloading {fetched} of {total} files…");
     for att in missing {
         let req = Request::Download {

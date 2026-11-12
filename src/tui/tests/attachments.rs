@@ -1074,7 +1074,10 @@ async fn capital_s_saves_each_file_of_the_message_to_downloads_and_numbers_a_tak
     app.focus = Focus::Timeline;
 
     press(&mut app, "S");
-    assert_eq!(app.status.text, "Downloading 1 of 4 files…");
+    assert_eq!(
+        app.status.text, "Downloading 1 of 3 files…",
+        "the long text does not count"
+    );
     fake.settle(&mut app).await;
     assert_eq!(
         app.status.text,
