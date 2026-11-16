@@ -173,7 +173,10 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
 - **The frame (`tui/frame/`) knows no app type.** `ui/` fills its view structs and stores the
   returned rectangles in `App::hits`. Change the frame only as the master copy
-  (`docs/frame-refactor.md`).
+  (`docs/frame-refactor.md`). The pane titles of the maximal layout come from `ui/`
+  (`frame::pane_box`), so the frame holds no title text.
+- **In the maximal layout, a pane is the area inside its box** (`ui::panes`, `docs/plan.md` 5.1).
+  Draw text, place pictures and store `App::hits` only inside it.
 - **Network tabs and hidden contacts are a view only** (`docs/plan.md` 5.3). `App::tab` and
   `app::list::is_empty_contact` filter `App::sidebar_items()`. Use `App::selected_conv()`, never
   `app.convs[sidebar_sel]`.

@@ -220,6 +220,7 @@ with an error that names the key.
 | `notifications` | `"auto"` | If terminal-notifier is installed, `"auto"` uses it, else osascript. `"osascript"` always uses osascript. `"off"` sends none. |
 | `notification_preview` | `true` | `false` shows only the sender, never the text. |
 | `icons` | `"nerd"` | `"nerd"` shows Nerd Font symbols. `"text"` shows the network names. |
+| `layout` | `"minimal"` | `"minimal"` divides the chat list and the chat with one line. `"maximal"` puts each of them in a rounded box with a title. The box with the focus is green. |
 | `attach_picker` | `"auto"` | If yazi is installed, `"auto"` uses it. `"none"` lets you type the path. A command with `{out}` (and optionally `{dir}`) runs another picker, for example `"lf -selection-path={out}"`. |
 
 The account sections look like this:
@@ -364,6 +365,8 @@ shows the number of members and their names over two rows, the most recent write
   in the open chat. Enter jumps to the message, also deep in the history. `G` goes back to the
   newest message.
 - `ctrl+b` hides the chat list, and `ctrl+b` again shows it.
+- `B` changes between the minimal and the maximal layout for this run. The config file keeps its
+  value.
 - `:` opens the command line. Tab completes a command, and `:help` lists all commands.
 
 | Command | What it does |

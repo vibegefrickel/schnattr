@@ -324,6 +324,17 @@ it acts.
   list and no divider. The chat and the composer take the width, or the full height in the narrow
   layout. A key that focuses the list shows it again (`keys::reveal_focused_list`), and so does `f`.
   The TUI does not save the state.
+- The layout "maximal" (`layout = "maximal"`, `B` for this run, 2026-11-16) puts the list and
+  the chat in rounded boxes, as lazygit does (`frame::split_boxed`, `frame::pane_box`). The
+  title sits in the top border: "Contacts", and "Chat" or "Search" while search results show.
+  `ui/` gives the titles, so the frame holds no title text and youtr can name its own panes.
+  The box with the focus is green, and the other box and its title are `DarkGray`. The rule
+  under the chat header joins the sides of the box with T pieces (`frame::join_rule`, `├────┤`)
+  in the color of the box. The boxes touch, with no divider column. The list box keeps the outer
+  width of `frame::list_width`. Below 60 columns, the boxes stack. With the list hidden, the
+  chat box takes the full width. The status bar and the omnibox have no border. Everything
+  inside a box uses its inner area (`ui::panes`): the header, the timeline, the pictures and
+  `App::hits`. The layout "minimal" above stays the default.
 - The selected row of a focused pane (the list, the search results, the header of the selected
   message) is `ui::selection`. It is `Color::Black` on `Color::Gray`, the dark of the palette on its
   gray (slot 7), as herdr draws its active tab. It is never reverse video, which takes the bright

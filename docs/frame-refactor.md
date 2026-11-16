@@ -8,7 +8,9 @@ of the sync.
 
 Status (2026-11-11): the plan of 2026-11-08 is done. Phases 1, 2, 3a and 4 ran in schnattr
 (`995ff3f`, `8b160c7`, `ff9766a`, `e5e85da`). Phase 3c ran in youtr. Six syncs copied the frame
-into youtr, the last one on 2026-11-11 (youtr `31fbeba`). `just frame-check ../youtr` passes.
+into youtr, the last one on 2026-11-11 (youtr `31fbeba`). On 2026-11-16, the maximal layout
+added three items to the master copy (`split_boxed`, `pane_box`, `join_rule`, schnattr
+`7e92825`). The next sync waits for the go of the youtr session.
 The picture engine of phase 4 moved on into the picture module (`docs/picture-refactor.md`), so
 the frame has no `kitty` module. The file list below is the current interface.
 
