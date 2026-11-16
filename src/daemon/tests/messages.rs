@@ -140,6 +140,28 @@ async fn an_edit_with_the_full_text_drops_the_stored_long_text_file() {
 }
 
 #[tokio::test]
+async fn a_refused_edit_keeps_the_stored_long_text_file() {
+    let h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let mut first = incoming("signal:+49:1", "signal:+49", 10, "cut");
+    first.attachments = vec![Attachment {
+        size: Some(3000),
+        local_path: Some("/tmp/attachment.bin".into()),
+        ..Attachment::new("signal:+49:1:a0".into(), "text/x-signal-plain")
+    }];
+    h.daemon.event("signal", Event::Message(first)).await;
+
+    let mut edit = incoming("signal:+49:1", "signal:+49", 10, "forged");
+    edit.sender_id = "mallory-uuid".into();
+    edit.edited_at = Some(500);
+    h.daemon.event("signal", Event::Message(edit)).await;
+    let stored = h.daemon.stored_msg("signal:+49:1").await;
+    assert_eq!((stored.body.as_str(), stored.edited_at), ("cut", None));
+    assert_eq!(stored.attachments.len(), 1, "the long-text file stays");
+    assert_eq!(stored.attachments[0].id, "signal:+49:1:a0");
+}
+
+#[tokio::test]
 async fn a_re_import_that_demotes_a_file_drops_the_stored_path() {
     let h = harness().await;
     h.daemon.put_conv("imessage:+49").await;

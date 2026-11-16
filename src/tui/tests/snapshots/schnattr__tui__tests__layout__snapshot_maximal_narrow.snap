@@ -17,6 +17,7 @@ expression: "render(&mut app, 50, 30)"
 │                                                │
 │                                                │
 ├────────────────────────────────────────────────┤
+│                                                │
 │ Alice  15 Nov 2023 22:13                       │
 │ look                                           │
 │ loading picture…                               │
@@ -28,7 +29,6 @@ expression: "render(&mut app, 50, 30)"
 │                                                │
 │                    ✗ failed  16 Nov 2023 22:13 │
 │                                message deleted │
-│                                                │
 ╰────────────────────────────────────────────────╯
  N     󰭹      15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
 ❯

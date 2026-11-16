@@ -8,7 +8,8 @@ expression: "render(&mut app, 100, 30)"
 │     Family                       ││                                                              │
 │       yesterday                 ││                                                              │
 │     Very long group name th…  12 │├──────────────────────────────────────────────────────────────┤
-│     󰭹  yesterday                 ││                              (edited)  ✓✓  15 Nov 2023 22:13 │
+│     󰭹  yesterday                 ││                                                              │
+│                                  ││                              (edited)  ✓✓  15 Nov 2023 22:13 │
 │                                  ││                 ┃ Alice: hello there, this is a rather long… │
 │                                  ││                                                   reply with │
 │                                  ││                                                     multiple │
@@ -28,7 +29,6 @@ expression: "render(&mut app, 100, 30)"
 │                                  ││                                                              │
 │                                  ││                                  ✗ failed  16 Nov 2023 22:13 │
 │                                  ││                                              message deleted │
-│                                  ││                                                              │
 ╰──────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯
  NORMAL     󰭹                            Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
 ❯

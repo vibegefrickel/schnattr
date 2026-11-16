@@ -29,12 +29,12 @@ use crate::{
     },
 };
 
-/// Draws the list in `list_area` but its last row, which stays empty over the status bar (or
-/// over the line to the chat in the narrow layout), without padding: the divider in
-/// `ui::draw` frames it. Returns where it landed, for the mouse.
+/// Draws the list in `list_area`, without padding: the divider or the box in `ui::draw` frames
+/// it. In the minimal layout, the last row stays empty over the status bar (or over the line to
+/// the chat in the narrow layout). Returns where it landed, for the mouse.
 pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
     let list_area = Rect {
-        height: list_area.height.saturating_sub(1),
+        height: list_area.height.saturating_sub(super::spare_rows(app)),
         ..list_area
     };
     if list_area.height == 0 || list_area.width < 4 {

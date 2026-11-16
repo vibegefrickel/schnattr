@@ -310,7 +310,8 @@ it acts.
   box.
 - The right column holds the chat header and the timeline. Our own messages are on the right. The
   timeline and the list keep one empty row over the status bar (`header::draw_main`,
-  `sidebar::draw`).
+  `sidebar::draw`). The maximal layout has no such row, because the bottom border of each box
+  does that work (`ui::spare_rows`).
 - The TUI dims the pane without the focus (`frame::dim_pane`, `Modifier::DIM` on each cell). It dims
   the list while the chat or the composer has the focus, and the chat while the list has it. With
   the list hidden, the TUI dims nothing. The cells cannot dim a picture, so the list draws a dimmed
@@ -330,8 +331,9 @@ it acts.
   `ui/` gives the titles, so the frame holds no title text and youtr can name its own panes.
   The box with the focus is green, and the other box and its title are `DarkGray`. The rule
   under the chat header joins the sides of the box with T pieces (`frame::join_rule`, `├────┤`)
-  in the color of the box. The boxes touch, with no divider column. The list box keeps the outer
-  width of `frame::list_width`. Below 60 columns, the boxes stack. With the list hidden, the
+  in the color of the box. `ui::draw` draws it after the dimming, so it never looks dimmer than
+  the border. The boxes touch, with no divider column. The list box keeps the outer width of
+  `frame::list_width`. Below 60 columns, the boxes stack. With the list hidden, the
   chat box takes the full width. The status bar and the omnibox have no border. Everything
   inside a box uses its inner area (`ui::panes`): the header, the timeline, the pictures and
   `App::hits`. The layout "minimal" above stays the default.

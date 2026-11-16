@@ -4,23 +4,20 @@
 
 ## Handoff
 
-- Date: 2026-11-12
-- Commit: 4e6e7b9
-- Done: `S` saves the files of a message to Downloads (`4e6e7b9`). A link in a message loses
-  the sentence punctuation after it (`d94fc38`). A long Signal message gets its full text from
-  the `text/x-signal-plain` attachment (`6139112`). ratatui-image is out, and `tui/terminal.rs`
-  asks the tty for the cell size and the Kitty probe itself (`8f896c9`). The picture module came
-  in sync with phewr three times: the `sips` time limit, the Kitty answers, the `kitty-*`
-  features and the TIFF and HEIF readers (`f4e7213`, `ee3e6a1`, `72794cc`). libjpeg-turbo links
-  dynamically through pkgconf (`bda9c28`). The three refactor docs are shorter (`1b74126`).
-- Open (agent): nothing from the review of 2026-11-12.
-- Open (user): commit the edits of 2026-11-12: the two review fixes, the todo and the README. Do
-  the live checks under "Pictures" and "TUI of 2026-11-07", and the new checks for `S` and for
-  a long Signal message.
-- Health: `just check` passes on 2026-11-12 with 1 724 tests (9 skipped). `just frame-check` and
-  `just pictures-check ../schnattr` (in phewr) match. The review of 2026-11-12 found two points,
-  both fixed and uncommitted. The "Downloading N of M files…" line of `S` counted the long-text
-  file in M. An edit of a long Signal message kept the stored long-text file.
+- Date: 2026-11-16
+- Commit: 6302741
+- Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. So the probe picked `t=d`,
+  and the answers came into the omnibox as text. phewr `8561eb3` waits up to 100 ms after DA1
+  (synced, uncommitted). `217431c` drops late answers in the TUI (`tui::answers`). `7e92825`
+  adds the maximal layout (`layout = "maximal"`, key `B`). A refused edit keeps the stored
+  long-text file (`merge::merge_message`, uncommitted). The checks for `S` and a long Signal
+  message passed.
+- Open (agent): after the go of the youtr session, `just frame-sync ../youtr` (three new frame
+  items) and, in phewr, `just pictures-sync ../youtr`. In phewr, `query::start_answers` gives 0
+  late answers after DA1, so its `LateAnswerFilter` lets a late OSC 10 answer through.
+- Open (user): commit the merge fix and the picture sync. Do the live checks under "Pictures",
+  "TUI of 2026-11-07" and "Maximal layout".
+- Health: `just check` passes on 2026-11-16 with 1 756 tests (9 skipped).
 
 ## Open work
 
@@ -39,7 +36,7 @@
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-12 the tree has 1 724 tests (9 skipped), and `just check` passes. The last
+3. On 2026-11-16 the tree has 1 756 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
    is in daily use from 2026-11-04, and the maintainer deleted its backup copy.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
@@ -106,52 +103,68 @@ item fails, write the problem under it.
 
 #### Pictures (the Kitty engine of 2026-11-08 and the picture module of 2026-11-09)
 
-- [ ] A message with 2 to 6 pictures shows square tiles, 3 per row, with small even gaps. A message
+- [x] A message with 2 to 6 pictures shows square tiles, 3 per row, with small even gaps. A message
       with 7 or more pictures shows 5 pictures and a sixth tile: the sixth picture dimmed, with a
       border and `+N more` on a black ground. A single picture keeps its aspect.
-- [ ] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
+- [x] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
       focus between the list and the chat, and open and close the help (`?`). No picture goes
       away, the list pictures dim and come back, and no text shows under an old picture. On
       2026-11-09, pictures went away under herdr and stayed in plain Ghostty. On 2026-11-11, with
       the picture module, ten scrolls under herdr lost 0 pictures. The focus change and the help
       are still open.
-- [ ] Terminal memory: in Activity Monitor (Memory), note the memory of Ghostty and of herdr before
-      the start, after a chat shows, and after a scroll. Compare with the build before
-      `e5e85da`. `footprint -p $(pgrep -x ghostty)` gives a byte count.
-- [ ] Resize the Ghostty window. The pictures come back.
-- [ ] An own message with one picture: the picture touches the right edge of the chat. A picture
+- [x] Terminal memory: in Activity Monitor (Memory), note the memory of Ghostty and of herdr before
+      the start, after a chat shows, and after a scroll. `footprint -p <pid>` gives a byte count.
+      On 2026-11-16, plain Ghostty 1.4: 399 MB before, 605 MB with a chat of pictures, 660 MB
+      after a scroll, 365 MB after the quit. Most of the growth is IOSurface (93 to 280 MB). Ghostty
+      gives the memory back, so there is no leak. No comparison with the build before `e5e85da`.
+- [x] Resize the Ghostty window. The pictures come back.
+- [x] An own message with one picture: the picture touches the right edge of the chat. A picture
       of another person touches the left edge.
-- [ ] Switch to another app and back ten times while a chat with pictures shows. The pictures stay,
+- [x] Switch to another app and back ten times while a chat with pictures shows. The pictures stay,
       and the memory of Ghostty does not grow with each switch.
-- [ ] An iMessage group: the header count includes us (a group of 4 people says 4).
-- [ ] In Terminal.app: the list has no empty picture column, the header has one row, and the
+- [x] An iMessage group: the header count includes us (a group of 4 people says 4).
+- [x] In Terminal.app: the list has no empty picture column, the header has one row, and the
       status line names the Kitty graphics protocol once.
-- [ ] The chat pictures and the stand-ins have rounded corners, also in the dimmed list.
-- [ ] Start the TUI in Ghostty without SSH. At `info`, the log says "Pictures go to the terminal
+- [x] The chat pictures and the stand-ins have rounded corners, also in the dimmed list.
+- [x] Start the TUI in Ghostty without SSH. At `info`, the log says "Pictures go to the terminal
       as temp file (t=t)."
-- [ ] A HEIC photo in a chat shows upright, in its colors.
-- [ ] A chat with a HEIC contact photo shows that photo in the list and in the header.
+- [x] A HEIC photo in a chat shows upright, in its colors.
+- [x] A chat with a HEIC contact photo shows that photo in the list and in the header.
 - [x] Switch the herdr pane, the herdr tab and the Ghostty tab while a chat with pictures shows.
       The pictures come back after each switch. This passed on 2026-11-09.
+
+#### Maximal layout and late answers (2026-11-16)
+
+- [x] In plain Ghostty 1.4, start schnattr three times. Each start logs "Pictures go to the
+      terminal as temp file (t=t)", and the omnibox stays empty.
+- [x] Press `B`. The list and the chat sit in rounded boxes titled "Contacts" and "Chat". The box
+      with the focus is green, the other one is dark gray. The rule under the chat header ends
+      in `├` and `┤`. `B` again gives the minimal layout.
+- [x] In the maximal layout, the pictures of the list, the header and the timeline stay inside
+      their boxes. A click on a chat in the list opens that chat. `/` titles the right box
+      "Search".
+- [x] Below 60 columns, the boxes stack. `ctrl+b` gives the chat box the full width.
+- [x] Set `layout = "maximal"` in `config.toml`. schnattr starts in the maximal layout.
 
 #### TUI of 2026-11-07
 
 The status bar, the omnibox, the two-row list and the day rules exist only in the render tests
 so far. Look at them in a real terminal, in herdr and at 60 columns.
 
-- [ ] `S` on a message with two files: both land in `~/Downloads` under the names of the sender.
+- [x] `S` on a message with two files: both land in `~/Downloads` under the names of the sender.
       `S` again adds ` 2` before the extension. A file that is not downloaded downloads first. On
       a message without a file, the status line says "No attachment to save".
-- [ ] The status bar sits directly under the list and the chat. The mode block changes color
+- [x] The status bar sits directly under the list and the chat. The mode block changes color
       with the mode (NORMAL red, INSERT green, FILTER and SEARCH blue, COMMAND yellow). The
       tabs follow the mode block, and the current tab is bold on a dark gray ground, not a
       colored block. At the right are the chat, the unread total and the clock, then the bell
       and the daemon icon at the edge. Two spaces set the parts apart, not dots.
-- [ ] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
+- [x] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
-- [ ] The TUI dims the pane without the focus. Message pictures stay bright.
-- [ ] On every tab, each chat has two rows. The picture or the generated stand-in (a colored
+- [ ] The TUI dims the pane without the focus, and its pictures too: the message pictures,
+      the tiles and the header picture of a dimmed chat get the dimmed copy (open, 2026-11-16).
+- [x] On every tab, each chat has two rows. The picture or the generated stand-in (a colored
       disc with one person, two for a group) is at the left. The first row has the name, with
       the unread pill at the right. The second row has `󰭹  4 days ago`, with the marker icons
       at the right edge. The second row of the selected chat stays readable, with and without
@@ -168,10 +181,10 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       group has 12 members), a Signal group and a small Telegram group, each after one daemon
       restart. The count is the full count. Nobody appears as a raw id. The daemon log has no
       FLOOD_WAIT and no Signal rate-limit line after the start.
-- [ ] The stand-in in Kitty: the corners of the disc show the terminal background. The colors are
+- [x] The stand-in in Kitty: the corners of the disc show the terminal background. The colors are
       muted and differ between chats. The disc stays whole on the selected row and in a dimmed pane.
       Two chats with the same title on one tab both show their disc.
-- [ ] A chat with a picture shows it in the list and in the header at the same time. Both stay while
+- [x] A chat with a picture shows it in the list and in the header at the same time. Both stay while
       you move through the list. A small picture (a WhatsApp preview) fills its box.
 - [ ] The timeline shows a dim rule with the day above the first message of each day of the
       last week (`Today`, `Yesterday`, `last Tuesday`). An older day has no rule. A chat with
@@ -257,7 +270,7 @@ delete or reply.
 
 #### Signal
 
-- [ ] Send a message over 2048 bytes from the phone. schnattr shows the full text and no file.
+- [x] Send a message over 2048 bytes from the phone. schnattr shows the full text and no file.
       An edit of that message shows the full new text.
 - [x] Stop the network for a long time while a send waits, for example with Wi-Fi off. When the
       network is back, the message arrives once.

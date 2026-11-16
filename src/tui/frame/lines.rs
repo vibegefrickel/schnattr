@@ -50,7 +50,9 @@ pub(crate) fn join_rule(buffer: &mut Buffer, area: Rect, y: u16, active: bool) {
             x if x + 1 == area.right() => "┤",
             _ => "─",
         };
+        // A fresh cell: a dimmed pane below must not dim the rule, which belongs to the box.
         if let Some(cell) = buffer.cell_mut((x, y)) {
+            cell.reset();
             cell.set_symbol(symbol).set_style(style);
         }
     }

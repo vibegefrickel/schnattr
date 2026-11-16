@@ -28,9 +28,12 @@ use crate::{
 /// rule.
 pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
     let below = draw_top(f, app, area)?;
-    // One empty row between the last message and the status bar.
-    let [timeline, _gap] =
-        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(below);
+    // In the minimal layout, one empty row between the last message and the status bar.
+    let [timeline, _gap] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(super::spare_rows(app)),
+    ])
+    .areas(below);
     timeline::draw(f, app, timeline);
     Some(below)
 }

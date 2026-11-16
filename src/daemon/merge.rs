@@ -185,16 +185,16 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
         m.poll = None;
         return m;
     }
+    if m.edited_at.is_some() && !same_author(&m, &old) {
+        log_refused_edit(&old);
+        return old;
+    }
     if !m.attachments.iter().any(Attachment::is_long_text) {
         // The adapter fetched the long text of a Signal message into the body, or an edit
         // replaced the text. The file that an earlier run stored for it says nothing more.
         old.attachments.retain(|a| !a.is_long_text());
     }
     if m.edited_at.is_some() {
-        if !same_author(&m, &old) {
-            log_refused_edit(&old);
-            return old;
-        }
         // The same sender can come with a better name than the stored row (a placeholder).
         let renamed = m.sender_id == old.sender_id && !m.sender.trim().is_empty();
         return Message {

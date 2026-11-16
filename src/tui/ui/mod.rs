@@ -59,15 +59,16 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     } else {
         header::draw_main(f, app, main)
     };
-    if let Some(below) = below_header {
-        join_header_rule(f, app, middle, below.y.saturating_sub(1));
-    }
     app.hits.tabs = status::draw_bar(f, app, bar);
     composer::draw(f, app, input);
     // The cells cannot dim a picture. So the list draws the dimmed form of its pictures itself
     // while it has no focus (`frame::Shade::Dimmed`).
     let inactive = if list_dimmed(app) { list } else { main };
     frame::dim_pane(f.buffer_mut(), app.show_list.then_some(inactive));
+    // After the dimming: the joined rule is part of the box, so it keeps the color of the border.
+    if let Some(below) = below_header {
+        join_header_rule(f, app, middle, below.y.saturating_sub(1));
+    }
     if app.show_help {
         // The terminal draws the pictures above the text, so the box hides them.
         app.images.hide();
@@ -106,6 +107,12 @@ fn join_header_rule(f: &mut Frame<'_>, app: &App, middle: Rect, y: u16) {
     }
     let (_, main_box) = frame::split_boxed(middle, app.show_list);
     frame::join_rule(f.buffer_mut(), main_box, y, !list_active(app));
+}
+
+/// The empty rows at the bottom of the list and the timeline. The minimal layout keeps one over
+/// the status bar. In the maximal layout, the bottom border of the box does that work.
+fn spare_rows(app: &App) -> u16 {
+    u16::from(app.cfg.layout == config::Layout::Minimal)
 }
 
 /// Whether the list box is the box with the focus (green). Else the chat box is, also while

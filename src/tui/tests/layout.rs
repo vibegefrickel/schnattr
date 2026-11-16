@@ -126,6 +126,16 @@ fn the_box_with_the_focus_is_green_and_the_other_is_dark_gray() {
     assert_eq!(rule(&mut app), joined(Color::DarkGray), "list");
     let buf = render_buffer(&mut app, width, height);
     assert_eq!(cells(&buf, CHAT_BOX.x, RULE_ROW, 4), "├───");
+    // The dimmed chat pane does not dim its rule: it looks like the border.
+    let border = &buf[(CHAT_BOX.x, RULE_ROW + 1)];
+    for x in [CHAT_BOX.x, CHAT_BOX.x + 10, 99] {
+        let cell = &buf[(x, RULE_ROW)];
+        assert_eq!(
+            (cell.fg, cell.modifier),
+            (border.fg, border.modifier),
+            "x {x}"
+        );
+    }
     app.focus = Focus::Composer;
 
     // Rounded corners, the titles in the top borders, and the boxes touch.
