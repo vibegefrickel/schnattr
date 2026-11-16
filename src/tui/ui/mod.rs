@@ -16,21 +16,21 @@ pub(crate) use help::COMMAND_TEXT_WIDTH;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
+    layout::{Constraint, Layout, Rect},
     style::Color,
 };
 
 use super::{App, Focus, frame};
 use crate::{
-    config::Icons,
+    config::{self, Icons},
     model::{ConnState, Network, SearchScope},
 };
 
-/// The chat list and the chat from the top of the screen, with one line between them, side by
-/// side. When the screen is narrower than `frame::NARROW_BELOW`, the list sits above the chat. The
-/// status bar sits right under them, as in vim, with the network tabs at its left edge. The
-/// omnibox is the last row. The omnibox grows with its text, up to eight rows, and leaves rows
-/// for the chat above. The pane without the focus is dimmed.
+/// The chat list and the chat from the top of the screen, side by side, with one line between them
+/// or each in a box (`config::Layout`). When the screen is narrower than `frame::NARROW_BELOW`,
+/// the list sits above the chat. The status bar sits right under them, as in vim, with the
+/// network tabs at its left edge. The omnibox is the last row. The omnibox grows with its text,
+/// up to eight rows, and leaves rows for the chat above. The pane without the focus is dimmed.
 pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     let body = f.area();
     app.images.begin_frame(body);
@@ -42,25 +42,28 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
         Constraint::Length(input_h),
     ])
     .areas(body);
-    let (list, split, main) = frame::split(middle, app.show_list);
+    let (list, main) = panes(f, app, middle);
     app.hits = sidebar::draw(f, app, list);
     app.hits.main = main;
     app.hits.composer = input;
-    if let Some(search) = &app.search {
+    let below_header = if let Some(search) = &app.search {
         // The chat header stays over a search in that chat. The results take the place of the
         // timeline. A search over a network or all chats has nothing to do with the open chat.
         let below = if matches!(search.scope, SearchScope::Conversation(_)) && app.open.is_some() {
-            header::draw_top(f, app, main).unwrap_or(main)
+            header::draw_top(f, app, main)
         } else {
-            main
+            None
         };
-        (app.hits.results, app.hits.results_offset) = search::draw(f, app, below);
+        (app.hits.results, app.hits.results_offset) = search::draw(f, app, below.unwrap_or(main));
+        below
     } else {
-        header::draw_main(f, app, main);
+        header::draw_main(f, app, main)
+    };
+    if let Some(below) = below_header {
+        join_header_rule(f, app, middle, below.y.saturating_sub(1));
     }
     app.hits.tabs = status::draw_bar(f, app, bar);
     composer::draw(f, app, input);
-    frame::divider(f.buffer_mut(), split);
     // The cells cannot dim a picture. So the list draws the dimmed form of its pictures itself
     // while it has no focus (`frame::Shade::Dimmed`).
     let inactive = if list_dimmed(app) { list } else { main };
@@ -70,6 +73,45 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
         app.images.hide();
         help::draw(f, app.help);
     }
+}
+
+/// The list and the main pane in `middle`, with the divider of the minimal layout or the boxes
+/// of the maximal layout drawn around them. In the maximal layout, the panes are the areas
+/// inside the boxes, so the text, the pictures and the click areas stay inside.
+fn panes(f: &mut Frame<'_>, app: &App, middle: Rect) -> (Rect, Rect) {
+    if app.cfg.layout == config::Layout::Minimal {
+        let (list, split, main) = frame::split(middle, app.show_list);
+        frame::divider(f.buffer_mut(), split);
+        return (list, main);
+    }
+    let (list_box, main_box) = frame::split_boxed(middle, app.show_list);
+    let main_title = if app.search.is_some() {
+        "Search"
+    } else {
+        "Chat"
+    };
+    let main = frame::pane_box(f.buffer_mut(), main_box, main_title, !list_active(app));
+    if !app.show_list {
+        return (list_box, main);
+    }
+    let list = frame::pane_box(f.buffer_mut(), list_box, "Contacts", list_active(app));
+    (list, main)
+}
+
+/// In the maximal layout, the rule under the chat header at row `y` meets the sides of the chat
+/// box. The minimal layout has no box to join.
+fn join_header_rule(f: &mut Frame<'_>, app: &App, middle: Rect, y: u16) {
+    if app.cfg.layout == config::Layout::Minimal {
+        return;
+    }
+    let (_, main_box) = frame::split_boxed(middle, app.show_list);
+    frame::join_rule(f.buffer_mut(), main_box, y, !list_active(app));
+}
+
+/// Whether the list box is the box with the focus (green). Else the chat box is, also while
+/// the composer has the focus.
+fn list_active(app: &App) -> bool {
+    app.show_list && app.focus == Focus::Sidebar
 }
 
 /// Whether `frame::dim_pane` dims the list: the list is on screen, and the chat or the composer

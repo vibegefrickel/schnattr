@@ -1,0 +1,34 @@
+---
+source: src/tui/tests/layout.rs
+expression: "render(&mut app, 50, 30)"
+---
+╭─ Contacts ─────────────────────────────────────╮
+│     Alice Example                            3 │
+│     󰭹  yesterday                               │
+│     Family                                     │
+│       yesterday                               │
+│     Very long group name that does not fi…  12 │
+│     󰭹  yesterday                               │
+│                                                │
+╰────────────────────────────────────────────────╯
+╭─ Chat ─────────────────────────────────────────╮
+│           Alice Example                        │
+│           󰭹  yesterday                         │
+│                                                │
+│                                                │
+├────────────────────────────────────────────────┤
+│ Alice  15 Nov 2023 22:13                       │
+│ look                                           │
+│ loading picture…                               │
+│                                                │
+│     ─────────────── Today ────────────────     │
+│                                                │
+│ Alice  16 Nov 2023 22:13                       │
+│ renamed the group                              │
+│                                                │
+│                    ✗ failed  16 Nov 2023 22:13 │
+│                                message deleted │
+│                                                │
+╰────────────────────────────────────────────────╯
+ N     󰭹      15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
+❯

@@ -1,6 +1,9 @@
 //! Network tabs and moving between chats.
 
-use crate::model::{ConvId, Network};
+use crate::{
+    config::Layout,
+    model::{ConvId, Network},
+};
 
 use std::time::Instant;
 
@@ -65,6 +68,14 @@ pub fn toggle_list(app: &mut App) {
     if !app.show_list && app.focus == Focus::Sidebar {
         app.focus = Focus::Timeline;
     }
+}
+
+/// `B`: the other layout for this run. The config file keeps its own value.
+pub fn toggle_layout(app: &mut App) {
+    app.cfg.layout = match app.cfg.layout {
+        Layout::Minimal => Layout::Maximal,
+        Layout::Maximal => Layout::Minimal,
+    };
 }
 
 /// `H` / `L`: the previous or next tab, with a wrap-around.

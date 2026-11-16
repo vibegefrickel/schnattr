@@ -1,4 +1,4 @@
-//! The split of the screen into the list pane and the main pane.
+//! The split of the screen into the list pane and the main pane, with a divider or in two boxes.
 
 use ratatui::layout::{Constraint, Layout, Rect};
 
@@ -38,6 +38,25 @@ pub(crate) fn split(area: Rect, list_shown: bool) -> (Rect, Split, Rect) {
     ])
     .areas(area);
     (list, Split::Beside(divider), main)
+}
+
+/// The list box and the main box of the boxed panes. The boxes touch, so there is no divider.
+/// The list box has the width of the list of `split` (`list_width`). The column of the divider
+/// goes to the main box. A hidden list has no area.
+pub(crate) fn split_boxed(area: Rect, list_shown: bool) -> (Rect, Rect) {
+    if !list_shown {
+        return (Rect::default(), area);
+    }
+    let [list, main] = if area.width < NARROW_BELOW {
+        Layout::vertical([Constraint::Length(area.height / 3), Constraint::Min(1)]).areas(area)
+    } else {
+        Layout::horizontal([
+            Constraint::Length(list_width(area.width)),
+            Constraint::Min(10),
+        ])
+        .areas(area)
+    };
+    (list, main)
 }
 
 /// Three tenths of the width, at least 36 columns (room for the tabs and the two rows of an

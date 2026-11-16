@@ -73,6 +73,7 @@ const COLUMNS: [&[Section]; 2] = [
                 ("tab", "complete the file path"),
             ],
         ),
+        ("Layout", &[("B", "minimal / maximal boxes")]),
     ],
 ];
 /// Columns of the key, then of the description.

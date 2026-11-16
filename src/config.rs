@@ -26,6 +26,8 @@ pub struct Config {
     pub notification_preview: bool,
     #[serde(default)]
     pub icons: Icons,
+    #[serde(default)]
+    pub layout: Layout,
 
     /// The file picker for `a` (attach): `auto` (an installed yazi), `none`, or a command.
     /// The `{out}` of the command becomes the file that the picker writes the chosen paths to.
@@ -66,6 +68,7 @@ impl Default for Config {
             read_receipts: ReadReceipts::default(),
             notifications: Notifications::default(),
             icons: Icons::default(),
+            layout: Layout::default(),
             attach_picker: AttachPicker::default(),
             accounts: IndexMap::new(),
             open: BTreeMap::new(),
@@ -135,6 +138,17 @@ pub enum Icons {
     Nerd,
     /// Network names as text
     Text,
+}
+
+/// How the TUI frames its two panes. `B` switches it for one run.
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Layout {
+    /// One line between the panes, no boxes
+    #[default]
+    Minimal,
+    /// Each pane in a rounded box with its title in the top border
+    Maximal,
 }
 
 /// Per-network settings. The section name selects the variant, never a field.
@@ -367,6 +381,7 @@ read_receipts = "on_open"       # on_open (tell senders when you open the chat) 
 notifications = "auto"          # auto (terminal-notifier if installed, else osascript) | osascript | off
 notification_preview = true     # false: notifications name the sender only, never the text
 icons         = "nerd"          # nerd (needs a Nerd Font in the terminal) | text
+layout        = "minimal"       # minimal (one line between the panes) | maximal (rounded boxes)
 attach_picker = "auto"          # auto (yazi if installed) | none | a command with {out}
 # The command for `o` on a picture or a video. It gets one file in a folder that holds the
 # cached pictures and videos of the chat, named in chat order. Without it, pictures and
@@ -440,6 +455,7 @@ mod tests {
         assert_eq!(cfg.read_receipts, ReadReceipts::OnOpen);
         assert_eq!(cfg.notifications, Notifications::Auto);
         assert_eq!(cfg.icons, Icons::Nerd);
+        assert_eq!(cfg.layout, Layout::Minimal);
         assert_eq!(cfg.attach_picker, AttachPicker::Auto);
 
         assert_eq!(cfg.accounts.len(), 2);
@@ -535,6 +551,20 @@ mod tests {
             Notifications::Osascript
         );
         assert!(parse("notifications = \"terminal\"").is_err());
+    }
+
+    #[test]
+    fn layout_is_minimal_or_maximal() {
+        assert_eq!(parse("").unwrap().layout, Layout::Minimal);
+        assert_eq!(
+            parse("layout = \"minimal\"").unwrap().layout,
+            Layout::Minimal
+        );
+        assert_eq!(
+            parse("layout = \"maximal\"").unwrap().layout,
+            Layout::Maximal
+        );
+        assert!(parse("layout = \"boxed\"").is_err());
     }
 
     #[test]

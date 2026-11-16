@@ -44,6 +44,7 @@ mod event_loop;
 mod events;
 mod keys;
 mod late_answers;
+mod layout;
 mod navigation;
 mod pictures;
 mod record;

@@ -1,4 +1,4 @@
-//! The split, the divider and the dim of the pane without the focus.
+//! The split, the divider, the pane boxes and the dim of the pane without the focus.
 
 use ratatui::{
     layout::Rect,
@@ -6,8 +6,8 @@ use ratatui::{
 };
 
 use super::super::{
-    dim_pane, divider,
-    split::{Split, list_width},
+    dim_pane, divider, join_rule, pane_box,
+    split::{Split, list_width, split_boxed},
 };
 use super::{drawn, row};
 
@@ -67,4 +67,58 @@ fn the_divider_is_one_dark_gray_line_and_the_pane_without_the_focus_is_dim() {
     });
     assert_eq!(row(&hidden, 0), "     ");
     assert!(!hidden[(0, 0)].modifier.contains(Modifier::DIM));
+}
+
+#[test]
+fn the_boxes_touch_beside_from_60_columns_and_stack_below_them() {
+    let area = Rect::new(0, 0, 100, 30);
+    assert_eq!(
+        split_boxed(area, true),
+        (Rect::new(0, 0, 36, 30), Rect::new(36, 0, 64, 30))
+    );
+    assert_eq!(
+        split_boxed(Rect::new(0, 0, 59, 30), true),
+        (Rect::new(0, 0, 59, 10), Rect::new(0, 10, 59, 20))
+    );
+    assert_eq!(split_boxed(area, false), (Rect::default(), area));
+}
+
+#[test]
+fn a_pane_box_is_rounded_with_its_title_and_green_only_with_the_focus() {
+    let mut inner = Rect::default();
+    let buffer = drawn(14, 3, |frame| {
+        inner = pane_box(frame.buffer_mut(), Rect::new(0, 0, 7, 3), "A", true);
+        pane_box(frame.buffer_mut(), Rect::new(7, 0, 7, 3), "B", false);
+    });
+    assert_eq!(inner, Rect::new(1, 1, 5, 1));
+    assert_eq!(row(&buffer, 0), "╭─ A ─╮╭─ B ─╮");
+    assert_eq!(row(&buffer, 1), "│     ││     │");
+    assert_eq!(row(&buffer, 2), "╰─────╯╰─────╯");
+    for (x, y) in [(0, 0), (3, 0), (6, 1), (0, 2)] {
+        assert_eq!(buffer[(x, y)].fg, Color::Green, "({x}, {y})");
+        assert_eq!(buffer[(x + 7, y)].fg, Color::DarkGray, "({x}, {y})");
+    }
+}
+
+#[test]
+fn a_joined_rule_meets_the_sides_of_its_box_and_only_inside_it() {
+    let area = Rect::new(0, 0, 7, 4);
+    let buffer = drawn(7, 4, |frame| {
+        pane_box(frame.buffer_mut(), area, "A", false);
+        join_rule(frame.buffer_mut(), area, 2, false);
+        // The top and the bottom border are no rule rows.
+        join_rule(frame.buffer_mut(), area, 0, false);
+        join_rule(frame.buffer_mut(), area, 3, false);
+    });
+    assert_eq!(row(&buffer, 0), "╭─ A ─╮");
+    assert_eq!(row(&buffer, 1), "│     │");
+    assert_eq!(row(&buffer, 2), "├─────┤");
+    assert_eq!(row(&buffer, 3), "╰─────╯");
+    for x in 0..7 {
+        assert_eq!(buffer[(x, 2)].fg, Color::DarkGray, "column {x}");
+    }
+    let active = drawn(7, 4, |frame| join_rule(frame.buffer_mut(), area, 1, true));
+    assert_eq!(row(&active, 1), "├─────┤");
+    assert_eq!(active[(0, 1)].fg, Color::Green);
+    assert_eq!(active[(3, 1)].fg, Color::Green);
 }

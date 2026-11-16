@@ -14,7 +14,7 @@ use super::{
         open_selected, retry_send, run_command, run_search, save_attachments, scroll_tall_message,
         select_tab, send_reaction, send_recording, start_attach, start_edit, start_react,
         start_recording, start_search, start_vote, step_down, step_up, submit_composer, to_newest,
-        toggle_list, yank,
+        toggle_layout, toggle_list, yank,
     },
     app::{ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
     compose::{self, LineEdit},
@@ -354,6 +354,7 @@ fn handle_shared_key(app: &mut App, key: KeyEvent) -> bool {
         KeyCode::Char('f') if !ctrl => find::start(app),
         KeyCode::Char('H') => cycle_tab(app, false),
         KeyCode::Char('L') => cycle_tab(app, true),
+        KeyCode::Char('B') => toggle_layout(app),
         KeyCode::Char(':') => open_command(app),
         _ => return false,
     }

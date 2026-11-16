@@ -1,0 +1,34 @@
+---
+source: src/tui/tests/layout.rs
+expression: "render(&mut app, 100, 30)"
+---
+╭─ Contacts ───────────────────────╮╭─ Chat ───────────────────────────────────────────────────────╮
+│     Alice Example              3 ││           Alice Example                                      │
+│     󰭹  yesterday                 ││           󰭹  yesterday                                       │
+│     Family                       ││                                                              │
+│       yesterday                 ││                                                              │
+│     Very long group name th…  12 │├──────────────────────────────────────────────────────────────┤
+│     󰭹  yesterday                 ││                              (edited)  ✓✓  15 Nov 2023 22:13 │
+│                                  ││                 ┃ Alice: hello there, this is a rather long… │
+│                                  ││                                                   reply with │
+│                                  ││                                                     multiple │
+│                                  ││                                                        lines │
+│                                  ││                                                              │
+│                                  ││ Alice  15 Nov 2023 22:13                                     │
+│                                  ││ ▣ invoice.pdf 120.6 KB (not downloaded)                      │
+│                                  ││                                                              │
+│                                  ││ Alice  15 Nov 2023 22:13                                     │
+│                                  ││ look                                                         │
+│                                  ││ loading picture…                                             │
+│                                  ││                                                              │
+│                                  ││     ────────────────────── Today ───────────────────────     │
+│                                  ││                                                              │
+│                                  ││ Alice  16 Nov 2023 22:13                                     │
+│                                  ││ renamed the group                                            │
+│                                  ││                                                              │
+│                                  ││                                  ✗ failed  16 Nov 2023 22:13 │
+│                                  ││                                              message deleted │
+│                                  ││                                                              │
+╰──────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯
+ NORMAL     󰭹                            Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
+❯

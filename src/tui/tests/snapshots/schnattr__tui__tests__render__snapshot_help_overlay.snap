@@ -25,8 +25,8 @@ expression: "render(&mut app, 100, 30)"
             │                                      ctrl+u w   clear line / delete word │───────     
             │ Search and find                      tab        complete the file path   │            
             │ /          search this tab or chat                                       │            
-            │ f          find a chat by name                                           │            
-            │ ↑ ↓ enter  pick and open                                                 │            
+            │ f          find a chat by name       Layout                              │            
+            │ ↑ ↓ enter  pick and open             B          minimal / maximal boxes  │            
             └────────────────────────────────────────────────────────── any key closes ┘ 2023 22:13 
                                     │                                               message deleted 
                                     │                                                               

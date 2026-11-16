@@ -24,15 +24,15 @@ use crate::{
 };
 
 /// The chat header, its rule and the timeline, without a frame: the shared lines in `ui::draw`
-/// frame them. Returns the row of the rule, where the divider gets its `├`.
-pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) {
-    let Some(below) = draw_top(f, app, area) else {
-        return;
-    };
+/// frame them. Returns the area below the rule, so the box of the maximal layout can join the
+/// rule.
+pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
+    let below = draw_top(f, app, area)?;
     // One empty row between the last message and the status bar.
     let [timeline, _gap] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(below);
     timeline::draw(f, app, timeline);
+    Some(below)
 }
 
 /// The header and its rule, for the timeline and the search results alike. Returns the area
