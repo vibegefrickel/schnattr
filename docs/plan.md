@@ -314,10 +314,10 @@ it acts.
   does that work (`ui::spare_rows`).
 - The TUI dims the pane without the focus (`frame::dim_pane`, `Modifier::DIM` on each cell). It dims
   the list while the chat or the composer has the focus, and the chat while the list has it. With
-  the list hidden, the TUI dims nothing. The cells cannot dim a picture, so the list draws a dimmed
-  copy of each picture and stand-in (alpha × 0.5, sent as RGBA, no second decode). The header and
-  message pictures stay bright. The lines have no
-  focus color.
+  the list hidden, the TUI dims nothing. The pictures dim with their pane (2026-11-16). The cells
+  cannot dim a picture, so a dimmed pane places the dimmed copy of each picture (alpha × 0.5, sent
+  as RGBA, no second decode): the list entries, the header picture or stand-in, the message
+  pictures and the tiles. The lines have no focus color.
 - Below 60 columns (`frame::NARROW_BELOW`, `frame::Split::Above`), the list sits above the
   chat. It takes a third of the height over the full width, and one dimmed horizontal line divides it from the
   chat. The keys stay the same.
@@ -537,6 +537,14 @@ minute, also while the app is idle.
 
 ### 5.6 Images
 
+- Each picture has a bright and a dimmed copy for each box (`Entry::copy_for`). The dimmed copy
+  comes from the bright copy, without a new decode. A chat picture needs 4 copies (the list and the
+  header, each in two forms), which is `MAX_COPIES`. A message picture or a tile needs 2. After the
+  first change of the focus, the terminal holds both forms, and a change of the focus only moves
+  placements. A picture that the last frame did not draw keeps only the copies that it showed last
+  (`ImageCache::trim_hidden_copies` at each `begin_frame`). So only the pictures on screen keep
+  both forms in RAM. A box that changes its size can push out a copy of the other form. The next
+  change of the focus then sends that copy again.
 - Pictures need the Kitty graphics protocol. At start, the TUI asks the tty for the cell size
   and sends a Kitty probe (`tui::terminal::TerminalAnswers::query`), in raw mode before the
   reader of the keys starts.

@@ -389,8 +389,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **The terminal evicts pictures without placement silently** (Ghostty at 320 MB, and herdr stores
   each picture twice). Then nothing shows. So `terminal_images::TERMINAL_IMAGE_BUDGET` (128 MB) and
   `shape::copies::MESSAGE_MAX_PX` (1024 px) stay far under that limit.
-- **The copies come from `pictures::shape`.** The dimmed list places a dimmed copy
-  (`DIMMED_ALPHA`), because the cells cannot dim a picture. Chat pictures have rounded corners
+- **The copies come from `pictures::shape`.** A dimmed pane places a dimmed copy
+  (`DIMMED_ALPHA`), because the cells cannot dim a picture: the list with `frame::Shade::Dimmed`,
+  the chat header with `frame::draw_dimmed_header`, and the timeline with `Shown::dimmed`
+  (`ui::chat_dimmed`). Chat pictures have rounded corners
   (`chat_copy`, `CORNER_RADIUS`, `CHAT_INSET`). Two or more pictures make tiles (`tile_copy`,
   `layout::measure_tiles`, `layout::in_grid`).
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
