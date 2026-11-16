@@ -3,6 +3,7 @@
 //! See AGENTS.md, Layout, for the modules.
 
 mod actions;
+mod answers;
 mod app;
 mod attach;
 mod backend;
@@ -45,6 +46,7 @@ use crate::{
     },
 };
 
+use answers::{LateAnswers, owed_by};
 pub use app::{App, ComposerMode, Focus};
 use backend::PictureOutput;
 use images::ImageCache;
@@ -70,7 +72,8 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     // The queries read the tty themselves, so they run in raw mode before the reader of the
     // keys starts.
     let answers = TerminalAnswers::query();
-    let backend = probe_transfer(answers.kitty);
+    let (backend, probe_late_answers) = probe_transfer(answers.kitty);
+    let owed_answers = answers.late_answers + probe_late_answers;
     let images = ImageCache::new(answers, backend, tasks.sender());
     let _ = crossterm::execute!(
         std::io::stdout(),
@@ -94,7 +97,7 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
         connect,
         msg_rx,
         app,
-        read_terminal_events,
+        move || read_terminal_events(owed_answers),
         run_picker,
     ));
     let _ = crossterm::execute!(
@@ -114,9 +117,10 @@ const TRANSFER_OVERRIDE: &str = "SCHNATTR_KITTY_TRANSFER";
 /// The transfer medium of the pictures. The probe asks a terminal with the Kitty graphics
 /// protocol whether it reads a temp file, and reads the answers itself. So it runs in raw mode,
 /// before the focus reports and the reader of the keys start. Another terminal gets no probe.
-fn probe_transfer(kitty: bool) -> KittyBackend {
+/// Also returns the count of probe answers that can still come late, for the reader.
+fn probe_transfer(kitty: bool) -> (KittyBackend, usize) {
     if !kitty {
-        return KittyBackend::default();
+        return (KittyBackend::default(), 0);
     }
     let fixed = std::env::var(TRANSFER_OVERRIDE).ok();
     let mut late_answers = 0;
@@ -126,7 +130,7 @@ fn probe_transfer(kitty: bool) -> KittyBackend {
         protocol::is_ssh(),
         |sequence, answers| {
             let start = query::query_cell_size_and_probe(sequence, answers);
-            late_answers = start.late_answers;
+            late_answers = owed_by(&start);
             start.probe
         },
     );
@@ -137,7 +141,7 @@ fn probe_transfer(kitty: bool) -> KittyBackend {
         "Pictures go to the terminal as {}.",
         protocol::describe(backend.transfer())
     );
-    backend
+    (backend, late_answers)
 }
 
 /// A panic of the UI thread gives the terminal back before its message: our modes, raw mode,
@@ -409,30 +413,71 @@ impl MinuteClock {
     }
 }
 
+/// The longest wait of the reader for one terminal event. A pause of the reader takes effect
+/// after it.
+const READER_POLL: Duration = Duration::from_millis(50);
+
 /// Terminal events, read on a thread of their own: the `read` of crossterm blocks. A read error
 /// ends the thread, and the loop quits with it: without the reader, no key can quit.
-fn read_terminal_events() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
+///
+/// Every event passes `LateAnswers` here, so an answer of the terminal that comes after the
+/// start queries never reaches the keys. `owed_answers` is the count of such answers.
+fn read_terminal_events(owed_answers: usize) -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
     let (key_tx, key_rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
+        let mut answers = LateAnswers::new(owed_answers);
         loop {
             // While a picker owns the terminal, its keystrokes must not land here.
-            if READER_PAUSED.load(Ordering::SeqCst) {
-                READER_IDLE.store(true, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(10));
-                continue;
-            }
-            let read = match crossterm::event::poll(Duration::from_millis(50)) {
-                Ok(false) => continue,
-                Ok(true) => crossterm::event::read(),
-                Err(e) => Err(e),
+            let reads = if READER_PAUSED.load(Ordering::SeqCst) {
+                let held = answers.release();
+                if held.is_empty() {
+                    READER_IDLE.store(true, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                held.into_iter().map(Ok).collect()
+            } else {
+                read_once(&mut answers, poll_terminal)
             };
-            let failed = read.is_err();
-            if key_tx.send(read).is_err() || failed {
+            let mut failed = false;
+            for read in reads {
+                failed |= read.is_err();
+                if key_tx.send(read).is_err() {
+                    return;
+                }
+            }
+            if failed {
                 break;
             }
         }
     });
     key_rx
+}
+
+/// Waits at most `timeout` for one event of crossterm. `None` when no event came.
+fn poll_terminal(timeout: Duration) -> std::io::Result<Option<CEvent>> {
+    if crossterm::event::poll(timeout)? {
+        crossterm::event::read().map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+/// One pass of the reader: the events of one `poll` for the keys, after `answers` dropped the
+/// late answers. The poll waits no longer than a held event may wait, so the held event comes
+/// back in time when the input goes quiet.
+fn read_once(
+    answers: &mut LateAnswers,
+    poll: impl FnOnce(Duration) -> std::io::Result<Option<CEvent>>,
+) -> Vec<std::io::Result<CEvent>> {
+    let timeout = answers
+        .wait(Instant::now())
+        .map_or(READER_POLL, |wait| wait.min(READER_POLL));
+    let events = match poll(timeout) {
+        Ok(Some(event)) => answers.read(event, Instant::now()),
+        Ok(None) => answers.release_stale(Instant::now()),
+        Err(e) => return vec![Err(e)],
+    };
+    events.into_iter().map(Ok).collect()
 }
 
 /// The terminal reader stops reading (`read_terminal_events`).

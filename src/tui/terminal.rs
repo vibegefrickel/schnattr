@@ -4,7 +4,7 @@
 
 use crate::{
     pictures::kitty::query::{query_cell_size_and_probe, window_cell_pixel_size},
-    tui::frame::CellSize,
+    tui::{answers::owed_by, frame::CellSize},
 };
 
 /// The id of the probe. The terminal repeats it in its answer.
@@ -21,24 +21,31 @@ pub(crate) struct TerminalAnswers {
     pub(crate) cell: CellSize,
     /// The terminal answered the Kitty probe, so it shows the pictures.
     pub(crate) kitty: bool,
+    /// The answers that did not come in time and can still come as key presses.
+    pub(crate) late_answers: usize,
 }
 
 impl TerminalAnswers {
     /// Asks the tty. Without an answer to the cell size query, the cell comes from the window
-    /// size. An answer that comes late reaches the loop as key presses, and the answer reader
-    /// drops it there.
+    /// size. An answer that comes late reaches the reader of the keys as key presses, and
+    /// `answers::LateAnswers` drops it there.
     pub(crate) fn query() -> Self {
         let start = query_cell_size_and_probe(KITTY_PROBE, 1);
-        if start.late_answers > 0 {
+        let late_answers = owed_by(&start);
+        if late_answers > 0 {
             tracing::debug!(
-                late_answers = start.late_answers,
+                late_answers,
                 "the terminal owes answers of the start queries"
             );
         }
         let kitty = start.probe.as_deref().is_some_and(kitty_answered);
         let cell = cell_size(start.cell_px.unwrap_or_else(window_cell_pixel_size));
         tracing::info!(kitty, ?cell, "the answers of the terminal");
-        Self { cell, kitty }
+        Self {
+            cell,
+            kitty,
+            late_answers,
+        }
     }
 
     /// A Kitty terminal with cells of `(width, height)` pixels, for a test without a terminal.
@@ -47,6 +54,7 @@ impl TerminalAnswers {
         Self {
             cell: CellSize { width, height },
             kitty: true,
+            late_answers: 0,
         }
     }
 
