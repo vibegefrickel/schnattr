@@ -7,8 +7,8 @@ use ratatui::{
 };
 
 use super::super::{
-    BarText, BarView, CellSize, EntryView, ModeView, Pictures, Shade, draw_bar, draw_entry,
-    draw_header, square_columns,
+    BarText, BarView, CellSize, EntryView, ModeView, Pictures, Shade, draw_bar, draw_dimmed_header,
+    draw_entry, draw_header, square_columns,
 };
 use super::{FakePictures, drawn, row};
 
@@ -154,6 +154,36 @@ fn the_header_puts_the_picture_at_the_left_and_the_rule_below_four_rows() {
     );
     assert_eq!(row(&buffer, 4), "─".repeat(40));
     assert_eq!(buffer[(0, 4)].fg, Color::DarkGray);
+}
+
+#[test]
+fn the_dimmed_header_places_the_dimmed_form_in_the_same_boxes() {
+    let header_with = |size| {
+        let mut pictures = FakePictures {
+            size,
+            ..FakePictures::default()
+        };
+        let mut areas = None;
+        drawn(40, 10, |frame| {
+            let picture: &mut dyn Pictures = &mut pictures;
+            areas = draw_dimmed_header(frame, Some(picture), frame.area(), 6);
+        });
+        (areas.unwrap().text, pictures.placed)
+    };
+    assert_eq!(
+        header_with(Some((6, 4))),
+        (
+            Rect::new(8, 0, 32, 4),
+            vec![("picture", Shade::Dimmed, Rect::new(1, 0, 6, 4))]
+        )
+    );
+    assert_eq!(
+        header_with(None),
+        (
+            Rect::new(10, 0, 30, 4),
+            vec![("stand-in", Shade::Dimmed, Rect::new(3, 1, 4, 2))]
+        )
+    );
 }
 
 #[test]

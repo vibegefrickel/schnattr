@@ -15,10 +15,10 @@ pub(crate) struct CellSize {
 pub(crate) enum Shade {
     /// A list entry in the pane with the focus.
     Bright,
-    /// A list entry in the pane without the focus: the dark form, because the cells cannot dim
-    /// a picture.
+    /// A list entry or a header in the pane without the focus: the dark form, because the cells
+    /// cannot dim a picture.
     Dimmed,
-    /// The header of the main pane.
+    /// The header of the main pane while the pane is not dimmed.
     Header,
 }
 

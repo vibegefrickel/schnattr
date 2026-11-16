@@ -42,6 +42,28 @@ pub(crate) fn draw_header(
     area: Rect,
     min_height: u16,
 ) -> Option<HeaderAreas> {
+    draw_shaded_header(frame, picture, area, min_height, Shade::Header)
+}
+
+/// `draw_header` in a pane without the focus. The picture shows its dimmed form
+/// (`Shade::Dimmed`), because the cells cannot dim a picture.
+pub(crate) fn draw_dimmed_header(
+    frame: &mut Frame<'_>,
+    picture: Option<&mut dyn Pictures>,
+    area: Rect,
+    min_height: u16,
+) -> Option<HeaderAreas> {
+    draw_shaded_header(frame, picture, area, min_height, Shade::Dimmed)
+}
+
+/// `draw_header` with the picture in the form `shade`.
+fn draw_shaded_header(
+    frame: &mut Frame<'_>,
+    picture: Option<&mut dyn Pictures>,
+    area: Rect,
+    min_height: u16,
+    shade: Shade,
+) -> Option<HeaderAreas> {
     if area.height < 3 || area.width < 8 {
         return None;
     }
@@ -50,7 +72,7 @@ pub(crate) fn draw_header(
     let mut picture = picture.filter(|picture| room && picture.shows_pictures());
     let size = picture
         .as_mut()
-        .and_then(|picture| picture.size(Shade::Header, PICTURE_MAX_COLUMNS, HEADER_ROWS));
+        .and_then(|picture| picture.size(shade, PICTURE_MAX_COLUMNS, HEADER_ROWS));
     let single_row = picture.is_none();
     let header_height = if single_row { 1 } else { HEADER_ROWS };
     let [header, rule_row, below] = Layout::vertical([
@@ -62,14 +84,14 @@ pub(crate) fn draw_header(
     let text = match (picture, size) {
         (Some(picture), Some((columns, rows))) => {
             let cells = Rect::new(header.x + 1, header.y, columns, rows);
-            picture.place(Shade::Header, cells);
+            picture.place(shade, cells);
             beside(header, columns + 2)
         }
         (Some(picture), None) => {
             // The box of the stand-in is square in cells of the font, as wide as a picture at most.
             let columns = square_columns(picture.cell_size(), HEADER_ROWS).min(PICTURE_MAX_COLUMNS);
             let stand_in = Rect::new(header.x + 1, header.y, columns, header.height);
-            place_stand_in_centered(picture, Shade::Header, stand_in);
+            place_stand_in_centered(picture, shade, stand_in);
             beside(header, columns + 2)
         }
         (None, _) => header,

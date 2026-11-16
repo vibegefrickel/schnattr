@@ -493,13 +493,13 @@ fn attachments_size_only_local_pictures() {
     pic.local_path = Some(png(dir.path(), "p.png", 10, 10));
     assert_eq!(cache.size_for(&pic, 40, 20), None);
     cache.begin_frame(SCREEN);
-    cache.place(&pic, Rect::new(0, 0, 4, 2), false);
+    cache.place(&pic, Rect::new(0, 0, 4, 2), false, false);
     assert!(cache.placed().is_empty(), "nothing placed while decoding");
     finish_decode(&mut cache, &mut rx);
     assert!(cache.size_for(&pic, 40, 20).is_some());
     cache.begin_frame(SCREEN);
-    cache.place(&pic, Rect::new(0, 0, 4, 2), false);
-    cache.place(&pdf, Rect::new(0, 0, 4, 2), false);
+    cache.place(&pic, Rect::new(0, 0, 4, 2), false, false);
+    cache.place(&pdf, Rect::new(0, 0, 4, 2), false, false);
     let placed = cache.placed();
     assert_eq!(placed.len(), 1, "the picture is placed, the PDF is not");
     assert_eq!(placed[0].cells, Rect::new(0, 0, 4, 2));
@@ -512,17 +512,20 @@ fn a_tile_decodes_at_its_first_place_and_gets_a_copy_of_its_own() {
     let mut pic = Attachment::new("p".into(), "image/png");
     let tile = Rect::new(0, 0, 4, 2);
     cache.begin_frame(SCREEN);
-    assert!(!cache.place_tile(&pic, tile, false), "not downloaded");
+    assert!(
+        !cache.place_tile(&pic, tile, false, false),
+        "not downloaded"
+    );
     pic.local_path = Some(png(dir.path(), "p.png", 120, 40));
     assert!(
-        !cache.place_tile(&pic, tile, false),
+        !cache.place_tile(&pic, tile, false, false),
         "the first place starts the decode"
     );
     assert!(cache.is_pending("p"));
     finish_decode(&mut cache, &mut rx);
     cache.begin_frame(SCREEN);
-    assert!(cache.place_tile(&pic, tile, false));
-    cache.place(&pic, tile, false);
+    assert!(cache.place_tile(&pic, tile, false, false));
+    cache.place(&pic, tile, false, false);
     let placed = cache.placed();
     assert_eq!(
         placed.len(),
@@ -566,7 +569,7 @@ fn chat_pictures_get_rounded_corners_and_message_pictures_keep_theirs() {
 
     cache.begin_frame(SCREEN);
     assert!(cache.place_path(&key, &path, Rect::new(0, 0, 4, 2), false));
-    cache.place(&photo, Rect::new(10, 0, 10, 5), false);
+    cache.place(&photo, Rect::new(10, 0, 10, 5), false, false);
     assert_eq!(placed_alpha(&cache, 0, 0, 0), 0, "a chat picture");
     assert_eq!(placed_alpha(&cache, 0, 20, 20), 255);
     assert_eq!(placed_alpha(&cache, 1, 0, 0), 255, "a message picture");
@@ -619,6 +622,47 @@ fn a_focus_change_makes_the_dimmed_copy_from_the_bright_one_without_a_decode() {
     assert_eq!(copies(&cache, &key).len(), 2, "no new copy");
     assert_eq!(cache.decodes, 1, "a focus change decodes nothing");
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_picture_that_left_the_screen_keeps_no_second_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx) = cache();
+    let mut pic = Attachment::new("p".into(), "image/png");
+    pic.local_path = Some(png(dir.path(), "p.png", 100, 100));
+    cache.insert_decoded("p".into(), Some(DynamicImage::new_rgb8(100, 100)));
+    let area = Rect::new(0, 0, 10, 5);
+    // The chat pane changes its focus twice, and the terminal holds both forms.
+    for dimmed in [false, true, false] {
+        cache.begin_frame(SCREEN);
+        assert!(cache.place(&pic, area, false, dimmed));
+        flushed(&mut cache);
+    }
+    assert_eq!(
+        copies(&cache, "p"),
+        [((100, 100), false), ((100, 100), true)]
+    );
+
+    // The picture scrolls out. The frame after its last one still keeps both forms.
+    cache.begin_frame(SCREEN);
+    assert_eq!(copies(&cache, "p").len(), 2);
+    flushed(&mut cache);
+    cache.begin_frame(SCREEN);
+    assert_eq!(
+        copies(&cache, "p"),
+        [((100, 100), false)],
+        "the form that showed last stays"
+    );
+    let bytes = flushed(&mut cache);
+    assert!(
+        bytes.contains("\x1b_Ga=d,d=I,i=2,q=2"),
+        "the terminal deletes the dimmed copy: {bytes:?}"
+    );
+
+    // Back on screen, the bright copy shows without new pixels.
+    cache.begin_frame(SCREEN);
+    assert!(cache.place(&pic, area, false, false));
+    assert!(!flushed(&mut cache).contains("a=T,"));
 }
 
 #[test]

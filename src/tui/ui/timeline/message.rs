@@ -136,11 +136,7 @@ pub(super) fn draw_message(
 ) {
     let m = &messages[idx];
     let text_h = layout.text_lines;
-    let align = if m.from_me {
-        Alignment::Right
-    } else {
-        Alignment::Left
-    };
+    let align = alignment(m);
     let tw = text_width_for(m, rect.width);
     // Own messages live in a right-aligned column.
     let col = if m.from_me {
@@ -175,7 +171,15 @@ pub(super) fn draw_message(
 
     // The picture grid uses the full timeline width, also for own messages.
     for row in layout.pictures.chunk_by(|a, b| a.y == b.y) {
-        draw_picture_row(f, images, m, row, y + i64::from(row[0].y), rect, align);
+        draw_picture_row(
+            f,
+            images,
+            m,
+            row,
+            y + i64::from(row[0].y),
+            rect,
+            shown.dimmed,
+        );
     }
     y += i64::from(layout.grid_height);
 
@@ -213,8 +217,18 @@ pub(super) fn draw_message(
     }
 }
 
+/// The side of the timeline that a message keeps: own messages at the right.
+fn alignment(m: &Message) -> Alignment {
+    if m.from_me {
+        Alignment::Right
+    } else {
+        Alignment::Left
+    }
+}
+
 /// One row of the grid, its top at `top` (above `rect` for a clipped row). Kitty cannot clip, so a
-/// row that is partly scrolled out shows one full-width label that names its pictures.
+/// row that is partly scrolled out shows one full-width label that names its pictures. A
+/// `dimmed` chat pane places the dimmed copies, because the cells cannot dim a picture.
 fn draw_picture_row(
     f: &mut Frame<'_>,
     images: &mut ImageCache,
@@ -222,8 +236,9 @@ fn draw_picture_row(
     row: &[Picture],
     top: i64,
     rect: Rect,
-    align: Alignment,
+    dimmed: bool,
 ) {
+    let align = alignment(m);
     let height = row.iter().map(|p| p.rows).max().unwrap_or(0);
     let (end, bottom) = (top + i64::from(height), i64::from(rect.y + rect.height));
     if top >= i64::from(rect.y) && end <= bottom {
@@ -231,8 +246,8 @@ fn draw_picture_row(
             let area = Rect::new(rect.x + p.x, top as u16, p.cols, p.rows);
             let att = &m.attachments[p.att];
             let placed = match p.shows {
-                Shows::Fitted => images.place(att, area, m.from_me),
-                Shows::Tile => images.place_tile(att, area, false),
+                Shows::Fitted => images.place(att, area, m.from_me, dimmed),
+                Shows::Tile => images.place_tile(att, area, false, dimmed),
                 Shows::More(count) => {
                     draw_more_tile(f, images, att, count, area);
                     true
@@ -296,7 +311,7 @@ fn draw_more_tile(
     area: Rect,
 ) {
     // The sixth picture sits dimmed under the text, and the border and the count stay on top.
-    images.place_tile(att, area, true);
+    images.place_tile(att, area, true, true);
     draw_more_frame(f, count, area);
 }
 
@@ -338,6 +353,8 @@ fn more_text(count: usize, width: u16) -> String {
 pub(super) struct Shown<'a> {
     pub(super) offset: time::UtcOffset,
     pub(super) voice_dir: &'a Path,
+    /// The chat pane is dimmed, so the pictures show their dimmed copies.
+    pub(super) dimmed: bool,
 }
 
 /// One-row card for an attachment that is not shown as a picture.

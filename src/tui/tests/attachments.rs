@@ -607,6 +607,123 @@ fn a_single_picture_that_the_cache_evicted_says_that_it_loads() {
     );
 }
 
+/// Alice with a decoded avatar, and her chat open with a message of one picture and a message
+/// of two tiles. Returns the cache key of the avatar.
+fn chat_with_three_pictures(app: &mut App, dir: &std::path::Path) -> String {
+    use crate::tui::images::avatar_key;
+    let alice = conv("signal:alice");
+    let avatar = png(dir, "alice.png", 40, 40);
+    app.update_convs(|convs| {
+        if let Some(c) = convs.iter_mut().find(|c| c.id == alice) {
+            c.avatar = Some(avatar);
+        }
+    });
+    let key = avatar_key(&alice);
+    app.images
+        .insert_decoded(key.clone(), Some(image::DynamicImage::new_rgb8(40, 40)));
+    let one = pictures_message(app, dir, "one", &[(100, 100)], false);
+    let two = pictures_message(app, dir, "two", &[(100, 100); 2], false);
+    open_alone(app, one);
+    app.timeline.messages.push(two);
+    key
+}
+
+/// The form of each picture of the open chat after the last render, `true` for the dimmed
+/// copy: the header picture (four rows high), the message picture and the two tiles.
+fn chat_forms(app: &App, avatar: &str) -> Vec<(String, bool)> {
+    let mut forms: Vec<(String, bool)> = app
+        .images
+        .placed()
+        .iter()
+        .filter(|placed| {
+            placed.key.starts_with("one:")
+                || placed.key.starts_with("two:")
+                || (placed.key == avatar && placed.cells.height == 4)
+        })
+        .map(|placed| (placed.key.to_owned(), placed.dimmed))
+        .collect();
+    forms.sort();
+    forms
+}
+
+#[test]
+fn the_chat_pictures_dim_with_the_chat_pane_in_both_layouts() {
+    let (dir, mut app) = fixture();
+    let avatar = chat_with_three_pictures(&mut app, dir.path());
+    let all = |dimmed: bool| -> Vec<(String, bool)> {
+        let mut forms: Vec<(String, bool)> = ["one:a0", "two:a0", "two:a1", avatar.as_str()]
+            .iter()
+            .map(|key| ((*key).to_owned(), dimmed))
+            .collect();
+        forms.sort();
+        forms
+    };
+    for layout in [
+        crate::config::Layout::Minimal,
+        crate::config::Layout::Maximal,
+    ] {
+        app.cfg.layout = layout;
+        app.show_list = true;
+        app.focus = Focus::Sidebar;
+        render(&mut app, 120, 50);
+        assert_eq!(
+            chat_forms(&app, &avatar),
+            all(true),
+            "{layout:?}: the list has the focus"
+        );
+        app.focus = Focus::Timeline;
+        render(&mut app, 120, 50);
+        assert_eq!(
+            chat_forms(&app, &avatar),
+            all(false),
+            "{layout:?}: the chat has the focus"
+        );
+        app.focus = Focus::Composer;
+        render(&mut app, 120, 50);
+        assert_eq!(
+            chat_forms(&app, &avatar),
+            all(false),
+            "{layout:?}: the composer"
+        );
+        // Without the list, nothing is dimmed.
+        app.show_list = false;
+        app.focus = Focus::Sidebar;
+        render(&mut app, 120, 50);
+        assert_eq!(chat_forms(&app, &avatar), all(false), "{layout:?}: no list");
+    }
+}
+
+#[test]
+fn a_focus_change_back_and_forth_moves_the_chat_pictures_and_sends_no_pixels() {
+    let (dir, mut app) = fixture();
+    let avatar = chat_with_three_pictures(&mut app, dir.path());
+    // The output of the flush after a render with `focus`, once the four chat pictures show.
+    let flushed = |app: &mut App, focus: Focus| {
+        app.focus = focus;
+        render(app, 120, 50);
+        assert_eq!(chat_forms(app, &avatar).len(), 4, "{focus:?}");
+        let mut out = Vec::new();
+        app.images.flush(&mut out).unwrap();
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    assert!(
+        flushed(&mut app, Focus::Timeline).contains("a=T,"),
+        "the bright copies"
+    );
+    assert!(
+        flushed(&mut app, Focus::Sidebar).contains("a=T,"),
+        "the dimmed copies"
+    );
+    for focus in [Focus::Timeline, Focus::Sidebar, Focus::Timeline] {
+        let out = flushed(&mut app, focus);
+        assert!(!out.is_empty(), "{focus:?}: the placements move");
+        assert!(
+            !out.contains("a=T,"),
+            "{focus:?}: the terminal holds both forms"
+        );
+    }
+}
+
 /// `render`, plus whether the render placed a picture on the open message.
 fn render_painted(app: &mut App, w: u16, h: u16) -> (String, bool) {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();

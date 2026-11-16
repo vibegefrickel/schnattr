@@ -61,8 +61,8 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
     };
     app.hits.tabs = status::draw_bar(f, app, bar);
     composer::draw(f, app, input);
-    // The cells cannot dim a picture. So the list draws the dimmed form of its pictures itself
-    // while it has no focus (`frame::Shade::Dimmed`).
+    // The cells cannot dim a picture. So each pane draws the dimmed form of its pictures itself
+    // while it is dimmed (`list_dimmed`, `chat_dimmed`).
     let inactive = if list_dimmed(app) { list } else { main };
     frame::dim_pane(f.buffer_mut(), app.show_list.then_some(inactive));
     // After the dimming: the joined rule is part of the box, so it keeps the color of the border.
@@ -125,6 +125,12 @@ fn list_active(app: &App) -> bool {
 /// has the focus. The list then draws the dimmed form of its pictures.
 fn list_dimmed(app: &App) -> bool {
     app.show_list && app.focus != Focus::Sidebar
+}
+
+/// Whether `frame::dim_pane` dims the chat: the list is on screen and has the focus. The header
+/// and the timeline then place the dimmed copies of their pictures.
+fn chat_dimmed(app: &App) -> bool {
+    list_active(app)
 }
 
 pub fn network_color(n: Network) -> Color {

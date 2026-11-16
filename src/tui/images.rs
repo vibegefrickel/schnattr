@@ -46,8 +46,9 @@ use crate::{
 /// of a chat picture.
 const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(48).unwrap();
 
-/// The copies of one picture: the header, the list, the dimmed list, and one more for a box
-/// that changed its size. The least recently placed copy goes first.
+/// The copies of one picture: the header and the list of a chat picture, each bright and
+/// dimmed, so a change of the focus finds both forms and sends no pixels again. A message
+/// picture needs two. A box that changed its size pushes out the least recently placed copy.
 const MAX_COPIES: usize = 4;
 
 /// Decodes that run at the same time. A photo of 12 megapixels takes about 50 MB while it
@@ -334,6 +335,21 @@ impl Entry {
             ids.retired.push(self.copies.swap_remove(oldest).id);
         }
     }
+
+    /// Drops the copies that the last draw of this picture did not place. A picture off the
+    /// screen then keeps one form of each box, not a bright and a dimmed copy of up to 4 MB.
+    fn keep_last_copies(&mut self, ids: &mut Ids) {
+        let Some(last) = self.copies.iter().map(|copy| copy.used).max() else {
+            return;
+        };
+        self.copies.retain(|copy| {
+            let keep = copy.used == last;
+            if !keep {
+                ids.retired.push(copy.id);
+            }
+            keep
+        });
+    }
 }
 
 impl ImageCache {
@@ -404,25 +420,27 @@ impl ImageCache {
     }
 
     /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
-    /// box for an own message. Returns `false` while the picture has no bitmap: the caller then
-    /// writes a placeholder into the box.
-    pub fn place(&mut self, att: &Attachment, area: Rect, right: bool) -> bool {
+    /// box for an own message, as the `dimmed` copy for a chat pane without the focus. Returns
+    /// `false` while the picture has no bitmap: the caller then writes a placeholder into the
+    /// box.
+    pub fn place(&mut self, att: &Attachment, area: Rect, right: bool, dimmed: bool) -> bool {
         let Some(path) = att.local_path.clone() else {
             return false;
         };
         let kind = Kind::Message { right };
-        self.place_as(&att.id, &path, (area, false), kind, false)
+        self.place_as(&att.id, &path, (area, dimmed), kind, false)
     }
 
-    /// Puts the middle of the picture of this attachment on the tile `area` in this frame. A
-    /// tile `under` is the dimmed ground of the more tile, below the text of its cells. The
-    /// first ask starts the decode. Returns `false` while the picture has no bitmap: the caller
-    /// then writes a placeholder into the tile.
-    pub fn place_tile(&mut self, att: &Attachment, area: Rect, under: bool) -> bool {
+    /// Puts the middle of the picture of this attachment on the tile `area` in this frame, as
+    /// the `dimmed` copy for a chat pane without the focus. A tile `under` is the dimmed ground
+    /// of the more tile, below the text of its cells. The first ask starts the decode. Returns
+    /// `false` while the picture has no bitmap: the caller then writes a placeholder into the
+    /// tile.
+    pub fn place_tile(&mut self, att: &Attachment, area: Rect, under: bool, dimmed: bool) -> bool {
         let Some(path) = att.local_path.clone() else {
             return false;
         };
-        self.place_as(&att.id, &path, (area, under), Kind::Tile, under)
+        self.place_as(&att.id, &path, (area, under || dimmed), Kind::Tile, under)
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
@@ -526,7 +544,7 @@ impl ImageCache {
     }
 
     /// Puts the picture of the file `path` under `key` on `cells` in this frame, as the
-    /// `dimmed` copy for a list pane without the focus. Returns `false` while the picture has
+    /// `dimmed` copy for a pane without the focus. Returns `false` while the picture has
     /// no bitmap: the caller then places the stand-in.
     pub fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
         self.place_as(key, path, (cells, dimmed), kind_of(key), false)
@@ -597,6 +615,7 @@ impl ImageCache {
     /// size of the screen means a clear, so the next flush sends every picture again.
     pub fn begin_frame(&mut self, area: Rect) {
         self.frame += 1;
+        self.trim_hidden_copies();
         self.asks = 0;
         self.layout_asks = 0;
         self.demote_waiting();
@@ -721,6 +740,21 @@ impl ImageCache {
             .collect();
         for key in victims {
             self.remove(&key);
+        }
+    }
+
+    /// Drops the second form of each picture that the last frame did not draw. Only a picture
+    /// on screen keeps its bright and its dimmed copy, so a change of the focus sends no pixels.
+    /// `trim` runs only for a full cache, so this runs at the start of each frame.
+    fn trim_hidden_copies(&mut self) {
+        let last_frame = self.frame.saturating_sub(1);
+        for (_, slot) in &mut self.entries {
+            if slot.drawn >= last_frame {
+                continue;
+            }
+            if let State::Ready(entry) = &mut slot.state {
+                entry.keep_last_copies(&mut self.ids);
+            }
         }
     }
 

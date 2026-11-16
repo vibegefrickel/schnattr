@@ -132,6 +132,7 @@ fn render(
     let shown = Shown {
         offset: app.offset,
         voice_dir: &voice_dir,
+        dimmed: super::chat_dimmed(app),
     };
     let total: usize = items.iter().map(|i| i.height as usize).sum();
     let bottom_pad = view_h.saturating_sub(total); // when everything fits, stick to the bottom
