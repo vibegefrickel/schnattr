@@ -289,7 +289,9 @@ fn bar() -> BarView {
 #[test]
 fn the_bar_returns_where_each_left_part_landed() {
     let mut places = Vec::new();
-    let buffer = drawn(80, 1, |frame| places = draw_bar(frame, bar(), frame.area()));
+    let buffer = drawn(80, 1, |frame| {
+        places = draw_bar(frame, bar(), frame.area(), 0);
+    });
     let text = row(&buffer, 0);
     assert!(text.starts_with(" NORMAL  a  bb "), "{text}");
     assert!(text.contains(" enter opens "), "{text}");
@@ -303,7 +305,25 @@ fn the_bar_returns_where_each_left_part_landed() {
 #[test]
 fn on_a_narrow_bar_the_left_group_gives_way_to_the_time_and_the_icons() {
     let mut places = Vec::new();
-    let buffer = drawn(30, 1, |frame| places = draw_bar(frame, bar(), frame.area()));
+    let buffer = drawn(30, 1, |frame| {
+        places = draw_bar(frame, bar(), frame.area(), 0);
+    });
     assert_eq!(row(&buffer, 0), " N  a  …  Thu 16 Nov 22:13  x ");
-    assert_eq!(places, vec![Rect::new(3, 0, 3, 1)]);
+    assert_eq!(places, vec![Rect::new(3, 0, 3, 1), Rect::default()]);
+}
+
+#[test]
+fn on_a_narrow_bar_the_left_group_scrolls_to_the_current_part() {
+    let mut places = Vec::new();
+    let buffer = drawn(30, 1, |frame| {
+        places = draw_bar(frame, bar(), frame.area(), 1);
+    });
+    assert_eq!(row(&buffer, 0), " N  bb    Thu 16 Nov 22:13  x ");
+    assert_eq!(places, vec![Rect::default(), Rect::new(3, 0, 4, 1)]);
+    // With room for all, the window starts at the first part.
+    let buffer = drawn(80, 1, |frame| {
+        places = draw_bar(frame, bar(), frame.area(), 1);
+    });
+    assert!(row(&buffer, 0).starts_with(" NORMAL  a  bb "));
+    assert_eq!(places, vec![Rect::new(8, 0, 3, 1), Rect::new(11, 0, 4, 1)]);
 }

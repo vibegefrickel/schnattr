@@ -410,9 +410,10 @@ it acts.
 - The color of a tab shows the connection state of its network. All is always green. The current tab
   is bold on the dark gray ground of a selected row (`Color::DarkGray`). It is never reverse video,
   because reverse video puts a block in the state color next to the mode block.
-- The tabs get the width that the mode block, the icons and the date and time leave. The bar and the
-  mouse hits (`App::hits.tabs`) leave out a tab that does not fit, and `H` and `L` still reach it.
-  With text icons and five networks, 2 tabs show at 60 columns and none at 40.
+- The tabs get the width that the mode block, the icons and the date and time leave. When they do
+  not fit, they scroll (2026-11-16, `frame::draw_bar` with `current`): the window of tabs starts
+  late enough that the current tab shows. A left-out tab has an empty mouse hit
+  (`App::hits.tabs`). With text icons and five networks, 2 tabs show at 60 columns and none at 40.
 - Each chat has two rows in the list (`sidebar::draw_pictured_list`):
   - The picture of the chat, or its generated stand-in, is a square box at the left:
     `frame::square_columns(font, 2)` columns from the cell size of the font (4 with a 1:2 cell).

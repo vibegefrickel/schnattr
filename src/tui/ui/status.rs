@@ -36,7 +36,8 @@ const TITLE_CELLS: usize = 40;
 /// hint) centered in the free room, the right edge and the icons of the run at the end. The
 /// right edge gives up its groups from the left when the middle does not fit whole, and keeps
 /// the time whole as long as the bar has room: the tabs give way to the icons and the time.
-/// Returns where the tabs landed, for the mouse. `H` and `L` reach the tabs that are left out.
+/// Returns where the tabs landed, for the mouse. On a narrow bar, the tabs scroll so that the
+/// current tab shows, and `H` and `L` reach the others.
 pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
     let mode = app.mode();
     let mut middle = Vec::with_capacity(2);
@@ -58,8 +59,10 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
         time: when(app),
         icons: icons(app),
     };
-    let places = frame::draw_bar(f, view, area);
-    places.into_iter().zip(app.tabs()).collect()
+    let tabs = app.tabs();
+    let current = tabs.iter().position(|tab| *tab == app.tab).unwrap_or(0);
+    let places = frame::draw_bar(f, view, area, current);
+    places.into_iter().zip(tabs).collect()
 }
 
 /// The icons of the run at the right edge, always there, green while all is as usual and red

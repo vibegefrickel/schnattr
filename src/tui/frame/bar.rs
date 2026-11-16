@@ -57,9 +57,16 @@ pub(crate) struct BarView {
 /// The bar, left to right: the mode block, the left group, the middle centered in the free
 /// room, the right groups and the icons at the end. The right groups give up their first groups
 /// when the middle does not fit whole, and keep the time whole as long as the bar has room: the
-/// left group gives way to the icons and the time. Returns where each part of the left group
-/// landed, in its order, for the mouse. The parts that do not fit have no area.
-pub(crate) fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect) -> Vec<Rect> {
+/// left group gives way to the icons and the time. When the left group does not fit, it starts
+/// late enough that its part `current` (the selected tab) shows, so `H` and `L` scroll through
+/// it. Returns where each part of the left group landed, one area per part in its order, for
+/// the mouse. The parts that do not fit have an empty area.
+pub(crate) fn draw_bar(
+    frame: &mut Frame<'_>,
+    view: BarView,
+    area: Rect,
+    current: usize,
+) -> Vec<Rect> {
     let block = mode_block(&view.mode, area.width);
     let cells = |spans: &[Span<'_>]| {
         u16::try_from(spans.iter().map(Span::width).sum::<usize>()).unwrap_or(u16::MAX)
@@ -76,7 +83,11 @@ pub(crate) fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect) -> Vec<
         .saturating_sub(cells(&view.icons))
         .saturating_sub(u16::try_from(time).unwrap_or(u16::MAX));
     let left_from = area.x.saturating_add(block_cells);
-    let (left, places) = fit_left(view.left, Rect::new(left_from, area.y, left_room, 1));
+    let (left, places) = fit_left(
+        view.left,
+        Rect::new(left_from, area.y, left_room, 1),
+        current,
+    );
     let mut spans = vec![block];
     spans.extend(left);
     let used: usize = spans.iter().chain(&view.icons).map(Span::width).sum();
@@ -110,22 +121,48 @@ pub(crate) fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect) -> Vec<
     places
 }
 
-/// The parts of the left group that fit `area`, from the left, and where each one landed. The
-/// first part that does not fit ends the group.
-fn fit_left(parts: Vec<Span<'static>>, area: Rect) -> (Vec<Span<'static>>, Vec<Rect>) {
+/// The parts of the left group that fit `area`, and where each one landed. The window starts at
+/// `window_start`, and the first part that does not fit ends it. A part outside the window has an
+/// empty area, so the areas keep the order of the parts.
+fn fit_left(
+    parts: Vec<Span<'static>>,
+    area: Rect,
+    current: usize,
+) -> (Vec<Span<'static>>, Vec<Rect>) {
+    let widths: Vec<u16> = parts
+        .iter()
+        .map(|part| u16::try_from(display_width(&part.content)).unwrap_or(u16::MAX))
+        .collect();
+    let first = window_start(&widths, area.width, current);
     let mut kept = Vec::new();
-    let mut places = Vec::new();
+    let mut places = vec![Rect::default(); parts.len()];
     let mut x = area.x;
-    for part in parts {
-        let width = u16::try_from(display_width(&part.content)).unwrap_or(u16::MAX);
+    for ((part, width), place) in parts.into_iter().zip(widths).zip(&mut places).skip(first) {
         if x.saturating_add(width) > area.right() {
             break;
         }
         kept.push(part);
-        places.push(Rect::new(x, area.y, width, 1));
+        *place = Rect::new(x, area.y, width, 1);
         x += width;
     }
     (kept, places)
+}
+
+/// The first part of the window: the leftmost one from which the parts up to `current` fit
+/// `room`. When even `current` alone does not fit, the window starts at it.
+fn window_start(widths: &[u16], room: u16, current: usize) -> usize {
+    let current = current.min(widths.len().saturating_sub(1));
+    let through_current = |first: usize| -> u32 {
+        widths
+            .iter()
+            .take(current + 1)
+            .skip(first)
+            .map(|width| u32::from(*width))
+            .sum()
+    };
+    (0..current)
+        .find(|&first| through_current(first) <= u32::from(room))
+        .unwrap_or(current)
 }
 
 /// A group of the bar: one space on each side.

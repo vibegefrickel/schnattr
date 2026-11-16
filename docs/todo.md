@@ -170,7 +170,7 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       at the right edge. The second row of the selected chat stays readable, with and without
       the focus, and its network glyph has no colored block there. The finder (`f`) keeps
       one row per chat.
-- [ ] The list takes three tenths of the width, at least 36 columns and at most half. At 80, 120,
+- [x] The list takes three tenths of the width, at least 36 columns and at most half. At 80, 120,
       160 and 220 columns, the TUI cuts the names and the ages with `…` where they do not fit. The
       pill and the icons stay at the right edge.
 - [ ] The chat header has four rows with the picture or the generated stand-in. Row 1 is the
@@ -193,9 +193,9 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       rule.
 - [ ] `:notify` silences the notifications of this run: the bell is red and crossed out (`quiet`
       with text icons), and a message shows no notification. `:notify` again brings them back.
-- [ ] Below 60 columns, the list sits above the chat, and the mode block is one letter.
+- [x] Below 60 columns, the list sits above the chat, and the mode block is one letter.
 - [ ] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
-      whole. Fewer tabs show, and `H` and `L` still reach every tab.
+      whole. Fewer tabs show, and they scroll with `H` and `L`: the current tab always shows.
 - [ ] The list pictures and the stand-ins dim while the chat or the composer has the focus. When
       the list gets the focus, they are bright again at once. No old picture stays on screen
       after the change.

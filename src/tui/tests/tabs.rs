@@ -501,7 +501,7 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
 }
 
 #[test]
-fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
+fn text_tabs_sit_in_the_bar_and_scroll_to_the_current_one_when_they_do_not_fit() {
     let (_dir, mut app) = fixture();
     app.cfg.icons = crate::config::Icons::Text;
     app.accounts
@@ -521,12 +521,13 @@ fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
     );
     assert!(lines[0].contains("Alice Example"), "the list on top:\n{s}");
     // Narrower, the bar leaves out the tabs that have no room beside the mode, the time and
-    // the icons. `H` and `L` still reach them. The time and the icons stay whole.
+    // the icons. A left-out tab has an empty hit. The time and the icons stay whole.
     let right = " Thu 16 Nov 22:13  notify  daemon ";
-    for (width, shown) in [(60, 2), (40, 0)] {
+    let shown = |app: &App| app.hits.tabs.iter().filter(|(r, _)| !r.is_empty()).count();
+    for (width, count) in [(60, 2), (40, 0)] {
         let s = render(&mut app, width, 30);
         let bar = s.lines().nth(28).unwrap_or_default();
-        assert_eq!(app.hits.tabs.len(), shown, "{width} columns:\n{s}");
+        assert_eq!(shown(&app), count, "{width} columns:\n{s}");
         assert!(!bar.contains("imessage"), "{width} columns:\n{s}");
         assert!(
             bar.ends_with(right),
@@ -548,6 +549,24 @@ fn text_tabs_sit_in_the_bar_and_the_ones_that_do_not_fit_are_left_out() {
         app.tab,
         Some(Network::Telegram),
         "L reaches a tab that is left out"
+    );
+    // The tabs scroll: the current tab shows, and its hit selects it.
+    let s = render(&mut app, 60, 30);
+    let bar = s.lines().nth(28).unwrap_or_default();
+    assert!(
+        bar.contains("telegram") && !bar.contains(" all "),
+        "60 columns:\n{s}"
+    );
+    assert_eq!(
+        shown(&app),
+        1,
+        "whatsapp and telegram need 20 cells, the room is 18:\n{s}"
+    );
+    let telegram = app.hits.tabs.iter().find(|(r, _)| !r.is_empty());
+    assert_eq!(
+        telegram.map(|(_, tab)| *tab),
+        Some(Some(Network::Telegram)),
+        "{s}"
     );
 }
 
