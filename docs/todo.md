@@ -5,23 +5,24 @@
 ## Handoff
 
 - Date: 2026-11-17
-- Commit: b6cafbb
-- Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. phewr `8561eb3` waits
-  up to 100 ms after DA1 (synced), and `217431c` drops late answers in the TUI. `t=t` is back.
+- Commit: d7a2bed
+- Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. phewr waits up to 100 ms
+  after DA1, and `217431c` drops late answers in the TUI. `t=t` is back.
 - Done: the maximal layout (`7e92825`, `layout = "maximal"`, key `B`). The chat pictures dim
   with their pane (`e9a4733`). The tabs scroll to the current one on a narrow bar (`bdd0dab`).
-- Done (uncommitted): without `gallery`, a video plays in `mpv --force-window`, else `open`,
+- Done: without `gallery`, a video plays in `mpv --force-window`, else `open` (`d7a2bed`),
   because `qlmanage -p` ends with an exception on a video on macOS 26.
+- Done (uncommitted in all three repos): phewr counts a missing OSC 10 answer after DA1 as owed.
+  The sync brought it to schnattr and youtr, and schnattr drops its `answers::owed_by`. youtr
+  also got the frame (`draw_bar(.., 0)`, `dead_code` on `mod frame`).
 - Done: the live checks "Pictures", "Maximal layout" and "TUI of 2026-11-07" are complete. In
   "Start, daemon and CLI", the log rotation and the hidden prompt passed.
-- Open (agent): after the go of the youtr session, `just frame-sync ../youtr`. youtr must pass
-  the new fourth argument of `frame::draw_bar`. Also run `just pictures-sync ../youtr` in phewr.
-- Open (agent): in phewr, `query::start_answers` gives 0 late answers after DA1, so its
-  `LateAnswerFilter` lets a late OSC 10 answer through (schnattr fixes this in `owed_by`).
-- Open (user): commit the mp4 fix and `docs/todo.md`. Open live checks: three account checks
-  (`:logout`, logout with a locked Keychain, a pinned chat that goes away), then Telegram,
-  Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-17 with 1 761 tests (9 skipped). No worker is live.
+- Open (agent): nothing.
+- Open (user): commit phewr, schnattr and youtr (see the report of 2026-11-17). Open live
+  checks: three account checks (`:logout`, logout with a locked Keychain, a pinned chat that
+  goes away), then Telegram, Signal, WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-17: schnattr 1 760 tests (9 skipped), phewr and youtr
+  pass too. No worker is live.
 
 ## Open work
 
@@ -40,7 +41,7 @@
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-16 the tree has 1 761 tests (9 skipped), and `just check` passes. The last
+3. On 2026-11-17 the tree has 1 760 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
    is in daily use from 2026-11-04, and the maintainer deleted its backup copy.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next

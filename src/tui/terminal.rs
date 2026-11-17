@@ -4,7 +4,7 @@
 
 use crate::{
     pictures::kitty::query::{query_cell_size_and_probe, window_cell_pixel_size},
-    tui::{answers::owed_by, frame::CellSize},
+    tui::frame::CellSize,
 };
 
 /// The id of the probe. The terminal repeats it in its answer.
@@ -31,7 +31,7 @@ impl TerminalAnswers {
     /// `answers::LateAnswers` drops it there.
     pub(crate) fn query() -> Self {
         let start = query_cell_size_and_probe(KITTY_PROBE, 1);
-        let late_answers = owed_by(&start);
+        let late_answers = start.late_answers;
         if late_answers > 0 {
             tracing::debug!(
                 late_answers,

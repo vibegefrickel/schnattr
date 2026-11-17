@@ -7,12 +7,7 @@ use crossterm::event::Event as CEvent;
 use super::*;
 use crate::{
     pictures::kitty::{answers::ANSWER_WAIT, query::StartAnswers},
-    tui::{
-        READER_POLL,
-        answers::{LateAnswers, owed_by},
-        app::Mode,
-        on_terminal_event, read_once,
-    },
+    tui::{READER_POLL, answers::LateAnswers, app::Mode, on_terminal_event, read_once},
 };
 
 /// The OSC 10 answer of the report, with a BEL end.
@@ -68,12 +63,13 @@ fn feed(app: &mut App, answers: &mut LateAnswers, events: Vec<CEvent>, now: Inst
 }
 
 /// The start answers of the report on Ghostty 1.4.0: the cell size and DA1 came in time, the
-/// OSC 10 answer and the Kitty answer came after DA1. So the query counts no late answer.
+/// OSC 10 answer and the Kitty answer came after DA1. After DA1, the query counts the missing
+/// OSC 10 answer as owed (`query::start_answers`, tested in phewr).
 fn ghostty_start() -> StartAnswers {
     StartAnswers {
         cell_px: Some((10, 20)),
         probe: None,
-        late_answers: 0,
+        late_answers: 1,
         foreground: None,
     }
 }
@@ -94,8 +90,8 @@ async fn late_answers_never_reach_the_omnibox() {
         (1, OSC_ST.to_owned()),
         (2, format!("{OSC_BEL}{KITTY}")),
         // The answers of the report on Ghostty 1.4.0: the OSC 10 answer, then the Kitty answer.
-        (owed_by(&ghostty_start()), format!("{OSC_BEL}{KITTY}")),
-        (owed_by(&ghostty_start()), format!("{OSC_ST}{KITTY}")),
+        (ghostty_start().late_answers, format!("{OSC_BEL}{KITTY}")),
+        (ghostty_start().late_answers, format!("{OSC_ST}{KITTY}")),
     ];
     for (owed, answer) in cases {
         let (_dir, mut app, _fake) = inserting();
@@ -115,7 +111,7 @@ async fn late_answers_run_no_key_in_normal_mode() {
     let (_dir, mut app, _fake) = fixture_with_fake(|_| Ok(Response::Ok));
     app.focus = Focus::Sidebar;
     let selected = app.sidebar_sel;
-    let mut answers = LateAnswers::new(owed_by(&ghostty_start()));
+    let mut answers = LateAnswers::new(ghostty_start().late_answers);
     let keys = answer_keys(&format!("{OSC_BEL}{KITTY}"));
     assert_eq!(feed(&mut app, &mut answers, keys, Instant::now()), 0);
     assert_eq!(app.mode(), Mode::Normal);
@@ -234,21 +230,4 @@ fn the_reader_waits_no_longer_than_a_held_event() {
     });
     let events: Vec<CEvent> = reads.into_iter().map(Result::unwrap).collect();
     assert_eq!(events, vec![alt('_')]);
-}
-
-#[test]
-fn a_missing_foreground_is_owed_also_after_the_device_attributes() {
-    assert_eq!(owed_by(&ghostty_start()), 1);
-    let came = StartAnswers {
-        foreground: Some([0xe6, 0xd5, 0xc2]),
-        ..ghostty_start()
-    };
-    assert_eq!(owed_by(&came), 0);
-    // Before DA1, the query already counts the OSC 10 answer.
-    let timed_out = StartAnswers {
-        cell_px: None,
-        late_answers: 2,
-        ..ghostty_start()
-    };
-    assert_eq!(owed_by(&timed_out), 2);
 }

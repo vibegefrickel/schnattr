@@ -46,7 +46,7 @@ use crate::{
     },
 };
 
-use answers::{LateAnswers, owed_by};
+use answers::LateAnswers;
 pub use app::{App, ComposerMode, Focus};
 use backend::PictureOutput;
 use images::ImageCache;
@@ -130,7 +130,7 @@ fn probe_transfer(kitty: bool) -> (KittyBackend, usize) {
         protocol::is_ssh(),
         |sequence, answers| {
             let start = query::query_cell_size_and_probe(sequence, answers);
-            late_answers = owed_by(&start);
+            late_answers = start.late_answers;
             start.probe
         },
     );

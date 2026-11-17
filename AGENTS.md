@@ -404,9 +404,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **Late terminal answers never reach the keys** (`tui::answers::LateAnswers`). crossterm reads a
   late answer as key presses. The reader thread sends each event through `LateAnswers` first.
   `AnswerKeys` drops each `ESC _ G` answer, because the pictures go with `q=2`. The OSC filter
-  drops an OSC answer while one is owed. The owed count is the sum of `answers::owed_by` of both
-  start queries. It includes a missing OSC 10 answer after DA1, because Ghostty 1.4 sends DA1
-  first. A held Alt+`_` comes back after `ANSWER_WAIT`.
+  drops an OSC answer while one is owed. The owed count is the sum of `late_answers` of both
+  start queries (`StartAnswers`). It includes a missing OSC 10 answer after DA1, because Ghostty
+  1.4 sends DA1 first. A held Alt+`_` comes back after `ANSWER_WAIT`.
 - **Decodes run on the rayon pool of the module** (`spawn_job`, `MAX_DECODES`), draw asks before
   layout asks (`ImageCache::size_for`). `decode_caught` must stay, because a panic in a rayon job
   ends the process. The module stops a `sips` run after 10 s (`SIPS_TIMEOUT`).

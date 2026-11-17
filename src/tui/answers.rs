@@ -9,16 +9,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{Event as CEvent, KeyCode, KeyEventKind, KeyModifiers};
 
-use crate::pictures::kitty::{answers::AnswerKeys, query::StartAnswers};
-
-/// The answers of a start query that can still come late. The query counts none after the DA1
-/// answer. Ghostty 1.4.0 sends DA1 before the OSC 10 answer, so a missing OSC 10 answer counts
-/// here also after DA1.
-pub(crate) fn owed_by(start: &StartAnswers) -> usize {
-    start
-        .late_answers
-        .max(usize::from(start.foreground.is_none()))
-}
+use crate::pictures::kitty::answers::AnswerKeys;
 
 /// The filter of the terminal events. Every event passes it once, in its order.
 ///
