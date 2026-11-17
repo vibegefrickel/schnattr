@@ -36,7 +36,9 @@ pub use tabs::{
 pub use vote::start_vote;
 
 #[cfg(test)]
-pub(super) use attachments::{Opening, download_name, first_link, free_name, launch, opening};
+pub(super) use attachments::{
+    Opening, download_name, first_link, free_name, launch, opening, video_player,
+};
 #[cfg(test)]
 pub(super) use gallery::folder as gallery_folder;
 #[cfg(test)]

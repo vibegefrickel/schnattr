@@ -70,7 +70,8 @@ pub fn open_attachment(app: &mut App) {
 
 /// The opener for `m`. The first available picture or video opens, else the first attachment
 /// (`opened_index`). An `[open]` entry for its mime type wins. Else a picture or a video opens the
-/// gallery of the chat, when the config names one. Each other file opens in Quick Look.
+/// gallery of the chat, when the config names one. Else a video plays (`video_player`), and each
+/// other file opens in Quick Look.
 pub(in crate::tui) fn opening(cfg: &Config, m: &Message) -> Option<Opening> {
     let Some(index) = opened_index(m) else {
         return first_link(&m.body).map(|url| Opening::Link(url.to_owned()));
@@ -86,7 +87,13 @@ pub(in crate::tui) fn opening(cfg: &Config, m: &Message) -> Option<Opening> {
             cmd: gallery.clone(),
         });
     }
-    let cmd = configured.unwrap_or_else(|| QUICK_LOOK.to_owned());
+    let cmd = configured.unwrap_or_else(|| {
+        if att.is_video() {
+            video_player().to_owned()
+        } else {
+            QUICK_LOOK.to_owned()
+        }
+    });
     Some(if att.is_image() {
         Opening::Pictures(cmd)
     } else {
@@ -399,6 +406,20 @@ pub(in crate::tui) fn launch(cmd: &str, args: &[impl AsRef<std::ffi::OsStr>]) ->
 /// Quick Look, the preview that a space in Finder shows. It opens at once and closes with esc.
 /// It shows pictures, PDFs, audio and documents, and it adds no voice message to Music.
 const QUICK_LOOK: &str = "qlmanage -p";
+
+/// mpv in its own window, as yazi and youtr play a video. `qlmanage -p` ends with an exception
+/// on a video on macOS 26 (`highlightedTimeRanges`), so a video never goes to Quick Look.
+const MPV: &str = "mpv --force-window";
+
+/// The player of a video without an `[open]` entry and without a gallery: mpv when it is on
+/// PATH, else `open`, which hands the video to the default app of macOS.
+pub(in crate::tui) fn video_player() -> &'static str {
+    if crate::macos::binary_on_path("mpv", std::env::var("PATH").ok()).is_some() {
+        MPV
+    } else {
+        "open"
+    }
+}
 
 /// The `[open]` command for a mime type: exact, then `family/*`.
 fn configured_opener(cfg: &Config, mime: &str) -> Option<String> {

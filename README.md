@@ -247,7 +247,8 @@ An empty section enables the account. The network tabs follow the order of the s
   gallery holds every picture and video of the chat that is in the cache now. Set `gallery` at
   the top of the file to the command of your gallery viewer. The command gets one file in
   `~/Library/Caches/schnattr/gallery/<chat>/`, a folder of links in the order of the chat.
-- Without `gallery`, pictures and videos open in Quick Look (esc closes it).
+- Without `gallery`, pictures open in Quick Look (esc closes it), and videos play in
+  `mpv --force-window`. Without mpv, `open` gives a video to the default app of macOS.
 - Every other attachment opens in Quick Look too: PDFs, voice messages, archives and documents.
 - A message without an attachment opens its first link in your browser.
 

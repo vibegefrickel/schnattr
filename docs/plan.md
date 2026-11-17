@@ -642,8 +642,10 @@ minute, also while the app is idle.
   writes `<cache>/gallery/<fnv1a of the chat id>/` with links `00001.<ext>`, … in chat order,
   under a lock, through a temporary folder and a rename. The command gets the link of the opened
   item. The gallery downloads no other file.
-- Every other file opens in Quick Look (`qlmanage -p`), and so do pictures and videos without
-  `gallery`. Quick Look gets all pictures of the message as one set.
+- Every other file opens in Quick Look (`qlmanage -p`), and so do pictures without `gallery`.
+  Quick Look gets all pictures of the message as one set. A video without `gallery` plays in
+  `mpv --force-window` (`attachments::video_player`, else `open`), because `qlmanage -p` ends
+  with an exception on a video on macOS 26 (2026-11-17).
 - The gallery starts detached, as each opener does. So a terminal viewer such as phewr needs its own
   window (`open -na Ghostty.app --args -e …`). The daily housekeeping removes gallery folders older
   than 24 hours (`prune::GALLERY_AGE`).

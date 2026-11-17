@@ -510,7 +510,7 @@ async fn open_attachment_downloads_then_opens_with_the_configured_command() {
 
 #[test]
 fn o_picks_the_opener_by_type_open_entry_and_gallery() {
-    use crate::tui::actions::{Opening, opening};
+    use crate::tui::actions::{Opening, opening, video_player};
     let message = |mimes: &[&str]| {
         let mut m = fixtures::message("m", "signal:alice", 1, false, "see https://example.org");
         for (i, mime) in mimes.iter().enumerate() {
@@ -538,9 +538,10 @@ fn o_picks_the_opener_by_type_open_entry_and_gallery() {
     assert_eq!(opening(&cfg, &message(&["image/png"])), quick_look());
     assert_eq!(
         opening(&cfg, &message(&["video/mp4"])),
-        file(0, "qlmanage -p"),
-        "without a gallery, a video goes to Quick Look"
+        file(0, video_player()),
+        "without a gallery, a video plays: Quick Look ends with an exception on a video"
     );
+    assert!(["mpv --force-window", "open"].contains(&video_player()));
 
     cfg.gallery = Some("gallery".into());
     for mime in ["application/pdf", "audio/ogg", "application/zip"] {

@@ -41,12 +41,12 @@ pub struct Config {
     /// In config.toml order. The network tabs of the TUI follow it.
     pub accounts: IndexMap<String, AccountConfig>,
     /// mime pattern -> opener command, for example `"video/*" = "mpv"`. It wins over the
-    /// gallery. The default is Quick Look.
+    /// gallery. The default is Quick Look, and mpv for a video.
     #[serde(default)]
     pub open: BTreeMap<String, String>,
     /// The command for `o` on a picture or a video, for a gallery viewer. It gets one path: the
     /// link of the opened file in a folder that holds the cached pictures and videos of the
-    /// chat in chat order. Without it, pictures and videos open in Quick Look.
+    /// chat in chat order. Without it, pictures open in Quick Look, and videos play in mpv.
     #[serde(default)]
     pub gallery: Option<String>,
 }
@@ -384,8 +384,8 @@ icons         = "nerd"          # nerd (needs a Nerd Font in the terminal) | tex
 layout        = "minimal"       # minimal (one line between the panes) | maximal (rounded boxes)
 attach_picker = "auto"          # auto (yazi if installed) | none | a command with {out}
 # The command for `o` on a picture or a video. It gets one file in a folder that holds the
-# cached pictures and videos of the chat, named in chat order. Without it, pictures and
-# videos open in Quick Look. The command starts apart from this terminal, so a viewer that
+# cached pictures and videos of the chat, named in chat order. Without it, pictures open in
+# Quick Look, and videos play in mpv. The command starts apart from this terminal, so a viewer that
 # draws in a terminal needs a window of its own, for example:
 # gallery = "open -na Ghostty.app --args -e /Users/me/.local/bin/phewr"
 
@@ -410,7 +410,7 @@ attach_picker = "auto"          # auto (yazi if installed) | none | a command wi
 # [accounts.slack.acme]
 
 # Openers by mime pattern for `o` / enter on an attachment. An opener wins over the gallery.
-# Without one, a file shows in Quick Look.
+# Without one, a video plays in mpv, and any other file shows in Quick Look.
 # A value is a command line: its words (split at spaces) come before the file. mpv shows no
 # window for audio unless asked to.
 [open]

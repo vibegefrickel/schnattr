@@ -4,20 +4,24 @@
 
 ## Handoff
 
-- Date: 2026-11-16
-- Commit: 6302741
-- Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. So the probe picked `t=d`,
-  and the answers came into the omnibox as text. phewr `8561eb3` waits up to 100 ms after DA1
-  (synced, uncommitted). `217431c` drops late answers in the TUI (`tui::answers`). `7e92825`
-  adds the maximal layout (`layout = "maximal"`, key `B`). A refused edit keeps the stored
-  long-text file (`merge::merge_message`, uncommitted). The checks for `S` and a long Signal
-  message passed.
-- Open (agent): after the go of the youtr session, `just frame-sync ../youtr` (three new frame
-  items) and, in phewr, `just pictures-sync ../youtr`. In phewr, `query::start_answers` gives 0
-  late answers after DA1, so its `LateAnswerFilter` lets a late OSC 10 answer through.
-- Open (user): commit the merge fix and the picture sync. Do the live checks under "Pictures",
-  "TUI of 2026-11-07" and "Maximal layout".
-- Health: `just check` passes on 2026-11-16 with 1 756 tests (9 skipped).
+- Date: 2026-11-17
+- Commit: b6cafbb
+- Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. phewr `8561eb3` waits
+  up to 100 ms after DA1 (synced), and `217431c` drops late answers in the TUI. `t=t` is back.
+- Done: the maximal layout (`7e92825`, `layout = "maximal"`, key `B`). The chat pictures dim
+  with their pane (`e9a4733`). The tabs scroll to the current one on a narrow bar (`bdd0dab`).
+- Done (uncommitted): without `gallery`, a video plays in `mpv --force-window`, else `open`,
+  because `qlmanage -p` ends with an exception on a video on macOS 26.
+- Done: the live checks "Pictures", "Maximal layout" and "TUI of 2026-11-07" are complete. In
+  "Start, daemon and CLI", the log rotation and the hidden prompt passed.
+- Open (agent): after the go of the youtr session, `just frame-sync ../youtr`. youtr must pass
+  the new fourth argument of `frame::draw_bar`. Also run `just pictures-sync ../youtr` in phewr.
+- Open (agent): in phewr, `query::start_answers` gives 0 late answers after DA1, so its
+  `LateAnswerFilter` lets a late OSC 10 answer through (schnattr fixes this in `owed_by`).
+- Open (user): commit the mp4 fix and `docs/todo.md`. Open live checks: three account checks
+  (`:logout`, logout with a locked Keychain, a pinned chat that goes away), then Telegram,
+  Signal, WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-17 with 1 761 tests (9 skipped). No worker is live.
 
 ## Open work
 
@@ -36,7 +40,7 @@
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-16 the tree has 1 756 tests (9 skipped), and `just check` passes. The last
+3. On 2026-11-16 the tree has 1 761 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
    is in daily use from 2026-11-04, and the maintainer deleted its backup copy.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
@@ -85,8 +89,8 @@ item fails, write the problem under it.
 
 - [x] Leave one daemon running for two nights with the lid closed. `backups/` gets one new file
       each day.
-- [ ] When `daemon.log` grows past 10 MB, it moves to `daemon.log.1`. The log grows about 2 MB
-      in 15 days, so this takes about 2 months.
+- [x] When `daemon.log` grows past 10 MB, it moves to `daemon.log.1`. It did on 2026-11-12 at
+      10 485 837 bytes, and both files are 0600.
 - [ ] `:logout`: use it only on an account that you can link again. Select a chat of the
       account. Type `:logout` and answer `y`. The omnibox says what the network did. The
       chats of the account go away, and the tab shows "not linked". Then run
@@ -94,7 +98,7 @@ item fails, write the problem under it.
 - [x] `ctrl+b` hides the list and shows it again.
 - [x] A message that is taller than the chat: select it. `j` and `k` scroll through it by half a
       screen, and then move to the next or the previous message. The wheel does the same.
-- [ ] The hidden prompt (`schnattr login slack.<name>` or the Telegram 2FA password): a pasted
+- [x] The hidden prompt (`schnattr login slack.<name>` or the Telegram 2FA password): a pasted
       token arrives as one piece, and after Ctrl-C the terminal echoes again.
 - [ ] `schnattr logout` with a locked Keychain reports the item that is still there.
 - [ ] Pin a Telegram or Slack chat. Then leave or archive it on the phone. The list dims the
@@ -162,8 +166,8 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [x] The omnibox shows one thing at a time: a question, the input of `:`, `/` or `f`, the
       status text, or the draft. A long draft grows it up to eight rows, and the chat keeps
       four rows.
-- [ ] The TUI dims the pane without the focus, and its pictures too: the message pictures,
-      the tiles and the header picture of a dimmed chat get the dimmed copy (open, 2026-11-16).
+- [x] The TUI dims the pane without the focus, and its pictures too: the message pictures,
+      the tiles and the header picture of a dimmed chat get the dimmed copy (2026-11-16).
 - [x] On every tab, each chat has two rows. The picture or the generated stand-in (a colored
       disc with one person, two for a group) is at the left. The first row has the name, with
       the unread pill at the right. The second row has `󰭹  4 days ago`, with the marker icons
@@ -173,11 +177,11 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 - [x] The list takes three tenths of the width, at least 36 columns and at most half. At 80, 120,
       160 and 220 columns, the TUI cuts the names and the ages with `…` where they do not fit. The
       pill and the icons stay at the right edge.
-- [ ] The chat header has four rows with the picture or the generated stand-in. Row 1 is the
+- [x] The chat header has four rows with the picture or the generated stand-in. Row 1 is the
       name. Row 2 is the same second row as in the list, with the red details (read-only,
       gone) before the icons. For a group, rows 3 and 4 show `38 participants: …` with the
       most recent writer first. Below 24 columns of chat area, the header is one row.
-- [ ] The member rows name every member, not only the writers. Test a WhatsApp group (the family
+- [x] The member rows name every member, not only the writers. Test a WhatsApp group (the family
       group has 12 members), a Signal group and a small Telegram group, each after one daemon
       restart. The count is the full count. Nobody appears as a raw id. The daemon log has no
       FLOOD_WAIT and no Signal rate-limit line after the start.
@@ -186,20 +190,20 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       Two chats with the same title on one tab both show their disc.
 - [x] A chat with a picture shows it in the list and in the header at the same time. Both stay while
       you move through the list. A small picture (a WhatsApp preview) fills its box.
-- [ ] The timeline shows a dim rule with the day above the first message of each day of the
+- [x] The timeline shows a dim rule with the day above the first message of each day of the
       last week (`Today`, `Yesterday`, `last Tuesday`). An older day has no rule. A chat with
       more than 30 loaded messages on one recent day gets a rule for each hour
       (`Today, 14:00`). The rules do not break `j`, `k`, the mouse or the unread "new"
       rule.
-- [ ] `:notify` silences the notifications of this run: the bell is red and crossed out (`quiet`
+- [x] `:notify` silences the notifications of this run: the bell is red and crossed out (`quiet`
       with text icons), and a message shows no notification. `:notify` again brings them back.
 - [x] Below 60 columns, the list sits above the chat, and the mode block is one letter.
-- [ ] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
+- [x] At 60 and at 40 columns, the clock and the icons at the right edge of the status bar stay
       whole. Fewer tabs show, and they scroll with `H` and `L`: the current tab always shows.
-- [ ] The list pictures and the stand-ins dim while the chat or the composer has the focus. When
+- [x] The list pictures and the stand-ins dim while the chat or the composer has the focus. When
       the list gets the focus, they are bright again at once. No old picture stays on screen
       after the change.
-- [ ] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. Then:
+- [x] Set `gallery = "open -na Ghostty.app --args -e /Users/<you>/.local/bin/phewr"`. Then:
   - `o` on a picture in a chat with many cached pictures and videos: phewr opens in a new
     Ghostty window with that picture selected, in the order of the chat.
   - `o` on a message with several pictures: the first picture of the message is selected.
@@ -207,10 +211,12 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
   - `o` on a picture that is not in the cache: the omnibox says `Downloading …`, then the
     gallery opens.
   - Press `o` twice fast: one gallery opens, with no alert.
-- [ ] `o` on a PDF, a voice message and a zip: each opens in Quick Look at once, and esc closes
+- [x] `o` on a PDF, a voice message and a zip: each opens in Quick Look at once, and esc closes
       it. The TUI keeps the keys after that.
-- [ ] Without `gallery` in the config, a picture opens in Quick Look.
-- [ ] One day after an open, the daemon log has `removed N old gallery folders`.
+- [x] Without `gallery` in the config, a picture opens in Quick Look, and a video plays in mpv
+      (2026-11-17: `qlmanage -p` ends with an exception on a video).
+- [x] One day after an open, the daemon log has `removed N old gallery folders`. Seen on
+      2026-11-13 and 2026-11-14.
 
 #### Signal keep-alive (one day with the current build)
 
