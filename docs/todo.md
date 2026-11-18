@@ -14,12 +14,13 @@
   path dependency and re-exports it as `tui::frame`. `src/tui/frame/`, `frame-sync` and
   `frame-check` are gone. `just check` passes with 1 735 tests and unchanged snapshots.
 - Done: the agendr session got the answer on the shared bar, help and dialogs (plan.md, "What
-  exists today"). The youtr and phewr sessions got the plan.
+  exists today"). youtr ran phase 1 (526 tests pass, uncommitted). phewr answered on phase 3.
+  The new tuilibr session (`tuilibr-82`) owns the crate code and got the handover.
 - Open (agent): orchestrate `tuilibr/docs/plan.md`: phase 1 (youtr takes the frame, after its go),
   phase 3 (the picture module, after phewr phase 7), phase 4 (the terminal setup, the late
   answers, `TextField`, `age`).
-- Open (user): `git init` and the first commit in `../tuilibr`, then the commit of the switch in
-  schnattr. Decide the dependency form for other people (plan.md, phase 5). Open live checks:
+- Open (user): `git init` and the first commit in `../tuilibr`, then the commits of the switch in
+  schnattr and in youtr. Decide the gate of phase 3 (plan.md, phase 2). Decide the dependency form for other people (plan.md, phase 5). Open live checks:
   three account checks, then Telegram, Signal, WhatsApp and "Every network".
 - Health: `just check` passes on 2026-11-19 with 1 735 tests (9 skipped). The 31 frame tests run
   in tuilibr. No worker is live.
