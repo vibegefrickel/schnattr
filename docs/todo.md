@@ -15,6 +15,10 @@
 - Done (uncommitted in all three repos): phewr counts a missing OSC 10 answer after DA1 as owed.
   The sync brought it to schnattr and youtr, and schnattr drops its `answers::owed_by`. youtr
   also got the frame (`draw_bar(.., 0)`, `dead_code` on `mod frame`).
+- Done (uncommitted, 2026-11-18, from the phewr session): the sync of phewr `3018758` brought
+  `query::LateAnswers` (the owed Kitty count and the owed OSC 10 answer apart), the OSC 10 wait
+  before DA1 and the loss limit of `Screen`. `answers::LateAnswers::new` takes
+  `query::LateAnswers`, and a Kitty answer pays for no OSC 10 answer.
 - Done: the live checks "Pictures", "Maximal layout" and "TUI of 2026-11-07" are complete. In
   "Start, daemon and CLI", the log rotation and the hidden prompt passed.
 - Open (agent): nothing.

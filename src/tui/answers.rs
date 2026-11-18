@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{Event as CEvent, KeyCode, KeyEventKind, KeyModifiers};
 
-use crate::pictures::kitty::answers::AnswerKeys;
+use crate::pictures::kitty::{answers::AnswerKeys, query};
 
 /// The filter of the terminal events. Every event passes it once, in its order.
 ///
 /// schnattr sends its pictures with `q=2`, so no Kitty answer is due at run time. `AnswerKeys`
 /// drops each `ESC _ G` answer, and holds the keys that can start one for at most
-/// `ANSWER_WAIT`. The OSC filter drops a late OSC answer while one is owed.
+/// `ANSWER_WAIT`. The OSC filter drops a late OSC 10 answer while the start queries owe it.
 #[derive(Debug, Default)]
 pub(crate) struct LateAnswers {
     kitty: AnswerKeys,
@@ -23,12 +23,13 @@ pub(crate) struct LateAnswers {
 }
 
 impl LateAnswers {
-    /// A filter for `owed` late answers: the sum of `late_answers` of both start queries.
-    pub(crate) fn new(owed: usize) -> Self {
+    /// A filter for the `owed` late answers of both start queries. `AnswerKeys` drops every
+    /// Kitty answer, owed or not, so only the owed OSC 10 answer counts here.
+    pub(crate) fn new(owed: query::LateAnswers) -> Self {
         Self {
             kitty: AnswerKeys::default(),
             osc: OscAnswers {
-                owed,
+                owed: owed.foreground,
                 inside: false,
             },
         }
@@ -37,9 +38,8 @@ impl LateAnswers {
     /// Reads one event at `now`. Returns the events for the keys, in their order. A held event
     /// comes back with a later event or from `release_stale`.
     pub(crate) fn read(&mut self, event: CEvent, now: Instant) -> Vec<CEvent> {
+        // A Kitty answer that came pays for no OSC 10 answer: the counts are apart.
         let read = self.kitty.read(event, now);
-        // A Kitty answer that came is owed no more.
-        self.osc.owed = self.osc.owed.saturating_sub(read.ends);
         self.pass(read.events)
     }
 
@@ -73,8 +73,8 @@ impl LateAnswers {
 /// ends the swallow, so a real Alt+`]` of the user works when nothing is owed.
 #[derive(Debug, Default)]
 struct OscAnswers {
-    /// The answers that can still come late. Each one ends with Ctrl+`g` or Alt+`\`.
-    owed: usize,
+    /// The OSC 10 answer can still come late. It ends with Ctrl+`g` or Alt+`\`.
+    owed: bool,
     /// True after the Alt+`]` that starts an answer.
     inside: bool,
 }
@@ -82,7 +82,7 @@ struct OscAnswers {
 impl OscAnswers {
     /// True when `event` belongs to a late OSC answer.
     fn swallows(&mut self, event: &CEvent) -> bool {
-        if self.owed == 0 {
+        if !self.owed {
             return false;
         }
         // A resize or a focus report can land between the keys of one answer.
@@ -117,10 +117,10 @@ impl OscAnswers {
         }
     }
 
-    /// The last key of an answer: one answer less is owed.
+    /// The last key of the answer: it is owed no more.
     fn end_answer(&mut self) -> bool {
         self.inside = false;
-        self.owed = self.owed.saturating_sub(1);
+        self.owed = false;
         true
     }
 }

@@ -73,7 +73,7 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     // keys starts.
     let answers = TerminalAnswers::query();
     let (backend, probe_late_answers) = probe_transfer(answers.kitty);
-    let owed_answers = answers.late_answers + probe_late_answers;
+    let owed_answers = owed_start_answers(answers.late_answers, probe_late_answers);
     let images = ImageCache::new(answers, backend, tasks.sender());
     let _ = crossterm::execute!(
         std::io::stdout(),
@@ -117,13 +117,13 @@ const TRANSFER_OVERRIDE: &str = "SCHNATTR_KITTY_TRANSFER";
 /// The transfer medium of the pictures. The probe asks a terminal with the Kitty graphics
 /// protocol whether it reads a temp file, and reads the answers itself. So it runs in raw mode,
 /// before the focus reports and the reader of the keys start. Another terminal gets no probe.
-/// Also returns the count of probe answers that can still come late, for the reader.
-fn probe_transfer(kitty: bool) -> (KittyBackend, usize) {
+/// Also returns the probe answers that can still come late, for the reader.
+fn probe_transfer(kitty: bool) -> (KittyBackend, query::LateAnswers) {
     if !kitty {
-        return (KittyBackend::default(), 0);
+        return (KittyBackend::default(), query::LateAnswers::default());
     }
     let fixed = std::env::var(TRANSFER_OVERRIDE).ok();
-    let mut late_answers = 0;
+    let mut late_answers = query::LateAnswers::default();
     let backend = protocol::detect_backend(
         fixed.as_deref(),
         Some(Loops::Ticks),
@@ -134,14 +134,26 @@ fn probe_transfer(kitty: bool) -> (KittyBackend, usize) {
             start.probe
         },
     );
-    if late_answers > 0 {
-        tracing::debug!("The terminal owes {late_answers} answers of the picture probe.");
+    if late_answers != query::LateAnswers::default() {
+        tracing::debug!(
+            ?late_answers,
+            "The terminal owes answers of the picture probe."
+        );
     }
     tracing::info!(
         "Pictures go to the terminal as {}.",
         protocol::describe(backend.transfer())
     );
     (backend, late_answers)
+}
+
+/// The late answers of both start queries. Each query asks for OSC 10 again, so the answer is
+/// owed when one of them owes it.
+fn owed_start_answers(first: query::LateAnswers, second: query::LateAnswers) -> query::LateAnswers {
+    query::LateAnswers {
+        kitty: first.kitty + second.kitty,
+        foreground: first.foreground || second.foreground,
+    }
 }
 
 /// A panic of the UI thread gives the terminal back before its message: our modes, raw mode,
@@ -421,8 +433,10 @@ const READER_POLL: Duration = Duration::from_millis(50);
 /// ends the thread, and the loop quits with it: without the reader, no key can quit.
 ///
 /// Every event passes `LateAnswers` here, so an answer of the terminal that comes after the
-/// start queries never reaches the keys. `owed_answers` is the count of such answers.
-fn read_terminal_events(owed_answers: usize) -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
+/// start queries never reaches the keys. `owed_answers` names such answers.
+fn read_terminal_events(
+    owed_answers: query::LateAnswers,
+) -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
     let (key_tx, key_rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
         let mut answers = LateAnswers::new(owed_answers);

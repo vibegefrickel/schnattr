@@ -6,7 +6,10 @@ use crossterm::event::Event as CEvent;
 
 use super::*;
 use crate::{
-    pictures::kitty::{answers::ANSWER_WAIT, query::StartAnswers},
+    pictures::kitty::{
+        answers::ANSWER_WAIT,
+        query::{self, StartAnswers},
+    },
     tui::{READER_POLL, answers::LateAnswers, app::Mode, on_terminal_event, read_once},
 };
 
@@ -41,6 +44,14 @@ fn answer_keys(answer: &str) -> Vec<CEvent> {
     keys
 }
 
+/// The owed answers of a start: no Kitty answer, and the OSC 10 answer with `foreground`.
+fn owed(foreground: bool) -> query::LateAnswers {
+    query::LateAnswers {
+        kitty: 0,
+        foreground,
+    }
+}
+
 fn alt(character: char) -> CEvent {
     CEvent::Key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::ALT))
 }
@@ -64,12 +75,12 @@ fn feed(app: &mut App, answers: &mut LateAnswers, events: Vec<CEvent>, now: Inst
 
 /// The start answers of the report on Ghostty 1.4.0: the cell size and DA1 came in time, the
 /// OSC 10 answer and the Kitty answer came after DA1. After DA1, the query counts the missing
-/// OSC 10 answer as owed (`query::start_answers`, tested in phewr).
+/// OSC 10 answer as owed and no Kitty answer (`query::start_answers`, tested in phewr).
 fn ghostty_start() -> StartAnswers {
     StartAnswers {
         cell_px: Some((10, 20)),
         probe: None,
-        late_answers: 1,
+        late_answers: owed(true),
         foreground: None,
     }
 }
@@ -85,10 +96,22 @@ fn inserting() -> (tempfile::TempDir, App, Fake) {
 #[tokio::test]
 async fn late_answers_never_reach_the_omnibox() {
     let cases = [
-        (1, KITTY.to_owned()),
-        (1, OSC_BEL.to_owned()),
-        (1, OSC_ST.to_owned()),
-        (2, format!("{OSC_BEL}{KITTY}")),
+        (
+            query::LateAnswers {
+                kitty: 1,
+                foreground: false,
+            },
+            KITTY.to_owned(),
+        ),
+        (owed(true), OSC_BEL.to_owned()),
+        (owed(true), OSC_ST.to_owned()),
+        (
+            query::LateAnswers {
+                kitty: 1,
+                foreground: true,
+            },
+            format!("{OSC_BEL}{KITTY}"),
+        ),
         // The answers of the report on Ghostty 1.4.0: the OSC 10 answer, then the Kitty answer.
         (ghostty_start().late_answers, format!("{OSC_BEL}{KITTY}")),
         (ghostty_start().late_answers, format!("{OSC_ST}{KITTY}")),
@@ -123,7 +146,7 @@ async fn late_answers_run_no_key_in_normal_mode() {
 #[tokio::test]
 async fn a_kitty_answer_goes_also_when_none_is_owed() {
     let (_dir, mut app, _fake) = inserting();
-    let mut answers = LateAnswers::new(0);
+    let mut answers = LateAnswers::new(owed(false));
     assert_eq!(
         feed(&mut app, &mut answers, answer_keys(KITTY), Instant::now()),
         0
@@ -134,7 +157,7 @@ async fn a_kitty_answer_goes_also_when_none_is_owed() {
 #[test]
 fn keys_of_the_user_pass_when_nothing_is_owed() {
     let now = Instant::now();
-    let mut answers = LateAnswers::new(0);
+    let mut answers = LateAnswers::new(owed(false));
     assert_eq!(answers.read(alt(']'), now), vec![alt(']')]);
     let underscore = CEvent::Key(key(KeyCode::Char('_')));
     assert_eq!(answers.read(underscore.clone(), now), vec![underscore]);
@@ -151,7 +174,7 @@ fn keys_of_the_user_pass_when_nothing_is_owed() {
 #[test]
 fn a_held_alt_underscore_comes_back_after_the_answer_wait() {
     let now = Instant::now();
-    let mut answers = LateAnswers::new(0);
+    let mut answers = LateAnswers::new(owed(false));
     assert_eq!(
         answers.read(alt('_'), now),
         Vec::new(),
@@ -171,7 +194,7 @@ fn a_held_alt_underscore_comes_back_after_the_answer_wait() {
 #[test]
 fn a_key_that_fits_no_answer_ends_the_swallow() {
     let now = Instant::now();
-    let mut answers = LateAnswers::new(1);
+    let mut answers = LateAnswers::new(owed(true));
     assert_eq!(answers.read(alt(']'), now), Vec::new());
     let enter = CEvent::Key(key(KeyCode::Enter));
     assert_eq!(answers.read(enter.clone(), now), vec![enter]);
@@ -182,23 +205,33 @@ fn a_key_that_fits_no_answer_ends_the_swallow() {
 #[test]
 fn an_answer_that_came_is_owed_no_more() {
     let now = Instant::now();
-    let mut answers = LateAnswers::new(1);
+    let mut answers = LateAnswers::new(owed(true));
     for event in answer_keys(OSC_BEL) {
         assert_eq!(answers.read(event, now), Vec::new());
     }
     assert_eq!(answers.read(alt(']'), now), vec![alt(']')]);
 
-    // A Kitty answer counts too.
-    let mut answers = LateAnswers::new(1);
+    // A Kitty answer pays for no OSC 10 answer.
+    let mut answers = LateAnswers::new(query::LateAnswers {
+        kitty: 1,
+        foreground: true,
+    });
     for event in answer_keys(KITTY) {
         assert_eq!(answers.read(event, now), Vec::new());
     }
-    assert_eq!(answers.read(alt(']'), now), vec![alt(']')]);
+    assert_eq!(
+        answers.read(alt(']'), now),
+        Vec::new(),
+        "the OSC 10 answer is still owed"
+    );
 }
 
 #[test]
 fn the_reader_drops_a_late_answer_and_keeps_its_errors() {
-    let mut answers = LateAnswers::new(1);
+    let mut answers = LateAnswers::new(query::LateAnswers {
+        kitty: 1,
+        foreground: false,
+    });
     let mut passed = Vec::new();
     for event in answer_keys(KITTY) {
         let reads = read_once(&mut answers, |_| Ok(Some(event)));
@@ -217,7 +250,7 @@ fn the_reader_drops_a_late_answer_and_keeps_its_errors() {
 
 #[test]
 fn the_reader_waits_no_longer_than_a_held_event() {
-    let mut answers = LateAnswers::new(0);
+    let mut answers = LateAnswers::new(owed(false));
     let reads = read_once(&mut answers, |timeout| {
         assert_eq!(timeout, READER_POLL);
         Ok(Some(alt('_')))

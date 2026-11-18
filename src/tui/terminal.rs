@@ -3,7 +3,7 @@
 //! and reads the tty itself, so it runs in raw mode before the reader of the keys starts.
 
 use crate::{
-    pictures::kitty::query::{query_cell_size_and_probe, window_cell_pixel_size},
+    pictures::kitty::query::{self, query_cell_size_and_probe, window_cell_pixel_size},
     tui::frame::CellSize,
 };
 
@@ -22,7 +22,7 @@ pub(crate) struct TerminalAnswers {
     /// The terminal answered the Kitty probe, so it shows the pictures.
     pub(crate) kitty: bool,
     /// The answers that did not come in time and can still come as key presses.
-    pub(crate) late_answers: usize,
+    pub(crate) late_answers: query::LateAnswers,
 }
 
 impl TerminalAnswers {
@@ -32,9 +32,9 @@ impl TerminalAnswers {
     pub(crate) fn query() -> Self {
         let start = query_cell_size_and_probe(KITTY_PROBE, 1);
         let late_answers = start.late_answers;
-        if late_answers > 0 {
+        if late_answers != query::LateAnswers::default() {
             tracing::debug!(
-                late_answers,
+                ?late_answers,
                 "the terminal owes answers of the start queries"
             );
         }
@@ -54,7 +54,7 @@ impl TerminalAnswers {
         Self {
             cell: CellSize { width, height },
             kitty: true,
-            late_answers: 0,
+            late_answers: query::LateAnswers::default(),
         }
     }
 
