@@ -5,15 +5,15 @@
 ## Handoff
 
 - Date: 2026-11-18
-- Commit: d31a81c
+- Commit: 2525ea9
 - Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. phewr waits up to 100 ms
   after DA1 and counts a missing OSC 10 answer as owed. schnattr drops late answers (`217431c`)
   and lost its `answers::owed_by` (`d31a81c`). `t=t` is back.
 - Done: the maximal layout (`7e92825`, `layout = "maximal"`, key `B`). The chat pictures dim
   with their pane (`e9a4733`). The tabs scroll to the current one on a narrow bar (`bdd0dab`).
   Without `gallery`, a video plays in mpv (`d7a2bed`).
-- Done (uncommitted): `frame::help_box` has rounded corners, and the `+N more` tile has no
-  border. Its picture keeps the dimmed copy (`DIMMED_ALPHA` 0.5).
+- Done: `frame::help_box` has rounded corners, and the `+N more` tile has no border
+  (`2525ea9`). Its picture keeps the dimmed copy (`DIMMED_ALPHA` 0.5). youtr has the frame.
 - Done: youtr got the frame and the picture module (committed there). The youtr session builds
   the maximal layout with two auto-mode workers from `/tmp/youtr-maximal-layout-brief.md`.
 - Done: the live checks "Pictures", "Maximal layout" and "TUI of 2026-11-07" are complete. In
@@ -21,11 +21,10 @@
 - Done: the frame went to youtr on 2026-11-18 after its go (`just frame-check` matches). One
   youtr test of its downloads window expects the old corners, and the youtr session fixes it.
 - Open (agent): nothing.
-- Open (user): commit the help box and the tile. Open live checks: three account checks
+- Open (user): commit the frame sync in youtr. Open live checks: three account checks
   (`:logout`, logout with a locked Keychain, a pinned chat that goes away), then Telegram,
   Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-18 with 1 766 tests (9 skipped). The review of the
-  uncommitted change found one long doc line, fixed. No worker is live.
+- Health: `just check` passes on 2026-11-18 with 1 766 tests (9 skipped). No worker is live.
 
 ## Open work
 
