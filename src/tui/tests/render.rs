@@ -235,10 +235,10 @@ fn without_the_kitty_protocol_the_first_status_line_says_so_once() {
 }
 
 #[test]
-fn a_screen_of_79_x_24_keeps_the_keys_in_two_columns() {
+fn a_screen_of_79_x_26_keeps_the_keys_in_two_columns() {
     let (_dir, mut app) = fixture();
     app.show_help = true;
-    let screen = render(&mut app, 79, 24);
+    let screen = render(&mut app, 79, 26);
     assert!(
         screen
             .lines()

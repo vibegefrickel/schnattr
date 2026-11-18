@@ -14,7 +14,7 @@ use crate::tui::{
     frame::{self, COLUMN_GAP, HelpView, Section},
 };
 
-/// Two columns of sections, each at most 20 rows: the whole help fits an 80x24 terminal.
+/// Two columns of sections, each at most 20 rows: the whole help fits an 80x26 terminal.
 const COLUMNS: [&[Section]; 2] = [
     &[
         (
@@ -149,7 +149,7 @@ mod tests {
 
     /// The widths are fixed, so the code cuts a longer key or description without a sign.
     #[test]
-    fn every_entry_fits_its_column_and_the_box_fits_80x24() {
+    fn every_entry_fits_its_column_and_the_box_fits_80x26() {
         for (title, keys) in COLUMNS.iter().flat_map(|c| c.iter()) {
             assert!(
                 title.width() <= usize::from(KEY_WIDTH + TEXT_WIDTH),
@@ -160,6 +160,7 @@ mod tests {
                 assert!(text.width() <= usize::from(TEXT_WIDTH), "{text}");
             }
         }
-        assert!(COLUMNS.iter().all(|c| column_rows(c) <= 24 - 4));
+        // The margin, the border and the padding take 2 rows each.
+        assert!(COLUMNS.iter().all(|c| column_rows(c) <= 26 - 6));
     }
 }

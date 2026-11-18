@@ -5,8 +5,8 @@ expression: "render(&mut app, 100, 30)"
      Alice Example                3 │           Alice Example                                       
      󰭹  yesterday                   │           󰭹  yesterday                                        
      Family                         │                                                               
-       yesterday                   │                                                               
-     Very lo╭ schnattr keys ───────────────────────────────────────────────────────────╮────────────
+       yest╭─ schnattr keys ──────────────────────────────────────────────────────────╮            
+     Very lo│                                                                          │────────────
      󰭹  yest│ Move                                 Messages                            │───────     
             │ j k g G    down / up / first / last  i r        write / reply            │            
             │ ctrl+d u   page down / up            a ctrl+a   attach a file            │ 2023 22:13 
@@ -27,8 +27,8 @@ expression: "render(&mut app, 100, 30)"
             │ /          search this tab or chat                                       │            
             │ f          find a chat by name       Layout                              │            
             │ ↑ ↓ enter  pick and open             B          minimal / maximal boxes  │            
-            ╰────────────────────────────────────────────────────────── any key closes ╯ 2023 22:13 
-                                    │                                               message deleted 
+            │                                                                          │ 2023 22:13 
+            ╰────────────────────────────────────────────────────────── any key closes ╯age deleted 
                                     │                                                               
  NORMAL     󰭹                            Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
 ❯

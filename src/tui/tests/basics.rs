@@ -77,10 +77,10 @@ fn every_view_renders_at_every_small_size_and_help_fits_large_ones() {
             }
         }
         for (w, h) in [
-            (80, 24),
-            (81, 25),
+            (80, 26),
+            (81, 27),
             (100, 30),
-            (120, 24),
+            (120, 26),
             (80, 50),
             (300, 100),
         ] {

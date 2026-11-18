@@ -36,17 +36,18 @@ fn help_rows(width: u16, height: u16) -> Vec<String> {
 fn a_wide_screen_gets_two_columns_and_a_narrow_screen_one() {
     let wide = help_rows(TWO_COLUMNS, 12);
     assert_eq!(
-        wide[1],
+        wide[2],
         "│ Move                      Write                    │"
     );
     assert_eq!(
-        wide[2],
+        wide[3],
         "│ j k   down / up           enter send the message   │"
     );
-    assert_eq!(wide.len(), 4, "{wide:#?}");
+    assert_eq!(wide.len(), 6, "{wide:#?}");
+    assert_eq!(wide[1].trim_matches('│').trim(), "", "a padding row");
 
     let narrow = help_rows(TWO_COLUMNS - 1, 12);
-    let inside: Vec<&str> = narrow[1..narrow.len() - 1]
+    let inside: Vec<&str> = narrow[2..narrow.len() - 2]
         .iter()
         .map(|text| text.trim_matches('│').trim())
         .collect();
@@ -65,14 +66,14 @@ fn a_wide_screen_gets_two_columns_and_a_narrow_screen_one() {
 
 #[test]
 fn a_narrow_screen_too_low_for_one_column_keeps_the_two() {
-    // One column needs 5 rows, the border 2 and the margin 2: 9 rows.
-    let rows = help_rows(TWO_COLUMNS - 1, 8);
+    // One column needs 5 rows, the padding 2, the border 2 and the margin 2: 11 rows.
+    let rows = help_rows(TWO_COLUMNS - 1, 10);
     assert!(
         rows.iter()
             .any(|row| row.contains("Move") && row.contains("Write")),
         "{rows:#?}"
     );
-    let rows = help_rows(TWO_COLUMNS - 1, 9);
+    let rows = help_rows(TWO_COLUMNS - 1, 11);
     assert!(
         !rows
             .iter()
@@ -88,17 +89,17 @@ fn the_size_rule_gives_one_column_on_a_narrow_screen_and_two_on_a_wide_one() {
         |width, height| super::super::help::help_size(Rect::new(0, 0, width, height), &view());
     assert_eq!(
         size(TWO_COLUMNS, 12),
-        (2 * (6 + 18) + 2 + 4, 4),
+        (2 * (6 + 18) + 2 + 4, 6),
         "two columns"
     );
     assert_eq!(
         size(TWO_COLUMNS - 1, 12),
-        (6 + 18 + 4, 7),
+        (6 + 18 + 4, 9),
         "one column below the width"
     );
     assert_eq!(
-        size(TWO_COLUMNS - 1, 8),
-        (2 * (6 + 18) + 2 + 4, 4),
+        size(TWO_COLUMNS - 1, 10),
+        (2 * (6 + 18) + 2 + 4, 6),
         "too low for one column"
     );
 }
@@ -115,7 +116,7 @@ fn a_box_without_a_hint_shows_none() {
     };
     assert!(text(Some("any key closes")).contains("any key closes"));
     assert!(!text(None).contains("any key closes"));
-    assert!(text(None).contains(" window "));
+    assert!(text(None).contains("╭─ window ─"));
 }
 
 #[test]

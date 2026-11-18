@@ -31,8 +31,9 @@ pub(crate) struct HelpView<'a> {
 }
 
 /// The box of a page, centered in `area`, with rounded corners like the panes of the maximal
-/// layout, its title and an optional hint at the bottom right. It keeps a margin of 4 columns
-/// and 2 rows. It returns the area inside the box.
+/// layout, its title after one line cell like a pane box, one cell of padding on every side,
+/// and an optional hint at the bottom right. It keeps a margin of 4 columns and 2 rows. It
+/// returns the area inside the box.
 pub(crate) fn help_box(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -48,8 +49,8 @@ pub(crate) fn help_box(
     let mut block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .padding(Padding::horizontal(1))
-        .title(format!(" {title} "));
+        .padding(Padding::uniform(1))
+        .title(format!("─ {title} "));
     if let Some(hint) = hint {
         block = block.title_bottom(Line::styled(format!(" {hint} "), dim()).right_aligned());
     }
@@ -86,13 +87,14 @@ pub(crate) fn draw_help(frame: &mut Frame<'_>, area: Rect, view: &HelpView<'_>) 
 const HINT: &str = "any key closes";
 
 /// The size that `draw_help` asks `help_box` for: the columns, the gap, the padding and the
-/// border, and every row plus the border, so a new key cannot push the last rows out unnoticed.
+/// border, and every row plus the padding and the border, so a new key cannot push the last
+/// rows out unnoticed.
 /// One column when two columns do not fit the width and one column fits the height. `help_box`
 /// then keeps its margin of 4 columns and 2 rows.
 pub(crate) fn help_size(area: Rect, view: &HelpView<'_>) -> (u16, u16) {
     let column = view.key_width + view.text_width;
     let width = 2 * column + COLUMN_GAP + 4;
-    let one_column_height = column_rows(&view.columns.concat()) + 2;
+    let one_column_height = column_rows(&view.columns.concat()) + 4;
     if area.width < width + 4 && one_column_height <= area.height.saturating_sub(2) {
         return (column + 4, one_column_height);
     }
@@ -102,7 +104,7 @@ pub(crate) fn help_size(area: Rect, view: &HelpView<'_>) -> (u16, u16) {
         .map(|sections| column_rows(sections))
         .max()
         .unwrap_or_default()
-        + 2;
+        + 4;
     (width, height)
 }
 

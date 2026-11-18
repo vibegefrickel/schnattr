@@ -12,8 +12,9 @@ into youtr, the last one on 2026-11-11 (youtr `31fbeba`). On 2026-11-16, the max
 added three items to the master copy (`split_boxed`, `pane_box`, `join_rule`, schnattr
 `7e92825`). `draw_bar` got a fourth argument `current`, so the tabs scroll to the current one.
 youtr must pass it at its one call (`0`, or its current tab). That sync ran on 2026-11-17. On
-2026-11-18, `help_box` got rounded corners (`BorderType::Rounded`), with no API change, and the
-sync into youtr ran the same day after its go.
+2026-11-18, `help_box` got rounded corners (`BorderType::Rounded`), then the title after one
+line cell like `pane_box` and one cell of padding on every side. `help_size` counts the padding,
+so a help needs 2 rows more. Both syncs into youtr ran the same day.
 The picture engine of phase 4 moved on into the picture module (`docs/picture-refactor.md`), so
 the frame has no `kitty` module. The file list below is the current interface.
 
