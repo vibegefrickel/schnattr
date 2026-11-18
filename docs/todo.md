@@ -4,29 +4,28 @@
 
 ## Handoff
 
-- Date: 2026-11-17
-- Commit: d7a2bed
+- Date: 2026-11-18
+- Commit: d31a81c
 - Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. phewr waits up to 100 ms
-  after DA1, and `217431c` drops late answers in the TUI. `t=t` is back.
+  after DA1 and counts a missing OSC 10 answer as owed. schnattr drops late answers (`217431c`)
+  and lost its `answers::owed_by` (`d31a81c`). `t=t` is back.
 - Done: the maximal layout (`7e92825`, `layout = "maximal"`, key `B`). The chat pictures dim
   with their pane (`e9a4733`). The tabs scroll to the current one on a narrow bar (`bdd0dab`).
-- Done: without `gallery`, a video plays in `mpv --force-window`, else `open` (`d7a2bed`),
-  because `qlmanage -p` ends with an exception on a video on macOS 26.
-- Done (uncommitted in all three repos): phewr counts a missing OSC 10 answer after DA1 as owed.
-  The sync brought it to schnattr and youtr, and schnattr drops its `answers::owed_by`. youtr
-  also got the frame (`draw_bar(.., 0)`, `dead_code` on `mod frame`).
-- Done (uncommitted, 2026-11-18, from the phewr session): the sync of phewr `3018758` brought
-  `query::LateAnswers` (the owed Kitty count and the owed OSC 10 answer apart), the OSC 10 wait
-  before DA1 and the loss limit of `Screen`. `answers::LateAnswers::new` takes
-  `query::LateAnswers`, and a Kitty answer pays for no OSC 10 answer.
+  Without `gallery`, a video plays in mpv (`d7a2bed`).
+- Done (uncommitted): `frame::help_box` has rounded corners, and the `+N more` tile has no
+  border. Its picture keeps the dimmed copy (`DIMMED_ALPHA` 0.5).
+- Done: youtr got the frame and the picture module (committed there). The youtr session builds
+  the maximal layout with two auto-mode workers from `/tmp/youtr-maximal-layout-brief.md`.
 - Done: the live checks "Pictures", "Maximal layout" and "TUI of 2026-11-07" are complete. In
   "Start, daemon and CLI", the log rotation and the hidden prompt passed.
+- Done: the frame went to youtr on 2026-11-18 after its go (`just frame-check` matches). One
+  youtr test of its downloads window expects the old corners, and the youtr session fixes it.
 - Open (agent): nothing.
-- Open (user): commit phewr, schnattr and youtr (see the report of 2026-11-17). Open live
-  checks: three account checks (`:logout`, logout with a locked Keychain, a pinned chat that
-  goes away), then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-17: schnattr 1 760 tests (9 skipped), phewr and youtr
-  pass too. No worker is live.
+- Open (user): commit the help box and the tile. Open live checks: three account checks
+  (`:logout`, logout with a locked Keychain, a pinned chat that goes away), then Telegram,
+  Signal, WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-18 with 1 766 tests (9 skipped). The review of the
+  uncommitted change found one long doc line, fixed. No worker is live.
 
 ## Open work
 
@@ -45,7 +44,7 @@
    Telegram "Every network" for now. The next groups in order are Slack (alone) and the Signal
    extras (`:block`, `:delete`, a member's edit, an old iMessage read). Then come WhatsApp (needs a
    partner) and the rest.
-3. On 2026-11-17 the tree has 1 760 tests (9 skipped), and `just check` passes. The last
+3. On 2026-11-18 the tree has 1 766 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
    is in daily use from 2026-11-04, and the maintainer deleted its backup copy.
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
@@ -113,8 +112,8 @@ item fails, write the problem under it.
 #### Pictures (the Kitty engine of 2026-11-08 and the picture module of 2026-11-09)
 
 - [x] A message with 2 to 6 pictures shows square tiles, 3 per row, with small even gaps. A message
-      with 7 or more pictures shows 5 pictures and a sixth tile: the sixth picture dimmed, with a
-      border and `+N more` on a black ground. A single picture keeps its aspect.
+      with 7 or more pictures shows 5 pictures and a sixth tile: the sixth picture dimmed, and
+      `+N more` on a black ground (no border since 2026-11-18). A single picture keeps its aspect.
 - [x] Under herdr: scroll the list over several pages, then a timeline with pictures. Change the
       focus between the list and the chat, and open and close the help (`?`). No picture goes
       away, the list pictures dim and come back, and no text shows under an old picture. On

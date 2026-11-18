@@ -117,3 +117,13 @@ fn a_box_without_a_hint_shows_none() {
     assert!(!text(None).contains("any key closes"));
     assert!(text(None).contains(" window "));
 }
+
+#[test]
+fn the_box_has_rounded_corners() {
+    let buffer = drawn(40, 8, |frame| {
+        super::super::help_box(frame, frame.area(), "window", (30, 6), None);
+    });
+    // 30 x 6 in the middle of 40 x 8: columns 5 to 34, rows 1 to 6.
+    let corners = [(5, 1), (34, 1), (5, 6), (34, 6)].map(|at| buffer[at].symbol().to_owned());
+    assert_eq!(corners, ["╭", "╮", "╰", "╯"]);
+}

@@ -6,7 +6,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Padding, Paragraph},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
 };
 
 use super::style::dim;
@@ -30,8 +30,9 @@ pub(crate) struct HelpView<'a> {
     pub(crate) text_width: u16,
 }
 
-/// The box of a page, centered in `area`, with its title and an optional hint at the bottom
-/// right. It keeps a margin of 4 columns and 2 rows. It returns the area inside the box.
+/// The box of a page, centered in `area`, with rounded corners like the panes of the maximal
+/// layout, its title and an optional hint at the bottom right. It keeps a margin of 4 columns
+/// and 2 rows. It returns the area inside the box.
 pub(crate) fn help_box(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -46,6 +47,7 @@ pub(crate) fn help_box(
     frame.render_widget(Clear, rect);
     let mut block = Block::default()
         .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
         .padding(Padding::horizontal(1))
         .title(format!(" {title} "));
     if let Some(hint) = hint {

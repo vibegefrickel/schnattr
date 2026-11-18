@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
 };
 
 use super::{Layout, Picture, Shows, layout::in_grid, text_width_for};
@@ -310,26 +310,24 @@ fn draw_more_tile(
     count: usize,
     area: Rect,
 ) {
-    // The sixth picture sits dimmed under the text, and the border and the count stay on top.
+    // The sixth picture sits dimmed under the text, as an inactive list picture does
+    // (`DIMMED_ALPHA`), and the count stays on top.
     images.place_tile(att, area, true, true);
-    draw_more_frame(f, count, area);
+    draw_more_count(f, count, area);
 }
 
-/// The border and the centered count of the more tile.
-fn draw_more_frame(f: &mut Frame<'_>, count: usize, area: Rect) {
-    let block = Block::bordered().border_style(dim());
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+/// The centered count of the more tile, without a border: the dimmed picture marks the tile.
+fn draw_more_count(f: &mut Frame<'_>, count: usize, area: Rect) {
     let middle = Rect::new(
-        inner.x,
-        inner.y + inner.height.saturating_sub(1) / 2,
-        inner.width,
-        1.min(inner.height),
+        area.x,
+        area.y + area.height.saturating_sub(1) / 2,
+        area.width,
+        1.min(area.height),
     );
     f.render_widget(
         // The count sits on a black ground, so it stays readable over the dimmed picture.
         Paragraph::new(Line::from(Span::styled(
-            more_text(count, inner.width),
+            more_text(count, area.width),
             Style::default()
                 .fg(Color::White)
                 .bg(Color::Black)
@@ -474,7 +472,7 @@ mod tests {
     fn more_tile(count: usize, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|f| draw_more_frame(f, count, Rect::new(0, 0, width, height)))
+            .draw(|f| draw_more_count(f, count, Rect::new(0, 0, width, height)))
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..height)
@@ -487,16 +485,16 @@ mod tests {
         assert_eq!(
             more_tile(15, 12, 5),
             [
-                "┌──────────┐",
-                "│          │",
-                "│ +15 more │",
-                "│          │",
-                "└──────────┘"
+                "            ",
+                "            ",
+                "  +15 more  ",
+                "            ",
+                "            "
             ]
         );
         assert_eq!(
             more_tile(15, 6, 3),
-            ["┌────┐", "│ +15│", "└────┘"],
+            ["      ", "  +15 ", "      "],
             "a narrow tile drops the word"
         );
         assert_eq!(more_text(2, 1), "+2");

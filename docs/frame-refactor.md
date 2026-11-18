@@ -11,8 +11,9 @@ Status (2026-11-11): the plan of 2026-11-08 is done. Phases 1, 2, 3a and 4 ran i
 into youtr, the last one on 2026-11-11 (youtr `31fbeba`). On 2026-11-16, the maximal layout
 added three items to the master copy (`split_boxed`, `pane_box`, `join_rule`, schnattr
 `7e92825`). `draw_bar` got a fourth argument `current`, so the tabs scroll to the current one.
-youtr must pass it at its one call (`0`, or its current tab). The next sync waits for the go of
-the youtr session.
+youtr must pass it at its one call (`0`, or its current tab). That sync ran on 2026-11-17. On
+2026-11-18, `help_box` got rounded corners (`BorderType::Rounded`), with no API change, and the
+sync into youtr ran the same day after its go.
 The picture engine of phase 4 moved on into the picture module (`docs/picture-refactor.md`), so
 the frame has no `kitty` module. The file list below is the current interface.
 

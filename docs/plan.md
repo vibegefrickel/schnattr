@@ -597,9 +597,9 @@ minute, also while the app is idle.
   middle of the picture in a transparent inset of `TILE_INSET` (2 px), with hard corners. So two
   tiles have 4 px between them, across and down.
 - With 7 or more pictures, tiles 1 to 5 show the first 5 pictures. The sixth tile is the more tile.
-  It places the sixth picture dimmed under its cells, with a z index below the cell grounds
-  (`screen::Placements::place_under`). It shows a border and `+N more` on a black ground. A narrow
-  tile shows `+N` only.
+  It places the sixth picture dimmed under its cells (`DIMMED_ALPHA`, as an inactive list
+  picture), with a z index below the cell grounds (`screen::Placements::place_under`). It shows
+  `+N more` on a black ground, with no border (2026-11-18). A narrow tile shows `+N` only.
 - A picture that is not downloaded still gets a tile with its card text. `layout::in_grid` decides
   which attachments are cards, for the measure and for the draw. Own messages align the rows right.
   Files that are not pictures stay cards under the grid. `o` opens the gallery of the whole chat.
