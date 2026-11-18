@@ -13,7 +13,7 @@ mod drafts;
 mod events;
 mod find;
 mod format;
-mod frame;
+pub(crate) use tuilibr::frame;
 mod images;
 mod keys;
 mod notify;

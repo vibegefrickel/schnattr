@@ -4,27 +4,25 @@
 
 ## Handoff
 
-- Date: 2026-11-18
-- Commit: 2525ea9
-- Done: Ghostty 1.4.0 sends DA1 before its OSC 10 and Kitty answers. phewr waits up to 100 ms
-  after DA1 and counts a missing OSC 10 answer as owed. schnattr drops late answers (`217431c`)
-  and lost its `answers::owed_by` (`d31a81c`). `t=t` is back.
-- Done: the maximal layout (`7e92825`, `layout = "maximal"`, key `B`). The chat pictures dim
-  with their pane (`e9a4733`). The tabs scroll to the current one on a narrow bar (`bdd0dab`).
-  Without `gallery`, a video plays in mpv (`d7a2bed`).
-- Done: `frame::help_box` has rounded corners, and the `+N more` tile has no border
-  (`2525ea9`). Its picture keeps the dimmed copy (`DIMMED_ALPHA` 0.5). youtr has the frame.
-- Done: youtr got the frame and the picture module (committed there). The youtr session builds
-  the maximal layout with two auto-mode workers from `/tmp/youtr-maximal-layout-brief.md`.
-- Done: the live checks "Pictures", "Maximal layout" and "TUI of 2026-11-07" are complete. In
-  "Start, daemon and CLI", the log rotation and the hidden prompt passed.
-- Done: the frame went to youtr on 2026-11-18 after its go (`just frame-check` matches). One
-  youtr test of its downloads window expects the old corners, and the youtr session fixes it.
-- Open (agent): nothing.
-- Open (user): commit the frame sync in youtr. Open live checks: three account checks
-  (`:logout`, logout with a locked Keychain, a pinned chat that goes away), then Telegram,
-  Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-18 with 1 766 tests (9 skipped). No worker is live.
+- Date: 2026-11-19
+- Commit: 2e78642
+- Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
+  The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
+- Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
+  (uncommitted, no git repository yet) with the frame as `tuilibr::frame`, the lint union, MIT,
+  `just check` with 31 tests, and `docs/plan.md` as the master of the plan. schnattr uses it as a
+  path dependency and re-exports it as `tui::frame`. `src/tui/frame/`, `frame-sync` and
+  `frame-check` are gone. `just check` passes with 1 735 tests and unchanged snapshots.
+- Done: the agendr session got the answer on the shared bar, help and dialogs (plan.md, "What
+  exists today"). The youtr and phewr sessions got the plan.
+- Open (agent): orchestrate `tuilibr/docs/plan.md`: phase 1 (youtr takes the frame, after its go),
+  phase 3 (the picture module, after phewr phase 7), phase 4 (the terminal setup, the late
+  answers, `TextField`, `age`).
+- Open (user): `git init` and the first commit in `../tuilibr`, then the commit of the switch in
+  schnattr. Decide the dependency form for other people (plan.md, phase 5). Open live checks:
+  three account checks, then Telegram, Signal, WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-19 with 1 735 tests (9 skipped). The 31 frame tests run
+  in tuilibr. No worker is live.
 
 ## Open work
 
@@ -57,9 +55,9 @@ The reviews of 2026-11-07 and 2026-11-09 are done, and the commits `5844bdd`, `f
 `ee9ee31` and `3b7c73a` split the large files. The git log has the details. Two shared modules
 are in the tree:
 
-- `src/tui/frame/` is the master copy of the screen frame. youtr holds a copy (`just frame-sync`,
-  `just frame-check`). The copy matched on 2026-11-11 (youtr `31fbeba`). `docs/frame-refactor.md`
-  has the interface and the rules. Each sync needs the go of the youtr session.
+- The screen frame is the crate `../tuilibr` (`tuilibr::frame`, re-exported as `tui::frame`).
+  `tuilibr/docs/plan.md` is the master of the plan, and `docs/frame-refactor.md` points to it.
+  youtr still holds a copy until its phase 1.
 - `src/pictures/` is a copy of the picture module of phewr. Never edit it: a change starts in
   phewr, and `just pictures-sync` in phewr copies it after the go of the schnattr session. The
   copy matched the master on 2026-11-11 (`just pictures-check ../schnattr` in phewr).
@@ -77,8 +75,8 @@ Open code items:
 - "Known limits" names three code changes that wait for a reason to do them: the Telegram
   tombstone without memory, the WhatsApp `get_participating()` call after the history sync, and
   the Signal profile picture refresh through a presage patch.
-- The open questions of `docs/frame-refactor.md` (a shared `age`, a shared list scroll) stay open
-  until youtr needs them.
+- The open questions of the shared frame (a shared `age`, a shared list scroll) are phase 4 of
+  `tuilibr/docs/plan.md`.
 
 ### Live checks
 

@@ -34,8 +34,6 @@ just run             # build, then the TUI; it starts the daemon or replaces a s
 just install         # build, then copy to ~/.local/bin (PREFIX); `just uninstall` removes it
 just hooks           # install the pre-commit hook (fmt + clippy); `git commit -n` skips it once
 just fmt | lint | doc | deny | outdated | coverage | doctor | daemon-stop | log   # `just --list`
-just frame-sync [TARGET]   # copy src/tui/frame/ to TARGET (../youtr), write SOURCE, fmt + clippy
-just frame-check [TARGET]  # fail when the copy in TARGET drifted from the master copy
 ```
 
 Plain cargo works too. Homebrew's rustup is keg-only, so run
@@ -171,10 +169,11 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
 - **The user types every input in the omnibox** (`ui/composer.rs`). `App::mode()` derives the one
   `app::Mode`, and the drawing code picks the input, the hint and the mode block only from it.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
-- **The frame (`tui/frame/`) knows no app type.** `ui/` fills its view structs and stores the
-  returned rectangles in `App::hits`. Change the frame only as the master copy
-  (`docs/frame-refactor.md`). The pane titles of the maximal layout come from `ui/`
-  (`frame::pane_box`), so the frame holds no title text.
+- **The frame (`tuilibr::frame`, re-exported as `tui::frame`) knows no app type.** `ui/` fills
+  its view structs and stores the returned rectangles in `App::hits`. The frame lives in the
+  sibling crate `../tuilibr` (`docs/frame-refactor.md`), so a change of the frame is a change
+  there. The pane titles of the maximal layout come from `ui/` (`frame::pane_box`), so the frame
+  holds no title text.
 - **In the maximal layout, a pane is the area inside its box** (`ui::panes`, `docs/plan.md` 5.1).
   Draw text, place pictures and store `App::hits` only inside it.
 - **Network tabs and hidden contacts are a view only** (`docs/plan.md` 5.3). `App::tab` and
@@ -229,8 +228,6 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
                   short tokens), read_markers.rs, drafts.rs, outbox.rs, merge.rs, tests/
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
-                  frame/ (the shared frame: split, lines, style, entry, header, bar, help, text,
-                  clock, Pictures, master copy for youtr),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images.rs (the cache, the box copies, the decode jobs),
                   images/ (stand_in), and
