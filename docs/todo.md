@@ -5,50 +5,24 @@
 ## Handoff
 
 - Date: 2026-11-19
-- Commit: a20b961
-- Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
-  The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
-- Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
-  (uncommitted, no git repository yet) with the frame as `tuilibr::frame`, the lint union, MIT,
-  `just check` with 31 tests, and `docs/plan.md` as the master of the plan. schnattr uses it as a
-  path dependency and re-exports it as `tui::frame`. `src/tui/frame/`, `frame-sync` and
-  `frame-check` are gone. `just check` passes with 1 735 tests and unchanged snapshots.
-- Done: phase 1 is committed (youtr `7a7499c`). The tuilibr session (`tuilibr-82`) owns the crate
-  code. Phase 4a (one bar and one dialog box in every app): tuilibr `3fa749d` renamed `help_box`
-  to `dialog_box`. schnattr took the name in `ui/help.rs` (1 735 tests, uncommitted). youtr took
-  it (526 tests, uncommitted). phewr merged its bar and popups (`ba8d0cd`). agendr runs its step.
-- Done: the maintainer started phase 3 in the phewr session on 2026-11-19. The tuilibr session
-  moves the picture module from phewr `fc6e7af` into the crate (`set_app_name`, no `kitty-*`
-  features). phewr froze its `src/pictures/`.
-- Done: schnattr uses `tuilibr::pictures` (tuilibr `1840c09` plus the `test-support` gates of
-  its working tree): the features `turbo, heic, jxl, sips`, `set_app_name` after the umask, the
-  copy, `tests/fixtures/`, the `kitty-*` features and the module dependencies are gone. `just check`
-  passes with 1 398 tests and unchanged snapshots. youtr did the same (288 tests). phewr merged its
-  switch (`cbaec43`, 795 tests, no bench regression).
-- Done: phase 4c (one highlight, the white of the palette, tuilibr `ff0396f`): the turned pill on
-  the selected focused row in `ui/sidebar.rs`, three tests assert `frame::accent()`, no snapshot
-  changed. The `TextField` of agendr is in tuilibr, so `tui/compose.rs` can switch to it in
-  phase 4.
-- Done: phase 4b (`Section<'a>`, `BarText::keep_end`): `ui/help.rs` writes `&[Section<'static>]`,
-  the two `BarText` literals in `ui/status.rs` have `keep_end: false`. 1 398 tests pass against
-  the tuilibr tree.
-- Done: phase 4 step 1 (`b7b220f`, tuilibr `f00cbaf`): the terminal session, the one start query,
-  the late answer filter, the picker through `Session::suspend` and `resume`, and the panic hook
-  come from `tuilibr::terminal`. `tui/terminal.rs` and `tui/answers.rs` are gone. 1 388 tests.
-- Done: phase 4 step 2 (tuilibr `e38b3c2`): the composer is a `TextField` (`ComposerState::field`),
-  drawn through `frame::draw_text_field`, Ctrl+G opens the draft in the editor of the user
-  (`tui/editor.rs`). Rust 1.100: `just fix` rewrote eight `map_or_default` sites, `rust-version`
-  is 1.100. 1 387 tests, no snapshot change.
-- Open (agent): phase 4 step 3 (the confirm body) when tuilibr has it. The one-line inputs
-  (`LineEdit`) on the `TextField` is a candidate.
+- Commit: 0f9f152
+- Done: the frame, the picture module, the terminal setup and the composer field come from the
+  crate `../tuilibr` (path dependency). No copy and no sync recipe is left. `tuilibr/docs/plan.md`
+  is the master of the plan, and this session orchestrates it. Phases 0, 1, 3, 4a, 4b and 4c and
+  steps 1 and 2 of phase 4 are done in every app.
+- Done: one bar and one dialog box in every app, the white highlight of the palette, the composer
+  on `TextField` with Ctrl+G for the editor of the user (`tui/editor.rs`).
+- Done: the dependency round (grammers 0.12, `b3c175c`), Rust 1.100, the stricter checks
+  (`59e8865`), a clean cargo deny, and the shared audit recipe in `check` (`0f9f152`). The local
+  pre-commit hook is gone, the shared hooks of the dotfiles run.
+- Open (agent): phase 4 step 3 of the plan (the shared confirm body) with the tuilibr session.
+  The one-line inputs (`LineEdit`) on `TextField` is a candidate. Phase 5 (a git dependency with
+  a `rev`) comes when tuilibr is done and halfway stable.
 - Open (user): the lint union for schnattr (`unreachable_pub` 775 hits, `let_underscore_must_use`
-  126 hits, `unsafe_code = "deny"`): keep the decision of 2026-11-11 against it, or a worker.
-- Open (user): nothing for tuilibr. Open live checks: three account checks, then Telegram, Signal,
-  WhatsApp and "Every network". Decide the dependency form for other people (plan.md, phase 5). Open live checks:
-  three account checks, then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-19 with 1 387 tests (1 skipped) against tuilibr `e38b3c2`,
-  on Rust 1.100. The frame and the module
-  tests run in tuilibr (370). No worker is live.
+  126): the decision of 2026-11-11 against it stands until you decide again. Open live checks:
+  three account checks, then Telegram, Signal, WhatsApp and "Every network". Try Ctrl+G once.
+- Health: `just check` passes on 2026-11-19 with 1 387 tests (1 skipped) against tuilibr
+  `15bc6af` and later, audit included. No worker is live.
 
 ## Open work
 
