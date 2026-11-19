@@ -2,12 +2,14 @@
 //! the network and the age of the newest activity (`󰭹  4 days ago`). At the right edge, it has
 //! the markers.
 
+use jiff::Timestamp;
 use ratatui::{style::Style, text::Span};
+use tuilibr::time::{AgeStyle, age};
 
 use super::{
     draft_marker, muted_marker, network_color, network_label, pinned_marker, unlisted_marker,
 };
-use crate::{config::Icons, model::Conversation, tui::format::age};
+use crate::{config::Icons, model::Conversation};
 
 /// The second row of a chat, before it is placed: one builder, so the list and the header can
 /// never differ.
@@ -26,7 +28,7 @@ impl SecondRow {
     pub(super) fn of(
         icons: Icons,
         c: &Conversation,
-        now: jiff::Timestamp,
+        now: Timestamp,
         style: Style,
         plain: bool,
     ) -> Self {
@@ -38,7 +40,7 @@ impl SecondRow {
         };
         let left = vec![
             Span::styled(network, network_style),
-            Span::styled(format!("  {}", age(c.last_activity, now)), style),
+            Span::styled(format!("  {}", activity_age(c.last_activity, now)), style),
         ];
         let shown = markers(icons, c);
         let icons = match shown.trim_start() {
@@ -49,6 +51,16 @@ impl SecondRow {
         };
         Self { left, icons }
     }
+}
+
+/// The age of the newest activity (`ms`, milliseconds) in words, because the list reads
+/// `yesterday`. A time outside the range of jiff reads `just now`.
+fn activity_age(ms: i64, now: Timestamp) -> String {
+    age(
+        Timestamp::from_millisecond(ms).unwrap_or(now),
+        now,
+        AgeStyle::Yesterday,
+    )
 }
 
 /// What a chat carries beyond its name: draft, pinned, muted and unlisted markers, in that

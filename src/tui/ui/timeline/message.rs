@@ -11,12 +11,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
+use tuilibr::time::{LengthStyle, media_length};
 
 use super::{Layout, Picture, Shows, layout::in_grid, text_width_for};
 use crate::{
     model::{Attachment, Delivery, Message, MsgKind},
     tui::{
-        format::{clock, emoji_style, fmt_when, one_line},
+        format::{emoji_style, fmt_when, one_line},
         frame::{dim, display_width, selection, truncate_width},
         images::ImageCache,
     },
@@ -381,7 +382,10 @@ fn card_style() -> Style {
 fn card_name(att: &Attachment, from_me: bool, voice_dir: &Path) -> String {
     match att.duration_ms {
         Some(ms) if att.mime.starts_with("audio/") => {
-            format!("voice message {}", clock(u64::from(ms) / 1000))
+            format!(
+                "voice message {}",
+                media_length(u64::from(ms) / 1000, LengthStyle::Minutes)
+            )
         }
         None if from_me
             && att

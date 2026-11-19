@@ -52,27 +52,6 @@ fn the_tick_flushes_the_debounced_open() {
     assert_eq!(app.open, Some(conv("imessage:chat1")));
 }
 
-#[test]
-fn the_clock_is_due_at_the_next_full_minute_of_the_wall_clock() {
-    use std::time::{Duration, SystemTime};
-
-    use crate::tui::MinuteClock;
-    // 2026-11-08 12:00:30 UTC.
-    let drawn = SystemTime::UNIX_EPOCH + Duration::from_secs(1_794_139_230);
-    let clock = MinuteClock::drawn_at(drawn);
-    assert!(!clock.is_due(drawn));
-    assert!(!clock.is_due(drawn + Duration::from_millis(29_999)));
-    assert!(clock.is_due(drawn + Duration::from_secs(30)), "12:01:00");
-    assert!(
-        clock.is_due(drawn + Duration::from_hours(8)),
-        "after a sleep of the Mac"
-    );
-    assert!(
-        clock.is_due(drawn - Duration::from_hours(1)),
-        "a wall clock that went back"
-    );
-}
-
 #[tokio::test]
 async fn a_fresh_load_replaces_the_lists_and_opens_a_chat() {
     let (_dir, mut app, mut fake) = fixture_with_fake(history_fake(Vec::new()));

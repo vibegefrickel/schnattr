@@ -51,6 +51,7 @@ use tuilibr::{
         answers::LateAnswerFilter,
         start::{Start, StartOptions, query as query_terminal},
     },
+    time::MinuteClock,
 };
 
 pub use app::{App, ComposerMode, Focus};
@@ -356,29 +357,6 @@ fn on_tick(app: &mut App, now: Instant) -> bool {
     redraw |= drafts::flush(app, now);
     redraw |= actions::expire_status(app, now);
     redraw
-}
-
-/// The next full minute after a draw, so an idle screen redraws for the clock of the bar. It
-/// compares the wall clock, because `Instant` stops while the Mac sleeps.
-struct MinuteClock {
-    next: SystemTime,
-}
-
-impl MinuteClock {
-    /// The clock after a draw at `now`: the bar shows the minute of `now`.
-    fn drawn_at(now: SystemTime) -> Self {
-        Self {
-            next: now + frame::until_next_minute(now),
-        }
-    }
-
-    /// The bar shows an old minute at `now`. A wall clock that went back more than a minute
-    /// also counts, so the clock does not stop until the old time comes again.
-    fn is_due(&self, now: SystemTime) -> bool {
-        self.next.duration_since(now).map_or(true, |left| {
-            left.is_zero() || left > Duration::from_secs(60)
-        })
-    }
 }
 
 /// The longest wait of the reader for one terminal event. A pause of the reader takes effect

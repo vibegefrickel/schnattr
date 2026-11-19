@@ -18,30 +18,6 @@ pub fn fmt_when(ts: i64, zone: &TimeZone) -> String {
     strtime::format(fmt, &t).unwrap_or_default()
 }
 
-/// The age of `ts` in words, for the chat list: `just now`, `3 hours ago`, `yesterday`,
-/// `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`.
-pub fn age(ts: i64, now: Timestamp) -> String {
-    let hours = (now.as_second() - ts / 1000).max(0) / 3600;
-    let days = hours / 24;
-    let (count, unit) = if hours < 1 {
-        return "just now".to_owned();
-    } else if hours < 24 {
-        (hours, "hour")
-    } else if days == 1 {
-        return "yesterday".to_owned();
-    } else if days < 7 {
-        (days, "day")
-    } else if days < 30 {
-        (days / 7, "week")
-    } else if days < 365 {
-        ((days / 30).max(1), "month")
-    } else {
-        (days / 365, "year")
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
-}
-
 /// The time of `ts` (milliseconds) in `zone`, or `None` outside the range of jiff.
 fn zoned(ts: i64, zone: &TimeZone) -> Option<ZonedDateTime> {
     Timestamp::from_second(ts / 1000)
@@ -83,11 +59,6 @@ pub fn one_line(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
-}
-
-/// A length as minutes and seconds, `0:07`: the time of a recording and a voice message.
-pub fn clock(seconds: u64) -> String {
-    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 /// Emoji that a terminal draws as text (a plain black heart) unless U+FE0F follows them.

@@ -738,21 +738,9 @@ fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
 }
 
 #[test]
-fn ages_and_day_labels_are_spelled_out() {
-    use crate::tui::format::{age, day_label};
+fn day_labels_are_spelled_out() {
+    use crate::tui::format::day_label;
     let now = timestamp("2026-11-07T12:00:00Z");
-    let ago = |secs: i64| age((now.as_second() - secs) * 1000, now);
-    assert_eq!(ago(20 * 60), "just now");
-    assert_eq!(ago(3600), "1 hour ago");
-    assert_eq!(ago(3 * 3600), "3 hours ago");
-    assert_eq!(ago(30 * 3600), "yesterday");
-    assert_eq!(ago(2 * 86_400), "2 days ago");
-    assert_eq!(ago(21 * 86_400), "3 weeks ago");
-    assert_eq!(ago(65 * 86_400), "2 months ago");
-    assert_eq!(ago(400 * 86_400), "1 year ago");
-    assert_eq!(ago(800 * 86_400), "2 years ago");
-    assert_eq!(ago(-60), "just now", "a clock ahead of ours");
-
     let utc = TimeZone::UTC;
     let today = now.to_zoned_datetime(utc.clone()).date();
     let day = |back: i64| {

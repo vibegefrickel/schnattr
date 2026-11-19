@@ -11,6 +11,7 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
 };
+use tuilibr::time::{LengthStyle, bar_time, media_length};
 
 use super::{composer, state_color};
 use crate::{
@@ -21,7 +22,7 @@ use crate::{
         actions::QUICK_REACTIONS,
         app::{Mode, Search},
         command,
-        format::{clock, one_line},
+        format::one_line,
         frame::{self, BarText, BarView, ModeView, SEPARATOR, truncate_width, unfocused_selection},
     },
 };
@@ -59,7 +60,7 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
         left: tabs(app),
         middle,
         right: right_groups(app),
-        time: when(app),
+        time: bar_time(&(app.now)().to_zoned_datetime(app.zone.clone())),
         icons: icons(app),
     };
     let tabs = app.tabs();
@@ -168,9 +169,12 @@ fn mode_view(app: &App, mode: Mode) -> ModeView {
         _ => None,
     };
     let (name, short_name) = match recorded {
-        Some((seconds, false)) => (format!("● {}", clock(seconds)), format!("●{seconds}")),
+        Some((seconds, false)) => (
+            format!("● {}", media_length(seconds, LengthStyle::Minutes)),
+            format!("●{seconds}"),
+        ),
         Some((seconds, true)) => (
-            format!("■ {} stopping", clock(seconds)),
+            format!("■ {} stopping", media_length(seconds, LengthStyle::Minutes)),
             format!("■{seconds}"),
         ),
         None => (mode.name().to_owned(), mode.letter().to_string()),
@@ -199,12 +203,6 @@ fn right_groups(app: &App) -> Vec<String> {
         groups.push(format!("{unread} unread"));
     }
     groups
-}
-
-/// The date and the time: `Wed 5 Nov 17:42`.
-fn when(app: &App) -> String {
-    let now = (app.now)().to_zoned_datetime(app.zone.clone());
-    jiff::fmt::strtime::format("%a %-d %b %H:%M", &now).unwrap_or_default()
 }
 
 /// The status text as the first part of the middle, while the omnibox cannot show it.
