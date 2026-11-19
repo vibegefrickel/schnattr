@@ -11,6 +11,7 @@ use std::{
     time::Instant,
 };
 
+use jiff::{Timestamp, tz::TimeZone};
 use tuilibr::text_field::TextField;
 
 use crate::{
@@ -245,9 +246,10 @@ pub struct StatusLine {
 pub struct App {
     pub paths: Paths,
     pub cfg: Config,
-    pub offset: time::UtcOffset,
+    /// The time zone of the Mac for each shown date and time. Tests pin UTC.
+    pub zone: TimeZone,
     /// The current time for the status bar. Tests pin it, so a render is reproducible.
-    pub now: fn() -> time::OffsetDateTime,
+    pub now: fn() -> Timestamp,
     /// How notifications go out in this run: the config value at start, flipped by `:notify`.
     /// The bell on the bar shows it.
     pub notifications: Notifications,
@@ -313,7 +315,7 @@ impl App {
     pub fn new(
         paths: Paths,
         cfg: Config,
-        offset: time::UtcOffset,
+        zone: TimeZone,
         images: ImageCache,
         tasks: Tasks,
     ) -> Self {
@@ -322,8 +324,8 @@ impl App {
             daemon_linked: false,
             paths,
             cfg,
-            offset,
-            now: time::OffsetDateTime::now_utc,
+            zone,
+            now: Timestamp::now,
             accounts: Vec::new(),
             convs: Vec::new(),
             tab: None,

@@ -42,7 +42,7 @@ pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
                 Some(c) => (network_label(app.cfg.icons, c.network), c.title.as_str()),
                 None => ("? ".to_owned(), m.conv.remote.as_str()),
             };
-            let head = format!("{} {}{}  ", fmt_when(m.ts, app.offset), net, title);
+            let head = format!("{} {}{}  ", fmt_when(m.ts, &app.zone), net, title);
             let excerpt = truncate_width(
                 &format!("{}: {}", m.sender, m.body.replace('\n', " ")),
                 width.saturating_sub(display_width(&head) + 1),

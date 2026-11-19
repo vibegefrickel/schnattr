@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use jiff::tz::TimeZone;
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
@@ -27,10 +28,10 @@ pub(super) fn text_lines<'a>(
     m: &'a Message,
     messages: &[Message],
     tw: u16,
-    offset: time::UtcOffset,
+    zone: &TimeZone,
     selected: bool,
 ) -> Vec<Line<'a>> {
-    let mut lines: Vec<Line<'_>> = vec![header_line(m, offset, selected)];
+    let mut lines: Vec<Line<'_>> = vec![header_line(m, zone, selected)];
     if let Some(reply_id) = &m.reply_to {
         let quoted = messages.iter().find(|x| &x.id == reply_id).map_or_else(
             || "(original message not loaded)".to_owned(),
@@ -142,7 +143,7 @@ pub(super) fn draw_message(
         rect
     };
 
-    let lines = text_lines(m, messages, tw, shown.offset, selected);
+    let lines = text_lines(m, messages, tw, shown.zone, selected);
 
     // Text part first, then attachments and reactions below it.
     let mut y = i64::from(rect.y) - i64::from(clip_top);
@@ -346,7 +347,7 @@ fn more_text(count: usize, width: u16) -> String {
 
 /// What each message draws with besides itself: the time zone, and where our recordings lie.
 pub(super) struct Shown<'a> {
-    pub(super) offset: time::UtcOffset,
+    pub(super) zone: &'a TimeZone,
     pub(super) voice_dir: &'a Path,
     /// The chat pane is dimmed, so the pictures show their dimmed copies.
     pub(super) dimmed: bool,
@@ -418,8 +419,8 @@ pub(super) fn reaction_lines(m: &Message, width: u16) -> Vec<String> {
 }
 
 /// First row of a message: sender, time, edited mark, and for own messages the delivery mark.
-fn header_line(m: &Message, offset: time::UtcOffset, selected: bool) -> Line<'static> {
-    let when = Span::styled(fmt_when(m.ts, offset), dim());
+fn header_line(m: &Message, zone: &TimeZone, selected: bool) -> Line<'static> {
+    let when = Span::styled(fmt_when(m.ts, zone), dim());
     let mut header: Vec<Span<'_>> = Vec::new();
     if m.from_me {
         let (mark, style) = match &m.delivery {

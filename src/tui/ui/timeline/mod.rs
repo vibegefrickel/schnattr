@@ -129,8 +129,9 @@ fn render(
     let focused = app.focus == Focus::Timeline;
     let (width, view_h) = (inner.width, inner.height as usize);
     let voice_dir = voice::dir(&app.paths.cache_dir);
+    let zone = app.zone.clone();
     let shown = Shown {
-        offset: app.offset,
+        zone: &zone,
         voice_dir: &voice_dir,
         dimmed: super::chat_dimmed(app),
     };

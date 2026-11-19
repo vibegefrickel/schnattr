@@ -75,8 +75,7 @@ const MODES: Modes = Modes {
 };
 
 pub fn run(paths: Paths, cfg: Config) -> Result<()> {
-    // This must happen while the process is still single-threaded.
-    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+    let zone = jiff::tz::TimeZone::system();
     let rt = tokio::runtime::Runtime::new()?;
     let (tasks, msg_rx) = Tasks::unconnected();
 
@@ -98,7 +97,7 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     let picker = attach::picker_command(&cfg.attach_picker, |name| {
         crate::macos::binary_on_path(name, std::env::var("PATH").ok())
     });
-    let mut app = App::new(paths, cfg, offset, images, tasks);
+    let mut app = App::new(paths, cfg, zone, images, tasks);
     app.composer.picker = picker;
     app.notifier = crate::macos::binary_on_path("terminal-notifier", std::env::var("PATH").ok());
     app.focus_on_open = true;

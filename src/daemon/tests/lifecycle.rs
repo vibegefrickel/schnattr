@@ -312,7 +312,11 @@ async fn housekeeping_steps_copy_the_store_once_a_day_and_keep_working() {
     h.daemon.put_conv("signal:+49").await;
     let dir = crate::store::backup_dir(&h.daemon.paths.store_db());
     let copies = || std::fs::read_dir(&dir).map_or_default(|d| d.flatten().count());
-    let today = || time::OffsetDateTime::now_utc().date();
+    let today = || {
+        jiff::Timestamp::now()
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .date()
+    };
     let start = today();
     h.daemon.back_up().await;
     assert_eq!(copies(), 1, "the first run writes today's copy");

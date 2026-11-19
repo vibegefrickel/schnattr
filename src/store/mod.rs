@@ -156,7 +156,9 @@ impl Store {
     /// database is no backup.
     pub async fn backup(&self, dir: &Path, keep: usize) -> Result<Option<PathBuf>> {
         tokio::fs::create_dir_all(dir).await?;
-        let today = time::OffsetDateTime::now_utc().date();
+        let today = jiff::Timestamp::now()
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .date();
         let path = dir.join(format!("{DAILY_PREFIX}{today}.db"));
         let made = if tokio::fs::try_exists(&path).await? {
             None
@@ -188,7 +190,9 @@ impl Store {
     /// copy leaves the older copies alone, because they are then the only backup. A failed
     /// removal does not stop the others.
     pub async fn replace_backups(&self, dir: &Path) -> Backups {
-        let today = time::OffsetDateTime::now_utc().date();
+        let today = jiff::Timestamp::now()
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .date();
         let path = dir.join(format!("{DAILY_PREFIX}{today}.db"));
         let copied = async {
             tokio::fs::create_dir_all(dir).await?;

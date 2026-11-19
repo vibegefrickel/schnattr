@@ -44,14 +44,14 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
     let last = app.timeline.last_index();
     // Measuring borrows `app` mutably (line cache, image cache), so take the messages out.
     let messages = std::mem::take(&mut app.timeline.messages);
-    let offset = app.offset;
-    let rules = Rules::new(&messages, (app.now)(), offset);
+    let zone = app.zone.clone();
+    let rules = Rules::new(&messages, (app.now)(), &zone);
     for (idx, m) in messages.iter().enumerate() {
         let marked = app.timeline.unread_marker.as_deref() == Some(m.id.as_str());
         let rule = rules.before(idx, &messages);
         let tw = text_width_for(m, width);
         let text_lines = app.timeline.text_lines(m, tw, || {
-            text_line_count(&text_lines(m, &messages, tw, offset, false), tw)
+            text_line_count(&text_lines(m, &messages, tw, &zone, false), tw)
         });
         let reactions = reaction_lines(m, tw);
         let reaction_rows = rows_of(reactions.len());

@@ -26,7 +26,7 @@ impl SecondRow {
     pub(super) fn of(
         icons: Icons,
         c: &Conversation,
-        now: time::OffsetDateTime,
+        now: jiff::Timestamp,
         style: Style,
         plain: bool,
     ) -> Self {

@@ -77,7 +77,7 @@ impl State {
             sender_id,
             text: m.text().to_owned(),
             reply_to: m.reply_to_message_id(),
-            edited_ms: m.edit_date().map(jiff::Timestamp::as_millisecond),
+            edited_ms: m.edit_date().map(jiff_grammers::Timestamp::as_millisecond),
             media,
             action: m.action().map(describe_action),
         }

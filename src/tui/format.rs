@@ -1,30 +1,27 @@
 //! Formatting helpers shared by the widgets.
 
+use jiff::{Timestamp, ZonedDateTime, civil::Date, fmt::strtime, tz::TimeZone};
+
 /// The time for today, the weekday and the date within the year, else the full date.
-pub fn fmt_when(ts: i64, offset: time::UtcOffset) -> String {
-    let Ok(t) = time::OffsetDateTime::from_unix_timestamp(ts / 1000) else {
+pub fn fmt_when(ts: i64, zone: &TimeZone) -> String {
+    let Some(t) = zoned(ts, zone) else {
         return String::new();
     };
-    let t = t.to_offset(offset);
-    let today = time::OffsetDateTime::now_utc().to_offset(offset).date();
+    let today = Timestamp::now().to_zoned_datetime(zone.clone()).date();
     let fmt = if t.date() == today {
-        time::macros::format_description!("[hour]:[minute]")
+        "%H:%M"
     } else if t.year() == today.year() {
-        time::macros::format_description!(
-            "[weekday repr:short] [day padding:none] [month repr:short] [hour]:[minute]"
-        )
+        "%a %-d %b %H:%M"
     } else {
-        time::macros::format_description!(
-            "[day padding:none] [month repr:short] [year] [hour]:[minute]"
-        )
+        "%-d %b %Y %H:%M"
     };
-    t.format(fmt).unwrap_or_default()
+    strtime::format(fmt, &t).unwrap_or_default()
 }
 
 /// The age of `ts` in words, for the chat list: `just now`, `3 hours ago`, `yesterday`,
 /// `2 days ago`, `3 weeks ago`, `4 months ago`, `1 year ago`.
-pub fn age(ts: i64, now: time::OffsetDateTime) -> String {
-    let hours = (now.unix_timestamp() - ts / 1000).max(0) / 3600;
+pub fn age(ts: i64, now: Timestamp) -> String {
+    let hours = (now.as_second() - ts / 1000).max(0) / 3600;
     let days = hours / 24;
     let (count, unit) = if hours < 1 {
         return "just now".to_owned();
@@ -45,31 +42,37 @@ pub fn age(ts: i64, now: time::OffsetDateTime) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
-/// The day of `ts` in `offset`, for the rules of the timeline.
-pub fn local_date(ts: i64, offset: time::UtcOffset) -> Option<time::Date> {
-    time::OffsetDateTime::from_unix_timestamp(ts / 1000)
+/// The time of `ts` (milliseconds) in `zone`, or `None` outside the range of jiff.
+fn zoned(ts: i64, zone: &TimeZone) -> Option<ZonedDateTime> {
+    Timestamp::from_second(ts / 1000)
         .ok()
-        .map(|t| t.to_offset(offset).date())
+        .map(|t| t.to_zoned_datetime(zone.clone()))
 }
 
-/// The hour of `ts` in `offset`.
-pub fn local_hour(ts: i64, offset: time::UtcOffset) -> u8 {
-    time::OffsetDateTime::from_unix_timestamp(ts / 1000).map_or(0, |t| t.to_offset(offset).hour())
+/// The day of `ts` in `zone`, for the rules of the timeline.
+pub fn local_date(ts: i64, zone: &TimeZone) -> Option<Date> {
+    zoned(ts, zone).map(|t| t.date())
+}
+
+/// The hour of `ts` in `zone`.
+pub fn local_hour(ts: i64, zone: &TimeZone) -> i8 {
+    zoned(ts, zone).map_or(0, |t| t.hour())
 }
 
 /// A recent day in words, for the rules of the timeline: `Today`, `Yesterday`, `last Monday`
 /// within the last six days. For an older day, `None`: each message shows its date, so a rule
 /// with a date only repeats it.
-pub fn day_label(
-    day: time::Date,
-    now: time::OffsetDateTime,
-    offset: time::UtcOffset,
-) -> Option<String> {
-    let back = (now.to_offset(offset).date() - day).whole_days();
+pub fn day_label(day: Date, now: Timestamp, zone: &TimeZone) -> Option<String> {
+    let back = now
+        .to_zoned_datetime(zone.clone())
+        .date()
+        .since(day)
+        .ok()?
+        .get_days();
     match back {
         0 => Some("Today".to_owned()),
         1 => Some("Yesterday".to_owned()),
-        2..=6 => Some(format!("last {}", day.weekday())),
+        2..=6 => strtime::format("last %A", day).ok(),
         _ => None,
     }
 }

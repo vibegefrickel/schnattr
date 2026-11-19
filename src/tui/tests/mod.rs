@@ -9,6 +9,7 @@ use std::{
 
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use jiff::tz::TimeZone;
 use ratatui::{Terminal, backend::TestBackend};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -128,8 +129,8 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         layout: tuilibr::frame::Layout::Minimal,
         ..Config::default()
     };
-    let mut app = App::new(paths, cfg, time::UtcOffset::UTC, images, tasks);
-    app.now = || time::macros::datetime!(2023-11-16 22:13 UTC);
+    let mut app = App::new(paths, cfg, TimeZone::UTC, images, tasks);
+    app.now = || timestamp("2023-11-16T22:13:00Z");
     app.daemon_linked = true;
     app.accounts = vec![
         Account {
@@ -224,6 +225,11 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
     app.timeline.messages = vec![long, reply, file, img, sys, del];
     app.timeline.cursor = 5;
     (dir, app)
+}
+
+/// The instant of an RFC 3339 `text`, for a pinned clock.
+fn timestamp(text: &str) -> jiff::Timestamp {
+    text.parse().unwrap()
 }
 
 fn render(app: &mut App, w: u16, h: u16) -> String {

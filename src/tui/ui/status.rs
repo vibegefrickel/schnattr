@@ -203,11 +203,8 @@ fn right_groups(app: &App) -> Vec<String> {
 
 /// The date and the time: `Wed 5 Nov 17:42`.
 fn when(app: &App) -> String {
-    let now = (app.now)().to_offset(app.offset);
-    let fmt = time::macros::format_description!(
-        "[weekday repr:short] [day padding:none] [month repr:short] [hour]:[minute]"
-    );
-    now.format(fmt).unwrap_or_default()
+    let now = (app.now)().to_zoned_datetime(app.zone.clone());
+    jiff::fmt::strtime::format("%a %-d %b %H:%M", &now).unwrap_or_default()
 }
 
 /// The status text as the first part of the middle, while the omnibox cannot show it.

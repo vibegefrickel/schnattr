@@ -694,7 +694,7 @@ fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
     assert_eq!(rules.len(), 3, "{s}");
 
     // A day with more than 30 messages gets a rule at each hour that has messages.
-    let nine = time::macros::datetime!(2023-11-16 09:00 UTC).unix_timestamp() * 1000;
+    let nine = timestamp("2023-11-16T09:00:00Z").as_millisecond();
     let ten = nine + 3_600_000;
     app.timeline.messages = (0..32)
         .map(|n| {
@@ -713,7 +713,7 @@ fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
     assert!(!s.contains("─ Today ─"), "{s}");
 
     // A day older than a week gets no rule, busy or not: each message shows its date.
-    let old = time::macros::datetime!(2023-11-01 09:00 UTC).unix_timestamp() * 1000;
+    let old = timestamp("2023-11-01T09:00:00Z").as_millisecond();
     let mut messages: Vec<_> = (0..32)
         .map(|n| {
             fixtures::message(
@@ -740,8 +740,8 @@ fn day_rules_name_the_day_and_a_busy_day_gets_hour_rules() {
 #[test]
 fn ages_and_day_labels_are_spelled_out() {
     use crate::tui::format::{age, day_label};
-    let now = time::macros::datetime!(2026-11-07 12:00 UTC);
-    let ago = |secs: i64| age((now.unix_timestamp() - secs) * 1000, now);
+    let now = timestamp("2026-11-07T12:00:00Z");
+    let ago = |secs: i64| age((now.as_second() - secs) * 1000, now);
     assert_eq!(ago(20 * 60), "just now");
     assert_eq!(ago(3600), "1 hour ago");
     assert_eq!(ago(3 * 3600), "3 hours ago");
@@ -753,8 +753,12 @@ fn ages_and_day_labels_are_spelled_out() {
     assert_eq!(ago(800 * 86_400), "2 years ago");
     assert_eq!(ago(-60), "just now", "a clock ahead of ours");
 
-    let utc = time::UtcOffset::UTC;
-    let day = |back: i64| day_label(now.date() - time::Duration::days(back), now, utc);
+    let utc = TimeZone::UTC;
+    let today = now.to_zoned_datetime(utc.clone()).date();
+    let day = |back: i64| {
+        let date = today.checked_sub(jiff::Span::new().days(back)).unwrap();
+        day_label(date, now, &utc)
+    };
     assert_eq!(day(0).as_deref(), Some("Today"));
     assert_eq!(day(1).as_deref(), Some("Yesterday"));
     assert_eq!(day(2).as_deref(), Some("last Thursday"));
@@ -1364,15 +1368,15 @@ fn search_results_from_unlisted_chats_and_tiny_areas_render() {
 #[test]
 fn timestamps_show_time_today_weekday_this_year_and_full_dates_before() {
     use crate::tui::format::fmt_when;
-    let utc = time::UtcOffset::UTC;
-    assert_eq!(fmt_when(i64::MAX, utc), "", "out of range");
-    assert_eq!(fmt_when(946_684_800_000, utc), "1 Jan 2000 00:00");
+    let utc = TimeZone::UTC;
+    assert_eq!(fmt_when(i64::MAX, &utc), "", "out of range");
+    assert_eq!(fmt_when(946_684_800_000, &utc), "1 Jan 2000 00:00");
     let now = now_ms();
-    assert_eq!(fmt_when(now, utc).len(), 5, "HH:MM today");
-    let today = time::OffsetDateTime::now_utc().date();
+    assert_eq!(fmt_when(now, &utc).len(), 5, "HH:MM today");
+    let today = jiff::Timestamp::now().to_zoned_datetime(utc.clone()).date();
     let yesterday = now - 86_400_000;
-    if today.ordinal() > 1 {
-        let s = fmt_when(yesterday, utc);
+    if today.day_of_year() > 1 {
+        let s = fmt_when(yesterday, &utc);
         assert!(!s.contains(&today.year().to_string()), "no year: {s}");
         assert!(s.len() > 5, "weekday and date: {s}");
     }

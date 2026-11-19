@@ -1,6 +1,7 @@
 //! The dim rules of the timeline: the day, and the hour in a busy day, above the first message
 //! of it.
 
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use ratatui::{Frame, layout::Alignment, layout::Rect, widgets::Paragraph};
 
 use crate::{
@@ -48,20 +49,15 @@ fn rule(width: u16, label: &str) -> Paragraph<'static> {
 
 /// The day of each loaded message and how many messages each day has, for the rules.
 pub(super) struct Rules {
-    days: Vec<Option<time::Date>>,
-    per_day: std::collections::HashMap<time::Date, usize>,
-    now: time::OffsetDateTime,
-    offset: time::UtcOffset,
+    days: Vec<Option<Date>>,
+    per_day: std::collections::HashMap<Date, usize>,
+    now: Timestamp,
+    zone: TimeZone,
 }
 
 impl Rules {
-    pub(super) fn new(
-        messages: &[Message],
-        now: time::OffsetDateTime,
-        offset: time::UtcOffset,
-    ) -> Self {
-        let days: Vec<Option<time::Date>> =
-            messages.iter().map(|m| local_date(m.ts, offset)).collect();
+    pub(super) fn new(messages: &[Message], now: Timestamp, zone: &TimeZone) -> Self {
+        let days: Vec<Option<Date>> = messages.iter().map(|m| local_date(m.ts, zone)).collect();
         let mut per_day = std::collections::HashMap::new();
         for day in days.iter().flatten() {
             *per_day.entry(*day).or_insert(0) += 1;
@@ -70,7 +66,7 @@ impl Rules {
             days,
             per_day,
             now,
-            offset,
+            zone: zone.clone(),
         }
     }
 
@@ -79,13 +75,13 @@ impl Rules {
     pub(super) fn before(&self, idx: usize, messages: &[Message]) -> Option<String> {
         let day = self.days[idx]?;
         let busy = self.per_day.get(&day).is_some_and(|n| *n > BUSY_DAY);
-        let hour = local_hour(messages[idx].ts, self.offset);
+        let hour = local_hour(messages[idx].ts, &self.zone);
         let new_day = idx == 0 || self.days[idx - 1] != Some(day);
-        let new_hour = busy && (new_day || local_hour(messages[idx - 1].ts, self.offset) != hour);
+        let new_hour = busy && (new_day || local_hour(messages[idx - 1].ts, &self.zone) != hour);
         if !new_day && !new_hour {
             return None;
         }
-        let label = day_label(day, self.now, self.offset)?;
+        let label = day_label(day, self.now, &self.zone)?;
         Some(if busy {
             format!("{label}, {hour:02}:00")
         } else {
