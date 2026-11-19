@@ -1,0 +1,34 @@
+# The spelling check of typos-cli. The words below are names and domain terms, not typos.
+[default]
+extend-ignore-re = [
+  "\\\\x1b\\[[0-9;?<>]*[a-zA-Z]",
+  # A commit hash in the docs (`ba8d0cd`).
+  "`[0-9a-f]{7,40}`",
+]
+
+[default.extend-words]
+herdr = "herdr"
+schnattr = "schnattr"
+youtr = "youtr"
+phewr = "phewr"
+agendr = "agendr"
+tuilibr = "tuilibr"
+ratatui = "ratatui"
+# The Telegram client crate.
+grammers = "grammers"
+# The phone number id of WhatsApp (`lid_to_pn`).
+pn = "pn"
+# The account id of Signal (`AciBinary`).
+aci = "aci"
+
+[files]
+extend-exclude = [
+  "Cargo.lock",
+  "target/**",
+  # The snapshots hold rendered screens with cut words.
+  "src/tui/tests/snapshots/**",
+  # Search prefixes and cut names in the tests (`hel`, `slac…`).
+  "src/store/tests/messages.rs",
+  "src/tui/tests/drafts.rs",
+  "src/daemon/tests/events.rs",
+]

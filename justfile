@@ -5,6 +5,8 @@ set shell := ["zsh", "-euo", "pipefail", "-c"]
 export PATH := "/opt/homebrew/opt/rustup/bin:" + env("PATH")
 
 prefix := env("PREFIX", env("HOME") + "/.local")
+# The build profile of the test runs: schnattr tests the release build, as it runs.
+test_profile := "--release"
 
 # Everything a commit must pass: formatting, lints, tests, docs, dependency policy.
 default: check
@@ -55,19 +57,20 @@ outdated:
     cargo update --dry-run --verbose 2>&1 | grep -E '^\s*(Updating|Unchanged)' || true
 
 # The full gate.
-check: fmt-check lint test doc deny
+check: fmt-check lint audit doc deny
 
-# The recipe checks the TOML format, the justfile format, the spelling, the unused dependencies
-# and the snapshot files that no test uses. The repository has no shell scripts
-# (`find . -name '*.sh' -not -path './target/*'` finds none), so shellcheck and shfmt do not run.
-# The recipe joins `check` when it is clean in every repository.
-# The checks outside cargo. Needs `brew install taplo typos-cli cargo-shear cargo-insta`.
+# The checks outside cargo, one text in every repository: the TOML format, the justfile format,
+# the spelling, the unused dev-dependencies, the shell scripts when the repository has some, and
+# every test with the orphan snapshots when the repository uses insta. The tools come from the
+# Brewfile of the dotfiles: taplo, typos-cli, cargo-shear, shellcheck, shfmt, cargo-insta. Part of
+# `check`, in place of `test` when the repository uses insta, so the suite runs once.
 audit:
     taplo fmt --check
     just --fmt --check --unstable
     typos
     cargo shear
-    cargo insta test --test-runner nextest --unreferenced=reject --release
+    scripts=$(git ls-files '*.sh'); if [ -n "$scripts" ]; then shellcheck -S warning ${=scripts}; shfmt -d -i 2 ${=scripts}; fi
+    if grep -q '^insta' Cargo.toml; then CARGO_BUILD_WARNINGS=deny cargo insta test {{ test_profile }} --test-runner nextest --all-targets --unreferenced=reject; fi
 
 # Optimized build (needs protoc: `brew install protobuf`).
 build:

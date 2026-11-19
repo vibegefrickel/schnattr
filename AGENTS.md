@@ -25,14 +25,14 @@ other people, who build it the same way.
 ## Build, test, run
 
 ```sh
-just                 # = just check: fmt --check, clippy (denied warnings), nextest, rustdoc, deny
+just                 # = just check: fmt --check, clippy (denied warnings), audit, rustdoc, deny
 just fix             # clippy --fix + cargo fmt
 just test [FILTER]   # cargo nextest (falls back to cargo test)
 just snapshots       # re-render and accept the insta snapshots after an intended UI change
 just build           # cargo build --release (needs protoc: brew install protobuf)
 just run             # build, then the TUI; it starts the daemon or replaces a stale one
 just install         # build, then copy to ~/.local/bin (PREFIX); `just uninstall` removes it
-just audit           # taplo, just --fmt, typos, cargo shear, unused insta snapshots (not in check)
+just audit           # taplo, just --fmt, typos, cargo shear, every test through insta (in check)
 just fmt | lint | doc | deny | outdated | coverage | doctor | daemon-stop | log   # `just --list`
 ```
 
@@ -40,8 +40,8 @@ The shared hooks of the dotfiles (`core.hooksPath = ~/.config/git/hooks`) run `j
 before each commit and `just check` before each push. `SKIP_CHECK=1 git commit` or `git commit -n`
 skips the pre-commit hook once. The lint and test recipes set `CARGO_BUILD_WARNINGS=deny`, not
 `-D warnings`: the setting changes no compiler flag, so rust-analyzer and the gate share their
-artifacts. `just audit` needs `brew install taplo typos-cli cargo-shear cargo-insta` and joins
-`check` when it is clean in every repository. schnattr is a binary crate, so it has no doc tests.
+artifacts. `just audit` (part of `check`) needs `brew install taplo typos-cli cargo-shear cargo-insta`.
+`_typos.toml` names the domain words (`pn`, `aci`, `grammers`), `.taplo.toml` the TOML format. schnattr is a binary crate, so it has no doc tests.
 `cargo nextest run --profile ci` runs every test and writes `target/nextest/ci/junit.xml`.
 Plain cargo works too. Homebrew's rustup is keg-only, so run
 `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` first. The justfile does this itself. If a new
