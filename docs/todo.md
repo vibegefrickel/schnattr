@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-19
-- Commit: b7b220f
+- Commit: a20b961
 - Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
   The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
 - Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
