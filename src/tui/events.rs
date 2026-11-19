@@ -58,6 +58,7 @@ pub fn handle_msg(app: &mut App, msg: Msg) {
             restore_unsent(app, unsent);
         }
         Msg::ImageReady { key, decode, image } => app.images.ready(key, decode, image),
+        Msg::LoopReady(result) => app.images.loop_ready(result),
         Msg::Gallery { conv, item, cmd } => show_gallery(app, conv, item, cmd),
         Msg::RecordingStopped(result) => recording_stopped(app, result),
         Msg::Search {

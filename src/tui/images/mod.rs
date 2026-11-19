@@ -2,14 +2,22 @@
 //! cells, and the placements of each frame. The picture module (`tuilibr::pictures`) decodes,
 //! shapes the copies, bounds the decode jobs and writes the Kitty output. A miss queues a decode
 //! job, and the picture shows up a frame later, after the TUI applies its `Msg::ImageReady`.
-//! After each draw, `flush` sends the changes to the terminal.
+//! After each draw, `flush` sends the changes to the terminal. A video shows its first frame,
+//! and a video or an animation loops in its box (`loops`).
 
+#[cfg(test)]
+mod loop_tests;
+mod loops;
+mod motion;
 mod stand_in;
 #[cfg(test)]
 mod tests;
 
+pub use loops::LoopResult;
+pub use motion::Motion;
+
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
@@ -21,6 +29,10 @@ use lru::LruCache;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
+use self::{
+    loops::{LOOP_IDS_START, LoopKey, Loops},
+    motion::{Route, VideoDecoder, is_picture, loop_source, route_of, video_still},
+};
 use super::{frame::CellSize, tasks::Msg};
 use crate::{
     hash::fnv1a,
@@ -34,7 +46,7 @@ use tuilibr::pictures::{
     },
     kitty::{
         KittyBackend, Pixels,
-        screen::{Placements, Screen},
+        screen::{Placements, Screen, Update},
     },
     shape::copies::{self, Bitmap, Kind},
 };
@@ -168,6 +180,12 @@ pub struct ImageCache {
     decodes: u64,
     /// `decode`, and in tests a decoder that fails on purpose.
     decoder: Decoder,
+    /// `video_still`, and in tests a fake decoder.
+    video_decoder: VideoDecoder,
+    /// The keys whose still is the first frame of a video.
+    video_keys: HashSet<String>,
+    /// The loops of the videos and the animations on screen, and the programs of the stills.
+    loops: Loops,
     /// The Kitty ids of the copies.
     ids: Ids,
     /// The transfer medium of the terminal, from the probe at the start.
@@ -181,7 +199,8 @@ pub struct ImageCache {
 }
 
 /// The Kitty ids of the copies: the last id and the ids of the copies that left the cache. The
-/// next flush deletes them in the terminal.
+/// next flush deletes them in the terminal. The copies take the ids below `LOOP_IDS_START`, and
+/// the loop frames take the ids from it (`loops::Loops`).
 #[derive(Default)]
 struct Ids {
     last: u32,
@@ -189,9 +208,13 @@ struct Ids {
 }
 
 impl Ids {
-    /// A new id. The id 0 has no picture in the protocol.
+    /// A new id below the loop ids. The id 0 has no picture in the protocol.
     fn next(&mut self) -> u32 {
-        self.last = self.last.wrapping_add(1).max(1);
+        self.last = if self.last.saturating_add(1) >= LOOP_IDS_START {
+            1
+        } else {
+            self.last + 1
+        };
         self.last
     }
 
@@ -219,6 +242,8 @@ const LAYOUT_RANKS: usize = usize::MAX / 2;
 struct Job {
     path: PathBuf,
     number: u64,
+    /// The still of a video is its first frame.
+    video: bool,
 }
 
 /// One copy of a picture under its own Kitty id.
@@ -376,6 +401,9 @@ impl ImageCache {
             tx,
             decodes: 0,
             decoder: decode,
+            video_decoder: video_still,
+            video_keys: HashSet::new(),
+            loops: Loops::new(),
             ids: Ids::default(),
             backend: terminal.backend,
             placements: Placements::default(),
@@ -402,42 +430,136 @@ impl ImageCache {
     }
 
     /// Cells (cols, rows) for this attachment, fitted into `max_cols`×`max_rows` and never
-    /// enlarged. `None` for non-images, for files not on disk, and until the decode ends.
+    /// enlarged. `None` for an attachment that is no picture (`is_picture`), for files not on
+    /// disk, and until the decode ends. The layout ask never starts the decode of a video: only
+    /// its card on screen does (`ask_still`).
     pub fn size_for(
         &mut self,
         att: &Attachment,
         max_cols: u16,
         max_rows: u16,
     ) -> Option<(u16, u16)> {
-        if !att.is_image() {
+        if !is_picture(att, self.loops.motion.is_some()) {
             return None;
         }
-        let path = att.local_path.clone()?;
+        if route_of(att) == Some(Route::Video) && !self.sizes.contains_key(&att.id) {
+            return None;
+        }
+        let path = self.still_path(att)?;
         self.size_as(&att.id, &path, (max_cols, max_rows), Ask::Layout)
     }
 
+    /// Whether the timeline shows `att` as a picture or a tile: an image, and an SVG, a PDF or
+    /// a video (with ffmpeg) after its still decoded. Before that, and after a failed decode,
+    /// such a file stays a card. `size_for` starts the decode. `Attachment::is_image` stays the
+    /// test of the gallery.
+    pub fn is_picture(&self, att: &Attachment) -> bool {
+        is_picture(att, self.loops.motion.is_some())
+            && (att.is_image() || self.sizes.contains_key(&att.id))
+    }
+
+    /// The card of `att` is on screen in this frame. A video without its first frame starts the
+    /// decode now, so ffmpeg reads only a video that the user scrolls to. The box takes the
+    /// height of the still after the decode.
+    pub fn ask_still(&mut self, att: &Attachment) {
+        if route_of(att) != Some(Route::Video)
+            || !is_picture(att, self.loops.motion.is_some())
+            || self.sizes.contains_key(&att.id)
+            || !self.shows_pictures()
+        {
+            return;
+        }
+        let Some(path) = self.still_path(att) else {
+            return;
+        };
+        self.load(&att.id, &path, Ask::Draw);
+        self.mark_drawn(&att.id);
+    }
+
+    /// The programs of the video stills and of the loops. Without them, a video stays a card
+    /// and nothing loops.
+    pub fn set_motion(&mut self, motion: Option<Motion>) {
+        self.loops.motion = motion;
+    }
+
+    /// The file of the still of `att`. A video marks its key, so the decode takes its first
+    /// frame.
+    fn still_path(&mut self, att: &Attachment) -> Option<PathBuf> {
+        let path = att.local_path.clone()?;
+        if route_of(att) == Some(Route::Video) {
+            self.loops.motion.as_ref()?;
+            self.video_keys.insert(att.id.clone());
+        }
+        Some(path)
+    }
+
     /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
-    /// box for an own message, as the `dimmed` copy for a chat pane without the focus. Returns
-    /// `false` while the picture has no bitmap: the caller then writes a placeholder into the
-    /// box.
+    /// box for an own message, as the `dimmed` copy for a chat pane without the focus. A video
+    /// or an animation plays its loop there when its frames are ready. Returns `false` while
+    /// the picture has no bitmap: the caller then writes a placeholder into the box.
     pub fn place(&mut self, att: &Attachment, area: Rect, right: bool, dimmed: bool) -> bool {
-        let Some(path) = att.local_path.clone() else {
+        let Some(path) = self.still_path(att) else {
             return false;
         };
-        let kind = Kind::Message { right };
-        self.place_as(&att.id, &path, (area, dimmed), kind, false)
+        self.place_picture(att, &path, (area, dimmed), Kind::Message { right })
     }
 
     /// Puts the middle of the picture of this attachment on the tile `area` in this frame, as
     /// the `dimmed` copy for a chat pane without the focus. A tile `under` is the dimmed ground
-    /// of the more tile, below the text of its cells. The first ask starts the decode. Returns
-    /// `false` while the picture has no bitmap: the caller then writes a placeholder into the
-    /// tile.
+    /// of the more tile, below the text of its cells, and it never loops. The first ask starts
+    /// the decode. Returns `false` while the picture has no bitmap: the caller then writes a
+    /// placeholder into the tile.
     pub fn place_tile(&mut self, att: &Attachment, area: Rect, under: bool, dimmed: bool) -> bool {
-        let Some(path) = att.local_path.clone() else {
+        let Some(path) = self.still_path(att) else {
             return false;
         };
-        self.place_as(&att.id, &path, (area, under || dimmed), Kind::Tile, under)
+        if under {
+            return self.place_as(&att.id, &path, (area, true), Kind::Tile, true);
+        }
+        self.place_picture(att, &path, (area, dimmed), Kind::Tile)
+    }
+
+    /// Puts the loop of `att` on `cells` when the terminal holds its frames, else the still. The
+    /// still stays in the terminal under a playing loop, so a dim or a lost frame shows it at
+    /// once.
+    fn place_picture(
+        &mut self,
+        att: &Attachment,
+        path: &Path,
+        (cells, dimmed): (Rect, bool),
+        kind: Kind,
+    ) -> bool {
+        let loaded = self.load(&att.id, path, Ask::Draw).is_some();
+        self.mark_drawn(&att.id);
+        if !loaded {
+            return false;
+        }
+        if !self.play_loop(att, (cells, dimmed), kind) {
+            return self.put_as(&att.id, (cells, dimmed), kind, false);
+        }
+        if let Some(id) = self.copy_id(&att.id, (cells, dimmed), kind) {
+            self.placements.keep(id);
+        }
+        true
+    }
+
+    /// Asks for the loop of `att` in the box `cells`. Returns true when a loop frame shows
+    /// there. A dimmed pane keeps the loop and shows the still.
+    fn play_loop(&mut self, att: &Attachment, (cells, dimmed): (Rect, bool), kind: Kind) -> bool {
+        if cells.is_empty() || !self.shows_pictures() {
+            return false;
+        }
+        let Some(source) = loop_source(att) else {
+            return false;
+        };
+        let video = route_of(att) == Some(Route::Video);
+        let key = LoopKey::new(att.id.clone(), self.copy_size(cells, kind), kind);
+        self.loops.ask(
+            (key, source, video),
+            (cells, !dimmed),
+            &self.screen,
+            &mut self.placements,
+        )
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
@@ -583,29 +705,42 @@ impl ImageCache {
         kind: Kind,
         under: bool,
     ) -> bool {
-        if cells.is_empty() || !self.shows_pictures() {
-            return false;
-        }
-        let (fw, fh) = self.cell_pixels();
-        let size = copies::capped(
-            (u32::from(cells.width) * fw, u32::from(cells.height) * fh),
-            kind,
-        );
-        let frame = self.frame;
-        let Some(Slot {
-            state: State::Ready(entry),
-            ..
-        }) = self.entries.peek_mut(key)
-        else {
+        let Some(id) = self.copy_id(key, (cells, dimmed), kind) else {
             return false;
         };
-        let id = entry.copy_for((size, dimmed), kind, frame, &mut self.ids);
         if under {
             self.placements.place_under(id, cells);
         } else {
             self.placements.place(id, cells);
         }
         true
+    }
+
+    /// The Kitty id of the copy of the picture under `key` for `cells`. The first ask of a box
+    /// makes its copy. `None` while there is no bitmap.
+    fn copy_id(&mut self, key: &str, (cells, dimmed): (Rect, bool), kind: Kind) -> Option<u32> {
+        if cells.is_empty() || !self.shows_pictures() {
+            return None;
+        }
+        let size = self.copy_size(cells, kind);
+        let frame = self.frame;
+        let Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) = self.entries.peek_mut(key)
+        else {
+            return None;
+        };
+        Some(entry.copy_for((size, dimmed), kind, frame, &mut self.ids))
+    }
+
+    /// The pixel size of the copy of `kind` for `cells`.
+    fn copy_size(&self, cells: Rect, kind: Kind) -> (u32, u32) {
+        let (fw, fh) = self.cell_pixels();
+        copies::capped(
+            (u32::from(cells.width) * fw, u32::from(cells.height) * fh),
+            kind,
+        )
     }
 
     /// Start a frame of `area`: what the last frame drew stays pinned through this one. A new
@@ -620,6 +755,7 @@ impl ImageCache {
         self.pump();
         self.placements = Placements::default();
         self.screen.resized(area.width, area.height);
+        self.loops.begin_frame(Instant::now());
     }
 
     /// The waiting decodes go behind the asks of the new frame, in their order. An ask of this
@@ -664,10 +800,10 @@ impl ImageCache {
         priority
     }
 
-    /// Whether pictures of the last flush wait for a later pass: the byte cap of a pass held
-    /// them back. The TUI then draws again.
+    /// Whether pictures of the last flush wait for a later pass, or a loop on screen waits for
+    /// its first frame or its next one. The TUI then draws again.
     pub fn pictures_wait(&self) -> bool {
-        !self.screen.waiting().is_empty()
+        !self.screen.waiting().is_empty() || self.loops.waiting(Instant::now())
     }
 
     /// An overlay covers the screen: this frame shows no picture.
@@ -677,20 +813,52 @@ impl ImageCache {
 
     /// Sends the placements of the drawn frame, right after the draw. A picture that the frame
     /// did not place loses its placement, and a copy that left the cache leaves the terminal.
+    /// The new loop frames go first, in the same synchronized update, and their bytes count for
+    /// the byte cap of the pass. A loop whose box left the screen leaves the terminal.
     pub fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
         // The layout asks of this frame start now, behind its draw asks.
         self.pump();
-        let retired = std::mem::take(&mut self.ids.retired);
+        self.loops.drop_hidden();
+        self.loops.start_jobs(&self.tx, self.jobs.is_idle());
+        let mut retired = std::mem::take(&mut self.ids.retired);
+        let kept = self.bytes_on_screen();
         let Self {
             entries,
             placements,
             screen,
             backend,
+            loops,
             ..
         } = self;
-        screen.flush(out, *backend, placements, &retired, |id| {
-            pixels_of(entries, id)
-        })
+        let mut update = Update::new(out);
+        loops.send_frames(&mut update, (screen, *backend), placements, kept)?;
+        retired.extend(loops.take_stale());
+        screen.write_frame(&mut update, *backend, placements, &retired, |id| {
+            pixels_of(entries, id).or_else(|| loops.pixels_of(id))
+        })?;
+        update.finish()
+    }
+
+    /// The bytes that the terminal stores for the copies of this frame: 4 per pixel.
+    fn bytes_on_screen(&self) -> usize {
+        self.entries
+            .iter()
+            .filter_map(|(_, slot)| match &slot.state {
+                State::Ready(entry) => Some(&entry.copies),
+                _ => None,
+            })
+            .flatten()
+            .filter(|copy| copy.used == self.frame)
+            .map(|copy| {
+                let (width, height) = copy.pixels.dimensions();
+                usize::try_from(u64::from(width) * u64::from(height) * 4).unwrap_or(usize::MAX)
+            })
+            .sum()
+    }
+
+    /// The frames of a loop job, kept while the job still runs and its box is on screen.
+    pub fn loop_ready(&mut self, result: LoopResult) {
+        self.loops.ready(result);
     }
 
     /// The TUI cleared the screen, and the clear deleted every picture. The next flush sends
@@ -934,6 +1102,7 @@ impl ImageCache {
             Job {
                 path: path.to_owned(),
                 number,
+                video: self.video_keys.contains(key),
             },
         );
         if ask == Ask::Draw {
@@ -974,10 +1143,21 @@ impl ImageCache {
 
     /// Run `job` on the decode pool of the picture module. The picture arrives as a `Msg`.
     fn spawn_decode(&self, key: String, job: Job) {
-        let Job { path, number } = job;
+        let Job {
+            path,
+            number,
+            video,
+        } = job;
         let (tx, decoder) = (self.tx.clone(), self.decoder);
+        let video = video
+            .then(|| self.loops.motion.clone())
+            .flatten()
+            .map(|motion| (self.video_decoder, motion));
         spawn_job(ThumbPhase::Sharp, move || {
-            let image = decode_caught(decoder, &path);
+            let image = decode_caught(|| match &video {
+                Some((video_decoder, motion)) => video_decoder(motion, &path),
+                None => decoder(&path),
+            });
             let _ = tx.send(Msg::ImageReady {
                 key,
                 decode: number,
@@ -991,6 +1171,7 @@ impl ImageCache {
     pub fn forget(&mut self, key: &str) {
         self.remove(key);
         self.sizes.remove(key);
+        self.loops.forget(key);
         self.forgotten.insert(key.to_owned(), self.decodes);
     }
 
@@ -1093,10 +1274,11 @@ fn pixels_of(entries: &LruCache<String, Slot>, id: u32) -> Option<Pixels<'_>> {
     })
 }
 
-/// The bitmap of `path`. A decode that panics counts as failed: `Failed` retries later. A
-/// `Pending` without its result waits forever, and the decode pool ends the process on a panic.
-fn decode_caught(decoder: Decoder, path: &Path) -> Option<DynamicImage> {
-    std::panic::catch_unwind(|| decoder(path)).unwrap_or_else(|_| {
+/// The result of `decode` on a worker of the pool. A decode that panics counts as failed:
+/// `Failed` retries later. A `Pending` without its result waits forever, and the decode pool
+/// ends the process on a panic.
+fn decode_caught<T>(decode: impl FnOnce() -> Option<T> + std::panic::UnwindSafe) -> Option<T> {
+    std::panic::catch_unwind(decode).unwrap_or_else(|_| {
         tracing::warn!("A picture decode panicked. The picture counts as failed.");
         None
     })

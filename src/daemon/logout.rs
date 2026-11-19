@@ -116,11 +116,17 @@ impl Daemon {
     }
 }
 
-/// Delete the account's data directory (its link or session) and its media cache. A missing
-/// directory is fine. The store copies belong to `replace_backups`, which writes a new one
-/// first.
+/// Delete the account's data directory (its link or session), its media cache and the loop
+/// files of the timeline. A loop file names no account, so the whole loop folder goes, and the
+/// TUI decodes the loops of the other accounts again. A missing directory is fine. The store
+/// copies belong to `replace_backups`, which writes a new one first.
 pub fn remove_account_dirs(paths: &Paths, account: &str) -> Result<()> {
-    for dir in [paths.account_dir(account), paths.media_dir(account)] {
+    let dirs = [
+        paths.account_dir(account),
+        paths.media_dir(account),
+        paths.loops_dir(),
+    ];
+    for dir in dirs {
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => tracing::info!("removed {}", dir.display()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

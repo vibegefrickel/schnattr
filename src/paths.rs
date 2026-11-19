@@ -58,6 +58,11 @@ impl Paths {
     pub fn gallery_dir(&self) -> PathBuf {
         self.cache_dir.join("gallery")
     }
+    /// The loop files of the videos and animations in the timeline, and the tone map cubes of
+    /// ffmpeg. A warm folder starts a loop without ffmpeg.
+    pub fn loops_dir(&self) -> PathBuf {
+        self.cache_dir.join("loops")
+    }
 
     /// Create the directories. Data and cache hold sessions and messages, so they are
     /// owner-only.

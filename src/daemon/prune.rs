@@ -152,15 +152,20 @@ pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64) -> Eviction {
 }
 
 /// The directories under the cap: the media of each account, the pictures that the TUI
-/// converts for display (`thumbs/`), and the voice recordings (`voice/`). The TUI makes a
-/// missing picture again. The cap does not count avatars.
+/// converts for display (`thumbs/`), the voice recordings (`voice/`), and the loop files of the
+/// videos and animations in the timeline (`loops/`). The TUI makes a missing picture or loop
+/// again. The cap does not count avatars.
 /// The iMessage media are APFS clones of files that Messages keeps, so they cost no space and
 /// stay outside the cap. An eviction only makes the next start clone them again.
 fn cache_dirs<'a>(paths: &Paths, accounts: impl Iterator<Item = &'a String>) -> Vec<PathBuf> {
     accounts
         .filter(|account| account.as_str() != Network::Imessage.name())
         .map(|account| paths.media_dir(account))
-        .chain([paths.cache_dir.join(THUMBS), paths.cache_dir.join(VOICE)])
+        .chain([
+            paths.cache_dir.join(THUMBS),
+            paths.cache_dir.join(VOICE),
+            paths.loops_dir(),
+        ])
         .collect()
 }
 
@@ -383,9 +388,10 @@ mod tests {
             [
                 paths.media_dir("signal"),
                 paths.cache_dir.join("thumbs"),
-                paths.cache_dir.join("voice")
+                paths.cache_dir.join("voice"),
+                paths.loops_dir()
             ],
-            "the iMessage clones stay outside the cap, the recordings are inside"
+            "the iMessage clones stay outside the cap, the recordings and the loops are inside"
         );
         let now = SystemTime::now();
         let media = paths.media_dir("signal");
@@ -397,6 +403,20 @@ mod tests {
         assert_eq!(out.evicted, vec![old_thumb, media_file]);
         assert_eq!(out.remaining_bytes, 40);
         assert!(new_thumb.exists() && avatar.exists());
+    }
+
+    #[test]
+    fn loop_files_go_oldest_first_with_the_media() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        let dirs = cache_dirs(&paths, ["signal".to_owned()].iter());
+        let now = SystemTime::now();
+        let old_loop = file(&paths.loops_dir(), "a.loop", 40, now, 30 * DAY);
+        let media_file = file(&paths.media_dir("signal"), "s1.bin", 40, now, 20 * DAY);
+        let new_loop = file(&paths.loops_dir(), "b.loop", 40, now, 10 * DAY);
+        let out = evict_media(&dirs, 50);
+        assert_eq!(out.evicted, vec![old_loop, media_file]);
+        assert!(new_loop.exists());
     }
 
     #[test]

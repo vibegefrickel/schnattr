@@ -13,7 +13,7 @@ use super::{
     text_width_for,
 };
 use crate::{
-    model::{Attachment, Message},
+    model::Message,
     tui::{
         App,
         frame::{CellSize, square_columns},
@@ -59,11 +59,11 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
             .saturating_add(reaction_rows)
             .saturating_add(1 + u16::from(marked))
             .saturating_add(if rule.is_some() { DAY_RULE_ROWS } else { 0 });
-        let image_rows = picture_rows(m, viewport, fixed);
+        let image_rows = picture_rows(&app.images, m, viewport, fixed);
         let (pictures, grid_height) = measure_grid(&mut app.images, m, width, image_rows);
         let cards = rows_of(
             (0..m.attachments.len())
-                .filter(|&ai| !in_grid(m, &pictures, ai))
+                .filter(|&ai| !in_grid(&app.images, m, &pictures, ai))
                 .count(),
         );
         let mut h = text_lines
@@ -170,18 +170,18 @@ fn keep_in_view(top: usize, span: Option<(usize, usize)>, view_h: usize) -> usiz
 /// The rows that each picture row of `m` can take. The timeline draws pictures only fully on
 /// screen, so the whole message must fit the viewport. None takes over two thirds of it, so
 /// neighbours stay in view.
-fn picture_rows(m: &Message, viewport: u16, fixed: u16) -> u16 {
-    let images = picture_count(m);
-    let (pictures, rows) = if images >= 2 {
+fn picture_rows(images: &ImageCache, m: &Message, viewport: u16, fixed: u16) -> u16 {
+    let count = picture_count(images, m);
+    let (pictures, rows) = if count >= 2 {
         (
-            images,
-            images.min(MAX_TILES).div_ceil(usize::from(GRID_COLUMNS)),
+            count,
+            count.min(MAX_TILES).div_ceil(usize::from(GRID_COLUMNS)),
         )
     } else {
         let downloaded = m
             .attachments
             .iter()
-            .filter(|a| a.is_image() && a.local_path.is_some())
+            .filter(|a| images.is_picture(a) && a.local_path.is_some())
             .count();
         (downloaded, 1)
     };
@@ -190,17 +190,20 @@ fn picture_rows(m: &Message, viewport: u16, fixed: u16) -> u16 {
     per_row.min(viewport * 2 / 3).max(2)
 }
 
-/// The attachments of `m` that are pictures, downloaded or not.
-fn picture_count(m: &Message) -> usize {
-    m.attachments.iter().filter(|a| a.is_image()).count()
+/// The attachments of `m` that are pictures (`ImageCache::is_picture`).
+fn picture_count(images: &ImageCache, m: &Message) -> usize {
+    m.attachments
+        .iter()
+        .filter(|a| images.is_picture(a))
+        .count()
 }
 
 /// Whether the grid of `m` shows the attachment `ai`: as a picture, as a tile, or behind the
 /// more tile. Each other attachment is a card under the grid.
-pub(super) fn in_grid(m: &Message, pictures: &[Picture], ai: usize) -> bool {
+pub(super) fn in_grid(images: &ImageCache, m: &Message, pictures: &[Picture], ai: usize) -> bool {
     let tiled = pictures.iter().any(|p| p.shows != Shows::Fitted);
     pictures.iter().any(|p| p.att == ai)
-        || (tiled && m.attachments.get(ai).is_some_and(Attachment::is_image))
+        || (tiled && m.attachments.get(ai).is_some_and(|a| images.is_picture(a)))
 }
 
 /// The pictures of `m` and the height of their grid. Two or more pictures make square tiles. One
@@ -211,8 +214,13 @@ pub(crate) fn measure_grid(
     width: u16,
     max_rows: u16,
 ) -> (Vec<Picture>, u16) {
-    if images.shows_pictures() && picture_count(m) >= 2 {
-        return measure_tiles(images.font_size(), m, width, max_rows);
+    // An SVG, a PDF and a video count as pictures after their first decode. The ask starts the
+    // decode of an SVG or a PDF. A video waits for its card on screen (`ImageCache::ask_still`).
+    for attachment in m.attachments.iter().filter(|a| !a.is_image()) {
+        images.size_for(attachment, width, max_rows);
+    }
+    if images.shows_pictures() && picture_count(images, m) >= 2 {
+        return measure_tiles(images, m, width, max_rows);
     }
     let fitted = m
         .attachments
@@ -241,15 +249,20 @@ pub(crate) fn measure_grid(
 /// Up to `MAX_TILES` square tiles in rows of `GRID_COLUMNS`, own rows packed right. The tiles
 /// touch, because each tile copy has a transparent inset (`copies::TILE_INSET`). With more
 /// pictures, the last tile is the more tile. A picture that is not downloaded gets a tile too.
-fn measure_tiles(font: CellSize, m: &Message, width: u16, max_rows: u16) -> (Vec<Picture>, u16) {
+fn measure_tiles(
+    images: &ImageCache,
+    m: &Message,
+    width: u16,
+    max_rows: u16,
+) -> (Vec<Picture>, u16) {
     let shown: Vec<usize> = m
         .attachments
         .iter()
         .enumerate()
-        .filter(|(_, att)| att.is_image())
+        .filter(|(_, att)| images.is_picture(att))
         .map(|(ai, _)| ai)
         .collect();
-    let (cols, rows) = tile_size(font, width, max_rows);
+    let (cols, rows) = tile_size(images.font_size(), width, max_rows);
     let count = shown.len().min(MAX_TILES);
     let mut pictures = Vec::with_capacity(count);
     for (row, places) in shown[..count].chunks(usize::from(GRID_COLUMNS)).enumerate() {

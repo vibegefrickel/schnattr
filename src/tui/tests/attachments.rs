@@ -549,6 +549,41 @@ fn more_than_six_pictures_end_in_a_more_tile() {
 }
 
 #[test]
+fn a_video_decodes_only_when_its_card_is_on_screen() {
+    let (dir, mut app) = fixture();
+    app.images.use_fake_motion(dir.path());
+    let clip = dir.path().join("clip.mp4");
+    std::fs::write(&clip, b"clip").unwrap();
+    let mut first = fixtures::message("v", "signal:alice", 1_700_000_000_000, false, "a clip");
+    first.attachments.push(Attachment {
+        local_path: Some(clip),
+        ..Attachment::new("v:a0".into(), "video/mp4")
+    });
+    let later = (1..40).map(|n| {
+        let ts = 1_700_000_000_000 + n * 60_000;
+        fixtures::message(&format!("t{n}"), "signal:alice", ts, false, "text")
+    });
+    open_alone(&mut app, first);
+    app.timeline.messages.extend(later);
+    app.timeline.cursor = app.timeline.messages.len() - 1;
+
+    let s = render(&mut app, 120, 30);
+    assert!(!s.contains("a clip"), "the video is above the screen:\n{s}");
+    assert!(
+        !app.images.is_pending("v:a0"),
+        "the layout starts no video decode"
+    );
+
+    app.timeline.cursor = 0;
+    let s = render(&mut app, 120, 30);
+    assert!(s.contains("a clip"), "the video is on screen:\n{s}");
+    assert!(
+        app.images.is_pending("v:a0"),
+        "the card on screen starts the first frame"
+    );
+}
+
+#[test]
 fn a_tile_without_its_picture_names_it_and_other_files_stay_cards() {
     let (dir, mut app) = fixture();
     let mut m = pictures_message(&mut app, dir.path(), "p", &[(100, 100)], false);
@@ -563,6 +598,8 @@ fn a_tile_without_its_picture_names_it_and_other_files_stay_cards() {
         local_path: Some(notes),
         ..Attachment::new("p:a2".into(), "application/pdf")
     });
+    // A PDF shows its first page as a picture. This one has no page, so it stays a card.
+    app.images.insert_decoded("p:a2".into(), None);
     open_alone(&mut app, m);
     let (s, _) = render_painted(&mut app, 120, 40);
     assert!(

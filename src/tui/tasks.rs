@@ -11,7 +11,7 @@ use futures::future::BoxFuture;
 use image::DynamicImage;
 use tokio::sync::mpsc;
 
-use super::start::NewerDaemon;
+use super::{images::LoopResult, start::NewerDaemon};
 use crate::{
     ipc::{Request, Response, client::Client},
     model::{Account, ConvId, Conversation, Message},
@@ -59,6 +59,8 @@ pub enum Msg {
         decode: u64,
         image: Option<DynamicImage>,
     },
+    /// The frames of a loop, decoded off the render thread (`ImageCache::loop_ready`).
+    LoopReady(LoopResult),
     /// The opened picture or video is on disk: open the gallery of its chat
     /// (`actions::show_gallery`).
     Gallery {

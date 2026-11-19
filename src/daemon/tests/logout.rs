@@ -78,7 +78,12 @@ async fn logout_revokes_pauses_and_removes_everything_of_the_account() {
         )
         .await;
     let paths = h.daemon.paths.clone();
-    for dir in [paths.account_dir("signal"), paths.media_dir("signal")] {
+    let dirs = [
+        paths.account_dir("signal"),
+        paths.media_dir("signal"),
+        paths.loops_dir(),
+    ];
+    for dir in dirs {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("file"), b"x").unwrap();
     }
@@ -143,6 +148,10 @@ async fn logout_revokes_pauses_and_removes_everything_of_the_account() {
     assert!(h.daemon.store.conversation(&other).await.unwrap().is_some());
     assert!(!paths.account_dir("signal").exists());
     assert!(!paths.media_dir("signal").exists());
+    assert!(
+        !paths.loops_dir().exists(),
+        "the loop files hold frames of received videos"
+    );
     assert!(paths.account_dir("telegram").exists());
     // A background task makes today's copy again, without the account. It replaces both.
     let after = tokio::time::timeout(Duration::from_secs(10), async {

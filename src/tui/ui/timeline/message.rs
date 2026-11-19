@@ -183,11 +183,12 @@ pub(super) fn draw_message(
 
     // One-row cards for everything that is not drawn as a picture, below the grid.
     for (ai, att) in m.attachments.iter().enumerate() {
-        if in_grid(m, &layout.pictures, ai) {
+        if in_grid(images, m, &layout.pictures, ai) {
             continue;
         }
         if y >= i64::from(rect.y) && y < bottom {
             let row = Rect::new(col.x, y as u16, col.width, 1);
+            images.ask_still(att);
             if images.is_pending(&att.id) {
                 f.render_widget(
                     Paragraph::new("loading picture…")
