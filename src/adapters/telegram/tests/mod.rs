@@ -15,7 +15,7 @@ use grammers_client::{
     message::{InputMessage, Message as GrammersMessage},
     peer::{Dialog, Peer, User},
     sender::UpdatesConfiguration,
-    tl::{self, Serializable as _},
+    tl,
     update::{MessageDeletion, Raw, Update},
 };
 use grammers_session::{
@@ -180,6 +180,17 @@ fn now_s() -> i32 {
     (now_ms() / 1000) as i32
 }
 
+/// Appends a value to a byte buffer, because grammers 0.12 serializes into a sink closure.
+trait Put {
+    fn put(&self, buffer: &mut Vec<u8>);
+}
+
+impl<T: tl::Serializable> Put for T {
+    fn put(&self, buffer: &mut Vec<u8>) {
+        self.serialize(&mut |bytes: &[u8]| buffer.extend_from_slice(bytes));
+    }
+}
+
 /// A tl object from its wire form. `write` serializes the fields that no flag guards.
 fn decode<T: tl::Deserializable>(write: impl FnOnce(&mut Vec<u8>)) -> T {
     let mut buf = Vec::new();
@@ -190,9 +201,9 @@ fn decode<T: tl::Deserializable>(write: impl FnOnce(&mut Vec<u8>)) -> T {
 /// A user with an access hash and nothing else.
 fn raw_user(id: i64) -> tl::types::User {
     let mut u: tl::types::User = decode(|b| {
-        0u32.serialize(b);
-        0u32.serialize(b);
-        id.serialize(b);
+        0u32.put(b);
+        0u32.put(b);
+        id.put(b);
     });
     u.access_hash = Some(1);
     u
@@ -211,12 +222,12 @@ fn user(client: &Client, u: tl::types::User) -> Peer {
 /// A channel with an access hash. The caller sets `broadcast` or `megagroup`.
 fn raw_channel(id: i64, title: &str) -> tl::types::Channel {
     let mut c: tl::types::Channel = decode(|b| {
-        0u32.serialize(b);
-        0u32.serialize(b);
-        id.serialize(b);
-        title.to_owned().serialize(b);
-        tl::enums::ChatPhoto::Empty.serialize(b);
-        0i32.serialize(b);
+        0u32.put(b);
+        0u32.put(b);
+        id.put(b);
+        title.to_owned().put(b);
+        tl::enums::ChatPhoto::Empty.put(b);
+        0i32.put(b);
     });
     c.access_hash = Some(1);
     c
@@ -225,13 +236,13 @@ fn raw_channel(id: i64, title: &str) -> tl::types::Channel {
 /// A small group with `members` members.
 fn raw_chat(id: i64, title: &str, members: i32) -> tl::types::Chat {
     decode(|b| {
-        0u32.serialize(b);
-        id.serialize(b);
-        title.to_owned().serialize(b);
-        tl::enums::ChatPhoto::Empty.serialize(b);
-        members.serialize(b);
-        0i32.serialize(b);
-        0i32.serialize(b);
+        0u32.put(b);
+        id.put(b);
+        title.to_owned().put(b);
+        tl::enums::ChatPhoto::Empty.put(b);
+        members.put(b);
+        0i32.put(b);
+        0i32.put(b);
     })
 }
 

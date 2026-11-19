@@ -236,17 +236,17 @@ fn chat_full(
 fn small_groups_give_member_names_and_channels_the_count_only() {
     let (st, client, _rx, _dir) = harness();
     let mut channel: tl::types::ChannelFull = decode(|b| {
-        0u32.serialize(b);
-        0u32.serialize(b);
-        456i64.serialize(b);
-        String::new().serialize(b);
+        0u32.put(b);
+        0u32.put(b);
+        456i64.put(b);
+        String::new().put(b);
         for read_marker_or_unread in [0i32, 0, 0] {
-            read_marker_or_unread.serialize(b);
+            read_marker_or_unread.put(b);
         }
-        tl::enums::Photo::Empty(tl::types::PhotoEmpty { id: 0 }).serialize(b);
-        notify(None).serialize(b);
-        Vec::<tl::enums::BotInfo>::new().serialize(b);
-        0i32.serialize(b);
+        tl::enums::Photo::Empty(tl::types::PhotoEmpty { id: 0 }).put(b);
+        notify(None).put(b);
+        Vec::<tl::enums::BotInfo>::new().put(b);
+        0i32.put(b);
     });
     let full = |full_chat, users| st.full_members(&client, chat_full(full_chat, users));
     assert_eq!(full(channel.clone().into(), Vec::new()), None);
@@ -263,11 +263,11 @@ fn small_groups_give_member_names_and_channels_the_count_only() {
 
     let small = |participants: tl::enums::ChatParticipants| -> tl::types::ChatFull {
         decode(|b| {
-            0u32.serialize(b);
-            7i64.serialize(b);
-            String::new().serialize(b);
-            participants.serialize(b);
-            notify(None).serialize(b);
+            0u32.put(b);
+            7i64.put(b);
+            String::new().put(b);
+            participants.put(b);
+            notify(None).put(b);
         })
     };
     let members = [1, 2, 3, ME]
