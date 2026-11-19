@@ -85,8 +85,3 @@ doctor:
 log:
     tail -f "$HOME/Library/Application Support/schnattr/daemon.log"
 
-# Install the git pre-commit hook (fmt + clippy on every commit).
-hooks:
-    git config core.hooksPath .githooks
-    @echo "pre-commit hook active; 'git config --unset core.hooksPath' turns it off"
-

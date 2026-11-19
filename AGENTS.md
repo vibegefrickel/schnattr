@@ -32,10 +32,11 @@ just snapshots       # re-render and accept the insta snapshots after an intende
 just build           # cargo build --release (needs protoc: brew install protobuf)
 just run             # build, then the TUI; it starts the daemon or replaces a stale one
 just install         # build, then copy to ~/.local/bin (PREFIX); `just uninstall` removes it
-just hooks           # install the pre-commit hook (fmt + clippy); `git commit -n` skips it once
 just fmt | lint | doc | deny | outdated | coverage | doctor | daemon-stop | log   # `just --list`
 ```
 
+The shared pre-commit hook of the dotfiles (`core.hooksPath = ~/.config/git/hooks`) runs
+`just check` before each commit. `SKIP_CHECK=1 git commit` or `git commit -n` skips it once.
 Plain cargo works too. Homebrew's rustup is keg-only, so run
 `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` first. The justfile does this itself. If a new
 stable brings clippy lints that fail `just check` on an unchanged tree, run `just fix` and read the
