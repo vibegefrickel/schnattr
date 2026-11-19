@@ -85,7 +85,7 @@ mod tests {
         assert_eq!(network_id_of(&conv, "telegram:4711:9").unwrap(), "9");
         let err = network_id_of(&conv, "telegram:4712:9").unwrap_err();
         assert!(is_permanent(&err), "{err:#}");
-        assert!(network_id_of(&conv, "9").is_err());
+        network_id_of(&conv, "9").unwrap_err();
     }
 
     #[test]

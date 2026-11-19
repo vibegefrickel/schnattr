@@ -273,6 +273,6 @@ mod tests {
         for kind in [OutboxKind::Text, OutboxKind::File, OutboxKind::Voice] {
             assert_eq!(OutboxKind::parse(kind.as_str()).unwrap(), kind);
         }
-        assert!(OutboxKind::parse("video").is_err());
+        OutboxKind::parse("video").unwrap_err();
     }
 }

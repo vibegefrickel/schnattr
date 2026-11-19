@@ -1,0 +1,7 @@
+# The nextest profiles. The `ci` profile runs every test and writes a junit report:
+# `cargo nextest run --profile ci`.
+[profile.ci]
+fail-fast = false
+
+[profile.ci.junit]
+path = "junit.xml"

@@ -715,7 +715,7 @@ mod tests {
         ] {
             assert!(directives.contains(&quiet), "{quiet} in {DEFAULT_FILTER}");
         }
-        assert!(tracing_subscriber::EnvFilter::try_new(DEFAULT_FILTER).is_ok());
+        tracing_subscriber::EnvFilter::try_new(DEFAULT_FILTER).unwrap();
     }
 
     #[test]

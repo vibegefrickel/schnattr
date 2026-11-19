@@ -334,7 +334,7 @@ async fn the_link_probe_tells_a_registered_store_from_a_fresh_or_locked_one() {
         .unwrap();
     let locked = is_linked(&fresh).await.unwrap_err();
     assert!(format!("{locked:#}").contains("locked"), "{locked:#}");
-    assert!(is_linked(&dir.path().join("none.db")).await.is_err());
+    is_linked(&dir.path().join("none.db")).await.unwrap_err();
 }
 
 #[tokio::test]

@@ -567,7 +567,7 @@ async fn our_own_message_marks_everything_before_it_read() {
     ] {
         h.daemon.event("signal", Event::Message(m)).await;
     }
-    let unread = || async { h.daemon.stored_row(&conv_id).await.unread };
+    let unread = async || h.daemon.stored_row(&conv_id).await.unread;
     assert_eq!(unread().await, 2);
     let mut reply = incoming("signal:+49:3", "signal:+49", 30, "answered on the phone");
     reply.from_me = true;

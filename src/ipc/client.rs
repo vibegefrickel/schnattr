@@ -195,7 +195,7 @@ mod tests {
             body: "x".repeat(crate::ipc::MAX_FRAME as usize + 1),
             reply_to: None,
         };
-        assert!(client.request(too_large).await.is_err());
+        client.request(too_large).await.unwrap_err();
         assert!(client.pending.lock().await.is_empty());
     }
 

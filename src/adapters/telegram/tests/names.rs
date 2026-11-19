@@ -25,7 +25,7 @@ async fn a_peer_without_an_access_hash_is_looked_up_in_the_dialogs() {
     let (st, client, _rx, _dir) = harness();
     know_group_and_channel(&st).await;
     // A cached peer needs no request.
-    assert!(st.known_peer(&client, "-1000000000456").await.is_ok());
+    st.known_peer(&client, "-1000000000456").await.unwrap();
     // An unknown one asks for the dialogs first. Offline, they bring nothing, and the error
     // names the chat, so a block or a send says which chat is unknown.
     let err = st.known_peer(&client, "6700000001").await.unwrap_err();

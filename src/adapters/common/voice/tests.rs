@@ -71,9 +71,9 @@ async fn a_voice_file_in_the_wrong_container_goes_out_plain() {
 fn ffprobe_durations_become_milliseconds() {
     assert_eq!(duration_ms_of("7.250000\n").unwrap(), 7_250);
     assert_eq!(duration_ms_of("0.0004").unwrap(), 0);
-    assert!(duration_ms_of("N/A").is_err());
-    assert!(duration_ms_of("-1.5").is_err());
-    assert!(duration_ms_of("inf").is_err());
+    duration_ms_of("N/A").unwrap_err();
+    duration_ms_of("-1.5").unwrap_err();
+    duration_ms_of("inf").unwrap_err();
 }
 
 #[test]

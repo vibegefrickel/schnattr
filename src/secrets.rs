@@ -179,12 +179,12 @@ mod tests {
             "add-generic-password -U -s \"schnattr\" -a \"telegram.api_hash\" \
              -l \"schnattr telegram.api_hash\" -w \"ab\\\"c\"\n"
         );
-        assert!(add_command("x", "carriage\rreturn").is_err());
+        add_command("x", "carriage\rreturn").unwrap_err();
     }
 
     #[test]
     fn writes_fail_on_exit_code_or_diagnostics() {
-        assert!(write_result(true, "").is_ok());
+        write_result(true, "").unwrap();
         assert!(
             write_result(true, "keychain: error-free key name").is_ok(),
             "a bare 'error' is not a failure"

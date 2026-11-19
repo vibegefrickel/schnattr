@@ -220,8 +220,8 @@ mod tests {
 
     #[test]
     fn a_question_that_cannot_be_shown_is_an_error() {
-        assert!(prompt_from(&b"y\n"[..], &mut [0_u8; 0][..], "x: ").is_err());
-        assert!(confirm_from(&b"y\n"[..], &mut [0_u8; 0][..], "Log out?").is_err());
+        prompt_from(&b"y\n"[..], &mut [0_u8; 0][..], "x: ").unwrap_err();
+        confirm_from(&b"y\n"[..], &mut [0_u8; 0][..], "Log out?").unwrap_err();
     }
 
     #[test]

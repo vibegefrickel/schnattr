@@ -17,9 +17,11 @@ fmt:
 fmt-check:
     cargo fmt --check
 
-# Clippy over all targets. Every warning is an error here, and the lint table lives in Cargo.toml.
+# The lint table lives in Cargo.toml. `CARGO_BUILD_WARNINGS=deny` changes no compiler flag, so
+# rust-analyzer and the gate share their artifacts.
+# Clippy over all targets, every warning an error through `CARGO_BUILD_WARNINGS=deny`.
 lint:
-    cargo clippy --release --all-targets -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo clippy --release --all-targets
 
 # Apply the lint and formatting fixes clippy and rustfmt can do on their own.
 fix:
@@ -28,17 +30,17 @@ fix:
 
 # Tests through nextest (one process per test, better output). Without nextest, `cargo test` runs.
 test *ARGS:
-    if command -v cargo-nextest >/dev/null; then cargo nextest run --release {{ARGS}}; else cargo test --release {{ARGS}}; fi
+    if command -v cargo-nextest >/dev/null; then CARGO_BUILD_WARNINGS=deny cargo nextest run --release {{ ARGS }}; else CARGO_BUILD_WARNINGS=deny cargo test --release {{ ARGS }}; fi
 
 # Re-render the insta snapshots (src/tui/tests/snapshots) and accept them.
 snapshots:
-    INSTA_UPDATE=always cargo test --release
+    INSTA_UPDATE=always CARGO_BUILD_WARNINGS=deny cargo test --release
 
 # Line coverage summary (needs cargo-llvm-cov: `brew install cargo-llvm-cov`). Through nextest, like
 # `just test`: one process per test, so a test that installs the global log subscriber cannot
 # hide the debug lines that another test captures.
 coverage:
-    if command -v cargo-nextest >/dev/null; then cargo llvm-cov nextest --release --summary-only; else cargo llvm-cov --release --summary-only; fi
+    if command -v cargo-nextest >/dev/null; then CARGO_BUILD_WARNINGS=deny cargo llvm-cov nextest --release --summary-only; else CARGO_BUILD_WARNINGS=deny cargo llvm-cov --release --summary-only; fi
 
 # rustdoc over the whole crate, warnings fatal (broken links, bad code blocks).
 doc:
@@ -55,6 +57,18 @@ outdated:
 # The full gate.
 check: fmt-check lint test doc deny
 
+# The recipe checks the TOML format, the justfile format, the spelling, the unused dependencies
+# and the snapshot files that no test uses. The repository has no shell scripts
+# (`find . -name '*.sh' -not -path './target/*'` finds none), so shellcheck and shfmt do not run.
+# The recipe joins `check` when it is clean in every repository.
+# The checks outside cargo. Needs `brew install taplo typos-cli cargo-shear cargo-insta`.
+audit:
+    taplo fmt --check
+    just --fmt --check --unstable
+    typos
+    cargo shear
+    cargo insta test --test-runner nextest --unreferenced=reject --release
+
 # Optimized build (needs protoc: `brew install protobuf`).
 build:
     cargo build --release
@@ -66,12 +80,12 @@ run: build
 # Install into a prefix (default ~/.local): bin/schnattr. `-p` keeps the mtime, so the copy and
 # target/release count as the same build, and neither replaces the daemon of the other.
 install: build
-    install -d "{{prefix}}/bin"
-    install -p -m 755 target/release/schnattr "{{prefix}}/bin/schnattr"
+    install -d "{{ prefix }}/bin"
+    install -p -m 755 target/release/schnattr "{{ prefix }}/bin/schnattr"
 
 # Remove what `just install` put into the prefix.
 uninstall:
-    rm -f "{{prefix}}/bin/schnattr"
+    rm -f "{{ prefix }}/bin/schnattr"
 
 # Stop the daemon by hand.
 daemon-stop:
@@ -84,4 +98,3 @@ doctor:
 # Follow the daemon log.
 log:
     tail -f "$HOME/Library/Application Support/schnattr/daemon.log"
-

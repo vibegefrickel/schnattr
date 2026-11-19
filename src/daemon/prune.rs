@@ -418,7 +418,7 @@ mod tests {
         let fresh = folder("fresh", Duration::from_hours(23));
         assert_eq!(remove_old_galleries(dir.path(), now), 1);
         assert!(!old.exists());
-        assert!(fresh.join("00001.jpg").symlink_metadata().is_ok());
+        fresh.join("00001.jpg").symlink_metadata().unwrap();
         assert_eq!(
             remove_old_galleries(&dir.path().join("missing"), now),
             0,

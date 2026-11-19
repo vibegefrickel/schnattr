@@ -202,6 +202,6 @@ mod tests {
         let read = executable_of(libc::pid_t::try_from(std::process::id()).unwrap()).unwrap();
         assert!(peer_is_trusted(&read, own), "{read:?} {own:?}");
         assert_eq!(own_path(), Some(own), "the path is read once and kept");
-        assert!(executable_of(-1).is_err());
+        executable_of(-1).unwrap_err();
     }
 }

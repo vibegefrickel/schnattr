@@ -127,7 +127,7 @@ async fn muting_tries_telegram_and_an_unknown_chat_is_permanent() {
 
 #[test]
 fn leaving_a_chat_we_are_no_longer_in_counts_as_done() {
-    assert!(leave_result(Ok(())).is_ok());
+    leave_result(Ok(())).unwrap();
     for name in ["USER_NOT_PARTICIPANT", "CHANNEL_PRIVATE"] {
         assert!(leave_result(Err(rpc(name))).is_ok(), "{name}");
     }

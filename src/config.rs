@@ -550,7 +550,7 @@ mod tests {
                 .notifications,
             Notifications::Osascript
         );
-        assert!(parse("notifications = \"terminal\"").is_err());
+        parse("notifications = \"terminal\"").unwrap_err();
     }
 
     #[test]
@@ -564,7 +564,7 @@ mod tests {
             parse("layout = \"maximal\"").unwrap().layout,
             Layout::Maximal
         );
-        assert!(parse("layout = \"boxed\"").is_err());
+        parse("layout = \"boxed\"").unwrap_err();
     }
 
     #[test]
@@ -626,7 +626,7 @@ mod tests {
         let garbage = |_: &str| Ok(Some("not a number".to_owned()));
         assert_eq!(telegram_credentials("telegram", garbage).unwrap(), None);
         let locked = |_: &str| Err(anyhow::anyhow!("locked"));
-        assert!(telegram_credentials("telegram", locked).is_err());
+        telegram_credentials("telegram", locked).unwrap_err();
     }
 
     #[test]
@@ -711,7 +711,7 @@ mod tests {
             SlackTokens::default()
         );
         let locked = |_: &str| Err(anyhow::anyhow!("locked"));
-        assert!(slack_credentials("slack.acme", locked).is_err());
+        slack_credentials("slack.acme", locked).unwrap_err();
         let slack = AccountConfig::Slack { label: None };
         assert_eq!(secret_names(slack.network()), ["user_token", "app_token"]);
         let telegram = &parse("[accounts.telegram]\n").unwrap().accounts["telegram"];

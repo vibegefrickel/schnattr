@@ -69,7 +69,7 @@ fn thread_remote_round_trips_contacts_and_groups() {
     assert_eq!(parse_remote(&remote).unwrap(), group);
 
     assert!(parse_remote("g:abc").is_err(), "short group key");
-    assert!(parse_remote("not an id").is_err());
+    parse_remote("not an id").unwrap_err();
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn group_remotes_must_be_32_byte_hex() {
     assert!(parse_remote("g:zz").is_err(), "not hex");
     let err = parse_remote(&format!("g:{}", "ab".repeat(16))).unwrap_err();
     assert!(err.to_string().contains("got 16"), "{err:#}");
-    assert!(parse_remote("").is_err());
+    parse_remote("").unwrap_err();
 }
 
 #[test]

@@ -654,26 +654,26 @@ mod tests {
     async fn cached_files_are_fetched_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("avatars/a.img");
-        let fetched = cached_file(path.clone(), || async { Ok(Some(b"pic".to_vec())) }).await;
+        let fetched = cached_file(path.clone(), async || Ok(Some(b"pic".to_vec()))).await;
         assert_eq!(fetched.as_deref(), Some(path.as_path()));
         assert_eq!(std::fs::read(&path).unwrap(), b"pic");
-        let again = cached_file(path.clone(), || async { bail!("must not be called") }).await;
+        let again = cached_file(path.clone(), async || bail!("must not be called")).await;
         assert_eq!(again.as_deref(), Some(path.as_path()), "existing file wins");
 
         let none = dir.path().join("none.img");
         assert!(
-            cached_file(none.clone(), || async { Ok(None) })
+            cached_file(none.clone(), async || { Ok(None) })
                 .await
                 .is_none()
         );
         assert!(
-            cached_file(none.clone(), || async { Ok(Some(Vec::new())) })
+            cached_file(none.clone(), async || { Ok(Some(Vec::new())) })
                 .await
                 .is_none(),
             "empty picture"
         );
         assert!(
-            cached_file(none.clone(), || async { bail!("offline") })
+            cached_file(none.clone(), async || { bail!("offline") })
                 .await
                 .is_none()
         );
@@ -878,7 +878,7 @@ mod tests {
             "unknown size: the fetch decides"
         );
         att.size = Some(EXPLICIT_DOWNLOAD_LIMIT);
-        assert!(check_explicit(&att).is_ok());
+        check_explicit(&att).unwrap();
         att.size = Some(EXPLICIT_DOWNLOAD_LIMIT + 1);
         let err = check_explicit(&att).unwrap_err();
         assert!(is_permanent(&err), "{err:#}");
@@ -886,9 +886,9 @@ mod tests {
 
     #[test]
     fn fetched_bytes_must_stay_under_the_declared_cap() {
-        assert!(check_fetched(5, Some(5)).is_ok());
+        check_fetched(5, Some(5)).unwrap();
         assert!(check_fetched(6, Some(5)).is_err());
-        assert!(check_fetched(usize::MAX, None).is_ok());
+        check_fetched(usize::MAX, None).unwrap();
     }
 
     #[test]

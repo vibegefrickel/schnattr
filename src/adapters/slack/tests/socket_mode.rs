@@ -600,7 +600,7 @@ async fn a_new_connection_waits_for_hello_and_ignores_what_comes_before() {
     let link = FakeLink::with(vec![Ok(socket)]);
     let mut socket = open(&link).await.unwrap();
     assert_eq!(link.paced(), 1, "the rate limit comes first");
-    assert!(remote.frames.send(Ok(Frame::Text("x".into()))).is_ok());
+    remote.frames.send(Ok(Frame::Text("x".into()))).unwrap();
     assert!(matches!(socket.recv().await, Some(Ok(Frame::Text(text))) if text == "x"));
 
     let (socket, remote) = fake_socket();

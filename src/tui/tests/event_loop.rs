@@ -252,7 +252,7 @@ async fn the_first_frame_draws_and_q_quits_before_the_daemon_answers_the_subscri
         &paths,
         120,
         connect_after(&paths, gate_rx),
-        |keys| async move {
+        async move |keys| {
             tokio::time::sleep(Duration::from_millis(200)).await;
             // No chat is loaded: other keys do nothing, `q` quits.
             for c in ['j', '?', ':'] {
@@ -292,7 +292,7 @@ async fn a_quit_while_connecting_waits_for_the_connect_to_end() {
         done.store(true, std::sync::atomic::Ordering::SeqCst);
         anyhow::bail!("the new daemon did not greet")
     };
-    let (result, (), screen) = run_event_loop_with(&paths, 120, connect, |keys| async move {
+    let (result, (), screen) = run_event_loop_with(&paths, 120, connect, async move |keys| {
         keys.send(Ok(CEvent::Key(key(KeyCode::Char('q'))))).unwrap();
     })
     .await;
@@ -316,7 +316,7 @@ async fn the_subscribe_answer_installs_the_client_and_starts_the_load() {
         &paths,
         120,
         connect_after(&paths, gate_rx),
-        |keys| async move {
+        async move |keys| {
             tokio::time::sleep(Duration::from_millis(200)).await;
             gate.send(()).unwrap();
             // The list opens its first chat: its page is the last request of the load.
@@ -392,7 +392,7 @@ async fn keys_work_while_the_load_waits_for_the_daemon() {
     tokio::spawn(crate::ipc::server::serve(listener, handler, stopped));
     let asked = Arc::clone(&seen);
     let connect = crate::tui::connect_first(paths.clone());
-    let (result, (), screen) = run_event_loop_with(&paths, 120, connect, |keys| async move {
+    let (result, (), screen) = run_event_loop_with(&paths, 120, connect, async move |keys| {
         tokio::time::timeout(Duration::from_secs(5), async {
             while !asked
                 .lock()
@@ -429,7 +429,7 @@ async fn a_first_connect_that_fails_ends_the_loop_with_its_error() {
     let paths = Paths::temp(dir.path());
     let newer = Running::start_build(&paths, Some(format!("1-{}", u64::MAX)));
     let connect = crate::tui::connect_first(paths.clone());
-    let (result, (), _) = run_event_loop_with(&paths, 120, connect, |_keys| async {}).await;
+    let (result, (), _) = run_event_loop_with(&paths, 120, connect, async |_keys| {}).await;
     assert_eq!(
         result.unwrap_err().to_string(),
         "This schnattr is older than the daemon that runs. Start the newer schnattr, or stop the \
@@ -498,7 +498,7 @@ async fn the_event_loop_draws_handles_input_and_reconnects() {
     let first = Running::start(&paths);
     let at = &paths;
     let connect = crate::tui::connect_first(paths.clone());
-    let (result, second, screen) = run_event_loop_with(&paths, 80, connect, |keys| async move {
+    let (result, second, screen) = run_event_loop_with(&paths, 80, connect, async move |keys| {
         first.asked_for_conversations().await;
         let _ = first.bcast.send(Pushed::Account(AccountPush {
             account: "signal".into(),
@@ -565,7 +565,7 @@ async fn the_event_loop_quits_with_an_error_of_the_terminal_reader() {
     let paths = Paths::temp(dir.path());
     let daemon = Running::start(&paths);
     let running = &daemon;
-    let (result, (), _) = run_event_loop(&paths, |keys| async move {
+    let (result, (), _) = run_event_loop(&paths, async move |keys| {
         running.asked_for_conversations().await;
         keys.send(Err(std::io::Error::other("tty gone"))).unwrap();
     })
@@ -582,7 +582,7 @@ async fn a_newer_daemon_is_left_alone_and_the_reconnects_stop() {
     let paths = Paths::temp(dir.path());
     let first = Running::start(&paths);
     let at = &paths;
-    let (result, newer, screen) = run_event_loop(&paths, |keys| async move {
+    let (result, newer, screen) = run_event_loop(&paths, async move |keys| {
         first.asked_for_conversations().await;
         // `just install` in another tab: a newer TUI replaces our daemon with its own.
         let _ = first.stop.send(true);

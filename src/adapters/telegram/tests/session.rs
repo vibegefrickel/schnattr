@@ -66,7 +66,7 @@ fn login_links_and_answers() {
         }
         .into(),
     };
-    assert!(signed_in(ok).is_ok());
+    signed_in(ok).unwrap();
     let sign_up = tl::types::auth::LoginTokenSuccess {
         authorization: tl::types::auth::AuthorizationSignUpRequired {
             terms_of_service: None,
@@ -261,7 +261,7 @@ async fn commands_are_answered_without_a_connection() {
     for rx in unit_replies {
         assert!(rx.await.unwrap().is_err());
     }
-    assert!(downloaded.await.unwrap().is_err());
+    downloaded.await.unwrap().unwrap_err();
     assert!(drain_events(&mut rx).is_empty());
 }
 

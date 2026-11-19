@@ -15,7 +15,6 @@ homepage = "https://schnattr.webgefrickel.de"
 unsafe_code = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unused_qualifications = "warn"
-unused_crate_dependencies = "warn"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
 unused_macro_rules = "warn"
@@ -29,10 +28,23 @@ meta_variable_misuse = "warn"
 macro_use_extern_crate = "warn"
 missing_abi = "warn"
 non_ascii_idents = "warn"
+# Every public item has a doc comment (the rule of AGENTS.md), every public type a Debug.
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+ambiguous_negative_literals = "warn"
+closure_returning_async_block = "warn"
+impl_trait_redundant_captures = "warn"
 
 [lints.rustdoc]
 broken_intra_doc_links = "warn"
 private_intra_doc_links = "allow"
+unescaped_backticks = "warn"
+missing_crate_level_docs = "warn"
+
+# Cargo checks the dependencies that no target uses. It never checks `[dev-dependencies]`;
+# `just audit` runs cargo-shear for those.
+[lints.cargo]
+unused_dependencies = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -98,9 +110,20 @@ string_lit_as_bytes = "warn"
 fallible_impl_from = "warn"
 read_zero_byte_vec = "warn"
 debug_assert_with_mut_call = "warn"
+# Restriction lints that match the rules: no panic in a fallible function, no lossy literal, one
+# file layout, no needless async.
+panic_in_result_fn = "warn"
+assertions_on_result_states = "warn"
+lossy_float_literal = "warn"
+float_cmp_const = "warn"
+self_named_module_files = "warn"
+empty_structs_with_brackets = "warn"
+unnecessary_self_imports = "warn"
+pub_without_shorthand = "warn"
+redundant_type_annotations = "warn"
+unused_async = "warn"
 
 # Pedantic lints that do not fit this codebase.
-module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"

@@ -181,7 +181,7 @@ async fn the_holder_of_the_lock_writes_its_pid_over_the_one_before() {
         !crate::daemon::lock_is_held(&paths).unwrap(),
         "the probe does not keep the lock"
     );
-    assert!(lock_within(&paths, Duration::ZERO).await.is_ok());
+    lock_within(&paths, Duration::ZERO).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]
@@ -201,7 +201,7 @@ async fn a_lock_released_while_waiting_is_taken_over() {
     let err = lock_within(&paths, Duration::ZERO).await.unwrap_err();
     assert!(err.to_string().contains("another daemon holds"), "{err}");
     drop(taken);
-    assert!(lock_within(&paths, Duration::ZERO).await.is_ok());
+    lock_within(&paths, Duration::ZERO).await.unwrap();
 }
 
 #[tokio::test]

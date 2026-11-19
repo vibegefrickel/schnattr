@@ -201,9 +201,7 @@ async fn a_download_copies_nothing_from_outside_the_messages_library() {
     let link = library.root.join("Attachments/ab/link.pdf");
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     att.remote_ref = Some(link.to_string_lossy().into_owned());
-    assert!(
-        cache_copy(&library.root, &library.media, &att)
-            .await
-            .is_err()
-    );
+    cache_copy(&library.root, &library.media, &att)
+        .await
+        .unwrap_err();
 }

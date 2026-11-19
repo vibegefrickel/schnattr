@@ -228,14 +228,14 @@ fn picture_files_are_named_after_the_version() {
 async fn a_changed_picture_gets_a_new_file_and_the_old_one_goes() {
     let dir = tempfile::tempdir().unwrap();
     let avatars = dir.path().join("avatars");
-    let fetch = |bytes: &'static [u8]| move || async move { Ok(Some(bytes.to_vec())) };
+    let fetch = |bytes: &'static [u8]| async move || Ok(Some(bytes.to_vec()));
     let stem = "g-ab";
 
     let first = settle_picture(dir.path(), stem, "cdn/one", fetch(b"one")).await;
     let one = versioned(&avatars, stem, "cdn/one");
     assert_eq!(first.path.as_ref(), Some(&one));
     // Same version: read from the cache, no fetch.
-    let again = settle_picture(dir.path(), stem, "cdn/one", || async {
+    let again = settle_picture(dir.path(), stem, "cdn/one", async || {
         anyhow::bail!("must not be called")
     })
     .await;
@@ -264,7 +264,7 @@ async fn a_changed_picture_gets_a_new_file_and_the_old_one_goes() {
     assert!(avatars.join("g-abc-0000000000000000.img").exists());
 
     // A failed fetch of a new version keeps the old file.
-    let failed = settle_picture(dir.path(), stem, "cdn/three", || async {
+    let failed = settle_picture(dir.path(), stem, "cdn/three", async || {
         anyhow::bail!("offline")
     })
     .await;

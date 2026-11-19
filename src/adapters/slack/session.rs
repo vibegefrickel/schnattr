@@ -438,7 +438,7 @@ fn file_answer(resp: &reqwest::Response, trusted: bool) -> Result<()> {
 fn chunks_of(
     file: tokio::fs::File,
 ) -> impl futures::Stream<Item = std::io::Result<Vec<u8>>> + Send + 'static {
-    futures::stream::try_unfold(file, |mut file| async move {
+    futures::stream::try_unfold(file, async move |mut file| {
         let mut chunk = vec![0; UPLOAD_CHUNK];
         let n = file.read(&mut chunk).await?;
         if n == 0 {

@@ -372,7 +372,7 @@ pub(super) async fn group_avatar(
         &ctx.media_dir,
         &format!("g-{}", hex::encode(key)),
         &g.avatar,
-        || async {
+        async || {
             let mut m = manager.clone();
             Ok(m.retrieve_group_avatar(GroupContextV2 {
                 master_key: Some(key.to_vec()),

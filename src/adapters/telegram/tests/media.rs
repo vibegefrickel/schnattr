@@ -46,8 +46,8 @@ fn attachment_ids_split_into_their_parts() {
         message_parts("telegram:-1000000000456:12").unwrap(),
         ("-1000000000456", 12)
     );
-    assert!(message_parts("telegram").is_err());
-    assert!(message_parts("telegram:4711:x:a0").is_err());
+    message_parts("telegram").unwrap_err();
+    message_parts("telegram:4711:x:a0").unwrap_err();
 }
 
 fn document_media(
@@ -269,12 +269,12 @@ async fn media_fetches_fail_softly_and_downloads_report() {
     let err = st.download(&client, &photo).await.unwrap_err();
     assert!(err.to_string().contains("unknown Telegram chat"), "{err:#}");
     know(&st, CHAT).await;
-    assert!(st.download(&client, &photo).await.is_err());
+    st.download(&client, &photo).await.unwrap_err();
     let bad = Attachment::new("bad".into(), "image/jpeg");
-    assert!(st.download(&client, &bad).await.is_err());
+    st.download(&client, &bad).await.unwrap_err();
 
     let photo = with_media(text(&client, 9, now_s(), ""), photo_media(10));
-    assert!(media_of(vec![None, Some(photo)], 9).is_ok());
+    media_of(vec![None, Some(photo)], 9).unwrap();
     let err = media_of(vec![Some(text(&client, 9, now_s(), "edited"))], 9).unwrap_err();
     assert_eq!(err.to_string(), "message 9 has no media any more");
     assert!(media_of(Vec::new(), 9).is_err(), "deleted");

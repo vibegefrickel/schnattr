@@ -561,7 +561,7 @@ fn attachments_without_a_usable_pointer_cannot_be_downloaded() {
     let err = pointer_of(&att).unwrap_err();
     assert!(err.to_string().contains("no remote reference"), "{err:#}");
     att.remote_ref = Some("not base64!".into());
-    assert!(pointer_of(&att).is_err());
+    pointer_of(&att).unwrap_err();
     att.remote_ref = Some(BASE64_STANDARD.encode([0xffu8, 0xff]));
     assert!(pointer_of(&att).is_err(), "not a pointer");
     att.remote_ref = Some(BASE64_STANDARD.encode(AttachmentPointer::default().encode_to_vec()));

@@ -66,8 +66,8 @@ fn conv_kind_parses_its_own_names_only() {
         ConvKind::Group.as_str().parse::<ConvKind>().unwrap(),
         ConvKind::Group
     );
-    assert!("x".parse::<ConvKind>().is_err());
-    assert!("DM".parse::<ConvKind>().is_err());
+    "x".parse::<ConvKind>().unwrap_err();
+    "DM".parse::<ConvKind>().unwrap_err();
 }
 
 #[test]

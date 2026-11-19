@@ -312,7 +312,7 @@ mod tests {
                            while :; do sleep 0.02; done";
 
     /// Waits until `what` holds, at most five seconds.
-    fn soon(what: impl Fn() -> bool) {
+    fn soon(mut what: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !what() {
             assert!(Instant::now() < deadline, "in time");
@@ -323,13 +323,10 @@ mod tests {
     /// The end of `child`, polled until it comes.
     fn wait_end(child: &mut dyn Child) -> Result<(), String> {
         let mut outcome = None;
-        soon(|| true);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while outcome.is_none() {
+        soon(|| {
             outcome = child.exited();
-            assert!(Instant::now() < deadline, "the child ends in time");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            outcome.is_some()
+        });
         outcome.unwrap()
     }
 

@@ -590,7 +590,7 @@ async fn a_full_queue_holds_back_neither_the_acks_nor_the_pings() {
     let acks = sent.iter().filter(|f| matches!(f, Frame::Text(_))).count();
     let pings = sent.iter().filter(|f| matches!(f, Frame::Ping(_))).count();
     assert_eq!((acks, pings), (3, 1), "{sent:?}");
-    assert!(events.try_recv().is_ok());
+    events.try_recv().unwrap();
     assert!(events.try_recv().is_err(), "the queue holds one");
 
     // The acknowledged events wait for the next connection, in order.

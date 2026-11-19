@@ -338,7 +338,7 @@ async fn sends_the_daemon_gave_up_on_are_skipped() {
     let mut handler = Recorder::default();
     run_commands(rx, &mut handler).await.unwrap();
     assert_eq!(handler.calls, ["text signal:+49 fresh None"]);
-    assert!(reply_rx.await.unwrap().is_ok());
+    reply_rx.await.unwrap().unwrap();
 }
 
 #[tokio::test]
