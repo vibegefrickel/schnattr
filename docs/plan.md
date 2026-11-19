@@ -545,14 +545,14 @@ minute, also while the app is idle.
   (`ImageCache::trim_hidden_copies` at each `begin_frame`). So only the pictures on screen keep
   both forms in RAM. A box that changes its size can push out a copy of the other form. The next
   change of the focus then sends that copy again.
-- Pictures need the Kitty graphics protocol. At start, the TUI asks the tty for the cell size
-  and sends a Kitty probe (`tui::terminal::TerminalAnswers::query`), in raw mode before the
-  reader of the keys starts.
+- Pictures need the Kitty graphics protocol. At start, the TUI asks the tty for the cell size,
+  the foreground colour and the Kitty probe in one query (`tuilibr::terminal::start::query`), in
+  raw mode before the reader of the keys starts.
 - The picture module is `tuilibr::pictures` of the crate `../tuilibr`, with all decoders
   (features `turbo`, `heic`, `jxl`, `sips`). It decodes, resizes, shapes the copies, runs the
   decode jobs and writes the Kitty output. A change of the module is a change in tuilibr.
   `src/tui/images.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
-- The probe at the start picks the transfer medium (`tui::probe_transfer`). A local terminal that
+- The start query picks the transfer medium (`tui::query_start`). A local terminal that
   reads a temp file gets `t=t`, another terminal gets `t=d`, and SSH gets PNG.
   `SCHNATTR_KITTY_TRANSFER=direct|png|file` overrides the probe. The log names the medium at `info`.
 - The frame engine (`pictures::kitty::screen`) sends each picture once (`a=T` with its placement,

@@ -231,7 +231,7 @@ src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, questio
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images.rs (the cache, the box copies, the decode jobs),
                   images/ (stand_in), and
-                  one file each: keys, events, tasks, start, backend, terminal, answers,
+                  one file each: keys, events, tasks, start, backend,
                   command, find, drafts, voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
 src/adapters/     mod.rs (build per account), common/, sqlite_files.rs, contacts.rs, <network>/
@@ -381,9 +381,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `ImageCache::focus_gained` sends the pixels again and keeps the budget count. `tui::draw` puts
   cells and pictures into one synchronized update (`backend::PictureOutput`). A flush sends at most
   4 MB of new pixels (`EMIT_PASS_BYTES`). While `pictures_wait` is true, the tick draws again.
-- **The probe at the start picks the transfer medium** (`tui::probe_transfer`): `t=t` (a temp file)
-  in a local terminal, else `t=d`, and PNG over SSH. `SCHNATTR_KITTY_TRANSFER=direct|png|file`
-  overrides it. The log names the medium at `info`.
+- **The start query picks the transfer medium** (`tuilibr::terminal::start::query`, called by
+  `tui::query_start`): `t=t` (a temp file) in a local terminal, else `t=d`, and PNG over SSH.
+  `SCHNATTR_KITTY_TRANSFER=direct|png|file` overrides it. The log names the medium at `info`.
 - **The terminal evicts pictures without placement silently** (Ghostty at 320 MB, and herdr stores
   each picture twice). Then nothing shows. So `terminal_images::TERMINAL_IMAGE_BUDGET` (128 MB) and
   `shape::copies::MESSAGE_MAX_PX` (1024 px) stay far under that limit.
@@ -395,21 +395,26 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `layout::measure_tiles`, `layout::in_grid`).
 - **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
   `ImageCache::hide` (`pictures::kitty::screen::Placements::hide`) before the help box.
-- **Kitty only, and the TUI says so** (`ImageCache::shows_pictures`). `terminal.rs` asks the tty for
-  the cell size and the Kitty probe at the start (`TerminalAnswers::query`). The tests answer for
-  Kitty with a cell of 10 x 20 px (`TerminalAnswers::kitty`). Render tests read the placements
-  (`ImageCache::placed`, `picture_colors`), not the cell colors.
-- **Late terminal answers never reach the keys** (`tui::answers::LateAnswers`). crossterm reads a
-  late answer as key presses. The reader thread sends each event through `LateAnswers` first.
-  `AnswerKeys` drops each `ESC _ G` answer, because the pictures go with `q=2`. The OSC filter
-  drops the OSC 10 answer while it is owed. `query::LateAnswers` counts the owed Kitty answers
-  and the owed OSC 10 answer apart, and a Kitty answer pays for no OSC 10 answer. The filter
-  takes the answers of both start queries (`owed_start_answers`). The OSC 10 answer stays owed
-  after DA1, because Ghostty 1.4 sends DA1 first. A held Alt+`_` comes back after `ANSWER_WAIT`.
+- **Kitty only, and the TUI says so** (`ImageCache::shows_pictures`). One start query asks the tty
+  for the cell size, the foreground colour, the Kitty probe and DA1, in raw mode before the reader
+  of the keys starts (`terminal::start::Start`). The tests answer for Kitty with a cell of
+  10 x 20 px (`Start::for_kitty`, `Start::without_kitty`, feature `test-support`). Render tests
+  read the placements (`ImageCache::placed`, `picture_colors`), not the cell colors.
+- **Late terminal answers never reach the keys** (`tuilibr::terminal::answers::LateAnswerFilter`).
+  crossterm reads a late answer as key presses. The reader thread of schnattr sends each event
+  through the filter first (`tui::read_once`) and ignores the Kitty answers that it returns,
+  because schnattr runs no self check. `AnswerKeys` drops each `ESC _ G` answer, because the
+  pictures go with `q=2`. The owed Kitty answers and the owed OSC 10 answer count apart, and a
+  Kitty answer pays for no OSC 10 answer. The OSC 10 answer stays owed after DA1, because Ghostty
+  1.4 sends DA1 first. A held Alt+`_` comes back after `ANSWER_WAIT`. The filter has its tests in
+  tuilibr. schnattr tests only its reader (`tui/tests/late_answers.rs`).
 - **Decodes run on the rayon pool of the module** (`spawn_job`, `MAX_DECODES`), draw asks before
   layout asks (`ImageCache::size_for`). `decode_caught` must stay, because a panic in a rayon job
   ends the process. The module stops a `sips` run after 10 s (`SIPS_TIMEOUT`).
-- **Only a panic on the UI thread restores the terminal** (`tui::install_panic_hook`).
+- **Only a panic on the UI thread restores the terminal** (`tuilibr::terminal::install_panic_hook_with`
+  with `tui::MODES`). A panic of a worker goes to the log and prints nothing onto the screen. `terminal::Session` owns raw mode, the alternate screen and the modes. The
+  picker gets the terminal through `Session::suspend` and `Session::resume`. The event loop
+  deletes the pictures before the restore.
 - **Render tests** drive `actions` against a fake daemon (`fixture_with_fake`), with `App::now`
   pinned. After an intended visual change, run `just snapshots` and read the `.snap` diff. When a
   test moves to another topic file, move its `.snap` file by hand.

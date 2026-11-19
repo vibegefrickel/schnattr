@@ -3,7 +3,6 @@
 //! See AGENTS.md, Layout, for the modules.
 
 mod actions;
-mod answers;
 mod app;
 mod attach;
 mod backend;
@@ -19,7 +18,6 @@ mod keys;
 mod notify;
 mod start;
 mod tasks;
-mod terminal;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -41,18 +39,24 @@ use crate::{
     ipc::{Pushed, Request, Response, client::Client},
     paths::Paths,
 };
-use tuilibr::pictures::kitty::{
-    KittyBackend, Loops, protocol, query,
-    screen::{BEGIN_SYNC, END_SYNC},
+use tuilibr::{
+    pictures::kitty::{
+        Loops, protocol,
+        query::LateAnswers,
+        screen::{BEGIN_SYNC, END_SYNC},
+    },
+    terminal::{
+        Modes, Session,
+        answers::LateAnswerFilter,
+        start::{Start, StartOptions, query as query_terminal},
+    },
 };
 
-use answers::LateAnswers;
 pub use app::{App, ComposerMode, Focus};
 use backend::PictureOutput;
 use images::ImageCache;
 use start::ensure_daemon;
 use tasks::Tasks;
-use terminal::TerminalAnswers;
 
 /// The loop wakes this often to expire status lines and flush a debounced sidebar open.
 const TICK: Duration = Duration::from_millis(100);
@@ -60,6 +64,14 @@ const TICK: Duration = Duration::from_millis(100);
 /// protocol ignores the request.
 const KEYBOARD_FLAGS: crossterm::event::KeyboardEnhancementFlags =
     crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
+/// The modes of the terminal for the run: the mouse, the focus reports, a paste as one event
+/// and the keyboard protocol. The panic hook and the picker use the same value.
+const MODES: Modes = Modes {
+    mouse: true,
+    focus_reports: true,
+    bracketed_paste: true,
+    keyboard_enhancement: Some(KEYBOARD_FLAGS),
+};
 
 pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     // This must happen while the process is still single-threaded.
@@ -67,21 +79,19 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     let (tasks, msg_rx) = Tasks::unconnected();
 
-    install_panic_hook();
-    let mut terminal = init_terminal().inspect_err(|_| ratatui::restore())?;
-    // The queries read the tty themselves, so they run in raw mode before the reader of the
-    // keys starts.
-    let answers = TerminalAnswers::query();
-    let (backend, probe_late_answers) = probe_transfer(answers.kitty);
-    let owed_answers = owed_start_answers(answers.late_answers, probe_late_answers);
-    let images = ImageCache::new(answers, backend, tasks.sender());
-    let _ = crossterm::execute!(
-        std::io::stdout(),
-        crossterm::event::EnableBracketedPaste,
-        crossterm::event::EnableFocusChange,
-        crossterm::event::EnableMouseCapture,
-        crossterm::event::PushKeyboardEnhancementFlags(KEYBOARD_FLAGS)
-    );
+    // A panic of the UI thread gives the terminal back before its message. A worker that panics
+    // (a picture decode) goes to the log, so nothing prints onto the screen while the UI goes on.
+    tuilibr::terminal::install_panic_hook_with(MODES, |info| {
+        tracing::error!(%info, "A worker thread panicked.");
+    });
+    let mut session = Session::enter(MODES)?;
+    // The wrapped backend writes the trailing cells of a wide emoji first (see `backend`).
+    let mut terminal =
+        ratatui::Terminal::new(backend::WideCells(CrosstermBackend::new(std::io::stdout())))?;
+    // The start query reads the tty itself, so it runs before the reader of the keys starts.
+    let start = query_start();
+    let owed_answers = start.owed;
+    let images = ImageCache::new(start, tasks.sender());
 
     let connect = connect_first(paths.clone());
     let picker = attach::picker_command(&cfg.attach_picker, |name| {
@@ -98,97 +108,36 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
         msg_rx,
         app,
         move || read_terminal_events(owed_answers),
-        run_picker,
+        |args| run_picker(&mut session, args),
     ));
-    let _ = crossterm::execute!(
-        std::io::stdout(),
-        crossterm::event::DisableBracketedPaste,
-        crossterm::event::DisableFocusChange,
-        crossterm::event::DisableMouseCapture,
-        crossterm::event::PopKeyboardEnhancementFlags
-    );
-    ratatui::restore();
+    // The event loop deleted the pictures at its end, so the terminal can go back.
+    let _ = session.restore();
     result
 }
 
 /// The variable that fixes the transfer medium of the pictures: `direct`, `png` or `file`.
 const TRANSFER_OVERRIDE: &str = "SCHNATTR_KITTY_TRANSFER";
 
-/// The transfer medium of the pictures. The probe asks a terminal with the Kitty graphics
-/// protocol whether it reads a temp file, and reads the answers itself. So it runs in raw mode,
-/// before the focus reports and the reader of the keys start. Another terminal gets no probe.
-/// Also returns the probe answers that can still come late, for the reader.
-fn probe_transfer(kitty: bool) -> (KittyBackend, query::LateAnswers) {
-    if !kitty {
-        return (KittyBackend::default(), query::LateAnswers::default());
-    }
+/// The answers of the terminal at the start: the cell size, whether it shows the pictures, and
+/// the transfer medium that the probe picked. The query reads the tty itself, in raw mode. A
+/// terminal without the Kitty graphics protocol gets its notice from `ImageCache::new`.
+fn query_start() -> Start {
     let fixed = std::env::var(TRANSFER_OVERRIDE).ok();
-    let mut late_answers = query::LateAnswers::default();
-    let backend = protocol::detect_backend(
-        fixed.as_deref(),
-        Some(Loops::Ticks),
-        protocol::is_ssh(),
-        |sequence, answers| {
-            let start = query::query_cell_size_and_probe(sequence, answers);
-            late_answers = start.late_answers;
-            start.probe
-        },
-    );
-    if late_answers != query::LateAnswers::default() {
-        tracing::debug!(
-            ?late_answers,
-            "The terminal owes answers of the picture probe."
+    let start = query_terminal(StartOptions {
+        transfer_override: fixed.as_deref(),
+        loops: Some(Loops::Ticks),
+        ssh: protocol::is_ssh(),
+    });
+    if start.owed != LateAnswers::default() {
+        tracing::debug!(owed = ?start.owed, "The terminal owes answers of the start query.");
+    }
+    if start.shows_pictures() {
+        tracing::info!(
+            "Pictures go to the terminal as {}.",
+            protocol::describe(start.backend.transfer())
         );
     }
-    tracing::info!(
-        "Pictures go to the terminal as {}.",
-        protocol::describe(backend.transfer())
-    );
-    (backend, late_answers)
-}
-
-/// The late answers of both start queries. Each query asks for OSC 10 again, so the answer is
-/// owed when one of them owes it.
-fn owed_start_answers(first: query::LateAnswers, second: query::LateAnswers) -> query::LateAnswers {
-    query::LateAnswers {
-        kitty: first.kitty + second.kitty,
-        foreground: first.foreground || second.foreground,
-    }
-}
-
-/// A panic of the UI thread gives the terminal back before its message: our modes, raw mode,
-/// the screen. A worker that panics (a picture decode) leaves the terminal to the UI, which
-/// goes on drawing.
-fn install_panic_hook() {
-    let ui_thread = std::thread::current().id();
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if restores_terminal(ui_thread) {
-            let _ = crossterm::execute!(
-                std::io::stdout(),
-                crossterm::event::DisableBracketedPaste,
-                crossterm::event::DisableFocusChange,
-                crossterm::event::DisableMouseCapture,
-                crossterm::event::PopKeyboardEnhancementFlags
-            );
-            ratatui::restore();
-        }
-        hook(info);
-    }));
-}
-
-/// Only a panic on the UI thread ends the UI, so only that one takes the terminal back.
-fn restores_terminal(ui_thread: std::thread::ThreadId) -> bool {
-    std::thread::current().id() == ui_thread
-}
-
-/// Raw mode, the alternate screen and a terminal on the wrapped backend (see `backend`), as
-/// `ratatui::init` does it for the plain one.
-fn init_terminal()
--> std::io::Result<ratatui::Terminal<backend::WideCells<CrosstermBackend<std::io::Stdout>>>> {
-    crossterm::terminal::enable_raw_mode()?;
-    crossterm::execute!(std::io::stdout(), crossterm::terminal::EnterAlternateScreen)?;
-    ratatui::Terminal::new(backend::WideCells(CrosstermBackend::new(std::io::stdout())))
+    start
 }
 
 /// Everything the UI shows comes from the daemon. The answers come back as task results, so the
@@ -432,18 +381,18 @@ const READER_POLL: Duration = Duration::from_millis(50);
 /// Terminal events, read on a thread of their own: the `read` of crossterm blocks. A read error
 /// ends the thread, and the loop quits with it: without the reader, no key can quit.
 ///
-/// Every event passes `LateAnswers` here, so an answer of the terminal that comes after the
+/// Every event passes `LateAnswerFilter` here, so an answer of the terminal that comes after the
 /// start queries never reaches the keys. `owed_answers` names such answers.
 fn read_terminal_events(
-    owed_answers: query::LateAnswers,
+    owed_answers: LateAnswers,
 ) -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
     let (key_tx, key_rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
-        let mut answers = LateAnswers::new(owed_answers);
+        let mut answers = LateAnswerFilter::new(owed_answers);
         loop {
             // While a picker owns the terminal, its keystrokes must not land here.
             let reads = if READER_PAUSED.load(Ordering::SeqCst) {
-                let held = answers.release();
+                let held = answers.release().events;
                 if held.is_empty() {
                     READER_IDLE.store(true, Ordering::SeqCst);
                     std::thread::sleep(Duration::from_millis(10));
@@ -480,15 +429,16 @@ fn poll_terminal(timeout: Duration) -> std::io::Result<Option<CEvent>> {
 /// late answers. The poll waits no longer than a held event may wait, so the held event comes
 /// back in time when the input goes quiet.
 fn read_once(
-    answers: &mut LateAnswers,
+    answers: &mut LateAnswerFilter,
     poll: impl FnOnce(Duration) -> std::io::Result<Option<CEvent>>,
 ) -> Vec<std::io::Result<CEvent>> {
     let timeout = answers
         .wait(Instant::now())
         .map_or(READER_POLL, |wait| wait.min(READER_POLL));
+    // schnattr runs no self check of the placements, so the Kitty answers of a read go unused.
     let events = match poll(timeout) {
-        Ok(Some(event)) => answers.read(event, Instant::now()),
-        Ok(None) => answers.release_stale(Instant::now()),
+        Ok(Some(event)) => answers.read(event, Instant::now()).events,
+        Ok(None) => answers.release_stale(Instant::now()).events,
         Err(e) => return vec![Err(e)],
     };
     events.into_iter().map(Ok).collect()
@@ -516,32 +466,21 @@ fn resume_reader() {
     READER_PAUSED.store(false, Ordering::SeqCst);
 }
 
+/// The program of the picker and its arguments. An empty command is an error, before the TUI
+/// lets go of the terminal.
+fn picker_program(args: &[String]) -> Result<(&String, &[String])> {
+    args.split_first().context("empty attach_picker command")
+}
+
 /// Run a file picker in the real terminal. The TUI lets go of the terminal (no raw mode, normal
 /// screen, no mouse/paste/focus reporting, reader paused), and the picker runs. Then everything
 /// comes back, whatever the picker did. The caller redraws in full.
-fn run_picker(args: &[String]) -> Result<()> {
-    use crossterm::{event as ce, execute, terminal as ct};
-    let (program, rest) = args.split_first().context("empty attach_picker command")?;
+fn run_picker(session: &mut Session, args: &[String]) -> Result<()> {
+    let (program, rest) = picker_program(args)?;
     pause_reader();
-    let mut out = std::io::stdout();
-    let _ = execute!(
-        out,
-        ce::DisableBracketedPaste,
-        ce::DisableFocusChange,
-        ce::DisableMouseCapture,
-        ce::PopKeyboardEnhancementFlags
-    );
-    ratatui::restore();
+    let _ = session.suspend();
     let status = std::process::Command::new(program).args(rest).status();
-    let _ = ct::enable_raw_mode();
-    let _ = execute!(
-        out,
-        ct::EnterAlternateScreen,
-        ce::EnableBracketedPaste,
-        ce::EnableFocusChange,
-        ce::EnableMouseCapture,
-        ce::PushKeyboardEnhancementFlags(KEYBOARD_FLAGS)
-    );
+    let _ = session.resume();
     resume_reader();
     let status = status.with_context(|| format!("start {program}"))?;
     anyhow::ensure!(status.success(), "{program} exited with {status}");

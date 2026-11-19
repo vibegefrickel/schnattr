@@ -20,7 +20,6 @@ use super::{
     images::ImageCache,
     keys::handle_key,
     tasks::{Msg, Page, Responder, Tasks, Unsent},
-    terminal::TerminalAnswers,
     ui,
 };
 use crate::{
@@ -32,7 +31,15 @@ use crate::{
     },
     paths::Paths,
 };
-use tuilibr::pictures::kitty::KittyBackend;
+use tuilibr::{pictures::kitty::KittyBackend, terminal::start::Start};
+
+use super::frame::CellSize;
+
+/// The cell of the Kitty terminal of the tests: 10 x 20 px.
+const TEST_CELL: CellSize = CellSize {
+    width: 10,
+    height: 20,
+};
 
 mod answers;
 mod attachments;
@@ -113,11 +120,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         cache_dir: dir.path().join("cache"),
         downloads_dir: dir.path().join("downloads"),
     };
-    let images = ImageCache::new(
-        TerminalAnswers::kitty((10, 20)),
-        KittyBackend::default(),
-        tasks.sender(),
-    );
+    let images = ImageCache::new(Start::for_kitty(TEST_CELL), tasks.sender());
     // Never a real notification from a test: `notify::show` is not compiled in tests, and
     // `events::on_message` records the notification in `Notified::shown` instead.
     let cfg = Config::default();

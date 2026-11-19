@@ -567,7 +567,7 @@ async fn a_draft_for_a_chat_that_left_the_list_is_still_sent() {
 #[test]
 fn the_picker_needs_a_command_and_the_reader_pauses_until_it_says_it_is_idle() {
     use std::sync::atomic::Ordering;
-    let err = crate::tui::run_picker(&[]).unwrap_err();
+    let err = crate::tui::picker_program(&[]).unwrap_err();
     assert!(format!("{err:#}").contains("empty attach_picker command"));
 
     // A reader that sees the pause says so: the wait ends at once, not after half a second.

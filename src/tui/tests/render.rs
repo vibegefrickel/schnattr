@@ -188,11 +188,7 @@ fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
 
 /// `app` in a terminal without the Kitty graphics protocol.
 fn without_kitty(app: &mut App) {
-    app.images = ImageCache::new(
-        TerminalAnswers::without_kitty(),
-        KittyBackend::default(),
-        app.tasks.sender(),
-    );
+    app.images = ImageCache::new(Start::without_kitty(), app.tasks.sender());
 }
 
 #[test]

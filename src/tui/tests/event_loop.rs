@@ -134,17 +134,6 @@ async fn a_fresh_load_replaces_the_lists_and_opens_a_chat() {
     );
 }
 
-#[test]
-fn only_a_panic_on_the_ui_thread_restores_the_terminal() {
-    let ui = std::thread::current().id();
-    assert!(crate::tui::restores_terminal(ui));
-    let worker = std::thread::spawn(move || crate::tui::restores_terminal(ui));
-    assert!(
-        !worker.join().unwrap(),
-        "a decode worker leaves the terminal alone"
-    );
-}
-
 // ---------------------------------------------------------------------------------------------
 // The event loop against a daemon on a real socket
 

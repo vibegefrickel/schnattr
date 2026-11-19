@@ -21,7 +21,7 @@ use lru::LruCache;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
-use super::{frame::CellSize, tasks::Msg, terminal::TerminalAnswers};
+use super::{frame::CellSize, tasks::Msg};
 use crate::{
     hash::fnv1a,
     model::{Attachment, ConvId},
@@ -38,6 +38,7 @@ use tuilibr::pictures::{
     },
     shape::copies::{self, Bitmap, Kind},
 };
+use tuilibr::terminal::start::Start;
 
 /// Decoded bitmaps that the cache holds in memory beyond the ones on screen. The cache drops the
 /// least recently drawn bitmap first. It never drops a picture drawn in this frame or the last
@@ -140,8 +141,9 @@ fn file_stamp(path: &Path) -> File {
 }
 
 pub struct ImageCache {
-    /// The answers of the terminal query: the cell size in pixels and the graphics protocol.
-    terminal: TerminalAnswers,
+    /// The answers of the terminal at the start: the cell size in pixels and the graphics
+    /// protocol.
+    terminal: Start,
     entries: LruCache<String, Slot>,
     /// The pixel size of each message picture after its first decode. The layout reads it, so
     /// only drawing holds or decodes a bitmap. A chat with more pictures than `MAX_ENTRIES` then
@@ -352,13 +354,9 @@ impl Entry {
 }
 
 impl ImageCache {
-    /// A cache for the terminal that `terminal` describes. `backend` carries the transfer medium
-    /// that the probe of the terminal picked.
-    pub fn new(
-        terminal: TerminalAnswers,
-        backend: KittyBackend,
-        tx: mpsc::UnboundedSender<Msg>,
-    ) -> Self {
+    /// A cache for the terminal that `terminal` describes, with the transfer medium that its
+    /// probe picked.
+    pub fn new(terminal: Start, tx: mpsc::UnboundedSender<Msg>) -> Self {
         if !terminal.kitty {
             tracing::info!(
                 "The terminal does not answer for the Kitty graphics protocol, so schnattr \
@@ -379,7 +377,7 @@ impl ImageCache {
             decodes: 0,
             decoder: decode,
             ids: Ids::default(),
-            backend,
+            backend: terminal.backend,
             placements: Placements::default(),
             screen: Screen::default(),
             notice_given: false,

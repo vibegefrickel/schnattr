@@ -16,8 +16,10 @@ fn cache() -> (ImageCache, mpsc::UnboundedReceiver<Msg>) {
     let (tx, rx) = mpsc::unbounded_channel();
     (
         ImageCache::new(
-            TerminalAnswers::kitty((10, 20)),
-            KittyBackend::default(),
+            Start::for_kitty(CellSize {
+                width: 10,
+                height: 20,
+            }),
             tx,
         ),
         rx,
@@ -359,11 +361,7 @@ fn the_least_recently_used_picture_is_evicted_when_full() {
 fn a_terminal_without_the_kitty_protocol_gets_no_pictures() {
     let dir = tempfile::tempdir().unwrap();
     let (tx, _rx) = mpsc::unbounded_channel();
-    let mut cache = ImageCache::new(
-        TerminalAnswers::without_kitty(),
-        KittyBackend::default(),
-        tx,
-    );
+    let mut cache = ImageCache::new(Start::without_kitty(), tx);
     assert!(!cache.shows_pictures());
     let path = png(dir.path(), "p.png", 40, 40);
     assert_eq!(cache.size_for_path("p", &path, 40, 20), None);
