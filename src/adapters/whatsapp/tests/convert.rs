@@ -225,6 +225,7 @@ async fn documents_stickers_audio_and_replies_convert() {
     assert_eq!(m.kind, MsgKind::Sticker);
     assert_eq!(m.attachments[0].mime, "image/webp");
     assert_eq!(m.attachments[0].width, Some(512));
+    assert!(!m.attachments[0].animated);
 
     let audio = wa::Message {
         audio_message: MessageField::some(wa::message::AudioMessage {
@@ -285,6 +286,45 @@ async fn documents_stickers_audio_and_replies_convert() {
         only_message(&evs).reply_to.is_none(),
         "empty stanza ids are not replies"
     );
+}
+
+#[tokio::test]
+async fn gif_playback_and_animated_stickers_mark_the_attachment_as_animated() {
+    let (st, _rx, _d) = state();
+    let gif = wa::Message {
+        video_message: MessageField::some(wa::message::VideoMessage {
+            mimetype: Some("video/mp4".into()),
+            gif_playback: Some(true),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let video = wa::Message {
+        video_message: MessageField::some(wa::message::VideoMessage {
+            mimetype: Some("video/mp4".into()),
+            gif_playback: Some(false),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let sticker = wa::Message {
+        sticker_message: MessageField::some(wa::message::StickerMessage {
+            mimetype: Some("image/webp".into()),
+            is_animated: Some(true),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    for (id, message, animated) in [
+        ("G1", &gif, true),
+        ("V1", &video, false),
+        ("S1", &sticker, true),
+    ] {
+        let evs = st
+            .convert(None, incoming(id, false, "Bea", 1_000, false), message)
+            .await;
+        assert_eq!(only_message(&evs).attachments[0].animated, animated, "{id}");
+    }
 }
 
 #[tokio::test]

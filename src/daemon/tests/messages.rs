@@ -200,6 +200,39 @@ async fn a_re_import_that_demotes_a_file_drops_the_stored_path() {
 }
 
 #[tokio::test]
+async fn a_re_import_that_keeps_the_stored_file_brings_the_animation_and_the_motion() {
+    let h = harness().await;
+    h.daemon.put_conv("imessage:+49").await;
+    let mut first = incoming("imessage:+49:1", "imessage:+49", 10, "");
+    first.attachments = vec![Attachment {
+        local_path: Some("/tmp/still.heic".into()),
+        ..Attachment::new("imessage:+49:1:a0".into(), "image/heic")
+    }];
+    h.daemon
+        .event("imessage", Event::Message(first.clone()))
+        .await;
+
+    let mut again = first;
+    again.attachments = vec![Attachment {
+        animated: true,
+        motion: Some("/tmp/still.mov".into()),
+        ..Attachment::new("imessage:+49:1:a0".into(), "image/heic")
+    }];
+    h.daemon.event("imessage", Event::Message(again)).await;
+    let stored = h.daemon.stored_msg("imessage:+49:1").await;
+    let att = &stored.attachments[0];
+    assert_eq!(
+        att.local_path.as_deref(),
+        Some(std::path::Path::new("/tmp/still.heic"))
+    );
+    assert!(att.animated);
+    assert_eq!(
+        att.motion.as_deref(),
+        Some(std::path::Path::new("/tmp/still.mov"))
+    );
+}
+
+#[tokio::test]
 async fn a_re_import_without_the_duration_keeps_the_stored_one() {
     let h = harness().await;
     h.daemon.put_conv("signal:+49").await;

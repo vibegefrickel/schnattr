@@ -49,6 +49,7 @@ impl State {
                     width,
                     height,
                     duration_ms: d.duration().map(|s| (s * 1000.0) as u32),
+                    animated: d.is_animated(),
                 })
             }
             Some(Media::WebPage(_)) | None => None,

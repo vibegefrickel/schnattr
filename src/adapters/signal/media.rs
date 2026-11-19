@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow};
 use base64::prelude::*;
 use presage::libsignal_service::{
-    content::DataMessage, proto::AttachmentPointer, sender::AttachmentSpec,
+    content::DataMessage,
+    proto::{AttachmentPointer, attachment_pointer::Flags},
+    sender::AttachmentSpec,
 };
 use prost::Message as _;
 
@@ -19,6 +21,24 @@ use crate::{
 
 /// The initial import does not fetch attachments larger than this.
 const IMPORT_ATTACHMENT_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// The type of a sticker whose pointer names none. The Signal apps send stickers as WebP.
+const STICKER_MIME: &str = "image/webp";
+
+/// The sticker types that always move. An animated WebP has the type of a still WebP.
+const MOVING_STICKERS: [&str; 2] = ["image/apng", "image/gif"];
+
+/// The picture of a sticker, so the timeline shows it, and whether its type always moves.
+/// Signal sends no flag for an animated sticker. The pointer gets the sticker type when it
+/// names none, so the file gets the right extension.
+pub(super) fn sticker_pointer(dm: &DataMessage) -> Option<(AttachmentPointer, bool)> {
+    let mut ap = dm.sticker.as_ref()?.data.clone()?;
+    let mime = ap
+        .content_type
+        .get_or_insert_with(|| STICKER_MIME.to_owned());
+    let animated = MOVING_STICKERS.contains(&mime.as_str());
+    Some((ap, animated))
+}
 
 /// The long-text attachment of a message, with its position: the text that the body lacks
 /// (`model::LONG_TEXT_MIME`).
@@ -86,6 +106,7 @@ pub(super) fn from_pointer(id: String, ap: &AttachmentPointer) -> Attachment {
     att.filename.clone_from(&ap.file_name);
     att.width = ap.width;
     att.height = ap.height;
+    att.animated = ap.flags.is_some_and(|flags| flags & Flags::Gif as u32 != 0);
     att.remote_ref = Some(BASE64_STANDARD.encode(ap.encode_to_vec()));
     att
 }

@@ -13,6 +13,9 @@ use sqlx::{
 
 use crate::{adapter::permanent, adapters::common, model::Attachment, paths::expand_tilde};
 
+/// The type of the moving part of a Live Photo.
+const MOTION_MIME: &str = "video/quicktime";
+
 /// The Messages library, canonical, the only place that holds chat attachments.
 fn messages_library() -> Option<PathBuf> {
     let messages = crate::paths::home_dir().ok()?.join("Library/Messages");
@@ -51,7 +54,101 @@ pub(super) async fn load_attachments(
         }
         attachments.push(att);
     }
+    if let Some(library) = &library {
+        add_motion(&mut attachments, library, media_dir).await;
+    }
     Ok(attachments)
+}
+
+/// A Live Photo is a still and a `QuickTime` video with the same name stem. Each still with a
+/// cached copy gets a copy of its video as `motion`. The video comes from a second attachment of
+/// the message, or else from the folder of the still. A video row that became the motion of its
+/// still leaves the list, so the message shows one picture. If the copy fails, the row stays, so
+/// the user can still download the video.
+pub(super) async fn add_motion(
+    attachments: &mut Vec<Attachment>,
+    library: &Path,
+    media_dir: &Path,
+) {
+    let pairs = live_photo_pairs(attachments);
+    let mut moved = Vec::new();
+    for still in 0..attachments.len() {
+        let att = &attachments[still];
+        if att.local_path.is_none() || !att.is_image() {
+            continue;
+        }
+        let paired = pairs
+            .iter()
+            .find(|(paired_still, _)| *paired_still == still)
+            .map(|(_, video)| *video);
+        let Some(source) = paired
+            .and_then(|video| attachments[video].remote_ref.as_deref().map(PathBuf::from))
+            .or_else(|| sibling_video(Path::new(att.remote_ref.as_deref()?), library))
+        else {
+            continue;
+        };
+        let copied = motion_copy(att, &source, media_dir).await;
+        match copied {
+            Ok(path) => {
+                attachments[still].motion = Some(path);
+                moved.extend(paired);
+            }
+            Err(e) => tracing::debug!("imessage: Live Photo without motion: {e:#}"),
+        }
+    }
+    *attachments = std::mem::take(attachments)
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| !moved.contains(index))
+        .map(|(_, att)| att)
+        .collect();
+}
+
+/// The (still, video) positions of the Live Photos of one message. Both files have the same
+/// transfer name stem, and the video is a `QuickTime` file.
+fn live_photo_pairs(attachments: &[Attachment]) -> Vec<(usize, usize)> {
+    attachments
+        .iter()
+        .enumerate()
+        .filter(|(_, still)| still.is_image())
+        .filter_map(|(still, att)| {
+            let stem = name_stem(att)?;
+            let video = attachments
+                .iter()
+                .position(|v| v.mime == MOTION_MIME && name_stem(v) == Some(stem))?;
+            Some((still, video))
+        })
+        .collect()
+}
+
+/// The transfer name without its last extension: `IMG_0001` for `IMG_0001.HEIC`.
+fn name_stem(att: &Attachment) -> Option<&str> {
+    Path::new(att.filename.as_deref()?).file_stem()?.to_str()
+}
+
+/// The video of a Live Photo that Messages keeps only next to its still: `<stem>.MOV` or
+/// `<stem>.mov` in the folder of the still, inside `library`.
+fn sibling_video(still: &Path, library: &Path) -> Option<PathBuf> {
+    let stem = still.file_stem()?;
+    ["MOV", "mov"].into_iter().find_map(|extension| {
+        let mut name = stem.to_os_string();
+        name.push(".");
+        name.push(extension);
+        Some(still.with_file_name(name)).filter(|video| is_inside(video, library))
+    })
+}
+
+/// Copy the video of a Live Photo into the media cache, next to the copy of its still. If the
+/// file is in the cache already, the function does not copy it again.
+async fn motion_copy(still: &Attachment, source: &Path, media_dir: &Path) -> Result<PathBuf> {
+    let (message_id, index) = common::attachment_parts(&still.id)
+        .ok_or_else(|| anyhow!("bad attachment id {}", still.id))?;
+    let name = source.file_name().and_then(|n| n.to_str());
+    let path = common::media_path(media_dir, message_id, index, name, MOTION_MIME);
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        copy_quarantined(source, &path).await?;
+    }
+    Ok(path)
 }
 
 /// An attachment row as chat.db lists it, and the stored path of its file.

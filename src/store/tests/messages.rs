@@ -398,3 +398,35 @@ async fn chat_media_lists_the_cached_pictures_and_videos_of_one_chat_oldest_firs
         ]
     );
 }
+
+#[tokio::test]
+async fn the_animation_mark_and_the_motion_of_an_attachment_survive_the_store() {
+    let (_dir, store) = temp_store().await;
+    store.put_conv("imessage:alice").await;
+    let mut m = msg("imessage:alice:1", "imessage:alice", 1, false, "");
+    m.attachments = vec![
+        Attachment {
+            animated: true,
+            ..Attachment::new("imessage:alice:1:a0".into(), "video/mp4")
+        },
+        Attachment {
+            motion: Some(PathBuf::from("/cache/1-1.mov")),
+            ..Attachment::new("imessage:alice:1:a1".into(), "image/heic")
+        },
+    ];
+    store
+        .store_message(
+            m,
+            |_| Ok(conv("imessage:alice")),
+            |_, _| panic!("nothing to merge with"),
+        )
+        .await
+        .unwrap();
+    let stored = store.stored_msg("imessage:alice:1").await;
+    assert!(stored.attachments[0].animated && stored.attachments[0].motion.is_none());
+    assert!(!stored.attachments[1].animated);
+    assert_eq!(
+        stored.attachments[1].motion.as_deref(),
+        Some(Path::new("/cache/1-1.mov"))
+    );
+}

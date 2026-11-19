@@ -75,6 +75,15 @@ pub struct Attachment {
     pub thumbnail: Option<PathBuf>,
     /// The network-specific handle for a later download (opaque to the core).
     pub remote_ref: Option<String>,
+    /// The network marks the file as a GIF or an animated sticker, so the file moves. Rows from
+    /// before this field have none. An animated WebP sticker of Signal stays false: Signal sends
+    /// no flag for it, and its type is the type of a still. The TUI reads the file itself, so a
+    /// wrong false costs nothing.
+    #[serde(default)]
+    pub animated: bool,
+    /// The cached copy of the moving part of a Live Photo. The still is the attachment itself.
+    #[serde(default)]
+    pub motion: Option<PathBuf>,
 }
 
 /// The type of the attachment that carries the full text of a long Signal message. The Signal
@@ -103,6 +112,8 @@ impl Attachment {
             local_path: None,
             thumbnail: None,
             remote_ref: None,
+            animated: false,
+            motion: None,
         }
     }
 
@@ -361,6 +372,7 @@ mod tests {
         assert_eq!(m.attachments.len(), 1);
         assert_eq!(m.reactions[0].sender_id, "bob-uuid");
         assert!(m.poll.is_none());
+        assert!(!m.attachments[0].animated && m.attachments[0].motion.is_none());
         let again: Message =
             serde_json::from_str(&serde_json::to_string(&m).unwrap()).expect("round trip");
         assert_eq!(again.body, "hi");

@@ -17,7 +17,7 @@ use super::{
     ImessageAdapter, MAX_POLL_FAILURES, State,
     convert::{body_text, delivery, is_tapback, system_text, tapback},
     ids::{apple_to_unix_ms, unix_ms_to_apple},
-    media::{cache_copy, is_inside, load_attachments, place},
+    media::{add_motion, cache_copy, is_inside, load_attachments, place},
     names::{SharedPhotos, conv_from_chat, handle_records},
     open,
     send::{Payload, Target, can_send, osascript_error, run_limited, script, send, target_of},

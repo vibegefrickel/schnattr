@@ -244,6 +244,7 @@ fn usual_extension(mime: &str) -> Option<&'static str> {
         "image/png" => "png",
         "image/gif" => "gif",
         "image/webp" => "webp",
+        "application/x-tgsticker" => "tgs",
         "image/heic" => "heic",
         "image/heif" => "heif",
         "image/tiff" => "tiff",
@@ -858,6 +859,7 @@ mod tests {
         assert_eq!(extension_for("image/jpeg", None), "jpg");
         assert_eq!(extension_for("video/quicktime", None), "mov");
         assert_eq!(extension_for("audio/ogg", None), "ogg");
+        assert_eq!(extension_for("application/x-tgsticker", None), "tgs");
         assert_eq!(extension_for("application/x-unknown-thing", None), "bin");
     }
 

@@ -250,9 +250,18 @@ fn keep_downloads(new: Vec<Attachment>, stored: Vec<Attachment>) -> Vec<Attachme
         .into_iter()
         .map(|old| match new.next() {
             Some(a) if is_demoted(&a, &old) => a,
-            _ => old,
+            Some(a) => with_marks_of(old, a),
+            None => old,
         })
         .collect()
+}
+
+/// A kept download gets the animation mark and the Live Photo motion of the re-import, so a row
+/// from before these fields learns them.
+fn with_marks_of(mut old: Attachment, new: Attachment) -> Attachment {
+    old.animated |= new.animated;
+    old.motion = new.motion.or(old.motion);
+    old
 }
 
 /// Whether `new` is the stored file of `old`, given back to the adapter as a remote handle.

@@ -16,7 +16,7 @@ use presage::{
 use super::{
     Mgr,
     ids::{message_id, thread_remote},
-    media::{attachment, long_text, long_text_pointer},
+    media::{attachment, long_text, long_text_pointer, sticker_pointer},
     names::{Names, describe_thread},
     send::stored_author,
     updates::read_events,
@@ -318,6 +318,12 @@ async fn data_message(
             continue;
         }
         attachments.push(attachment(manager, ctx, &id, i, ap, live).await);
+    }
+    if let Some((ap, animated)) = sticker_pointer(dm) {
+        let index = dm.attachments.len();
+        let mut sticker = attachment(manager, ctx, &id, index, &ap, live).await;
+        sticker.animated |= animated;
+        attachments.push(sticker);
     }
     let author = incoming.author();
     vec![Event::Message(Message {

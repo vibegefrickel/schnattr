@@ -25,13 +25,20 @@ pub(super) fn message_parts(attachment_id: &str) -> Result<(&str, i32)> {
 }
 
 /// The adapter fetches photos and static stickers live and on import, up to
-/// `IMPORT_PHOTO_LIMIT`. It fetches documents only live, up to `LIVE_DOCUMENT_LIMIT`. An
-/// unknown size counts as too large.
+/// `IMPORT_PHOTO_LIMIT`. It fetches GIFs and animated stickers on import up to the same limit,
+/// and live up to `LIVE_DOCUMENT_LIMIT`. It fetches other documents only live, up to
+/// `LIVE_DOCUMENT_LIMIT`. An unknown size counts as too large.
 pub(super) fn fetch_now(att: &Attachment, live: bool) -> bool {
     let size = att.size.unwrap_or(u64::MAX);
     let is_picture = att.filename.is_none() && [PHOTO, STATIC_STICKER].contains(&att.mime.as_str());
     if is_picture {
         live || size <= IMPORT_PHOTO_LIMIT
+    } else if att.animated {
+        size <= if live {
+            LIVE_DOCUMENT_LIMIT
+        } else {
+            IMPORT_PHOTO_LIMIT
+        }
     } else {
         live && size <= LIVE_DOCUMENT_LIMIT
     }

@@ -172,6 +172,54 @@ fn pointers_become_attachments_and_round_trip_through_remote_ref() {
 }
 
 #[test]
+fn the_gif_flag_of_a_pointer_marks_the_attachment_as_animated() {
+    let gif = AttachmentPointer {
+        content_type: Some("video/mp4".into()),
+        flags: Some(
+            attachment_pointer::Flags::Gif as u32 | attachment_pointer::Flags::Borderless as u32,
+        ),
+        ..Default::default()
+    };
+    assert!(from_pointer("signal:x:1:a0".into(), &gif).animated);
+    let voice = AttachmentPointer {
+        content_type: Some("audio/aac".into()),
+        flags: Some(attachment_pointer::Flags::VoiceMessage as u32),
+        ..Default::default()
+    };
+    assert!(!from_pointer("signal:x:1:a1".into(), &voice).animated);
+}
+
+#[test]
+fn a_sticker_brings_its_picture_and_moves_when_its_type_always_moves() {
+    let sticker = |content_type: Option<&str>| DataMessage {
+        sticker: Some(data_message::Sticker {
+            data: Some(AttachmentPointer {
+                content_type: content_type.map(Into::into),
+                size: Some(20),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (ap, animated) = sticker_pointer(&sticker(None)).unwrap();
+    assert_eq!(ap.content_type.as_deref(), Some("image/webp"));
+    assert_eq!(ap.size, Some(20));
+    assert!(!animated, "an animated WebP has the type of a still");
+    for moving in ["image/apng", "image/gif"] {
+        let (ap, animated) = sticker_pointer(&sticker(Some(moving))).unwrap();
+        assert_eq!(ap.content_type.as_deref(), Some(moving));
+        assert!(animated, "{moving}");
+    }
+    let without_data = DataMessage {
+        sticker: Some(data_message::Sticker::default()),
+        ..Default::default()
+    };
+    assert!(sticker_pointer(&without_data).is_none());
+    assert!(sticker_pointer(&DataMessage::default()).is_none());
+}
+
+#[test]
 fn the_long_text_attachment_is_found_by_its_type() {
     let long = |mime: &str| AttachmentPointer {
         content_type: Some(mime.into()),

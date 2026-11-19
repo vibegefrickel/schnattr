@@ -50,6 +50,7 @@ fn maps_text_media_actions_and_delivery() {
         width: None,
         height: None,
         duration_ms: None,
+        animated: false,
     });
     let d = to_message("telegram", &doc, None).unwrap();
     assert_eq!(d.kind, MsgKind::Text, "caption keeps it a text message");

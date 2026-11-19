@@ -11,8 +11,17 @@ use grammers_session::types::PeerId;
 /// The mime type that Telegram photos download as.
 pub(super) const PHOTO: &str = "image/jpeg";
 
-/// The mime type of a static sticker, the one kind the timeline can draw.
+/// The mime type of a static sticker.
 pub(super) const STATIC_STICKER: &str = "image/webp";
+
+/// The mime type of an animated sticker, a gzip-compressed Lottie file.
+const ANIMATED_STICKER: &str = "application/x-tgsticker";
+
+/// The mime type of a video sticker.
+const VIDEO_STICKER: &str = "video/webm";
+
+/// The sticker types that become attachments.
+const STICKERS: [&str; 3] = [STATIC_STICKER, ANIMATED_STICKER, VIDEO_STICKER];
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TelegramMsg {
@@ -43,9 +52,11 @@ pub(super) enum TelegramMedia {
         width: Option<u32>,
         height: Option<u32>,
         duration_ms: Option<u32>,
+        /// Telegram marks a GIF as an animated document (`DocumentAttributeAnimated`).
+        animated: bool,
     },
-    /// Only static stickers (`STATIC_STICKER`) become pictures. Animated (Lottie
-    /// `application/x-tgsticker`) and video (`video/webm`) stickers stay text.
+    /// Static (`STATIC_STICKER`), animated (`ANIMATED_STICKER`, Lottie) and video (`VIDEO_STICKER`)
+    /// stickers become attachments. A sticker of another type stays text.
     Sticker {
         emoji: String,
         mime: Option<String>,
@@ -92,12 +103,14 @@ pub(super) fn to_message(
             width,
             height,
             duration_ms,
+            animated,
         }) => {
             let mut att = attachment(mime.as_deref().unwrap_or("application/octet-stream"), *size);
             att.filename.clone_from(name);
             att.width = *width;
             att.height = *height;
             att.duration_ms = *duration_ms;
+            att.animated = *animated;
             attachments.push(att);
         }
         Some(TelegramMedia::Sticker {
@@ -108,11 +121,13 @@ pub(super) fn to_message(
             height,
         }) => {
             kind = MsgKind::Sticker;
-            let picture = mime.as_deref() == Some(STATIC_STICKER);
-            if picture {
-                let mut att = attachment(STATIC_STICKER, *size);
+            let sticker = mime.as_deref().filter(|m| STICKERS.contains(m));
+            let picture = sticker.is_some();
+            if let Some(mime) = sticker {
+                let mut att = attachment(mime, *size);
                 att.width = *width;
                 att.height = *height;
+                att.animated = mime != STATIC_STICKER;
                 attachments.push(att);
             }
             if body.is_empty() {

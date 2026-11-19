@@ -37,8 +37,14 @@ impl Library {
 
     /// An attachment as the import lists it.
     async fn imported(&self, name: &str, mime: &str) -> Attachment {
+        self.listed(0, name, mime).await
+    }
+
+    /// The attachment at `index` of a message, as the import lists it.
+    async fn listed(&self, index: usize, name: &str, mime: &str) -> Attachment {
         let file = self.file(name);
-        let mut att = Attachment::new("imessage:+4917000000001:D1:a0".into(), mime);
+        let id = common::attachment_id("imessage:+4917000000001:D1", index);
+        let mut att = Attachment::new(id, mime);
         att.filename = Some(name.into());
         place(&mut att, Some(&file), &self.root, &self.media).await;
         att
@@ -204,4 +210,89 @@ async fn a_download_copies_nothing_from_outside_the_messages_library() {
     cache_copy(&library.root, &library.media, &att)
         .await
         .unwrap_err();
+}
+
+#[tokio::test]
+async fn the_video_next_to_a_live_photo_becomes_the_motion_of_its_still() {
+    let library = Library::new();
+    library.file("IMG_0001.MOV");
+    let mut attachments = vec![library.listed(0, "IMG_0001.HEIC", "image/heic").await];
+    add_motion(&mut attachments, &library.root, &library.media).await;
+    assert_eq!(attachments.len(), 1);
+    let motion = attachments[0]
+        .motion
+        .as_deref()
+        .expect("the video is the motion");
+    assert!(cached_name(&library, motion).ends_with("-0-IMG_0001.mov"));
+    assert!(parts(&library).is_empty());
+}
+
+#[tokio::test]
+async fn the_video_of_a_live_photo_as_a_second_attachment_leaves_the_list() {
+    let library = Library::new();
+    let mut attachments = vec![
+        library.listed(0, "IMG_0002.HEIC", "image/heic").await,
+        library.listed(1, "IMG_0002.MOV", "video/quicktime").await,
+        library.listed(2, "notes.pdf", "application/pdf").await,
+    ];
+    add_motion(&mut attachments, &library.root, &library.media).await;
+    let ids: Vec<&str> = attachments.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "imessage:+4917000000001:D1:a0",
+            "imessage:+4917000000001:D1:a2"
+        ]
+    );
+    let motion = attachments[0]
+        .motion
+        .as_deref()
+        .expect("the video is the motion");
+    assert!(cached_name(&library, motion).ends_with("-0-IMG_0002.mov"));
+    assert!(attachments[1].motion.is_none());
+}
+
+#[tokio::test]
+async fn a_video_with_another_name_stays_an_attachment_of_its_own() {
+    let library = Library::new();
+    let mut attachments = vec![
+        library.listed(0, "IMG_0003.HEIC", "image/heic").await,
+        library.listed(1, "IMG_0004.MOV", "video/quicktime").await,
+    ];
+    add_motion(&mut attachments, &library.root, &library.media).await;
+    assert_eq!(attachments.len(), 2);
+    assert!(attachments.iter().all(|a| a.motion.is_none()));
+}
+
+#[tokio::test]
+async fn the_video_row_of_a_live_photo_stays_when_its_still_has_no_copy() {
+    let library = Library::new();
+    std::fs::write(&library.media, b"a file where the cache directory goes").unwrap();
+    let mut attachments = vec![
+        library.listed(0, "IMG_0005.HEIC", "image/heic").await,
+        library.listed(1, "IMG_0005.MOV", "video/quicktime").await,
+    ];
+    assert!(
+        attachments[0].local_path.is_none(),
+        "the copy of the still failed"
+    );
+    add_motion(&mut attachments, &library.root, &library.media).await;
+    assert_eq!(attachments.len(), 2, "the video stays for a download");
+    assert!(attachments.iter().all(|a| a.motion.is_none()));
+}
+
+#[tokio::test]
+async fn the_video_row_of_a_live_photo_stays_when_its_copy_fails() {
+    let library = Library::new();
+    let mut attachments = vec![
+        library.listed(0, "IMG_0006.HEIC", "image/heic").await,
+        library.listed(1, "IMG_0006.MOV", "video/quicktime").await,
+    ];
+    // A directory in place of the video: inside the library, but no file to copy.
+    let video = attachments[1].remote_ref.clone().unwrap();
+    std::fs::remove_file(&video).unwrap();
+    std::fs::create_dir(&video).unwrap();
+    add_motion(&mut attachments, &library.root, &library.media).await;
+    assert_eq!(attachments.len(), 2, "the video stays for a download");
+    assert!(attachments[0].local_path.is_some() && attachments[0].motion.is_none());
 }

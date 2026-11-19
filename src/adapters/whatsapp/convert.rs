@@ -57,6 +57,8 @@ pub(super) struct MediaFields<'a> {
     media_key: Option<&'a [u8]>,
     file_sha256: Option<&'a [u8]>,
     file_enc_sha256: Option<&'a [u8]>,
+    /// A video that plays as a GIF, or an animated sticker.
+    animated: bool,
 }
 
 /// The media protos name their shared fields alike. Only the type tag and the extras that a
@@ -79,6 +81,7 @@ macro_rules! media_fields {
                         media_key: $m.media_key.as_deref(),
                         file_sha256: $m.file_sha256.as_deref(),
                         file_enc_sha256: $m.file_enc_sha256.as_deref(),
+                        animated: false,
                     }
                 }
             }
@@ -93,6 +96,7 @@ media_fields!(wa::message::ImageMessage, MediaType::Image, |m| {
 media_fields!(wa::message::VideoMessage, MediaType::Video, |m| {
     width: m.width,
     height: m.height,
+    animated: m.gif_playback == Some(true),
 });
 media_fields!(wa::message::AudioMessage, MediaType::Audio, |m| {
     mime: audio_mime(m),
@@ -121,6 +125,7 @@ media_fields!(wa::message::DocumentMessage, MediaType::Document, |m| {
 media_fields!(wa::message::StickerMessage, MediaType::Sticker, |m| {
     width: m.width,
     height: m.height,
+    animated: m.is_animated == Some(true),
 });
 
 impl State {
@@ -302,6 +307,7 @@ impl State {
         att.width = fields.width;
         att.height = fields.height;
         att.duration_ms = fields.duration_ms;
+        att.animated = fields.animated;
         att.remote_ref = reference
             .as_ref()
             .and_then(|r| serde_json::to_string(r).ok());

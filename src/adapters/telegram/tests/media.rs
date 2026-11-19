@@ -2,9 +2,10 @@
 
 use super::*;
 
-/// Static stickers are pictures with their emoji as text. Animated and video ones stay text.
+/// Static, animated and video stickers are attachments with their emoji as text. Only the
+/// animated and the video ones move. A sticker of another type stays text.
 #[test]
-fn stickers_are_pictures_only_when_static() {
+fn stickers_are_attachments_and_animated_unless_static() {
     let sticker = |mime: &str| {
         let mut sticker = msg(11, false);
         sticker.text.clear();
@@ -28,15 +29,21 @@ fn stickers_are_pictures_only_when_static() {
         (att.size, att.width, att.height, att.remote_ref.as_deref()),
         (Some(20_000), Some(512), Some(480), Some("11"))
     );
-    for text_only in ["application/x-tgsticker", "video/webm"] {
-        let s = sticker(text_only);
+    assert!(!att.animated);
+    for moving in ["application/x-tgsticker", "video/webm"] {
+        let s = sticker(moving);
         assert_eq!(
             (s.kind, s.body.as_str()),
-            (MsgKind::Sticker, "🐈 (sticker)"),
-            "{text_only}"
+            (MsgKind::Sticker, "🐈"),
+            "{moving}"
         );
-        assert!(s.attachments.is_empty(), "{text_only}");
+        let att = &s.attachments[0];
+        assert_eq!(att.mime, moving);
+        assert!(att.animated, "{moving}");
     }
+    let s = sticker("application/x-unknown");
+    assert_eq!(s.body, "🐈 (sticker)");
+    assert!(s.attachments.is_empty());
 }
 
 #[test]
@@ -121,10 +128,18 @@ fn grammers_media_map_to_attachment_kinds() {
         width,
         height,
         duration_ms,
+        animated,
     }) = media(document_media("video/mp4", video_attributes()))
     else {
         panic!("not a document");
     };
+    assert!(!animated, "a plain video");
+    let mut gif = video_attributes();
+    gif.push(tl::enums::DocumentAttribute::Animated);
+    assert!(matches!(
+        media(document_media("video/mp4", gif)),
+        Some(TelegramMedia::Document { animated: true, .. })
+    ));
     assert_eq!(
         (name.as_deref(), mime.as_deref()),
         (Some("clip.mp4"), Some("video/mp4"))
@@ -234,6 +249,19 @@ fn small_photos_load_on_import_documents_only_live() {
     assert!(
         fetch_now(&attachment("image/webp", Some(20_000)), false),
         "static stickers load like photos"
+    );
+    let gif = |size| Attachment {
+        animated: true,
+        ..attachment("video/mp4", size)
+    };
+    assert!(fetch_now(&gif(Some(1024)), false), "GIFs load on import");
+    assert!(!fetch_now(&gif(Some(3 * 1024 * 1024)), false));
+    assert!(fetch_now(&gif(Some(3 * 1024 * 1024)), true));
+    assert!(!fetch_now(&gif(Some(30 * 1024 * 1024)), true));
+    assert!(!fetch_now(&gif(None), true), "unknown size counts as large");
+    assert!(
+        !fetch_now(&attachment("video/mp4", Some(1024)), false),
+        "videos load only live"
     );
     let doc = attachment("application/pdf", Some(1024));
     assert!(!fetch_now(&doc, false));
