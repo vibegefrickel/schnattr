@@ -551,7 +551,7 @@ minute, also while the app is idle.
 - The picture module is `tuilibr::pictures` of the crate `../tuilibr`, with all decoders
   (features `turbo`, `heic`, `jxl`, `sips`). It decodes, resizes, shapes the copies, runs the
   decode jobs and writes the Kitty output. A change of the module is a change in tuilibr.
-  `src/tui/images.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
+  `src/tui/images/mod.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
 - The start query picks the transfer medium (`tui::query_start`). A local terminal that
   reads a temp file gets `t=t`, another terminal gets `t=d`, and SSH gets PNG.
   `SCHNATTR_KITTY_TRANSFER=direct|png|file` overrides the probe. The log names the medium at `info`.

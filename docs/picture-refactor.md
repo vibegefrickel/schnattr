@@ -19,6 +19,6 @@ section 5.6, says how schnattr uses the module.
 
 ## What stays in schnattr
 
-- The stand-in picture (`tui/images/stand_in.rs`), the cache of the box copies (`tui/images.rs`),
+- The stand-in picture (`tui/images/stand_in.rs`), the cache of the box copies (`tui/images/mod.rs`),
   the `Pictures` implementation of the frame and the keys for the pictures.
 - The "Pictures" checks of `docs/todo.md`, which the maintainer runs in a real terminal.

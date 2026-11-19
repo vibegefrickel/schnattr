@@ -25,18 +25,24 @@ other people, who build it the same way.
 ## Build, test, run
 
 ```sh
-just                 # = just check: fmt --check, clippy -D warnings, nextest, rustdoc, cargo deny
+just                 # = just check: fmt --check, clippy (denied warnings), nextest, rustdoc, deny
 just fix             # clippy --fix + cargo fmt
 just test [FILTER]   # cargo nextest (falls back to cargo test)
 just snapshots       # re-render and accept the insta snapshots after an intended UI change
 just build           # cargo build --release (needs protoc: brew install protobuf)
 just run             # build, then the TUI; it starts the daemon or replaces a stale one
 just install         # build, then copy to ~/.local/bin (PREFIX); `just uninstall` removes it
+just audit           # taplo, just --fmt, typos, cargo shear, unused insta snapshots (not in check)
 just fmt | lint | doc | deny | outdated | coverage | doctor | daemon-stop | log   # `just --list`
 ```
 
-The shared pre-commit hook of the dotfiles (`core.hooksPath = ~/.config/git/hooks`) runs
-`just check` before each commit. `SKIP_CHECK=1 git commit` or `git commit -n` skips it once.
+The shared hooks of the dotfiles (`core.hooksPath = ~/.config/git/hooks`) run `just fmt-check lint`
+before each commit and `just check` before each push. `SKIP_CHECK=1 git commit` or `git commit -n`
+skips the pre-commit hook once. The lint and test recipes set `CARGO_BUILD_WARNINGS=deny`, not
+`-D warnings`: the setting changes no compiler flag, so rust-analyzer and the gate share their
+artifacts. `just audit` needs `brew install taplo typos-cli cargo-shear cargo-insta` and joins
+`check` when it is clean in every repository. schnattr is a binary crate, so it has no doc tests.
+`cargo nextest run --profile ci` runs every test and writes `target/nextest/ci/junit.xml`.
 Plain cargo works too. Homebrew's rustup is keg-only, so run
 `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` first. The justfile does this itself. If a new
 stable brings clippy lints that fail `just check` on an unchanged tree, run `just fix` and read the
@@ -207,7 +213,11 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
 - **Idiomatic, short Rust:** `let else`, `is_some_and`, iterators, small functions. Give each
   function a one-line doc comment that says why, not what.
 - **Lints are in the manifest, not in attributes.** A local exception is
-  `#[expect(lint, reason = "...")]`, never a bare `#[allow]`.
+  `#[expect(lint, reason = "...")]`, never a bare `#[allow]`. `[lints.cargo] unused_dependencies`
+  denies an unused dependency. A module with submodules is `name/mod.rs`, never `name.rs` next to
+  `name/` (`self_named_module_files`). Tests use `x.unwrap()` or `x.unwrap_err()`, not
+  `assert!(x.is_ok())` (`assertions_on_result_states`). A closure that returns a future is an async
+  closure (`async move |x| {}`).
 - **No `unwrap` or `expect` outside tests.** `unsafe` needs a `// SAFETY:` comment and an
   `expect(unsafe_code)`. Format with rustfmt. Code, comments and docs are in English.
 - **No abbreviations.** An account has the name of its network (`signal`, `imessage`, `whatsapp`,
@@ -232,10 +242,10 @@ src/daemon/       mod.rs (the Daemon struct), startup.rs (run, serve), lock.rs (
 src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.rs (FTS5, LIKE for
                   short tokens), read_markers.rs, drafts.rs, outbox.rs, merge.rs, tests/
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
-src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, question, hits, unread),
+src/tui/          mod.rs (run, event loop, lend_terminal), app/ (App, list, question, hits, unread),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
-                  timeline/), images.rs (the cache, the box copies, the decode jobs),
-                  images/ (stand_in), and
+                  timeline/), images/ (mod.rs: the cache, the box copies, the decode jobs;
+                  stand_in), and
                   one file each: keys, events, tasks, start, backend, editor,
                   command, find, drafts, voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
