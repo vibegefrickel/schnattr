@@ -5,22 +5,17 @@
 //! - the status text while nothing is typed
 //! - else the draft
 //!
-//! The draft grows with its text, and the terminal cursor marks the edit position.
+//! The draft grows with its text, and the terminal cursor marks the edit position. This file
+//! makes the choice, and `frame::draw_omnibox` draws it.
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Color, Style},
-    text::Span,
-    widgets::Paragraph,
-};
+use ratatui::{Frame, layout::Rect, text::Span};
 
 use tuilibr::text_field::TextField;
 
 use crate::tui::{
     App,
     app::{CANCEL, Mode},
-    frame::{self, QuestionView, Rows, TextFieldView, dim, truncate_width},
+    frame::{self, OmniboxView, QuestionView, Tone},
 };
 
 /// The prompt of the first input row and the indent of the rows below it: caret and a space.
@@ -28,9 +23,11 @@ const PROMPT: &str = "❯ ";
 
 /// What the omnibox shows.
 enum Shown {
-    /// The input of the finder, the search or the command line, with its prompt.
-    Typed(String),
-    /// The status text: a question, a notice or the alerts.
+    /// A question with its answers.
+    Question([(char, &'static str); 1]),
+    /// The input of the finder, the search or the command line.
+    Typed(TextField),
+    /// The status text: a notice or the alerts.
     Status,
     /// The draft of the open chat.
     Draft,
@@ -40,20 +37,28 @@ enum Shown {
 /// status text while the composer is not typed in, or else the draft.
 fn shown(app: &App, mode: Mode) -> Shown {
     if mode == Mode::Confirm {
-        return Shown::Status;
+        return status(app);
     }
     if let Some(text) = typed_elsewhere(app, mode) {
-        return Shown::Typed(text);
+        return Shown::Typed(TextField::from(text));
     }
     if !app.status.text.is_empty() && !mode.types_in_composer() {
-        return Shown::Status;
+        return status(app);
     }
     Shown::Draft
 }
 
+/// The status text, as a question when it asks one.
+fn status(app: &App) -> Shown {
+    app.status
+        .question
+        .as_ref()
+        .map_or(Shown::Status, |q| Shown::Question(q.answers()))
+}
+
 /// Whether the status text is in the omnibox. Else the status bar carries it.
 pub fn shows_status(app: &App) -> bool {
-    matches!(shown(app, app.mode()), Shown::Status)
+    matches!(shown(app, app.mode()), Shown::Question(_) | Shown::Status)
 }
 
 /// The text of the input that takes the omnibox in place of the draft. It is the command line
@@ -67,97 +72,53 @@ fn typed_elsewhere(app: &App, mode: Mode) -> Option<String> {
     }
 }
 
-/// The rows that the omnibox needs: one for a typed line or the status text, else the rows
-/// of the draft.
-pub fn lines(app: &App, width: u16) -> u16 {
-    if !matches!(shown(app, app.mode()), Shown::Draft) {
-        return 1;
-    }
-    // One column of right padding. The prompt takes the left ones.
-    let inner = Rect::new(0, 0, width.saturating_sub(1), 1);
-    let text_width = frame::text_field_width(inner, &Span::raw(PROMPT)).max(1);
-    row_of(app.composer.field.wrap(text_width).rows.len().max(1))
-}
-
-/// A row count as a terminal row, saturating.
-fn row_of(rows: usize) -> u16 {
-    u16::try_from(rows).unwrap_or(u16::MAX)
-}
-
-pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) {
-    // One column of right padding, no frame.
-    let inner = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
-    if inner.height == 0 || inner.width == 0 {
-        return;
-    }
-    let mode = app.mode();
-    match shown(app, mode) {
-        Shown::Typed(text) => draw_typed(f, &text, inner, takes_text(app, mode)),
-        Shown::Status => draw_status(f, app, inner),
-        Shown::Draft => draw_draft(f, app, mode, inner),
-    }
-}
-
-/// The status text: a question with its answers, a notice in gray, the alerts in red, cut to the
-/// row.
-fn draw_status(f: &mut Frame<'_>, app: &App, inner: Rect) {
-    if let Some(q) = &app.status.question {
-        let answers = q.answers();
-        let view = QuestionView {
-            text: &app.status.text,
-            answers: &answers,
-            cancel: CANCEL,
-        };
-        frame::draw_question(f, inner, &view);
-        return;
-    }
-    let color = if app.status.alerts_shown() {
-        Color::Red
-    } else {
-        Color::Gray
-    };
-    let text = truncate_width(&app.status.text, usize::from(inner.width));
-    f.render_widget(
-        Paragraph::new(Span::styled(text, Style::default().fg(color))),
-        inner,
-    );
-}
-
 /// Whether the typed row takes keys as text: a search with results in view moves through them.
 fn takes_text(app: &App, mode: Mode) -> bool {
     mode != Mode::Search || app.search.as_ref().is_some_and(|s| s.editing)
 }
 
-/// One input row, with its end in view. When it takes text, the cursor sits behind it.
-fn draw_typed(f: &mut Frame<'_>, text: &str, inner: Rect, cursor: bool) {
-    let field = TextField::from(text);
-    let view = TextFieldView {
-        field: &field,
-        prefix: Span::raw(PROMPT),
-        suffix: Span::raw(""),
-        style: Style::default(),
-        cursor,
-        rows: Rows::One,
-    };
-    frame::draw_text_field(f, inner, &view);
+/// The frame view of the choice, so the crate draws it and counts its rows.
+fn view<'a>(app: &'a App, mode: Mode, shown: &'a Shown) -> OmniboxView<'a> {
+    match shown {
+        Shown::Question(answers) => OmniboxView::Question(QuestionView {
+            text: &app.status.text,
+            answers,
+            cancel: CANCEL,
+        }),
+        Shown::Typed(field) => OmniboxView::Typed {
+            prompt: Span::raw(PROMPT),
+            field,
+            right: None,
+            cursor: takes_text(app, mode),
+        },
+        Shown::Status => OmniboxView::Status {
+            text: &app.status.text,
+            tone: if app.status.alerts_shown() {
+                Tone::Alert
+            } else {
+                Tone::Note
+            },
+            keep_end: false,
+        },
+        Shown::Draft => OmniboxView::Draft {
+            prompt: Span::raw(PROMPT),
+            field: &app.composer.field,
+            cursor: mode.types_in_composer(),
+        },
+    }
 }
 
-/// The composer text, wrapped. The cursor shows only where the composer is typed in. Only the
-/// first row of the message has the prompt, dimmed while the composer is not typed in.
-fn draw_draft(f: &mut Frame<'_>, app: &App, mode: Mode, inner: Rect) {
-    let typing = mode.types_in_composer();
-    let prompt = if typing {
-        Span::raw(PROMPT)
-    } else {
-        Span::styled(PROMPT, dim())
-    };
-    let view = TextFieldView {
-        field: &app.composer.field,
-        prefix: prompt,
-        suffix: Span::raw(""),
-        style: Style::default(),
-        cursor: typing,
-        rows: Rows::Wrapped,
-    };
-    frame::draw_text_field(f, inner, &view);
+/// The rows that the omnibox needs: one for a typed line or the status text, else the rows
+/// of the draft.
+pub fn lines(app: &App, width: u16) -> u16 {
+    let mode = app.mode();
+    let shown = shown(app, mode);
+    frame::omnibox_rows(&view(app, mode, &shown), width)
+}
+
+/// Draws the choice. The crate keeps the column of right padding and places the cursor.
+pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) {
+    let mode = app.mode();
+    let shown = shown(app, mode);
+    frame::draw_omnibox(f, area, &view(app, mode, &shown));
 }

@@ -869,6 +869,26 @@ fn snapshot_mode_search_over_all_chats() {
 }
 
 #[test]
+fn the_search_prompt_is_dim_while_the_results_take_the_keys() {
+    use ratatui::style::Color::DarkGray;
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, "/");
+    let results = app.timeline.messages.clone();
+    let search = app.search.as_mut().unwrap();
+    search.query = "hello".into();
+    search.results = results;
+    let prompt_is_dim = |app: &mut App| {
+        let buf = render_buffer(app, 100, 30);
+        assert_eq!(buf[(0, 29)].symbol(), "❯");
+        buf[(0, 29)].fg == DarkGray
+    };
+    assert!(!prompt_is_dim(&mut app), "the query takes text");
+    app.search.as_mut().unwrap().editing = false;
+    assert!(prompt_is_dim(&mut app), "the results take the keys");
+}
+
+#[test]
 fn snapshot_mode_command_with_completions() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
