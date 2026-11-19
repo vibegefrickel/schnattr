@@ -422,7 +422,7 @@ it acts.
     the chat. The unread pill is at its right edge.
   - The second row comes from `chat_row::SecondRow`, and `chat_row::spread` places it. It has the
     network glyph in its color (`signal` with text icons) and two spaces. Then it has the age of the
-    newest activity in words (`format::age`: `just now`, `3 hours ago`, `yesterday`, `2 days ago`,
+    newest activity in words (`tuilibr::time::age` (`AgeStyle::Yesterday`): `just now`, `3 hours ago`, `yesterday`, `2 days ago`,
     `3 weeks ago`, `4 months ago`, `1 year ago`). At its right edge, it has the markers (draft, pin,
     mute, gone) and one column of padding, for example `󰭹  4 days ago … 󰏫 󰐃 `.
   - On the gray selection of the focused list, the glyph has no color, because a colored glyph is a

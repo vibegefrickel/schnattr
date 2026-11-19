@@ -296,6 +296,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   module names its temp files, its threads and its `SCHNATTR_*` variables after schnattr. A
   `#[cfg(test)]` item of the crate is invisible here. The tests of schnattr get the test helpers
   through the dev-dependency feature `test-support`.
+  The time texts of the bar, the chat list ages and the media lengths come from `tuilibr::time`.
+  `tui/format.rs` keeps the timeline texts (`fmt_when`, `day_label`).
 
 ### Daemon, store and IPC
 
@@ -304,7 +306,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **Timers stop while the Mac sleeps.** `Instant` and `tokio::time` do not count sleep. For work by
   the day or the hour, compare `SystemTime` on a short tick (`daemon/prune.rs`, `TICK`). Slack
   Socket Mode compares both clocks (`socket.rs`, `slept`). The bar clock redraws at each full
-  minute: the 100 ms tick compares the wall clock with `MinuteClock` (`frame::until_next_minute`).
+  minute: the 100 ms tick compares the wall clock with `tuilibr::time::MinuteClock`.
 - **The connect and the first load run as tasks** (`tui::event_loop`, `tui::start_load`). Until the
   connect answers, `Tasks` has no responder, and only `q` and ctrl+c act. A quit during the connect
   waits for it, so a replaced daemon still gets its successor. While `App::loading` is true, nothing
