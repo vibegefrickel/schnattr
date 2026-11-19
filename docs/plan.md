@@ -628,6 +628,17 @@ minute, also while the app is idle.
   formats, and each format adds parser code for untrusted input. libjpeg-turbo links statically,
   so a `brew upgrade jpeg-turbo` reaches schnattr only after a rebuild.
 
+- Videos and animations. A video shows its first frame as its still, through ffmpeg. The decode
+  starts only when the card of the video is on screen; until then it is a one-row card, and the
+  box takes the height of the still after the decode. An SVG and a PDF show their `sips` still,
+  and the gallery does not take them. A video, an animated GIF, WebP or APNG loops in its box: 12
+  frames over a clip, or the frames of the animation at most 12 fps. The still shows until the
+  terminal holds every frame. Only the boxes on screen loop, at most 4 at a time. A loop stops
+  when its box leaves the screen or its pane loses the focus. The 100 ms tick moves the frames.
+  The loop files stay in `~/Library/Caches/schnattr/loops`, under the cap of the media cache, so
+  a second visit starts the loop without ffmpeg. Open: whether `sips` follows an external
+  reference in a received SVG, and the Live Photo motion through `images::motion::loop_source`.
+
 ### 5.7 Video, audio, files, links
 
 - There is no inline video or audio. Each attachment that is not a picture shows as a card with its

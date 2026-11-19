@@ -54,6 +54,8 @@ rest. The lint set is in `Cargo.toml` (`[lints]`) and `clippy.toml` (`docs/plan.
   TUI cannot open the log, it runs without one and says so.
 - Config: `~/.config/schnattr/config.toml`. Data: `~/Library/Application Support/schnattr/` (store,
   socket, `accounts/<account>/`). Media: `~/Library/Caches/schnattr/media/<account>/`.
+  Loops: `~/Library/Caches/schnattr/loops/` (loop files and tone map cubes), under
+  `media_cache_mb` with the media (`prune::cache_dirs`); a logout removes the folder.
 
 ## Rules
 
@@ -445,6 +447,18 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **Decodes run on the rayon pool of the module** (`spawn_job`, `MAX_DECODES`), draw asks before
   layout asks (`ImageCache::size_for`). `decode_caught` must stay, because a panic in a rayon job
   ends the process. The module stops a `sips` run after 10 s (`SIPS_TIMEOUT`).
+- **Videos and animations loop in the timeline** (`images/loops.rs`, `docs/plan.md` 5.6). A
+  video shows its first frame (`motion::first_frame_of`), an SVG and a PDF their `sips` still.
+  They count as pictures only after that still decoded (`ImageCache::is_picture`).
+  `Attachment::is_image` stays the test of the gallery. The layout never starts a video decode:
+  only the card of a video on screen does (`ImageCache::ask_still`), so ffmpeg reads only a
+  received video that the user scrolls to (the maintainer, 2026-11-19). A loop plays in the
+  message picture and in each tile on screen, never in a dimmed pane, the header, the list or
+  the more tile. At most `MAX_LOOPS` (4) play or decode, and a loop job starts only when no still
+  decodes. The loop frames go out in the `Update` of `flush` before `Screen::write_frame`, so
+  they share the sync, the cursor restore and the byte cap. The still copies take the Kitty ids
+  below `LOOP_IDS_START` (2^31), and `LoopIds` takes the rest. `images::motion::loop_source`
+  picks the file of a loop. Without ffmpeg and ffprobe (`Motion::find`), a video stays a card.
 - **Only a panic on the UI thread restores the terminal** (`tuilibr::terminal::install_panic_hook_with`
   with `tui::MODES`). A panic of a worker goes to the log and prints nothing onto the screen. `terminal::Session` owns raw mode, the alternate screen and the modes. The
   picker gets the terminal through `Session::suspend` and `Session::resume`. The event loop
