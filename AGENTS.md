@@ -275,8 +275,11 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`common::install_tls_provider`), and `slack::session::Api::new` calls it for tests. presage pulls
   reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
-  `phonenumber` (through libsignal-service). **jiff** stays at 0.2 until grammers moves to jiff 1,
-  because `telegram/updates.rs` names the jiff type of grammers.
+  `phonenumber` (through libsignal-service). **jiff:** schnattr uses jiff 1 for its own dates
+  and times (`TimeZone::system()`, which follows daylight saving time; features `std`,
+  `tz-system`, `tzdb-zoneinfo`). grammers still needs jiff 0.2, so it stays as the second
+  dependency `jiff_grammers` (`telegram/updates.rs`) until grammers moves to jiff 1. `deny.toml`
+  skips `jiff@0.2` and `jiff-core@0.1` for that reason.
 - **The frame and the picture module are the crate `tuilibr`** (`../tuilibr`, a path dependency,
   `tuilibr/docs/plan.md`). schnattr turns on its features `turbo`, `heic`, `jxl` and `sips`, so
   turbojpeg-sys finds the Homebrew libjpeg-turbo through pkgconf, and libjpeg-turbo and libheif

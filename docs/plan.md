@@ -94,7 +94,7 @@ herdr is Rust and ratatui, so the UX reference and the stack match.
 | IPC              | `interprocess` 2.4 local sockets, postcard (`serde`) frames       | same                                         |
 | Logging          | tracing 0.1 and tracing-subscriber (`env-filter`)                 | same                                         |
 | Text             | unicode-width 0.2, unicode-segmentation 1                         | same                                         |
-| Time             | time 0.3 (`formatting`)                                           | same                                         |
+| Time             | jiff 1 (`std`, `tz-system`, `tzdb-zoneinfo`)                      | time 0.3 (`formatting`)                      |
 | Images           | none (child PTY output passes through)                            | own Kitty engine (`pictures/`), own tty query |
 | Storage          | none                                                              | sqlx and SQLite, Keychain through `security` |
 | Protocols        | none                                                              | presage, `crabstep`, whatsapp-rust, grammers, reqwest |

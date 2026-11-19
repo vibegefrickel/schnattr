@@ -353,8 +353,8 @@ update and from time to time.
 4. Review later: `deny.toml` ignores RUSTSEC-2026-0459 (the bundled SQLite of `libsqlite3-sys`
    0.36). The fix is 0.39, but sqlx 0.9.0, diesel 2.3.14 and presage cap the version. When all
    three allow 0.39, run `cargo update -p libsqlite3-sys`. Then delete the ignore entry.
-5. `jiff` stays at 0.2 until grammers moves to jiff 1. schnattr names the jiff type of grammers
-   once, in `telegram/updates.rs`. `plist` stays pinned against a second `quick-xml`. The four git
+5. `jiff_grammers` (jiff 0.2) stays until grammers moves to jiff 1. schnattr names the jiff type
+   of grammers once, in `telegram/updates.rs`. Its own code uses jiff 1. `plist` stays pinned against a second `quick-xml`. The four git
    dependencies are pinned by rev or tag. The round of 2026-11-19 (`b3c175c`) lifted grammers to
    0.12.
 
