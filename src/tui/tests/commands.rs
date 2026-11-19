@@ -416,10 +416,7 @@ async fn delete_and_block_ask_in_the_line_and_y_confirms() {
         app.status.asks(),
         Some(&Ask::DeleteConversation(first.id.clone()))
     );
-    assert_eq!(
-        app.status.text,
-        format!("delete {} for you? y/n", first.title)
-    );
+    assert_eq!(app.status.text, format!("delete {} for you?", first.title));
     press(&mut app, "j");
     assert!(app.status.question.is_none(), "only `y` confirms");
     assert_eq!(app.status.text, "delete cancelled");
@@ -436,7 +433,7 @@ async fn delete_and_block_ask_in_the_line_and_y_confirms() {
     assert_eq!(app.status.asks(), Some(&Ask::Block(first.id.clone())));
     assert_eq!(
         app.status.text,
-        format!("report {} as spam, block and delete it? y/n", first.title)
+        format!("report {} as spam, block and delete it?", first.title)
     );
     press(&mut app, "y");
     fake.settle(&mut app).await;
@@ -449,7 +446,7 @@ async fn delete_and_block_ask_in_the_line_and_y_confirms() {
     app.timeline.cursor = 1;
     command(&mut app, "delete");
     assert_eq!(app.status.asks(), Some(&Ask::DeleteMessage("m2".into())));
-    assert_eq!(app.status.text, "delete for everyone? y/n");
+    assert_eq!(app.status.text, "delete for everyone?");
     press(&mut app, "y");
     fake.settle(&mut app).await;
     let reqs = fake.requests();

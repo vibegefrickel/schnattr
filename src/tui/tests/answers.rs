@@ -116,7 +116,7 @@ async fn block_asks_only_in_the_sidebar() {
     assert_eq!(app.status.asks(), Some(&Ask::Block(first.id.clone())));
     assert_eq!(
         app.status.text,
-        format!("report {} as spam, block and delete it? y/n", first.title)
+        format!("report {} as spam, block and delete it?", first.title)
     );
     press(&mut app, "j");
     assert!(app.status.question.is_none());
@@ -169,10 +169,7 @@ async fn delete_chat_asks_in_the_sidebar_and_says_what_the_network_did() {
         Some(&Ask::DeleteConversation(first.id.clone())),
         "not the message delete"
     );
-    assert_eq!(
-        app.status.text,
-        format!("delete {} for you? y/n", first.title)
-    );
+    assert_eq!(app.status.text, format!("delete {} for you?", first.title));
     press(&mut app, "j");
     assert!(app.status.question.is_none());
     assert_eq!(app.status.text, "delete cancelled");

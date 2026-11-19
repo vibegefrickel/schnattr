@@ -16,9 +16,10 @@ use super::{
         start_recording, start_search, start_vote, step_down, step_up, submit_composer, to_newest,
         toggle_layout, toggle_list, yank,
     },
-    app::{ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
+    app::{CANCEL, ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
     compose::{self, LineEdit},
     find,
+    frame::{Choice, QuestionView, question_answer},
 };
 
 pub fn handle_key(app: &mut App, key: KeyEvent) {
@@ -52,12 +53,20 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
     // esc only cancels, any other key cancels and then does what it always does.
     drop_hidden_question(app);
     if let Some(q) = app.status.question.take() {
-        if key.code == KeyCode::Char('y') && app.focus == q.focus() {
+        let answers = q.answers();
+        let view = QuestionView {
+            text: &q.shown,
+            answers: &answers,
+            cancel: CANCEL,
+        };
+        let choice = question_answer(&key, &view);
+        // `y` counts only in the part that the question is about.
+        if matches!(choice, Some(Choice::Picked(_))) && app.focus == q.focus() {
             confirm(app, q);
             return;
         }
         app.status.text = q.cancelled().into();
-        if key.code == KeyCode::Esc {
+        if choice == Some(Choice::Cancel) {
             return;
         }
     }

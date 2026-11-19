@@ -28,7 +28,7 @@ use super::{
 
 pub use hits::Hits;
 pub use list::stepped;
-pub use question::{Ask, Question};
+pub use question::{Ask, CANCEL, Question};
 pub use unread::{first_unread, unread_before};
 
 /// Messages fetched per history page.

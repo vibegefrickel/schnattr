@@ -2,6 +2,9 @@
 //! answers in.
 
 use super::{App, Focus};
+
+/// The label of Esc after a question: nothing happens.
+pub const CANCEL: &str = "cancel";
 use crate::model::ConvId;
 
 /// A pending confirmation on the status line. The very next key or click answers it. Only
@@ -35,7 +38,7 @@ impl Question {
         }
     }
 
-    /// The status line that asks it.
+    /// The text that asks it. The answers follow it on the row (`answers`, `CANCEL`).
     pub fn prompt(&self, app: &App) -> String {
         let what = match &self.ask {
             Ask::DeleteMessage(_) => "delete for everyone".to_owned(),
@@ -50,7 +53,17 @@ impl Question {
                 format!("log out of {account}: revoke this device and remove its chats here")
             }
         };
-        format!("{what}? y/n")
+        format!("{what}?")
+    }
+
+    /// The one answer key and its label, drawn after the text by `frame::draw_question`.
+    pub fn answers(&self) -> [(char, &'static str); 1] {
+        let label = match self.ask {
+            Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete",
+            Ask::Block(_) => "block",
+            Ask::Logout { .. } => "log out",
+        };
+        [('y', label)]
     }
 
     /// The focus that `y` must be pressed in: the part that the question is about.

@@ -93,7 +93,7 @@ async fn colon_logout_asks_then_logs_out_the_account_of_the_chat() {
     command(&mut app, "logout");
     assert_eq!(
         app.status.text,
-        "log out of signal: revoke this device and remove its chats here? y/n"
+        "log out of signal: revoke this device and remove its chats here?"
     );
     press(&mut app, "n");
     assert_eq!(app.status.text, "logout cancelled");

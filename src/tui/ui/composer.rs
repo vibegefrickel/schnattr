@@ -19,8 +19,8 @@ use tuilibr::text_field::TextField;
 
 use crate::tui::{
     App,
-    app::Mode,
-    frame::{self, Rows, TextFieldView, dim, truncate_width},
+    app::{CANCEL, Mode},
+    frame::{self, QuestionView, Rows, TextFieldView, dim, truncate_width},
 };
 
 /// The prompt of the first input row and the indent of the rows below it: caret and a space.
@@ -98,8 +98,19 @@ pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) {
     }
 }
 
-/// The status text: a notice or a question in gray, the alerts in red, cut to the row.
+/// The status text: a question with its answers, a notice in gray, the alerts in red, cut to the
+/// row.
 fn draw_status(f: &mut Frame<'_>, app: &App, inner: Rect) {
+    if let Some(q) = &app.status.question {
+        let answers = q.answers();
+        let view = QuestionView {
+            text: &app.status.text,
+            answers: &answers,
+            cancel: CANCEL,
+        };
+        frame::draw_question(f, inner, &view);
+        return;
+    }
     let color = if app.status.alerts_shown() {
         Color::Red
     } else {

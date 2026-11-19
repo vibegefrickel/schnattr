@@ -582,7 +582,7 @@ async fn delete_asks_first_and_y_confirms() {
     app.timeline.cursor = 1;
     command(&mut app, "delete");
     assert_eq!(app.status.asks(), Some(&Ask::DeleteMessage("m2".into())));
-    assert_eq!(app.status.text, "delete for everyone? y/n");
+    assert_eq!(app.status.text, "delete for everyone?");
     press(&mut app, "j");
     assert!(app.status.question.is_none());
     assert_eq!(
@@ -617,7 +617,7 @@ fn a_question_replaced_on_the_status_line_is_no_longer_armed() {
     );
     command(&mut app, "delete");
     assert_eq!(app.status.asks(), Some(&Ask::DeleteMessage("m2".into())));
-    assert_eq!(app.status.text, "delete for everyone? y/n");
+    assert_eq!(app.status.text, "delete for everyone?");
     // Replaced, then the tick: dropped, and the notice expires as any other.
     app.status.notice("Queued");
     assert!(!actions::expire_status(&mut app, Instant::now()));
