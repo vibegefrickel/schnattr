@@ -21,7 +21,7 @@ expression: "render(&mut app, 80, 24)"
     │ :delete, :block and :logout ask first. Press y to confirm.            │   
     │ Any other key cancels.                                                │   
     │                                                                       │   
-    ╰─────────────────────────────────────────────────────── any key closes ╯13 
+    ╰────────────────────────────────────────────────────── any key closes ─╯13 
                                     │                           message deleted 
                                     │                                           
  NORMAL     󰭹        Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
