@@ -636,8 +636,9 @@ minute, also while the app is idle.
   terminal holds every frame. Only the boxes on screen loop, at most 4 at a time. A loop stops
   when its box leaves the screen or its pane loses the focus. The 100 ms tick moves the frames.
   The loop files stay in `~/Library/Caches/schnattr/loops`, under the cap of the media cache, so
-  a second visit starts the loop without ffmpeg. Open: whether `sips` follows an external
-  reference in a received SVG, and the Live Photo motion through `images::motion::loop_source`.
+  a second visit starts the loop without ffmpeg. The motion of an iMessage Live Photo loops in
+  place of its still. `sips` follows no external reference in a received SVG (checked on
+  2026-11-19 against a local HTTP server, macOS 26), so received SVG files keep their picture.
 
 ### 5.7 Video, audio, files, links
 

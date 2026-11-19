@@ -460,7 +460,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   decodes. The loop frames go out in the `Update` of `flush` before `Screen::write_frame`, so
   they share the sync, the cursor restore and the byte cap. The still copies take the Kitty ids
   below `LOOP_IDS_START` (2^31), and `LoopIds` takes the rest. `images::motion::loop_source`
-  picks the file of a loop. Without ffmpeg and ffprobe (`Motion::find`), a video stays a card.
+  picks the file of a loop. The motion of a Live Photo (`Attachment::motion`) loops in
+  place of its still when its file exists. `sips` follows no external reference in a received
+  SVG: no file, no URL, no external entity; it draws a red box in place of an external image
+  (`loop_tests::sips_draws_no_file_that_an_svg_names`, checked by hand on 2026-11-19). Without ffmpeg and ffprobe (`Motion::find`), a video stays a card.
 - **Only a panic on the UI thread restores the terminal** (`tuilibr::terminal::install_panic_hook_with`
   with `tui::MODES`). A panic of a worker goes to the log and prints nothing onto the screen. `terminal::Session` owns raw mode, the alternate screen and the modes. The
   picker gets the terminal through `Session::suspend` and `Session::resume`. The event loop
