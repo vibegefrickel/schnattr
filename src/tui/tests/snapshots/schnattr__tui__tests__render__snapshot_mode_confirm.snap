@@ -31,4 +31,4 @@ expression: "render(&mut app, 100, 30)"
                                     │                                               message deleted 
                                     │                                                               
  CONFIRM     󰭹                           Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
-delete Alice Example for you? y/n
+delete Alice Example for you?  y delete  esc cancel
