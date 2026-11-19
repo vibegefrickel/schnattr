@@ -15,7 +15,7 @@ use crate::tui::{
 };
 
 /// Two columns of sections, each at most 20 rows: the whole help fits an 80x26 terminal.
-const COLUMNS: [&[Section]; 2] = [
+const COLUMNS: [&[Section<'static>]; 2] = [
     &[
         (
             "Move",

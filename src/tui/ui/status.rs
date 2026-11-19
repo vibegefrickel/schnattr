@@ -45,11 +45,14 @@ pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<N
         middle.push(BarText {
             parts: vec![status],
             style: status_style(app),
+            keep_end: false,
         });
     }
+    // The typed input lives in the omnibox, so no part of the bar grows at its end.
     middle.push(BarText {
         parts: hint(app, mode),
         style: Style::default(),
+        keep_end: false,
     });
     let view = BarView {
         mode: mode_view(app, mode),

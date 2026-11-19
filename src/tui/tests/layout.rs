@@ -73,7 +73,8 @@ fn snapshot_maximal_without_the_list() {
 }
 
 #[test]
-fn the_box_with_the_focus_is_green_and_the_other_is_dark_gray() {
+fn the_box_with_the_focus_takes_the_accent_and_the_other_is_dark_gray() {
+    let accent = tuilibr::frame::accent;
     let (_dir, mut app, _fake) = maximal();
     let (width, height) = (100, 30);
     // The boxes and their titles, for each focus: the list, then the chat.
@@ -90,18 +91,18 @@ fn the_box_with_the_focus_is_green_and_the_other_is_dark_gray() {
     assert_eq!(
         look(&mut app),
         (
-            vec![Color::Green],
+            vec![accent()],
             vec![Color::DarkGray],
-            Color::Green,
+            accent(),
             Color::DarkGray
         ),
         "list"
     );
     let chat = (
         vec![Color::DarkGray],
-        vec![Color::Green],
+        vec![accent()],
         Color::DarkGray,
-        Color::Green,
+        accent(),
     );
     app.focus = Focus::Timeline;
     assert_eq!(look(&mut app), chat, "chat");
@@ -121,7 +122,7 @@ fn the_box_with_the_focus_is_green_and_the_other_is_dark_gray() {
         )
     };
     let joined = |color| ("├".to_owned(), "┤".to_owned(), color, color);
-    assert_eq!(rule(&mut app), joined(Color::Green), "chat");
+    assert_eq!(rule(&mut app), joined(accent()), "chat");
     app.focus = Focus::Sidebar;
     assert_eq!(rule(&mut app), joined(Color::DarkGray), "list");
     let buf = render_buffer(&mut app, width, height);

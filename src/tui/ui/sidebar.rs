@@ -170,7 +170,14 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             ];
             if !unread.is_empty() {
                 spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
-                spans.push(Span::styled(unread, frame::pill()));
+                // On the selected focused row the pill turns around, so it stays readable on the
+                // accent.
+                let pill = if at == app.sidebar_sel && focused {
+                    frame::selected_pill()
+                } else {
+                    frame::pill()
+                };
+                spans.push(Span::styled(unread, pill));
             }
             ListItem::new(Line::from(spans))
         })

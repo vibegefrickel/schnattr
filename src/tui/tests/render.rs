@@ -773,17 +773,18 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     let (_dir, mut app) = fixture();
     actions::select_tab(&mut app, Some(Network::Signal));
     app.sidebar_sel = 0;
-    // The focused list highlights with the gray of the palette: the age is faint, not dark
-    // gray.
+    // The focused list highlights with the accent: the age is the one text tone of the ground,
+    // not dim and not dark gray, because a second tone has no contrast there.
     app.focus = Focus::Sidebar;
     let style = list_style(&mut app, "yesterday");
-    assert!(style.add_modifier.contains(Modifier::DIM), "{style:?}");
+    assert!(!style.add_modifier.contains(Modifier::DIM), "{style:?}");
     assert_ne!(style.fg, Some(Color::DarkGray), "{style:?}");
-    // The network glyph has no color there: on the gray ground, a color makes a colored
-    // block. The ground is the gray of the palette, as herdr draws its active tab.
+    assert_eq!(style.bg, Some(tuilibr::frame::accent()), "{style:?}");
+    // The network glyph has no color there: on the accent, a color makes a colored block. The
+    // ground is the accent, as herdr draws its active tab.
     let glyph = Network::Signal.icon();
     let style = list_style(&mut app, glyph);
-    assert_eq!(style.bg, Some(Color::Gray), "{style:?}");
+    assert_eq!(style.bg, Some(tuilibr::frame::accent()), "{style:?}");
     assert!(
         !style.add_modifier.contains(Modifier::REVERSED),
         "{style:?}"
@@ -792,10 +793,12 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     // The unfocused list keeps the color of the network.
     app.focus = Focus::Timeline;
     assert_eq!(list_style(&mut app, glyph).fg, Some(Color::Blue));
-    // The unfocused list highlights with a dark gray ground: the age is the lighter gray.
+    // The unfocused list highlights with a dark gray ground: the age keeps the one text tone,
+    // and the dim of the whole pane softens the row.
     app.focus = Focus::Timeline;
     let style = list_style(&mut app, "yesterday");
-    assert_eq!(style.fg, Some(Color::Gray), "{style:?}");
+    assert_eq!(style.fg, Some(Color::Reset), "{style:?}");
+    assert_eq!(style.bg, Some(Color::DarkGray), "{style:?}");
     // A chat that is not selected keeps the dim text.
     app.sidebar_sel = 1;
     assert_eq!(list_style(&mut app, "yesterday").fg, Some(Color::DarkGray));
@@ -1438,15 +1441,16 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
 }
 
 #[test]
-fn the_selected_message_header_is_dark_text_on_the_gray_ground() {
+fn the_selected_message_header_is_dark_text_on_the_accent() {
     use ratatui::style::Color;
+    let accent = tuilibr::frame::accent();
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
     let buf = render_buffer(&mut app, 100, 30);
     let selected: Vec<_> = buf
         .content()
         .iter()
-        .filter(|cell| cell.bg == Color::Gray && cell.symbol().trim() != "")
+        .filter(|cell| cell.bg == accent && cell.symbol().trim() != "")
         .collect();
     assert!(!selected.is_empty(), "a message header is selected");
     assert!(

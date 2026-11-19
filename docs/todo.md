@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-19
-- Commit: 4879d62
+- Commit: b3c175c
 - Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
   The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
 - Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
@@ -25,12 +25,20 @@
   copy, `tests/fixtures/`, the `kitty-*` features and the module dependencies are gone. `just check`
   passes with 1 398 tests and unchanged snapshots. youtr did the same (288 tests). phewr merged its
   switch (`cbaec43`, 795 tests, no bench regression).
-- Open (agent): the reports of phewr (phase 3) and agendr (phase 4a), then phase 4 (the terminal
-  setup, the late answers, `TextField`, `Section<'a>`).
+- Done: phase 4c (one highlight, the white of the palette, tuilibr `ff0396f`): the turned pill on
+  the selected focused row in `ui/sidebar.rs`, three tests assert `frame::accent()`, no snapshot
+  changed. The `TextField` of agendr is in tuilibr, so `tui/compose.rs` can switch to it in
+  phase 4.
+- Done: phase 4b (`Section<'a>`, `BarText::keep_end`): `ui/help.rs` writes `&[Section<'static>]`,
+  the two `BarText` literals in `ui/status.rs` have `keep_end: false`. 1 398 tests pass against
+  the tuilibr tree.
+- Open (agent): phase 4 of `tuilibr/docs/plan.md`: `tui/compose.rs` on the shared `TextField`, the
+  terminal setup and the late answers.
 - Open (user): nothing for tuilibr. Open live checks: three account checks, then Telegram, Signal,
   WhatsApp and "Every network". Decide the dependency form for other people (plan.md, phase 5). Open live checks:
   three account checks, then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-19 with 1 398 tests (1 skipped). The frame and the module
+- Health: `just check` passes on 2026-11-19 with 1 398 tests (1 skipped), after the dependency
+  round `b3c175c` (grammers 0.12). The frame and the module
   tests run in tuilibr (370). No worker is live.
 
 ## Open work
@@ -362,6 +370,10 @@ update and from time to time.
 4. Review later: `deny.toml` ignores RUSTSEC-2026-0459 (the bundled SQLite of `libsqlite3-sys`
    0.36). The fix is 0.39, but sqlx 0.9.0, diesel 2.3.14 and presage cap the version. When all
    three allow 0.39, run `cargo update -p libsqlite3-sys`. Then delete the ignore entry.
+5. `jiff` stays at 0.2 until grammers moves to jiff 1. schnattr names the jiff type of grammers
+   once, in `telegram/updates.rs`. `plist` stays pinned against a second `quick-xml`. The four git
+   dependencies are pinned by rev or tag. The round of 2026-11-19 (`b3c175c`) lifted grammers to
+   0.12.
 
 Each change to the store needs a migration step (AGENTS.md, "Store schema").
 
