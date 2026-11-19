@@ -111,6 +111,12 @@ rest. The lint set is in `Cargo.toml` (`[lints]`) and `clippy.toml` (`docs/plan.
   while the first runs (`STILL_DOWNLOADING`).
 - **Voice sends measure at send time** (`SendFile::voice`, `common::voice_send`, `docs/plan.md`
   5.7), so a retry gives the same values.
+- **Moving media:** `Attachment::animated` is the mark of the network for a GIF or an animated
+  sticker: the Signal pointer flag `Gif` and the sticker types `image/apng` and `image/gif`,
+  WhatsApp `gif_playback` and `is_animated`, Telegram `DocumentAttributeAnimated` and the TGS
+  and WebM stickers. An animated WebP sticker of Signal stays false, and the TUI reads the file
+  itself. `Attachment::motion` is the cached copy of the video of an iMessage Live Photo. A
+  re-import that keeps a stored download keeps both marks (`merge::with_marks_of`).
 - **Sends carry a key** (`SendText::key`, `SendFile::key`), the enqueue time of the outbox row. If
   the network lets the client name a message, the key names it (Signal sent timestamp, WhatsApp
   stanza id, Telegram `random_id` from `telegram::send::random_id_of`). Then a repeated send arrives
@@ -347,6 +353,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   because Signal-Server rate-limits profile fetches.
 - A body over 2048 bytes arrives cut. The full text is an attachment of the type
   `text/x-signal-plain`, and `convert::body_of` makes it the body (`media::long_text`).
+- A sticker is `dm.sticker.data`, not an entry of `dm.attachments` (`media::sticker_pointer`).
+  A pointer without a type gets `image/webp`. A GIF is `video/mp4` with the pointer flag `Gif`.
 
 ### Telegram
 
@@ -357,6 +365,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`send::sent_message`). `RANDOM_ID_DUPLICATE` means that an earlier attempt landed.
 - After the import, small groups get member names from `messages.getFullChat`, one group per 2 s
   (`names::fetch_queued_members`, `through_floods`). Channels and supergroups give the count only.
+- Static, animated (`application/x-tgsticker`, Lottie, extension `tgs`) and video (`video/webm`)
+  stickers are attachments. GIFs and animated stickers load on import up to 2 MB and live up to
+  20 MB. Other documents load only live (`media::fetch_now`).
 
 ### WhatsApp
 
@@ -376,6 +387,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `local_path` is a copy in the media cache (`media::cache_copy`), an APFS clone outside the cap.
 - A send script runs at most 30 s for text and 120 s for a file (`TEXT_TIMEOUT`, `FILE_TIMEOUT`). A
   killed script can still send, so the retry can arrive twice.
+- `media::add_motion` copies the video of a Live Photo into the cache as `motion`: a QuickTime
+  file with the transfer name stem of the still, as a second attachment row or as a file next to
+  the still. No real Live Photo has confirmed the form yet. A video row leaves the list only
+  when its copy became the motion.
 
 ### Slack
 
