@@ -494,9 +494,10 @@ impl ImageCache {
     }
 
     /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
-    /// box for an own message, as the `dimmed` copy for a chat pane without the focus. A video
-    /// or an animation plays its loop there when its frames are ready. Returns `false` while
-    /// the picture has no bitmap: the caller then writes a placeholder into the box.
+    /// box for an own message, as the `dimmed` copy for a chat pane without the focus. A video,
+    /// an animation or the motion of a Live Photo plays its loop there when its frames are
+    /// ready. Returns `false` while the picture has no bitmap: the caller then writes a
+    /// placeholder into the box.
     pub fn place(&mut self, att: &Attachment, area: Rect, right: bool, dimmed: bool) -> bool {
         let Some(path) = self.still_path(att) else {
             return false;
@@ -549,10 +550,9 @@ impl ImageCache {
         if cells.is_empty() || !self.shows_pictures() {
             return false;
         }
-        let Some(source) = loop_source(att) else {
+        let Some((source, video)) = loop_source(att) else {
             return false;
         };
-        let video = route_of(att) == Some(Route::Video);
         let key = LoopKey::new(att.id.clone(), self.copy_size(cells, kind), kind);
         self.loops.ask(
             (key, source, video),

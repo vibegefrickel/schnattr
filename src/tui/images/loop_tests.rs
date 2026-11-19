@@ -4,6 +4,8 @@
 
 use std::sync::atomic::AtomicBool;
 
+use base64::prelude::*;
+
 use tuilibr::pictures::{
     kitty::screen::BEGIN_SYNC,
     motion::{
@@ -236,6 +238,48 @@ fn svg_and_pdf_are_pictures_in_the_timeline_only() {
     assert!(!cache.is_picture(&photo));
 }
 
+/// The centre pixel of the decoded still of an SVG that draws the image `href` over green.
+fn svg_centre(dir: &Path, name: &str, href: &str) -> [u8; 3] {
+    let path = dir.join(name);
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100"><rect width="100" height="100" fill="#00ff00"/><image width="100" height="100" href="{href}" xlink:href="{href}"/></svg>"##
+    );
+    std::fs::write(&path, svg).unwrap();
+    let mut att = Attachment::new(format!("m:{name}"), "image/svg+xml");
+    att.local_path = Some(path);
+    let (mut cache, mut rx) = cache(dir);
+    stills(&mut cache, &mut rx, &[&att]);
+    draw(&mut cache, &[(&att, BOX)], 0, false);
+    let pixels = &cache.placed()[0].pixels;
+    let centre = pixels.get_pixel(pixels.width() / 2, pixels.height() / 2).0;
+    [centre[0], centre[1], centre[2]]
+}
+
+#[test]
+fn sips_draws_no_file_that_an_svg_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let blue = dir.path().join("blue.png");
+    image::RgbImage::from_pixel(100, 100, image::Rgb([0, 0, 255]))
+        .save(&blue)
+        .unwrap();
+    let inline = format!(
+        "data:image/png;base64,{}",
+        BASE64_STANDARD.encode(std::fs::read(&blue).unwrap())
+    );
+    assert_eq!(
+        svg_centre(dir.path(), "inline.svg", &inline),
+        [0, 0, 255],
+        "an inline image shows"
+    );
+    for (name, href) in [
+        ("absolute.svg", format!("file://{}", blue.display())),
+        ("relative.svg", "blue.png".to_owned()),
+    ] {
+        let [_, _, blue_channel] = svg_centre(dir.path(), name, &href);
+        assert!(blue_channel < 128, "{name} draws no pixel of the file");
+    }
+}
+
 #[test]
 fn a_loop_starts_after_the_still_and_plays_on_the_ticks() {
     let dir = tempfile::tempdir().unwrap();
@@ -411,4 +455,73 @@ fn a_flush_with_a_loop_and_a_still_is_one_synchronized_update() {
         out.find("\x1b7") < out.find("a=t"),
         "the cursor save comes before the loop frames"
     );
+}
+
+/// A Live Photo under `dir`: a still of `image/heic` (a PNG file stands in for the HEIC file)
+/// and the cached copy of its video as the motion.
+fn live_photo(dir: &Path) -> Attachment {
+    let mut photo = file(dir, "live.png", "image/png");
+    photo.mime = "image/heic".into();
+    let motion = dir.join("live.mov");
+    std::fs::write(&motion, b"motion").unwrap();
+    photo.motion = Some(motion);
+    photo
+}
+
+#[test]
+fn a_live_photo_shows_its_still_first_and_then_loops_its_motion() {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = live_photo(dir.path());
+    assert_eq!(
+        loop_source(&photo),
+        Some((dir.path().join("live.mov"), true)),
+        "the motion loops as a video"
+    );
+    let (mut cache, mut rx) = cache(dir.path());
+    assert!(cache.is_picture(&photo), "the still is a picture");
+    stills(&mut cache, &mut rx, &[&photo]);
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    assert_eq!(still_keys(&cache), ["m:live.png"], "the still shows first");
+    flushed(&mut cache);
+    assert_eq!(cache.loops.decoding(), ["m:live.png"]);
+    next_result(&mut cache, &mut rx);
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    flushed(&mut cache);
+
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    assert_eq!(cache.loops.playing(), ["m:live.png"]);
+    assert!(
+        still_keys(&cache).is_empty(),
+        "the motion shows in place of the still"
+    );
+    flushed(&mut cache);
+
+    draw(&mut cache, &[(&photo, BOX)], 0, true);
+    assert!(cache.loops.playing().is_empty());
+    assert_eq!(
+        still_keys(&cache),
+        ["m:live.png"],
+        "a dimmed pane shows the still"
+    );
+}
+
+#[test]
+fn a_live_photo_without_its_motion_file_stays_a_still() {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = live_photo(dir.path());
+    std::fs::remove_file(dir.path().join("live.mov")).unwrap();
+    assert_eq!(
+        loop_source(&photo),
+        photo.local_path.clone().map(|still| (still, false)),
+        "only the still is left, and it is no video"
+    );
+    let (mut cache, mut rx) = cache(dir.path());
+    stills(&mut cache, &mut rx, &[&photo]);
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    flushed(&mut cache);
+    next_result(&mut cache, &mut rx);
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    assert!(cache.loops.held().is_empty(), "the still has no animation");
+    assert!(cache.loops.playing().is_empty());
+    assert_eq!(still_keys(&cache), ["m:live.png"]);
 }

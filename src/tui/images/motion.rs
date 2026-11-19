@@ -70,14 +70,17 @@ pub(super) fn is_picture(att: &Attachment, videos: bool) -> bool {
     }
 }
 
-/// The file whose frames loop in the box of `att`: a video, or an image with the extension of
-/// an animation. The loop job reads the header of such an image. The motion of a Live Photo
-/// (the attachment field of the adapters) comes here, in place of the still.
-pub(super) fn loop_source(att: &Attachment) -> Option<PathBuf> {
+/// The file whose frames loop in the box of `att`, and whether that file is a video. A Live
+/// Photo loops its motion, a video loops itself, and an image loops when its file has the
+/// extension of an animation. The loop job reads the header of such an image.
+pub(super) fn loop_source(att: &Attachment) -> Option<(PathBuf, bool)> {
+    if let Some(motion) = att.motion.as_ref().filter(|path| path.is_file()) {
+        return Some((motion.clone(), true));
+    }
     let path = att.local_path.as_ref()?;
     match route_of(att)? {
-        Route::Video => Some(path.clone()),
-        Route::Picture => has_animation_extension(path).then(|| path.clone()),
+        Route::Video => Some((path.clone(), true)),
+        Route::Picture => has_animation_extension(path).then(|| (path.clone(), false)),
     }
 }
 
