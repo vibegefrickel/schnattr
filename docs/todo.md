@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-19
-- Commit: 2e78642
+- Commit: 9758a73
 - Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
   The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
 - Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
@@ -13,14 +13,15 @@
   `just check` with 31 tests, and `docs/plan.md` as the master of the plan. schnattr uses it as a
   path dependency and re-exports it as `tui::frame`. `src/tui/frame/`, `frame-sync` and
   `frame-check` are gone. `just check` passes with 1 735 tests and unchanged snapshots.
-- Done: the agendr session got the answer on the shared bar, help and dialogs (plan.md, "What
-  exists today"). youtr ran phase 1 (526 tests pass, uncommitted). phewr answered on phase 3.
-  The new tuilibr session (`tuilibr-82`) owns the crate code and got the handover.
-- Open (agent): orchestrate `tuilibr/docs/plan.md`: phase 1 (youtr takes the frame, after its go),
-  phase 3 (the picture module, after phewr phase 7), phase 4 (the terminal setup, the late
-  answers, `TextField`, `age`).
-- Open (user): `git init` and the first commit in `../tuilibr`, then the commits of the switch in
-  schnattr and in youtr. Decide the gate of phase 3 (plan.md, phase 2). Decide the dependency form for other people (plan.md, phase 5). Open live checks:
+- Done: phase 1 is committed (youtr `7a7499c`). The tuilibr session (`tuilibr-82`) owns the crate
+  code. Phase 4a (one bar and one dialog box in every app): tuilibr `3fa749d` renamed `help_box`
+  to `dialog_box`. schnattr took the name in `ui/help.rs` (1 735 tests, uncommitted). youtr took
+  it (526 tests, uncommitted). phewr runs a worker for its bar and popups. agendr starts.
+- Open (agent): orchestrate `tuilibr/docs/plan.md`: phase 4a (the reports of phewr and agendr),
+  phase 3 (the picture module, after the gate of phase 2), phase 4 (the terminal setup, the late
+  answers, `TextField`).
+- Open (user): commit the `dialog_box` call site in schnattr and in youtr, and the plan update in
+  tuilibr. Decide the gate of phase 3 (plan.md, phase 2). Decide the dependency form for other people (plan.md, phase 5). Open live checks:
   three account checks, then Telegram, Signal, WhatsApp and "Every network".
 - Health: `just check` passes on 2026-11-19 with 1 735 tests (9 skipped). The 31 frame tests run
   in tuilibr. No worker is live.

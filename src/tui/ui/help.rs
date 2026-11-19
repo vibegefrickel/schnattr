@@ -119,7 +119,7 @@ fn draw_commands(f: &mut Frame<'_>, area: Rect) {
     ]);
     let width = u16::try_from(NAME_WIDTH + COMMAND_TEXT_WIDTH).unwrap_or(u16::MAX) + 4;
     let height = u16::try_from(lines.len()).unwrap_or(u16::MAX) + 2;
-    let inner = frame::help_box(
+    let inner = frame::dialog_box(
         f,
         area,
         "schnattr commands",
