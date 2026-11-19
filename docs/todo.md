@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-19
-- Commit: 9758a73
+- Commit: 4879d62
 - Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
   The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
 - Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
@@ -27,8 +27,8 @@
   switch (`cbaec43`, 795 tests, no bench regression).
 - Open (agent): the reports of phewr (phase 3) and agendr (phase 4a), then phase 4 (the terminal
   setup, the late answers, `TextField`, `Section<'a>`).
-- Open (user): commit tuilibr (the `test-support` gates and the plan), then schnattr (the
-  `dialog_box` call site and the picture module switch), then youtr. Decide the dependency form for other people (plan.md, phase 5). Open live checks:
+- Open (user): nothing for tuilibr. Open live checks: three account checks, then Telegram, Signal,
+  WhatsApp and "Every network". Decide the dependency form for other people (plan.md, phase 5). Open live checks:
   three account checks, then Telegram, Signal, WhatsApp and "Every network".
 - Health: `just check` passes on 2026-11-19 with 1 398 tests (1 skipped). The frame and the module
   tests run in tuilibr (370). No worker is live.
