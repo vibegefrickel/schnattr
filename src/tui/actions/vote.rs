@@ -21,8 +21,7 @@ pub fn start_vote(app: &mut App) {
     }
     let ours = poll
         .own_vote()
-        .map(|v| option_numbers(&v.options))
-        .unwrap_or_default();
+        .map_or_default(|v| option_numbers(&v.options));
     let message_id = m.id.clone();
     enter_mode(app, ComposerMode::Vote { message_id }, &ours);
 }
@@ -47,7 +46,11 @@ pub(super) fn send_vote(app: &mut App, message_id: String) {
         app.status.notice("This poll is closed");
         return;
     }
-    let options = match parse_choice(&app.composer.text, poll.options.len(), poll.allow_multiple) {
+    let options = match parse_choice(
+        app.composer.field.text(),
+        poll.options.len(),
+        poll.allow_multiple,
+    ) {
         Ok(options) => options,
         Err(refused) => {
             app.status.notice(refused);

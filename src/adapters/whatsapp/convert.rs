@@ -204,9 +204,9 @@ impl State {
         base: &wa::Message,
     ) -> Vec<Event> {
         let message_id = self.message_id(incoming.chat, incoming.id);
-        let mut body = base.text_content().map(str::to_owned).unwrap_or_default();
+        let mut body = base.text_content().map_or_default(str::to_owned);
         if body.is_empty() {
-            body = base.get_caption().map(str::to_owned).unwrap_or_default();
+            body = base.get_caption().map_or_default(str::to_owned);
         }
         // Each media proto with the quoted message it can carry (stickers are never quotes).
         let media: Vec<(MediaFields<'_>, Option<&wa::ContextInfo>)> = [

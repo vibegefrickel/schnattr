@@ -309,19 +309,22 @@ fn composer_keys_edit_and_ignore_other_control_keys() {
     handle_key(&mut app, ctrl('x'));
     handle_key(&mut app, key(KeyCode::F(2)));
     assert_eq!(
-        app.composer.text, "a1\nb",
+        app.composer.field.text(),
+        "a1\nb",
         "digits are text outside react mode"
     );
     handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
     assert_eq!(
-        app.composer.text, "a1\nb\n",
+        app.composer.field.text(),
+        "a1\nb\n",
         "shift+enter is a new line too"
     );
     app.focus = Focus::Timeline;
     handle_key(&mut app, alt(KeyCode::Enter));
     handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
     assert_eq!(
-        app.composer.text, "a1\nb\n",
+        app.composer.field.text(),
+        "a1\nb\n",
         "alt/shift+enter only in the composer"
     );
 }
@@ -340,7 +343,7 @@ async fn an_unlisted_chat_refuses_sends_before_the_request() {
     press(&mut app, "itext");
     handle_key(&mut app, key(KeyCode::Enter));
     assert_eq!(app.status.text, GONE);
-    assert_eq!(app.composer.text, "text", "the draft stays");
+    assert_eq!(app.composer.field.text(), "text", "the draft stays");
     let s = render(&mut app, 100, 30);
     assert!(s.contains("This chat is gone on the network."), "{s}");
     assert!(fake.requests().is_empty());
@@ -358,7 +361,7 @@ async fn read_only_chats_refuse_sends_and_attachments() {
     press(&mut app, "itext");
     handle_key(&mut app, key(KeyCode::Enter));
     assert_eq!(app.status.text, "This chat is read-only");
-    assert_eq!(app.composer.text, "text", "the draft stays");
+    assert_eq!(app.composer.field.text(), "text", "the draft stays");
     // A path typed in a chat that can send, then a switch: attach mode stays, the send not.
     app.open = Some(conv("signal:alice"));
     app.focus = Focus::Timeline;
@@ -418,7 +421,7 @@ fn opening_another_chat_drops_a_reaction_but_keeps_a_path() {
     app.sidebar_sel = 2;
     actions::open_selected(&mut app);
     assert_eq!(
-        (&app.composer.mode, app.composer.text.as_str()),
+        (&app.composer.mode, app.composer.field.text()),
         (&ComposerMode::Attach, "~/x")
     );
     actions::reopen(&mut app);

@@ -11,6 +11,8 @@ use std::{
     time::Instant,
 };
 
+use tuilibr::text_field::TextField;
+
 use crate::{
     config::{Config, Notifications},
     model::{Account, ConvId, Conversation, Message, Network, SearchScope},
@@ -198,9 +200,10 @@ impl Default for TimelineView {
 /// The composer's text and what enter does with it, plus the attach picker.
 #[derive(Default)]
 pub struct ComposerState {
-    pub text: String,
-    /// Byte offset into `text`, always on a char boundary.
-    pub cursor: usize,
+    /// The text and its cursor. The shared field steps over graphemes and wraps its rows.
+    pub field: TextField,
+    /// Ctrl+G asked for the editor of the user. The event loop lends it the terminal.
+    pub pending_editor: bool,
     pub reply_to: Option<String>,
     pub mode: ComposerMode,
     /// Tab completion state of the typed-path field.
@@ -401,11 +404,10 @@ impl App {
 
     /// The chat's saved draft into the composer, the cursor at its end.
     pub fn restore_draft(&mut self) {
-        self.composer.text.clone_from(&self.drafts.saved.body);
+        self.composer.field.set_text(self.drafts.saved.body.clone());
         self.composer
             .reply_to
             .clone_from(&self.drafts.saved.reply_to);
-        self.composer.cursor = self.composer.text.len();
     }
 
     pub fn conv_title(&self, id: &ConvId) -> String {

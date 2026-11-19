@@ -1,6 +1,6 @@
-//! Editing the composer text around a cursor. The cursor is a byte offset that always sits on
-//! a char boundary. Movement and deletion work in graphemes, so a flag or a family emoji is
-//! one step and one backspace.
+//! The edits of the composer: thin calls into the shared text field, which steps over graphemes
+//! (a flag or a family emoji is one step and one backspace), plus the edits of the one-line
+//! inputs, which keep their cursor at the end.
 
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -34,7 +34,7 @@ impl LineEdit {
     pub fn apply(self, text: &mut String) {
         match self {
             Self::Push(c) => text.push(c),
-            Self::Backspace => text.truncate(prev_boundary(text, text.len())),
+            Self::Backspace => text.truncate(prev_boundary(text)),
             Self::Clear => text.clear(),
             Self::DeleteWord => {
                 let kept = text
@@ -49,101 +49,60 @@ impl LineEdit {
 
 /// Insert typed or pasted text at the cursor.
 pub fn insert(app: &mut App, text: &str) {
-    let at = app.composer.cursor.min(app.composer.text.len());
-    app.composer.text.insert_str(at, text);
-    app.composer.cursor = at + text.len();
+    app.composer.field.insert_text(text);
+}
+
+/// A line break in the draft: shift+enter or alt+enter.
+pub fn newline(app: &mut App) {
+    app.composer.field.insert_newline();
 }
 
 /// Bracketed paste: a path pasted while attaching is the whole input, not an addition.
 pub fn paste(app: &mut App, text: &str) {
-    // Bracketed paste carries line breaks as `\r` in many terminals.
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
     if app.composer.mode == ComposerMode::Attach {
         clear(app);
         insert(app, text.trim());
     } else {
-        insert(app, &text);
+        insert(app, text);
     }
 }
 
 /// Remove the grapheme before the cursor.
 pub fn backspace(app: &mut App) {
-    let start = prev_boundary(&app.composer.text, app.composer.cursor);
-    app.composer
-        .text
-        .replace_range(start..app.composer.cursor, "");
-    app.composer.cursor = start;
+    app.composer.field.delete_before();
 }
 
 /// Remove the grapheme after the cursor.
 pub fn delete(app: &mut App) {
-    let end = next_boundary(&app.composer.text, app.composer.cursor);
-    app.composer
-        .text
-        .replace_range(app.composer.cursor..end, "");
+    app.composer.field.delete_under();
 }
 
 /// ctrl+w: cut the word before the cursor, including the whitespace that follows it.
 pub fn delete_word(app: &mut App) {
-    let before = app
-        .composer
-        .text
-        .get(..app.composer.cursor)
-        .unwrap_or_default();
-    let word_end = before.trim_end().len();
-    let start = before
-        .get(..word_end)
-        .unwrap_or_default()
-        .char_indices()
-        .rev()
-        .find(|(_, c)| c.is_whitespace())
-        .map_or(0, |(i, c)| i + c.len_utf8());
-    app.composer
-        .text
-        .replace_range(start..app.composer.cursor, "");
-    app.composer.cursor = start;
+    app.composer.field.delete_word_before();
 }
 
 pub fn left(app: &mut App) {
-    app.composer.cursor = prev_boundary(&app.composer.text, app.composer.cursor);
+    app.composer.field.move_left();
 }
 
 pub fn right(app: &mut App) {
-    app.composer.cursor = next_boundary(&app.composer.text, app.composer.cursor);
+    app.composer.field.move_right();
 }
 
 pub fn home(app: &mut App) {
-    app.composer.cursor = 0;
+    app.composer.field.move_start();
 }
 
 pub fn end(app: &mut App) {
-    app.composer.cursor = app.composer.text.len();
+    app.composer.field.move_end();
 }
 
 pub fn clear(app: &mut App) {
-    app.composer.text.clear();
-    app.composer.cursor = 0;
+    app.composer.field.clear();
 }
 
-/// Text before the cursor, for placing the terminal cursor after wrapping.
-pub fn before_cursor(app: &App) -> &str {
-    app.composer
-        .text
-        .get(..app.composer.cursor)
-        .unwrap_or(&app.composer.text)
-}
-
-fn prev_boundary(s: &str, cursor: usize) -> usize {
-    s.grapheme_indices(true)
-        .map(|(i, _)| i)
-        .take_while(|&i| i < cursor)
-        .last()
-        .unwrap_or(0)
-}
-
-fn next_boundary(s: &str, cursor: usize) -> usize {
-    s.grapheme_indices(true)
-        .map(|(i, _)| i)
-        .find(|&i| i > cursor)
-        .unwrap_or(s.len())
+/// The byte offset of the last grapheme of `s`, for the Backspace of a one-line input.
+fn prev_boundary(s: &str) -> usize {
+    s.grapheme_indices(true).next_back().map_or(0, |(i, _)| i)
 }

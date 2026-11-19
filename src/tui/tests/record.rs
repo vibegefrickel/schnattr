@@ -137,7 +137,7 @@ async fn the_mode_block_counts_the_seconds_and_the_draft_stays() {
     handle_key(&mut app, ctrl('a'));
     assert_eq!(app.mode(), Mode::Record);
     assert!(!app.quit);
-    assert_eq!(app.composer.text, "half a thought");
+    assert_eq!(app.composer.field.text(), "half a thought");
 }
 
 #[tokio::test]
@@ -151,7 +151,7 @@ async fn enter_sends_the_file_as_a_voice_message() {
     handle_key(&mut app, key(KeyCode::Enter));
     wait_stopped(&mut app, &mut fake).await;
     assert_eq!(app.mode(), Mode::Normal);
-    assert_eq!(app.composer.text, "draft");
+    assert_eq!(app.composer.field.text(), "draft");
     let reqs = fake.requests();
     assert!(
         matches!(&reqs[..], [Request::SendFile {

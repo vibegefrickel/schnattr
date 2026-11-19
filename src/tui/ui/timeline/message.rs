@@ -64,10 +64,7 @@ fn poll_lines(m: &Message, width: usize) -> Vec<Line<'static>> {
     let Some(poll) = &m.poll else {
         return Vec::new();
     };
-    let ours = poll
-        .own_vote()
-        .map(|v| v.options.as_slice())
-        .unwrap_or_default();
+    let ours = poll.own_vote().map_or_default(|v| v.options.as_slice());
     let mut lines: Vec<Line<'static>> = (0u32..)
         .zip(&poll.options)
         .map(|(index, option)| {
@@ -363,7 +360,7 @@ fn attachment_card(att: &Attachment, from_me: bool, voice_dir: &Path) -> Paragra
 
 /// The text of a card: the name, the size, and a note when the file is not on disk.
 fn card_text(name: &str, att: &Attachment) -> String {
-    let size = att.size.map(crate::model::human_size).unwrap_or_default();
+    let size = att.size.map_or_default(crate::model::human_size);
     let state = if att.local_path.is_some() {
         ""
     } else {

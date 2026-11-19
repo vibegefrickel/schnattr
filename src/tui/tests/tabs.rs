@@ -209,7 +209,11 @@ fn shift_h_and_l_cycle_the_tabs_and_wrap_around() {
     app.tab = None;
     press(&mut app, "HL");
     assert_eq!(app.tab, None);
-    assert_eq!(app.composer.text, "HL", "in the composer they are text");
+    assert_eq!(
+        app.composer.field.text(),
+        "HL",
+        "in the composer they are text"
+    );
 }
 
 #[test]
@@ -406,7 +410,11 @@ fn the_wheel_moves_the_list_or_chat_under_the_pointer() {
         (1, 5),
         "nothing else moves"
     );
-    assert_eq!(app.composer.text, "", "and the composer gets no text");
+    assert_eq!(
+        app.composer.field.text(),
+        "",
+        "and the composer gets no text"
+    );
 }
 
 #[test]

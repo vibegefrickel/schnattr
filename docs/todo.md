@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-19
-- Commit: b3c175c
+- Commit: b7b220f
 - Done: `frame::help_box` has one cell of padding and the title after one line cell (`2e78642`).
   The keys help needs an 80x26 terminal. youtr holds the frame of `2e78642`.
 - Done: the maintainer decided on one library crate instead of copies. `../tuilibr` exists
@@ -32,13 +32,22 @@
 - Done: phase 4b (`Section<'a>`, `BarText::keep_end`): `ui/help.rs` writes `&[Section<'static>]`,
   the two `BarText` literals in `ui/status.rs` have `keep_end: false`. 1 398 tests pass against
   the tuilibr tree.
-- Open (agent): phase 4 of `tuilibr/docs/plan.md`: `tui/compose.rs` on the shared `TextField`, the
-  terminal setup and the late answers.
+- Done: phase 4 step 1 (`b7b220f`, tuilibr `f00cbaf`): the terminal session, the one start query,
+  the late answer filter, the picker through `Session::suspend` and `resume`, and the panic hook
+  come from `tuilibr::terminal`. `tui/terminal.rs` and `tui/answers.rs` are gone. 1 388 tests.
+- Done: phase 4 step 2 (tuilibr `e38b3c2`): the composer is a `TextField` (`ComposerState::field`),
+  drawn through `frame::draw_text_field`, Ctrl+G opens the draft in the editor of the user
+  (`tui/editor.rs`). Rust 1.100: `just fix` rewrote eight `map_or_default` sites, `rust-version`
+  is 1.100. 1 387 tests, no snapshot change.
+- Open (agent): phase 4 step 3 (the confirm body) when tuilibr has it. The one-line inputs
+  (`LineEdit`) on the `TextField` is a candidate.
+- Open (user): the lint union for schnattr (`unreachable_pub` 775 hits, `let_underscore_must_use`
+  126 hits, `unsafe_code = "deny"`): keep the decision of 2026-11-11 against it, or a worker.
 - Open (user): nothing for tuilibr. Open live checks: three account checks, then Telegram, Signal,
   WhatsApp and "Every network". Decide the dependency form for other people (plan.md, phase 5). Open live checks:
   three account checks, then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-19 with 1 398 tests (1 skipped), after the dependency
-  round `b3c175c` (grammers 0.12). The frame and the module
+- Health: `just check` passes on 2026-11-19 with 1 387 tests (1 skipped) against tuilibr `e38b3c2`,
+  on Rust 1.100. The frame and the module
   tests run in tuilibr (370). No worker is live.
 
 ## Open work

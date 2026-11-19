@@ -60,7 +60,7 @@ impl State {
             Some(Media::Dice(_)) => Some(TelegramMedia::Other("dice")),
             Some(_) => Some(TelegramMedia::Other("media")),
         };
-        let sender_id = m.sender_id().map(remote_of).unwrap_or_default();
+        let sender_id = m.sender_id().map_or_default(remote_of);
         let sender_name = if let Some(p) = m.sender() {
             let name = self.user_name(p);
             self.names.remember(&sender_id, &name);
@@ -276,8 +276,7 @@ impl State {
             // The other side read our messages.
             let ids = lock(&self.seen)
                 .get_mut(&chat)
-                .map(|m| outbox_read(m, max_id))
-                .unwrap_or_default();
+                .map_or_default(|m| outbox_read(m, max_id));
             for id in ids {
                 self.ctx
                     .emit(Event::Receipt {

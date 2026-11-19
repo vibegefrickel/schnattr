@@ -184,8 +184,7 @@ pub(super) fn file_media(uploaded: Uploaded, path: &Path) -> tl::enums::InputMed
     }
     let file_name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     tl::types::InputMediaUploadedDocument {
         nosound_video: false,
         force_file: false,

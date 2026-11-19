@@ -54,7 +54,10 @@ fn every_view_renders_at_every_small_size_and_help_fits_large_ones() {
         ("composer", |app| {
             app.focus = Focus::Composer;
             compose::insert(app, "a draft long enough to wrap in narrow terminals");
-            app.composer.cursor = 5;
+            app.composer.field.move_start();
+            for _ in 0..5 {
+                app.composer.field.move_right();
+            }
         }),
         ("search", searching),
         ("search typing", |app| {
@@ -156,7 +159,7 @@ fn search_and_composer_views_render() {
     let _ = render(&mut app, 100, 30);
     app.search = None;
     app.focus = Focus::Composer;
-    app.composer.text = "typing something".into();
+    app.composer.field.set_text("typing something".into());
     app.composer.reply_to = Some("m1".into());
     let s = render(&mut app, 100, 30);
     assert!(s.contains("typing something"));
@@ -193,12 +196,12 @@ fn composer_ctrl_w_cuts_whole_words_on_any_whitespace() {
     // U+3000 (ideographic space) is three bytes: byte arithmetic cuts inside it.
     compose::insert(&mut app, "foo\u{3000}bär ");
     handle_key(&mut app, ctrl('w'));
-    assert_eq!(app.composer.text, "foo\u{3000}");
+    assert_eq!(app.composer.field.text(), "foo\u{3000}");
     handle_key(&mut app, ctrl('w'));
-    assert_eq!(app.composer.text, "");
+    assert_eq!(app.composer.field.text(), "");
     handle_key(&mut app, ctrl('w'));
-    assert_eq!(app.composer.text, "");
-    assert_eq!(app.composer.cursor, 0);
+    assert_eq!(app.composer.field.text(), "");
+    assert_eq!(app.composer.field.cursor(), 0);
 }
 #[test]
 fn composer_edits_at_the_cursor_in_graphemes() {
@@ -208,34 +211,42 @@ fn composer_edits_at_the_cursor_in_graphemes() {
     handle_key(&mut app, key(KeyCode::Left));
     handle_key(&mut app, key(KeyCode::Left));
     handle_key(&mut app, key(KeyCode::Left));
-    assert_eq!(app.composer.cursor, "ab 👨‍👩‍👧".len());
+    assert_eq!(app.composer.field.cursor(), "ab 👨‍👩‍👧".chars().count());
     handle_key(&mut app, key(KeyCode::Backspace));
-    assert_eq!(app.composer.text, "ab  cd", "the family is one grapheme");
+    assert_eq!(
+        app.composer.field.text(),
+        "ab  cd",
+        "the family is one grapheme"
+    );
     handle_key(&mut app, key(KeyCode::Char('X')));
-    assert_eq!(app.composer.text, "ab X cd");
+    assert_eq!(app.composer.field.text(), "ab X cd");
     handle_key(&mut app, key(KeyCode::Home));
     handle_key(&mut app, key(KeyCode::Delete));
-    assert_eq!(app.composer.text, "b X cd");
+    assert_eq!(app.composer.field.text(), "b X cd");
     handle_key(&mut app, key(KeyCode::End));
     handle_key(&mut app, key(KeyCode::Right));
     assert_eq!(
-        app.composer.cursor,
-        app.composer.text.len(),
+        app.composer.field.cursor(),
+        app.composer.field.text().chars().count(),
         "right stops at the end"
     );
     handle_key(&mut app, ctrl('w'));
-    assert_eq!(app.composer.text, "b X ");
+    assert_eq!(app.composer.field.text(), "b X ");
     handle_key(&mut app, key(KeyCode::Home));
     handle_key(&mut app, key(KeyCode::Right));
     handle_key(&mut app, key(KeyCode::Right));
     handle_key(&mut app, ctrl('w'));
     assert_eq!(
-        app.composer.text, "X ",
+        app.composer.field.text(),
+        "X ",
         "ctrl+w only cuts before the cursor"
     );
-    assert_eq!(app.composer.cursor, 0);
+    assert_eq!(app.composer.field.cursor(), 0);
     handle_key(&mut app, ctrl('u'));
-    assert_eq!((app.composer.text.as_str(), app.composer.cursor), ("", 0));
+    assert_eq!(
+        (app.composer.field.text(), app.composer.field.cursor()),
+        ("", 0)
+    );
 }
 #[test]
 fn sidebar_movement_debounces_the_open() {
@@ -449,7 +460,7 @@ fn backspace_removes_a_whole_grapheme() {
     app.focus = Focus::Composer;
     compose::insert(&mut app, "ok 👨‍👩‍👧");
     handle_key(&mut app, key(KeyCode::Backspace));
-    assert_eq!(app.composer.text, "ok ");
+    assert_eq!(app.composer.field.text(), "ok ");
 }
 
 #[test]

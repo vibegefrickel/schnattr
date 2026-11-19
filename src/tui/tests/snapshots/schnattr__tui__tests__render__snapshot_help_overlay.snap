@@ -23,7 +23,7 @@ expression: "render(&mut app, 100, 30)"
             │ :help      delete, block, mute, pin  enter      send                     │            
             │ q ctrl+c   quit                      ⇧/⌥+enter  new line                 │            
             │                                      ctrl+u w   clear line / delete word │───────     
-            │ Search and find                      tab        complete the file path   │            
+            │ Search and find                      tab ctrl+g complete path / editor   │            
             │ /          search this tab or chat                                       │            
             │ f          find a chat by name       Layout                              │            
             │ ↑ ↓ enter  pick and open             B          minimal / maximal boxes  │            

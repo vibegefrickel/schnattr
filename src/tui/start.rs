@@ -117,9 +117,7 @@ async fn wait_for_lock_holder(paths: &Paths) -> Result<Holder> {
             return Ok(Holder::Gone);
         }
     }
-    let holder = locked_pid(paths)
-        .map(|pid| format!(" (pid {pid})"))
-        .unwrap_or_default();
+    let holder = locked_pid(paths).map_or_default(|pid| format!(" (pid {pid})"));
     anyhow::bail!(
         "A daemon{holder} holds the lock but does not answer. See {}",
         paths.log_file().display()

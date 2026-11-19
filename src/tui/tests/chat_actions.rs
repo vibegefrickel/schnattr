@@ -52,7 +52,10 @@ async fn send_composer_sends_the_trimmed_body_and_clears_the_composer() {
     compose::insert(&mut app, "  hello there \n");
     app.composer.reply_to = Some("m1".into());
     actions::send_composer(&mut app);
-    assert_eq!((app.composer.text.as_str(), app.composer.cursor), ("", 0));
+    assert_eq!(
+        (app.composer.field.text(), app.composer.field.cursor()),
+        ("", 0)
+    );
     assert!(app.composer.reply_to.is_none());
     assert_eq!(fake.settle(&mut app).await, 1);
     assert_eq!(app.status.text, "Queued");
@@ -172,7 +175,7 @@ async fn attach_sends_an_existing_file_and_refuses_a_missing_one() {
 
     compose::paste(&mut app, &format!("{}\n", file.display()));
     assert_eq!(
-        app.composer.text,
+        app.composer.field.text(),
         file.display().to_string(),
         "paste replaces"
     );
@@ -289,7 +292,7 @@ async fn pin_toggles_the_selected_or_open_conversation() {
     // Text everywhere else: the composer types it.
     app.focus = Focus::Composer;
     press(&mut app, ":pin");
-    assert_eq!(app.composer.text, ":pin");
+    assert_eq!(app.composer.field.text(), ":pin");
     let reqs = fake.requests();
     assert!(
         matches!(&reqs[..], [
@@ -391,7 +394,7 @@ fn ctrl_a_attaches_from_the_composer_and_keeps_the_reply() {
         Some("m1"),
         "the reply stays"
     );
-    assert_eq!(app.composer.text, "draft", "ctrl+a types no letter");
+    assert_eq!(app.composer.field.text(), "draft", "ctrl+a types no letter");
 }
 
 #[tokio::test]
@@ -435,7 +438,7 @@ async fn vote_prefills_our_pick_and_sends_the_typed_numbers() {
     app.timeline.cursor = app.timeline.messages.len() - 1;
     press(&mut app, "v");
     assert_eq!(app.mode(), crate::tui::app::Mode::Vote);
-    assert_eq!(app.composer.text, "3", "our vote is prefilled");
+    assert_eq!(app.composer.field.text(), "3", "our vote is prefilled");
     let s = render(&mut app, 140, 30);
     assert!(
         s.contains(
@@ -543,10 +546,10 @@ async fn edit_prefills_our_own_text_and_refuses_the_rest() {
     app.timeline.cursor = 1;
     press(&mut app, "e");
     assert!(matches!(&app.composer.mode, ComposerMode::Edit { message_id } if message_id == "m2"));
-    assert_eq!(app.composer.text, "reply with\nmultiple\nlines");
+    assert_eq!(app.composer.field.text(), "reply with\nmultiple\nlines");
     assert_eq!(
-        app.composer.cursor,
-        app.composer.text.len(),
+        app.composer.field.cursor(),
+        app.composer.field.text().len(),
         "cursor at the end"
     );
     // The refusal above still leads the bar. Without it, the hint has the room.
@@ -662,14 +665,19 @@ fn esc_leaves_every_mode_but_keeps_a_plain_draft() {
             (Focus::Timeline, &ComposerMode::Write)
         );
         assert_eq!(
-            app.composer.text, "",
+            app.composer.field.text(),
+            "",
             "{enter}: the mode's text goes with it"
         );
     }
     press(&mut app, "i");
     press(&mut app, "draft");
     handle_key(&mut app, key(KeyCode::Esc));
-    assert_eq!(app.composer.text, "draft", "a plain draft survives esc");
+    assert_eq!(
+        app.composer.field.text(),
+        "draft",
+        "a plain draft survives esc"
+    );
 }
 
 #[test]

@@ -297,8 +297,7 @@ fn vote_parts(app: &App) -> Vec<String> {
         .iter()
         .find(|m| &m.id == message_id)
         .and_then(|m| m.poll.as_ref())
-        .map(|p| p.options.as_slice())
-        .unwrap_or_default();
+        .map_or_default(|p| p.options.as_slice());
     let numbered = options
         .iter()
         .enumerate()

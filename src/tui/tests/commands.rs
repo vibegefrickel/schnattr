@@ -285,7 +285,7 @@ fn colon_opens_the_command_line_in_the_list_and_the_chat_and_esc_closes_it() {
     app.focus = Focus::Composer;
     press(&mut app, ":");
     assert!(app.command.is_none());
-    assert_eq!(app.composer.text, ":");
+    assert_eq!(app.composer.field.text(), ":");
     app.focus = Focus::Sidebar;
     press(&mut app, "f:");
     assert!(app.command.is_none());

@@ -519,16 +519,20 @@ fn tab_lists_at_most_six_names_and_shift_tab_starts_at_the_last_match() {
     let base = format!("{}/", root.display());
     app.composer.mode = ComposerMode::Attach;
     app.focus = Focus::Composer;
-    app.composer.text = format!("{base}f");
+    app.composer.field.set_text(format!("{base}f"));
     handle_key(&mut app, key(KeyCode::Tab));
-    assert_eq!(app.composer.text, format!("{base}fa"), "the shared start");
+    assert_eq!(
+        app.composer.field.text(),
+        format!("{base}fa"),
+        "the shared start"
+    );
     assert_eq!(
         app.status.text,
         "fa1.txt  fa2.txt  fa3.txt  fa4.txt  fa5.txt  fa6.txt  +2 more"
     );
     handle_key(&mut app, key(KeyCode::BackTab));
     assert_eq!(
-        app.composer.text,
+        app.composer.field.text(),
         format!("{base}fa8.txt"),
         "backwards from nothing selected: the last"
     );
@@ -538,7 +542,7 @@ fn tab_lists_at_most_six_names_and_shift_tab_starts_at_the_last_match() {
 async fn saving_the_draft_on_quit_survives_a_failed_request() {
     let (_dir, mut app, fake) = fixture_with_fake(|_| anyhow::bail!("daemon gone"));
     app.drafts.conv = Some(conv("signal:alice"));
-    app.composer.text = "unsent".into();
+    app.composer.field.set_text("unsent".into());
     crate::tui::drafts::save_before_quit(&mut app).await;
     assert!(
         matches!(&fake.requests()[..], [Request::SetDraft { body, .. }] if body == "unsent"),
@@ -552,7 +556,7 @@ async fn a_draft_for_a_chat_that_left_the_list_is_still_sent() {
     let (_dir, mut app, fake) = fixture_with_fake(|_| Ok(Response::Ok));
     let rows: Vec<_> = app.convs.iter().map(|c| c.draft.clone()).collect();
     app.drafts.conv = Some(conv("signal:unknown"));
-    app.composer.text = "orphan".into();
+    app.composer.field.set_text("orphan".into());
     crate::tui::drafts::save_before_quit(&mut app).await;
     assert!(
         matches!(&fake.requests()[..], [Request::SetDraft { conv: target, .. }]
@@ -567,7 +571,7 @@ async fn a_draft_for_a_chat_that_left_the_list_is_still_sent() {
 #[test]
 fn the_picker_needs_a_command_and_the_reader_pauses_until_it_says_it_is_idle() {
     use std::sync::atomic::Ordering;
-    let err = crate::tui::picker_program(&[]).unwrap_err();
+    let err = crate::tui::attach::picker_program(&[]).unwrap_err();
     assert!(format!("{err:#}").contains("empty attach_picker command"));
 
     // A reader that sees the pause says so: the wait ends at once, not after half a second.

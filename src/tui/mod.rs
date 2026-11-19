@@ -9,6 +9,7 @@ mod backend;
 mod command;
 mod compose;
 mod drafts;
+mod editor;
 mod events;
 mod find;
 mod format;
@@ -108,7 +109,7 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
         msg_rx,
         app,
         move || read_terminal_events(owed_answers),
-        |args| run_picker(&mut session, args),
+        |work| lend_terminal(&mut session, work),
     ));
     // The event loop deleted the pictures at its end, so the terminal can go back.
     let _ = session.restore();
@@ -466,25 +467,20 @@ fn resume_reader() {
     READER_PAUSED.store(false, Ordering::SeqCst);
 }
 
-/// The program of the picker and its arguments. An empty command is an error, before the TUI
-/// lets go of the terminal.
-fn picker_program(args: &[String]) -> Result<(&String, &[String])> {
-    args.split_first().context("empty attach_picker command")
-}
-
-/// Run a file picker in the real terminal. The TUI lets go of the terminal (no raw mode, normal
-/// screen, no mouse/paste/focus reporting, reader paused), and the picker runs. Then everything
-/// comes back, whatever the picker did. The caller redraws in full.
-fn run_picker(session: &mut Session, args: &[String]) -> Result<()> {
-    let (program, rest) = picker_program(args)?;
+/// Lends the terminal to a child process: the file picker or the editor of the user. The TUI
+/// lets go of the terminal (no raw mode, normal screen, no mouse, paste or focus reports, the
+/// reader paused), `work` runs, and everything comes back, whatever the child did. The caller
+/// redraws in full.
+fn lend_terminal(
+    session: &mut Session,
+    work: &mut dyn FnMut() -> Result<String>,
+) -> Result<String> {
     pause_reader();
     let _ = session.suspend();
-    let status = std::process::Command::new(program).args(rest).status();
+    let result = work();
     let _ = session.resume();
     resume_reader();
-    let status = status.with_context(|| format!("start {program}"))?;
-    anyhow::ensure!(status.success(), "{program} exited with {status}");
-    Ok(())
+    result
 }
 
 /// One frame: ratatui writes the cells, then the picture engine writes its placements through
@@ -542,7 +538,7 @@ async fn event_loop<B>(
     mut msg_rx: mpsc::UnboundedReceiver<tasks::Msg>,
     mut app: App,
     keys: impl FnOnce() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>>,
-    mut pick: impl FnMut(&[String]) -> Result<()>,
+    mut lend: impl FnMut(&mut dyn FnMut() -> Result<String>) -> Result<String>,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend + PictureOutput,
@@ -630,7 +626,15 @@ where
                 }
             }
         }
+        // The picker and the editor each borrow the terminal through `lend`. An empty picker
+        // command fails before the TUI lets go of the terminal.
+        let mut pick = |args: &[String]| -> Result<()> {
+            attach::picker_program(args)?;
+            lend(&mut || attach::run_command(args).map(|()| String::new()))?;
+            Ok(())
+        };
         attach::run_pending(&mut app, terminal, &mut pick)?;
+        editor::run_pending(&mut app, terminal, &mut lend);
 
         if app.quit {
             if link.client.is_none() {

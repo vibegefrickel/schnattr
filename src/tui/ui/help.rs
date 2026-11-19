@@ -70,7 +70,7 @@ const COLUMNS: [&[Section<'static>]; 2] = [
                 ("enter", "send"),
                 ("⇧/⌥+enter", "new line"),
                 ("ctrl+u w", "clear line / delete word"),
-                ("tab", "complete the file path"),
+                ("tab ctrl+g", "complete path / editor"),
             ],
         ),
         ("Layout", &[("B", "minimal / maximal boxes")]),

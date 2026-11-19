@@ -23,7 +23,7 @@ pub fn submit_composer(app: &mut App) {
         ComposerMode::Write => send_composer(app),
         ComposerMode::Attach => send_attachment(app),
         ComposerMode::React { message_id } => {
-            let emoji = app.composer.text.trim().to_owned();
+            let emoji = app.composer.field.text().trim().to_owned();
             if !emoji.is_empty() {
                 send_reaction(app, &message_id, emoji);
             }
@@ -35,7 +35,7 @@ pub fn submit_composer(app: &mut App) {
 }
 
 pub fn send_composer(app: &mut App) {
-    let body = app.composer.text.trim().to_owned();
+    let body = app.composer.field.text().trim().to_owned();
     let Some(conv) = app.open.clone() else { return };
     if body.is_empty() {
         return;
@@ -50,7 +50,7 @@ pub fn send_composer(app: &mut App) {
     app.status.text = "Sending…".into();
     let unsent = Unsent {
         conv: conv.clone(),
-        left: app.composer.text.clone(),
+        left: app.composer.field.text().to_owned(),
         body: body.clone(),
         reply_to: reply_to.clone(),
     };
@@ -89,7 +89,7 @@ pub(super) fn show_newest_after_send(app: &mut App) {
 /// Enter in attach mode. The path test runs here, so a typo never reaches the outbox.
 fn send_attachment(app: &mut App) {
     let Some(conv) = app.open.clone() else { return };
-    let typed = app.composer.text.trim();
+    let typed = app.composer.field.text().trim();
     if typed.is_empty() {
         return;
     }
@@ -121,8 +121,8 @@ pub fn send_file(app: &mut App, conv: ConvId, path: PathBuf, reply_to: Option<St
     // A file takes no text: only the reply target can go back.
     let unsent = Unsent {
         conv: conv.clone(),
-        left: app.composer.text.clone(),
-        body: app.composer.text.clone(),
+        left: app.composer.field.text().to_owned(),
+        body: app.composer.field.text().to_owned(),
         reply_to: reply_to.clone(),
     };
     let req = Request::SendFile {
@@ -151,14 +151,13 @@ fn sent(unsent: Unsent) -> impl FnOnce(anyhow::Result<Response>) -> Option<Msg> 
 pub fn restore_unsent(app: &mut App, unsent: Unsent) {
     let untouched = app.open.as_ref() == Some(&unsent.conv)
         && app.composer.mode == ComposerMode::Write
-        && app.composer.text == unsent.left
+        && app.composer.field.text() == unsent.left
         && app.composer.reply_to.is_none();
     if !untouched {
         return;
     }
-    app.composer.text = unsent.body;
+    app.composer.field.set_text(unsent.body);
     app.composer.reply_to = unsent.reply_to;
-    app.composer.cursor = app.composer.text.len();
 }
 
 /// React with `emoji`. The same emoji again takes our reaction back.
@@ -190,7 +189,7 @@ pub fn send_reaction(app: &mut App, message_id: &str, emoji: String) {
 
 /// Enter in edit mode: the composer text replaces the message body.
 fn send_edit(app: &mut App, message_id: String) {
-    let body = app.composer.text.trim().to_owned();
+    let body = app.composer.field.text().trim().to_owned();
     if body.is_empty() {
         app.status.text = "An edit needs text. Use :delete to delete the message.".into();
         return;

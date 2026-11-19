@@ -9,29 +9,22 @@
 
 use ratatui::{
     Frame,
-    buffer::Buffer,
-    layout::{Position, Rect},
+    layout::Rect,
     style::{Color, Style},
     text::Span,
-    widgets::{Paragraph, Widget as _, Wrap},
+    widgets::Paragraph,
 };
 
-use unicode_segmentation::UnicodeSegmentation as _;
-use unicode_width::UnicodeWidthStr as _;
+use tuilibr::text_field::TextField;
 
 use crate::tui::{
     App,
     app::Mode,
-    compose,
-    frame::{dim, truncate_width},
+    frame::{self, Rows, TextFieldView, dim, truncate_width},
 };
 
 /// The prompt of the first input row and the indent of the rows below it: caret and a space.
 const PROMPT: &str = "❯ ";
-const PROMPT_COLS: u16 = 2;
-
-/// Stands in for the cursor while measuring, so a trailing newline still yields its row.
-const SENTINEL: &str = "▏";
 
 /// What the omnibox shows.
 enum Shown {
@@ -74,15 +67,6 @@ fn typed_elsewhere(app: &App, mode: Mode) -> Option<String> {
     }
 }
 
-/// The text for the measure. When the composer is typed in, it carries the cursor cell.
-fn measured(app: &App) -> String {
-    if app.mode().types_in_composer() {
-        format!("{}{SENTINEL}", app.composer.text)
-    } else {
-        app.composer.text.clone()
-    }
-}
-
 /// The rows that the omnibox needs: one for a typed line or the status text, else the rows
 /// of the draft.
 pub fn lines(app: &App, width: u16) -> u16 {
@@ -90,89 +74,14 @@ pub fn lines(app: &App, width: u16) -> u16 {
         return 1;
     }
     // One column of right padding. The prompt takes the left ones.
-    rows(app, width.saturating_sub(1))
-}
-
-/// The rows of the composer text in `inner_width` columns, prompt column included.
-fn rows(app: &App, inner_width: u16) -> u16 {
-    let text_w = inner_width.saturating_sub(PROMPT_COLS).max(1);
-    row_of(wrapped(&measured(app)).line_count(text_w).max(1))
-}
-
-fn wrapped(text: &str) -> Paragraph<'_> {
-    Paragraph::new(text).wrap(Wrap { trim: false })
-}
-
-/// (row, col) of the cursor after word wrapping at `width`. The code renders a sentinel where
-/// the cursor is and looks it up, so the result matches what the widget does.
-fn cursor_cell(before: &str, after: &str, width: u16) -> (u16, u16) {
-    // Inside a word, the word wraps as a whole. The code measures it whole, with the grapheme
-    // under the cursor replaced by sentinels of the same width.
-    let Some(under) = after
-        .graphemes(true)
-        .next()
-        .filter(|g| !g.chars().any(char::is_whitespace))
-    else {
-        return cursor_cell_at_word_end(before, width);
-    };
-    let rest: String = after
-        .get(under.len()..)
-        .unwrap_or_default()
-        .chars()
-        .take_while(|c| !c.is_whitespace())
-        .collect();
-    let sentinels = SENTINEL.repeat(under.width().max(1));
-    let text = format!("{before}{sentinels}{rest}");
-    sentinel_cell(&wrapped(&text), width, before.matches(SENTINEL).count())
-}
-
-/// The cursor behind the text or before a space or line break: nothing after it moves.
-fn cursor_cell_at_word_end(before: &str, width: u16) -> (u16, u16) {
-    let text = format!("{before}{SENTINEL}");
-    let para = wrapped(&text);
-    // The sentinel glues to the last word. When that drags the word onto a new row, the text
-    // itself still fit, so the cursor belongs at the start of the next row.
-    let rows = para.line_count(width);
-    let rows_before = wrapped(before).line_count(width).max(1);
-    if rows > rows_before {
-        return (row_of(rows_before), 0);
-    }
-    sentinel_cell(&para, width, before.matches(SENTINEL).count())
-}
-
-/// (row, col) of the sentinel after `skip` typed ones, `para` rendered at `width`.
-fn sentinel_cell(para: &Paragraph<'_>, width: u16, skip: usize) -> (u16, u16) {
-    let area = Rect::new(0, 0, width, row_of(para.line_count(width).max(1)));
-    let mut buf = Buffer::empty(area);
-    para.render(area, &mut buf);
-    let (x, y) = buf
-        .content
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.symbol() == SENTINEL)
-        .nth(skip)
-        .map_or((0, 0), |(i, _)| buf.pos_of(i));
-    (y, x)
+    let inner = Rect::new(0, 0, width.saturating_sub(1), 1);
+    let text_width = frame::text_field_width(inner, &Span::raw(PROMPT)).max(1);
+    row_of(app.composer.field.wrap(text_width).rows.len().max(1))
 }
 
 /// A row count as a terminal row, saturating.
 fn row_of(rows: usize) -> u16 {
     u16::try_from(rows).unwrap_or(u16::MAX)
-}
-
-/// The last graphemes of `s` that fit `max` cells.
-fn tail_width(s: &str, max: usize) -> String {
-    let mut used = 0;
-    let mut kept: Vec<&str> = s
-        .graphemes(true)
-        .rev()
-        .take_while(|g| {
-            used += g.width();
-            used <= max
-        })
-        .collect();
-    kept.reverse();
-    kept.concat()
 }
 
 pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) {
@@ -203,24 +112,6 @@ fn draw_status(f: &mut Frame<'_>, app: &App, inner: Rect) {
     );
 }
 
-/// The area right of the prompt column, where the text and its wrapped rows go.
-fn text_area(inner: Rect) -> Rect {
-    Rect::new(
-        inner.x + PROMPT_COLS.min(inner.width),
-        inner.y,
-        inner.width.saturating_sub(PROMPT_COLS),
-        inner.height,
-    )
-}
-
-/// The prompt on the first row of the omnibox, or on `row` after the text scrolled.
-fn draw_prompt(f: &mut Frame<'_>, inner: Rect, row: Option<u16>, style: Style) {
-    if let Some(row) = row.filter(|r| *r < inner.height) {
-        let area = Rect::new(inner.x, inner.y + row, PROMPT_COLS.min(inner.width), 1);
-        f.render_widget(Paragraph::new(Span::styled(PROMPT, style)), area);
-    }
-}
-
 /// Whether the typed row takes keys as text: a search with results in view moves through them.
 fn takes_text(app: &App, mode: Mode) -> bool {
     mode != Mode::Search || app.search.as_ref().is_some_and(|s| s.editing)
@@ -228,66 +119,34 @@ fn takes_text(app: &App, mode: Mode) -> bool {
 
 /// One input row, with its end in view. When it takes text, the cursor sits behind it.
 fn draw_typed(f: &mut Frame<'_>, text: &str, inner: Rect, cursor: bool) {
-    draw_prompt(f, inner, Some(0), Style::default());
-    let area = text_area(inner);
-    if area.width == 0 {
-        return;
-    }
-    let shown = tail_width(text, usize::from(area.width - 1));
-    let col = u16::try_from(shown.width()).unwrap_or(u16::MAX);
-    f.render_widget(Paragraph::new(shown), area);
-    if cursor {
-        f.set_cursor_position(Position::new(area.x + col.min(area.width - 1), area.y));
-    }
-}
-
-/// The composer text, wrapped. The cursor shows only where the composer is typed in. Only the first
-/// row of the message has the prompt, dimmed while the composer is not typed in.
-fn draw_draft(f: &mut Frame<'_>, app: &App, mode: Mode, inner: Rect) {
-    let area = text_area(inner);
-    if area.width == 0 {
-        return;
-    }
-    // When the text exceeds the rows, keep its end visible, unless the cursor is above.
-    let mut scroll = rows(app, inner.width).saturating_sub(inner.height);
-    let cursor = mode.types_in_composer().then(|| {
-        let after = app
-            .composer
-            .text
-            .get(app.composer.cursor..)
-            .unwrap_or_default();
-        cursor_cell(compose::before_cursor(app), after, area.width)
-    });
-    if let Some((row, _)) = cursor
-        && row < scroll
-    {
-        scroll = row;
-    }
-    let style = if mode.types_in_composer() {
-        Style::default()
-    } else {
-        dim()
+    let field = TextField::from(text);
+    let view = TextFieldView {
+        field: &field,
+        prefix: Span::raw(PROMPT),
+        suffix: Span::raw(""),
+        style: Style::default(),
+        cursor,
+        rows: Rows::One,
     };
-    draw_prompt(f, inner, 0u16.checked_sub(scroll), style);
-    f.render_widget(wrapped(&app.composer.text).scroll((scroll, 0)), area);
-    if let Some((row, col)) = cursor
-        && (scroll..scroll.saturating_add(area.height)).contains(&row)
-    {
-        f.set_cursor_position(Position::new(
-            area.x + col.min(area.width - 1),
-            area.y + row - scroll,
-        ));
-    }
+    frame::draw_text_field(f, inner, &view);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::tail_width;
-
-    #[test]
-    fn the_tail_keeps_the_last_cells_whole() {
-        assert_eq!(tail_width(":abcdef", 3), "def");
-        assert_eq!(tail_width("日本語", 3), "語");
-        assert_eq!(tail_width("ab", 5), "ab");
-    }
+/// The composer text, wrapped. The cursor shows only where the composer is typed in. Only the
+/// first row of the message has the prompt, dimmed while the composer is not typed in.
+fn draw_draft(f: &mut Frame<'_>, app: &App, mode: Mode, inner: Rect) {
+    let typing = mode.types_in_composer();
+    let prompt = if typing {
+        Span::raw(PROMPT)
+    } else {
+        Span::styled(PROMPT, dim())
+    };
+    let view = TextFieldView {
+        field: &app.composer.field,
+        prefix: prompt,
+        suffix: Span::raw(""),
+        style: Style::default(),
+        cursor: typing,
+        rows: Rows::Wrapped,
+    };
+    frame::draw_text_field(f, inner, &view);
 }

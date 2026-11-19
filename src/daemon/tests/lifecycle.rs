@@ -311,11 +311,7 @@ async fn housekeeping_steps_copy_the_store_once_a_day_and_keep_working() {
     let h = harness().await;
     h.daemon.put_conv("signal:+49").await;
     let dir = crate::store::backup_dir(&h.daemon.paths.store_db());
-    let copies = || {
-        std::fs::read_dir(&dir)
-            .map(|d| d.flatten().count())
-            .unwrap_or_default()
-    };
+    let copies = || std::fs::read_dir(&dir).map_or_default(|d| d.flatten().count());
     let today = || time::OffsetDateTime::now_utc().date();
     let start = today();
     h.daemon.back_up().await;
@@ -339,13 +335,11 @@ async fn the_housekeeping_loop_waits_for_start_up_and_then_copies_the_store() {
     let h = harness().await;
     let dir = crate::store::backup_dir(&h.daemon.paths.store_db());
     let copies = || {
-        std::fs::read_dir(&dir)
-            .map(|d| {
-                d.flatten()
-                    .filter(|e| e.path().extension().is_some_and(|x| x == "db"))
-                    .count()
-            })
-            .unwrap_or_default()
+        std::fs::read_dir(&dir).map_or_default(|d| {
+            d.flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "db"))
+                .count()
+        })
     };
     tokio::time::pause();
     let task = tokio::spawn(Arc::clone(&h.daemon).housekeeping_loop());

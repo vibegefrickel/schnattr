@@ -109,42 +109,42 @@ fn tab_completes_cycles_and_reports() {
     app.focus = Focus::Composer;
     let tab = |app: &mut App| handle_key(app, key(KeyCode::Tab));
 
-    app.composer.text = format!("{base}a");
+    app.composer.field.set_text(format!("{base}a"));
     tab(&mut app);
     assert_eq!(
-        app.composer.text,
+        app.composer.field.text(),
         format!("{base}a"),
         "a1, a2, album share only 'a'"
     );
     assert_eq!(app.status.text, "a1.txt  a2.txt  album/");
     tab(&mut app);
-    assert_eq!(app.composer.text, format!("{base}a1.txt"));
+    assert_eq!(app.composer.field.text(), format!("{base}a1.txt"));
     tab(&mut app);
-    assert_eq!(app.composer.text, format!("{base}a2.txt"));
+    assert_eq!(app.composer.field.text(), format!("{base}a2.txt"));
     handle_key(&mut app, key(KeyCode::BackTab));
-    assert_eq!(app.composer.text, format!("{base}a1.txt"));
+    assert_eq!(app.composer.field.text(), format!("{base}a1.txt"));
 
     // Editing starts over. A single match completes, and a directory gets its slash.
-    app.composer.text = format!("{base}al");
+    app.composer.field.set_text(format!("{base}al"));
     tab(&mut app);
-    assert_eq!(app.composer.text, format!("{base}album/"));
-    app.composer.text = format!("{base}.s");
+    assert_eq!(app.composer.field.text(), format!("{base}album/"));
+    app.composer.field.set_text(format!("{base}.s"));
     tab(&mut app);
-    assert_eq!(app.composer.text, format!("{base}.secret"));
-    app.composer.text = format!("{base}zzz");
+    assert_eq!(app.composer.field.text(), format!("{base}.secret"));
+    app.composer.field.set_text(format!("{base}zzz"));
     tab(&mut app);
-    assert_eq!(app.composer.text, format!("{base}zzz"));
+    assert_eq!(app.composer.field.text(), format!("{base}zzz"));
     assert_eq!(app.status.text, "No matching file");
-    app.composer.text = "~".into();
+    app.composer.field.set_text("~".into());
     tab(&mut app);
-    assert_eq!(app.composer.text, "~/");
+    assert_eq!(app.composer.field.text(), "~/");
 
     // Outside attach mode Tab types nothing.
     app.composer.mode = ComposerMode::Write;
-    app.composer.text = "hi".into();
+    app.composer.field.set_text("hi".into());
     compose::end(&mut app);
     tab(&mut app);
-    assert_eq!(app.composer.text, "hi");
+    assert_eq!(app.composer.field.text(), "hi");
 }
 
 #[tokio::test]

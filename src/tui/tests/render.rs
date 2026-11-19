@@ -241,7 +241,7 @@ fn a_screen_of_79_x_26_keeps_the_keys_in_two_columns() {
             .any(|row| row.contains("Move") && row.contains("Messages")),
         "two columns:\n{screen}"
     );
-    for text in ["pick and open", "complete the file path"] {
+    for text in ["pick and open", "complete path / editor"] {
         assert!(screen.contains(text), "{text} is cut:\n{screen}");
     }
 }
@@ -1317,23 +1317,27 @@ fn the_composer_cursor_inside_a_wrapped_word_sits_on_its_row() {
         &mut app,
         &format!("{} {wide}bbbbbbbbbbbbbbbbbbbb", "a".repeat(70)),
     );
-    let cursor_at = |app: &mut App, byte: usize| {
-        app.composer.cursor = byte;
+    // The cursor as a character index: every grapheme of this text is one char.
+    let cursor_at = |app: &mut App, chars: usize| {
+        app.composer.field.move_start();
+        for _ in 0..chars {
+            app.composer.field.move_right();
+        }
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|f| ui::draw(f, app)).unwrap();
         terminal.get_cursor_position().unwrap()
     };
-    let len = app.composer.text.len();
+    let len = app.composer.field.text().chars().count();
     let end = cursor_at(&mut app, len);
     assert_eq!(end.x, 2 + 6 + 20);
     let start_of_word = 71;
-    let on_wide = cursor_at(&mut app, start_of_word + "日".len());
+    let on_wide = cursor_at(&mut app, start_of_word + 1);
     assert_eq!(
         (on_wide.x, on_wide.y),
         (2 + 2, end.y),
         "on the second wide one"
     );
-    let inside = cursor_at(&mut app, start_of_word + wide.len() + 3);
+    let inside = cursor_at(&mut app, start_of_word + 3 + 3);
     assert_eq!((inside.x, inside.y), (2 + 6 + 3, end.y));
     let before_space = cursor_at(&mut app, 70);
     assert_eq!((before_space.x, before_space.y), (2 + 70, end.y - 1));

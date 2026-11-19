@@ -34,7 +34,7 @@ pub struct Drafts {
 fn current(app: &App) -> Draft {
     if app.composer.mode == ComposerMode::Write {
         Draft {
-            body: app.composer.text.clone(),
+            body: app.composer.field.text().to_owned(),
             reply_to: app.composer.reply_to.clone(),
         }
     } else {

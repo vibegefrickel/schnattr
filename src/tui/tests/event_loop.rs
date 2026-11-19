@@ -15,11 +15,15 @@ async fn terminal_events_drive_keys_pastes_and_focus() {
     release.kind = KeyEventKind::Release;
     crate::tui::on_terminal_event(&mut app, CEvent::Key(release));
     crate::tui::on_terminal_event(&mut app, CEvent::Paste("cd".into()));
-    assert_eq!(app.composer.text, "acd", "releases are not keys");
+    assert_eq!(app.composer.field.text(), "acd", "releases are not keys");
     app.focus = Focus::Timeline;
     crate::tui::on_terminal_event(&mut app, CEvent::Paste("ef".into()));
     crate::tui::on_terminal_event(&mut app, CEvent::Resize(10, 10));
-    assert_eq!(app.composer.text, "acd", "pastes only into the composer");
+    assert_eq!(
+        app.composer.field.text(),
+        "acd",
+        "pastes only into the composer"
+    );
 
     crate::tui::on_terminal_event(&mut app, CEvent::FocusLost);
     assert!(!app.terminal_focused);
@@ -195,7 +199,7 @@ async fn run_event_loop_with<F: Future>(
                 msg_rx,
                 app,
                 move || key_rx,
-                |_| Ok(())
+                |_| Ok(String::new())
             ),
             drive(key_tx)
         )

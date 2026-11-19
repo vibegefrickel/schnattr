@@ -551,9 +551,9 @@ fn saved_drafts(fake: &Fake) -> Vec<(String, String, Option<String>)> {
 
 fn composer_state(app: &App) -> (&str, Option<&str>, usize) {
     (
-        app.composer.text.as_str(),
+        app.composer.field.text(),
         app.composer.reply_to.as_deref(),
-        app.composer.cursor,
+        app.composer.field.cursor(),
     )
 }
 

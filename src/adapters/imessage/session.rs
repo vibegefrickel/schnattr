@@ -84,8 +84,7 @@ pub(super) async fn load_chats(pool: &SqlitePool) -> Result<Vec<ChatRow>> {
             service: r.get("service_name"),
             participants: r
                 .get::<Option<String>, _>("participants")
-                .map(|s| s.split('\u{1f}').map(str::to_owned).collect())
-                .unwrap_or_default(),
+                .map_or_default(|s| s.split('\u{1f}').map(str::to_owned).collect()),
             last_date: r.get::<Option<i64>, _>("last_date").unwrap_or(0),
         })
         .collect())

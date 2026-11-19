@@ -82,7 +82,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
     // Shift+enter arrives only where the terminal speaks the kitty keyboard protocol
     // (`tui::run` asks for it). Alt+enter works in each terminal.
     if (alt || shift) && key.code == KeyCode::Enter && app.focus == Focus::Composer {
-        compose::insert(app, "\n");
+        compose::newline(app);
         return;
     }
     if ctrl && key.code == KeyCode::Char('b') {
@@ -292,6 +292,8 @@ fn handle_composer_key(app: &mut App, key: KeyEvent, ctrl: bool) {
         KeyCode::End => compose::end(app),
         KeyCode::Char('u') if ctrl => compose::clear(app),
         KeyCode::Char('w') if ctrl => compose::delete_word(app),
+        // The draft in the editor of the user, as in Claude Code. The event loop runs it.
+        KeyCode::Char('g') if ctrl => app.composer.pending_editor = true,
         KeyCode::Char(c) if !ctrl => compose::insert(app, c.encode_utf8(&mut [0; 4])),
         _ => {}
     }

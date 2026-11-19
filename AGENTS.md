@@ -168,6 +168,10 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   `Msg` or a status line.
 - **The user types every input in the omnibox** (`ui/composer.rs`). `App::mode()` derives the one
   `app::Mode`, and the drawing code picks the input, the hint and the mode block only from it.
+  The draft is a `tuilibr::text_field::TextField` (`ComposerState::field`, the edits in
+  `compose.rs`), drawn through `frame::draw_text_field`. Ctrl+G opens the draft in the editor of
+  the user (`editor.rs`): the event loop lends the terminal through `tui::lend_terminal`, as for
+  the file picker.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
 - **The frame (`tuilibr::frame`, re-exported as `tui::frame`) knows no app type.** `ui/` fills
   its view structs and stores the returned rectangles in `App::hits`. The frame lives in the
@@ -231,7 +235,7 @@ src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, questio
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images.rs (the cache, the box copies, the decode jobs),
                   images/ (stand_in), and
-                  one file each: keys, events, tasks, start, backend,
+                  one file each: keys, events, tasks, start, backend, editor,
                   command, find, drafts, voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
 src/adapters/     mod.rs (build per account), common/, sqlite_files.rs, contacts.rs, <network>/

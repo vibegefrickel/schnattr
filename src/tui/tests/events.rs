@@ -809,7 +809,11 @@ async fn a_merged_open_chat_is_followed_with_its_selection_and_unsaved_draft() {
         app.timeline.messages.is_empty(),
         "reopened at the newest page"
     );
-    assert_eq!(app.composer.text, "half typed", "the unsaved text stays");
+    assert_eq!(
+        app.composer.field.text(),
+        "half typed",
+        "the unsaved text stays"
+    );
     assert_eq!(app.drafts.conv, Some(into.clone()));
     fake.settle(&mut app).await;
     assert!(
@@ -843,7 +847,8 @@ async fn a_merge_brings_the_merged_draft_and_leaves_other_chats_alone() {
         Some(crate::model::Draft::of("from the old key", None)),
     );
     assert_eq!(
-        app.composer.text, "from the old key",
+        app.composer.field.text(),
+        "from the old key",
         "nothing unsaved: the merged one"
     );
     assert_eq!(app.drafts.saved.body, "from the old key");

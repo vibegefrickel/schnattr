@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 use super::{App, actions, compose};
 use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
@@ -88,9 +88,7 @@ where
     app.images.screen_cleared();
     match picked {
         Ok(()) => {
-            let files = std::fs::read_to_string(&out)
-                .map(|s| chosen(&s))
-                .unwrap_or_default();
+            let files = std::fs::read_to_string(&out).map_or_default(|s| chosen(&s));
             let _ = std::fs::remove_file(&out);
             send_files(app, &conv, files);
         }
@@ -100,6 +98,22 @@ where
             actions::start_typed_attach(app);
         }
     }
+    Ok(())
+}
+
+/// The program of the picker and its arguments. An empty command is an error.
+pub fn picker_program(args: &[String]) -> Result<(&String, &[String])> {
+    args.split_first().context("empty attach_picker command")
+}
+
+/// Runs the picker command in the terminal and waits for it.
+pub fn run_command(args: &[String]) -> Result<()> {
+    let (program, rest) = picker_program(args)?;
+    let status = std::process::Command::new(program)
+        .args(rest)
+        .status()
+        .with_context(|| format!("start {program}"))?;
+    anyhow::ensure!(status.success(), "{program} exited with {status}");
     Ok(())
 }
 
@@ -196,23 +210,21 @@ fn entries(input: &str) -> Vec<(String, bool)> {
         };
         dir
     };
-    std::fs::read_dir(dir)
-        .map(|read| {
-            read.flatten()
-                .map(|e| {
-                    let is_dir = e.path().is_dir();
-                    (e.file_name().to_string_lossy().into_owned(), is_dir)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    std::fs::read_dir(dir).map_or_default(|read| {
+        read.flatten()
+            .map(|e| {
+                let is_dir = e.path().is_dir();
+                (e.file_name().to_string_lossy().into_owned(), is_dir)
+            })
+            .collect()
+    })
 }
 
 /// Tab (`back` = shift+Tab) in the typed-path field: complete to the longest shared prefix,
 /// then cycle through the matches. The candidates show in the status line.
 pub fn complete(app: &mut App, back: bool) {
     if let Some(c) = &mut app.composer.completion
-        && c.shown == app.composer.text
+        && c.shown == app.composer.field.text()
         && c.matches.len() > 1
     {
         let n = c.matches.len();
@@ -228,11 +240,14 @@ pub fn complete(app: &mut App, back: bool) {
         set_input(app, &text);
         return;
     }
-    if app.composer.text == "~" {
+    if app.composer.field.text() == "~" {
         set_input(app, "~/");
         return;
     }
-    let matches = completions(&app.composer.text, &entries(&app.composer.text));
+    let matches = completions(
+        app.composer.field.text(),
+        &entries(app.composer.field.text()),
+    );
     match matches.len() {
         0 => {
             app.composer.completion = None;
@@ -244,14 +259,14 @@ pub fn complete(app: &mut App, back: bool) {
         }
         _ => {
             let common = common_prefix(&matches);
-            if common.len() > app.composer.text.len() {
+            if common.len() > app.composer.field.text().len() {
                 set_input(app, &common);
             }
             app.status.notice(listing(&matches));
             app.composer.completion = Some(Completion {
                 matches,
                 at: None,
-                shown: app.composer.text.clone(),
+                shown: app.composer.field.text().to_owned(),
             });
         }
     }
@@ -279,6 +294,6 @@ fn listing(matches: &[String]) -> String {
 
 /// Replace the composer text and put the cursor at the end.
 fn set_input(app: &mut App, text: &str) {
-    text.clone_into(&mut app.composer.text);
+    app.composer.field.set_text(text.to_owned());
     compose::end(app);
 }

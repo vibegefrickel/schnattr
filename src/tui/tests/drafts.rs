@@ -86,7 +86,7 @@ async fn every_way_to_another_chat_saves_and_restores_drafts() {
             .and_then(|c| c.draft.clone())
             .unwrap_or_default();
         assert_ne!(opened, conv("signal:alice"), "{name}");
-        assert_eq!(app.composer.text, expected.body, "{name}");
+        assert_eq!(app.composer.field.text(), expected.body, "{name}");
         assert_eq!(app.composer.reply_to, expected.reply_to, "{name}");
         fake.settle(&mut app).await;
         assert_eq!(
@@ -245,7 +245,7 @@ async fn a_mode_puts_the_draft_aside_and_gives_it_back() {
     press(&mut app, "a/tmp/x");
     actions::click_conversation(&mut app, 1);
     assert_eq!(
-        (app.composer.text.as_str(), &app.composer.mode),
+        (app.composer.field.text(), &app.composer.mode),
         ("/tmp/x", &ComposerMode::Attach)
     );
     app.focus = Focus::Composer;
@@ -276,7 +276,10 @@ async fn a_removed_chat_takes_its_draft_along() {
         .unwrap()
         .draft
         .clone();
-    assert_eq!(Some(app.composer.text.clone()), expected.map(|d| d.body));
+    assert_eq!(
+        Some(app.composer.field.text().to_owned()),
+        expected.map(|d| d.body)
+    );
     fake.settle(&mut app).await;
     assert!(
         saved_drafts(&fake).is_empty(),
@@ -323,7 +326,7 @@ async fn the_event_loop_saves_the_draft_on_quit() {
             msg_rx,
             app,
             move || key_rx,
-            |_| Ok(())
+            |_| Ok(String::new())
         ),
         driver
     );

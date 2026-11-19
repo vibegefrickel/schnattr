@@ -317,7 +317,7 @@ fn f_finds_across_tabs_and_enter_opens_the_chat_ready_to_write() {
 
     // In the composer f is text.
     press(&mut app, "f");
-    assert_eq!(app.composer.text, "f");
+    assert_eq!(app.composer.field.text(), "f");
     assert!(app.find.is_none());
 }
 
@@ -601,7 +601,7 @@ fn a_paste_types_into_the_finder_without_newlines() {
     crate::tui::on_terminal_event(&mut app, CEvent::Paste("fam\nily\r\n".into()));
     assert_eq!(app.find.as_ref().unwrap().query, "family");
     assert_eq!(listed(&app), ["Family"]);
-    assert!(app.composer.text.is_empty());
+    assert!(app.composer.field.text().is_empty());
 }
 
 #[test]

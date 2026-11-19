@@ -51,7 +51,7 @@ fn slash_is_text_in_the_composer_and_the_finder() {
     app.focus = Focus::Composer;
     press(&mut app, "/");
     assert!(app.search.is_none());
-    assert!(app.composer.text.ends_with('/'));
+    assert!(app.composer.field.text().ends_with('/'));
     app.focus = Focus::Sidebar;
     crate::tui::find::start(&mut app);
     press(&mut app, "/");
@@ -502,7 +502,7 @@ async fn a_resync_keeps_an_edit_in_progress() {
         message_id: "m2".into(),
     };
     assert_eq!(
-        (&app.composer.mode, app.composer.text.as_str()),
+        (&app.composer.mode, app.composer.field.text()),
         (&edit, "reply with\nmultiple\nlines now")
     );
     // Another chat opened: the edit, about a message of the one left, ends.
@@ -582,5 +582,5 @@ fn a_paste_with_carriage_returns_keeps_its_line_breaks() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Composer;
     compose::paste(&mut app, "one\r\ntwo\rthree\n");
-    assert_eq!(app.composer.text, "one\ntwo\nthree\n");
+    assert_eq!(app.composer.field.text(), "one\ntwo\nthree\n");
 }
