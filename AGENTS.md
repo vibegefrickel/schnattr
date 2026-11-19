@@ -176,7 +176,8 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
 - **The user types every input in the omnibox** (`ui/composer.rs`). `App::mode()` derives the one
   `app::Mode`, and the drawing code picks the input, the hint and the mode block only from it.
   The draft is a `tuilibr::text_field::TextField` (`ComposerState::field`, the edits in
-  `compose.rs`), drawn through `frame::draw_text_field`. Ctrl+G opens the draft in the editor of
+  `compose.rs`). `ui/composer.rs` picks the one `frame::OmniboxView` (`composer::view`), and
+  `frame::draw_omnibox` draws it. `frame::omnibox_rows` gives its rows. Ctrl+G opens the draft in the editor of
   the user (`editor.rs`): the event loop lends the terminal through `tui::lend_terminal`, as for
   the file picker.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
