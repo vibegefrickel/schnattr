@@ -2,7 +2,10 @@
 //! of a chat.
 
 use super::*;
-use crate::{model::MediaItem, tui::actions::gallery_folder};
+use crate::{
+    model::MediaItem,
+    tui::{actions::gallery_folder, frame::Layout},
+};
 
 // ---------------------------------------------------------------------------------------------
 // Attaching: the file picker and Tab completion
@@ -658,10 +661,7 @@ fn the_chat_pictures_dim_with_the_chat_pane_in_both_layouts() {
         forms.sort();
         forms
     };
-    for layout in [
-        crate::config::Layout::Minimal,
-        crate::config::Layout::Maximal,
-    ] {
+    for layout in [Layout::Minimal, Layout::Maximal] {
         app.cfg.layout = layout;
         app.show_list = true;
         app.focus = Focus::Sidebar;

@@ -22,12 +22,12 @@ use ratatui::{
 
 use super::{App, Focus, frame};
 use crate::{
-    config::{self, Icons},
+    config::Icons,
     model::{ConnState, Network, SearchScope},
 };
 
 /// The chat list and the chat from the top of the screen, side by side, with one line between them
-/// or each in a box (`config::Layout`). When the screen is narrower than `frame::NARROW_BELOW`,
+/// or each in a box (`frame::Layout`). When the screen is narrower than `frame::NARROW_BELOW`,
 /// the list sits above the chat. The status bar sits right under them, as in vim, with the
 /// network tabs at its left edge. The omnibox is the last row. The omnibox grows with its text,
 /// up to eight rows, and leaves rows for the chat above. The pane without the focus is dimmed.
@@ -80,7 +80,7 @@ pub fn draw(f: &mut Frame<'_>, app: &mut App) {
 /// of the maximal layout drawn around them. In the maximal layout, the panes are the areas
 /// inside the boxes, so the text, the pictures and the click areas stay inside.
 fn panes(f: &mut Frame<'_>, app: &App, middle: Rect) -> (Rect, Rect) {
-    if app.cfg.layout == config::Layout::Minimal {
+    if app.cfg.layout == frame::Layout::Minimal {
         let (list, split, main) = frame::split(middle, app.show_list);
         frame::divider(f.buffer_mut(), split);
         return (list, main);
@@ -102,7 +102,7 @@ fn panes(f: &mut Frame<'_>, app: &App, middle: Rect) -> (Rect, Rect) {
 /// In the maximal layout, the rule under the chat header at row `y` meets the sides of the chat
 /// box. The minimal layout has no box to join.
 fn join_header_rule(f: &mut Frame<'_>, app: &App, middle: Rect, y: u16) {
-    if app.cfg.layout == config::Layout::Minimal {
+    if app.cfg.layout == frame::Layout::Minimal {
         return;
     }
     let (_, main_box) = frame::split_boxed(middle, app.show_list);
@@ -112,10 +112,10 @@ fn join_header_rule(f: &mut Frame<'_>, app: &App, middle: Rect, y: u16) {
 /// The empty rows at the bottom of the list and the timeline. The minimal layout keeps one over
 /// the status bar. In the maximal layout, the bottom border of the box does that work.
 fn spare_rows(app: &App) -> u16 {
-    u16::from(app.cfg.layout == config::Layout::Minimal)
+    u16::from(app.cfg.layout == frame::Layout::Minimal)
 }
 
-/// Whether the list box is the box with the focus (green). Else the chat box is, also while
+/// Whether the list box is the box with the focus (the accent). Else the chat box is, also while
 /// the composer has the focus.
 fn list_active(app: &App) -> bool {
     app.show_list && app.focus == Focus::Sidebar

@@ -123,7 +123,11 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
     let images = ImageCache::new(Start::for_kitty(TEST_CELL), tasks.sender());
     // Never a real notification from a test: `notify::show` is not compiled in tests, and
     // `events::on_message` records the notification in `Notified::shown` instead.
-    let cfg = Config::default();
+    // The minimal layout keeps the snapshots short. `layout.rs` tests the maximal one.
+    let cfg = Config {
+        layout: tuilibr::frame::Layout::Minimal,
+        ..Config::default()
+    };
     let mut app = App::new(paths, cfg, time::UtcOffset::UTC, images, tasks);
     app.now = || time::macros::datetime!(2023-11-16 22:13 UTC);
     app.daemon_linked = true;

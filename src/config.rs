@@ -7,6 +7,8 @@ use indexmap::IndexMap;
 use anyhow::{Context as _, Result};
 use serde::Deserialize;
 
+use tuilibr::frame::Layout;
+
 use crate::{model::Network, paths::Paths};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -26,7 +28,9 @@ pub struct Config {
     pub notification_preview: bool,
     #[serde(default)]
     pub icons: Icons,
-    #[serde(default)]
+    /// How the TUI frames its two panes: `minimal` or `maximal` (the default). `B` switches it
+    /// for one run.
+    #[serde(default, deserialize_with = "layout_by_name")]
     pub layout: Layout,
 
     /// The file picker for `a` (attach): `auto` (an installed yazi), `none`, or a command.
@@ -140,17 +144,6 @@ pub enum Icons {
     Text,
 }
 
-/// How the TUI frames its two panes. `B` switches it for one run.
-#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Layout {
-    /// One line between the panes, no boxes
-    #[default]
-    Minimal,
-    /// Each pane in a rounded box with its title in the top border
-    Maximal,
-}
-
 /// Per-network settings. The section name selects the variant, never a field.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
@@ -180,6 +173,13 @@ pub enum AccountConfig {
         #[serde(default)]
         label: Option<String>,
     },
+}
+
+/// The `layout` value through the parser of tuilibr, so every app accepts the same names.
+fn layout_by_name<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Layout, D::Error> {
+    use serde::de::Error as _;
+    let name = String::deserialize(d)?;
+    name.parse().map_err(D::Error::custom)
 }
 
 /// The `[accounts]` table in file order: one account per network section, one per Slack
@@ -381,7 +381,7 @@ read_receipts = "on_open"       # on_open (tell senders when you open the chat) 
 notifications = "auto"          # auto (terminal-notifier if installed, else osascript) | osascript | off
 notification_preview = true     # false: notifications name the sender only, never the text
 icons         = "nerd"          # nerd (needs a Nerd Font in the terminal) | text
-layout        = "minimal"       # minimal (one line between the panes) | maximal (rounded boxes)
+layout        = "maximal"       # maximal (rounded boxes) | minimal (one line between the panes)
 attach_picker = "auto"          # auto (yazi if installed) | none | a command with {out}
 # The command for `o` on a picture or a video. It gets one file in a folder that holds the
 # cached pictures and videos of the chat, named in chat order. Without it, pictures open in
@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(cfg.read_receipts, ReadReceipts::OnOpen);
         assert_eq!(cfg.notifications, Notifications::Auto);
         assert_eq!(cfg.icons, Icons::Nerd);
-        assert_eq!(cfg.layout, Layout::Minimal);
+        assert_eq!(cfg.layout, Layout::Maximal);
         assert_eq!(cfg.attach_picker, AttachPicker::Auto);
 
         assert_eq!(cfg.accounts.len(), 2);
@@ -554,17 +554,19 @@ mod tests {
     }
 
     #[test]
-    fn layout_is_minimal_or_maximal() {
-        assert_eq!(parse("").unwrap().layout, Layout::Minimal);
+    fn layout_is_maximal_by_default_and_parses_the_names_of_tuilibr() {
+        assert_eq!(parse("").unwrap().layout, Layout::Maximal);
+        assert_eq!(Config::default().layout, Layout::Maximal);
         assert_eq!(
             parse("layout = \"minimal\"").unwrap().layout,
             Layout::Minimal
         );
         assert_eq!(
-            parse("layout = \"maximal\"").unwrap().layout,
+            parse("layout = \"MAXIMAL\"").unwrap().layout,
             Layout::Maximal
         );
-        parse("layout = \"boxed\"").unwrap_err();
+        let err = format!("{:#}", parse("layout = \"boxed\"").unwrap_err());
+        assert!(err.contains("unknown layout \"boxed\""), "{err}");
     }
 
     #[test]

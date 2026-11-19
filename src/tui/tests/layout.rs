@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use super::*;
-use crate::config::Layout;
+use crate::tui::frame::Layout;
 
 /// The fixture in the maximal layout.
 fn maximal() -> (tempfile::TempDir, App, Fake) {
@@ -230,7 +230,7 @@ async fn a_click_on_a_list_row_opens_that_chat_inside_the_box() {
 #[test]
 fn shift_b_switches_the_layout_for_this_run() {
     let (_dir, mut app, _fake) = fixture_with_fake(|_| Ok(empty_page()));
-    assert_eq!(app.cfg.layout, Layout::Minimal, "the default");
+    assert_eq!(app.cfg.layout, Layout::Minimal, "the fixture");
     app.focus = Focus::Sidebar;
     press(&mut app, "B");
     assert_eq!(app.cfg.layout, Layout::Maximal, "from the list");
