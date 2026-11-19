@@ -134,7 +134,7 @@ toml = { version = "1", features = ["preserve_order"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # The shared screen frame and the picture module (../tuilibr, docs/frame-refactor.md,
-# docs/picture-refactor.md). The features turn on the native decoders.
+# docs/picture-refactor.md). The features turn on the decoders.
 tuilibr = { path = "../tuilibr", features = ["turbo", "heic", "jxl", "sips"] }
 unicode-segmentation = "1"
 unicode-width = "0.2"
@@ -167,12 +167,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "mul
 reqwest-websocket = "0.6"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
-# The picture module (`src/pictures/`, a copy of phewr): the versions of phewr.
+# The adapters (base64), the stand-in pictures and the box copies of `tui/images.rs` (image, lru).
 base64 = "0.23"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "qoi", "tga", "tiff", "webp"] }
 lru = "0.19"
-# Without the default feature `cmake`, turbojpeg-sys finds the Homebrew libjpeg-turbo through
-# pkgconf and never builds it from source.
 
 [dev-dependencies]
 insta = "1.49.0"

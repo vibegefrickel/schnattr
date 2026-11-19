@@ -731,7 +731,6 @@ fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
 fn a_heic_photo_under_another_extension_decodes_through_sips() {
     use libheif_rs::{CompressionFormat, ImageOrientation};
     let dir = tempfile::tempdir().unwrap();

@@ -4,7 +4,6 @@
 //! job, and the picture shows up a frame later, after the TUI applies its `Msg::ImageReady`.
 //! After each draw, `flush` sends the changes to the terminal.
 
-#[cfg(target_os = "macos")]
 mod stand_in;
 #[cfg(test)]
 mod tests;
