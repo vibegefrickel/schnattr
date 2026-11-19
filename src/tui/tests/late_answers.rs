@@ -5,12 +5,10 @@ use std::io;
 use crossterm::event::Event as CEvent;
 
 use super::*;
-use crate::{
-    pictures::kitty::{
-        answers::ANSWER_WAIT,
-        query::{self, StartAnswers},
-    },
-    tui::{READER_POLL, answers::LateAnswers, app::Mode, on_terminal_event, read_once},
+use crate::tui::{READER_POLL, answers::LateAnswers, app::Mode, on_terminal_event, read_once};
+use tuilibr::pictures::kitty::{
+    answers::ANSWER_WAIT,
+    query::{self, StartAnswers},
 };
 
 /// The OSC 10 answer of the report, with a BEL end.

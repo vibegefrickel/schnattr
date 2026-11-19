@@ -1,10 +1,10 @@
 //! Pictures in the terminal: the cache of the decoded pictures, their copies for the boxes of
-//! cells, and the placements of each frame. The picture module (`crate::pictures`) decodes,
+//! cells, and the placements of each frame. The picture module (`tuilibr::pictures`) decodes,
 //! shapes the copies, bounds the decode jobs and writes the Kitty output. A miss queues a decode
 //! job, and the picture shows up a frame later, after the TUI applies its `Msg::ImageReady`.
 //! After each draw, `flush` sends the changes to the terminal.
 
-#[cfg(all(feature = "sips", target_os = "macos"))]
+#[cfg(target_os = "macos")]
 mod stand_in;
 #[cfg(test)]
 mod tests;
@@ -26,18 +26,18 @@ use super::{frame::CellSize, tasks::Msg, terminal::TerminalAnswers};
 use crate::{
     hash::fnv1a,
     model::{Attachment, ConvId},
-    pictures::{
-        decode::{Decoded, EmbeddedThumbnail, decode_image},
-        jobs::{
-            pool::{ThumbPhase, spawn_job},
-            queue::{JobSlots, Priority, ThumbJob},
-        },
-        kitty::{
-            KittyBackend, Pixels,
-            screen::{Placements, Screen},
-        },
-        shape::copies::{self, Bitmap, Kind},
+};
+use tuilibr::pictures::{
+    decode::{Decoded, EmbeddedThumbnail, decode_image},
+    jobs::{
+        pool::{ThumbPhase, spawn_job},
+        queue::{JobSlots, Priority, ThumbJob},
     },
+    kitty::{
+        KittyBackend, Pixels,
+        screen::{Placements, Screen},
+    },
+    shape::copies::{self, Bitmap, Kind},
 };
 
 /// Decoded bitmaps that the cache holds in memory beyond the ones on screen. The cache drops the

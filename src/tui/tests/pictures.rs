@@ -2,10 +2,8 @@
 //! flushes, for a list with ten chat pictures and a message with six tiles.
 
 use super::*;
-use crate::{
-    pictures::kitty::{Transfer, protocol::temp_file_paths},
-    tui::images::avatar_key,
-};
+use crate::tui::images::avatar_key;
+use tuilibr::pictures::kitty::{Transfer, protocol::temp_file_paths};
 
 /// The open chat with ten chats in the list, each with a picture file, and one message with six
 /// pictures on disk. Nothing is decoded yet. Returns the cache keys of the sixteen pictures.

@@ -16,15 +16,22 @@
 - Done: phase 1 is committed (youtr `7a7499c`). The tuilibr session (`tuilibr-82`) owns the crate
   code. Phase 4a (one bar and one dialog box in every app): tuilibr `3fa749d` renamed `help_box`
   to `dialog_box`. schnattr took the name in `ui/help.rs` (1 735 tests, uncommitted). youtr took
-  it (526 tests, uncommitted). phewr runs a worker for its bar and popups. agendr starts.
-- Open (agent): orchestrate `tuilibr/docs/plan.md`: phase 4a (the reports of phewr and agendr),
-  phase 3 (the picture module, after the gate of phase 2), phase 4 (the terminal setup, the late
-  answers, `TextField`).
-- Open (user): commit the `dialog_box` call site in schnattr and in youtr, and the plan update in
-  tuilibr. Decide the gate of phase 3 (plan.md, phase 2). Decide the dependency form for other people (plan.md, phase 5). Open live checks:
+  it (526 tests, uncommitted). phewr merged its bar and popups (`ba8d0cd`). agendr runs its step.
+- Done: the maintainer started phase 3 in the phewr session on 2026-11-19. The tuilibr session
+  moves the picture module from phewr `fc6e7af` into the crate (`set_app_name`, no `kitty-*`
+  features). phewr froze its `src/pictures/`.
+- Done: schnattr uses `tuilibr::pictures` (tuilibr `1840c09` plus the `test-support` gates of
+  its working tree): the features `turbo, heic, jxl, sips`, `set_app_name` after the umask, the
+  copy, `tests/fixtures/`, the `kitty-*` features and the module dependencies are gone. `just check`
+  passes with 1 398 tests and unchanged snapshots. youtr did the same (288 tests). phewr merged its
+  switch (`cbaec43`, 795 tests, no bench regression).
+- Open (agent): the reports of phewr (phase 3) and agendr (phase 4a), then phase 4 (the terminal
+  setup, the late answers, `TextField`, `Section<'a>`).
+- Open (user): commit tuilibr (the `test-support` gates and the plan), then schnattr (the
+  `dialog_box` call site and the picture module switch), then youtr. Decide the dependency form for other people (plan.md, phase 5). Open live checks:
   three account checks, then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-19 with 1 735 tests (9 skipped). The 31 frame tests run
-  in tuilibr. No worker is live.
+- Health: `just check` passes on 2026-11-19 with 1 398 tests (1 skipped). The frame and the module
+  tests run in tuilibr (370). No worker is live.
 
 ## Open work
 
@@ -59,13 +66,9 @@ are in the tree:
 
 - The screen frame is the crate `../tuilibr` (`tuilibr::frame`, re-exported as `tui::frame`).
   `tuilibr/docs/plan.md` is the master of the plan, and `docs/frame-refactor.md` points to it.
-  youtr still holds a copy until its phase 1.
-- `src/pictures/` is a copy of the picture module of phewr. Never edit it: a change starts in
-  phewr, and `just pictures-sync` in phewr copies it after the go of the schnattr session. The
-  copy matched the master on 2026-11-11 (`just pictures-check ../schnattr` in phewr).
-  `docs/picture-refactor.md` has the plan, and `docs/plan.md`, section 5.6, has the details.
-  schnattr turns on the features `kitty-flush`, `kitty-events`, `kitty-layers` and
-  `kitty-overlay`. The self check of the Kitty placements (`Screen::with_self_check`,
+- The picture module is `tuilibr::pictures` of the crate `../tuilibr` since 2026-11-19 (phase 3 of
+  `tuilibr/docs/plan.md`). A change of the module is a change in tuilibr. `docs/plan.md`, section
+  5.6, has the details of its use. The self check of the Kitty placements (`Screen::with_self_check`,
   `pictures::kitty::answers`) stays off, because schnattr loses no picture in herdr (ten scrolls,
   0 missing, 2026-11-11). If it ever loses pictures, turn the self check on and feed the crossterm
   events through `AnswerKeys`, as phewr does.

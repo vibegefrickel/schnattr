@@ -11,14 +11,6 @@ mod log_file;
 mod macos;
 mod model;
 mod paths;
-// The picture module is a copy of phewr, and schnattr uses only a part of it: the `kitty-*`
-// features in `Cargo.toml` turn on the engine parts that schnattr calls.
-#[expect(
-    dead_code,
-    unused_imports,
-    reason = "schnattr uses a part of the picture module"
-)]
-mod pictures;
 mod prompt;
 mod secrets;
 mod store;
@@ -30,6 +22,8 @@ fn main() -> anyhow::Result<()> {
     // SAFETY: umask only sets the process file-mode mask. `main` calls it before any thread
     // exists.
     unsafe { libc::umask(0o077) };
+    // The picture module names its temp files, its threads and its test variables after the app.
+    tuilibr::pictures::names::set_app_name(env!("CARGO_PKG_NAME"));
     // Pin the build id before anything can replace the executable (see `ipc::build_id`).
     ipc::build_id();
     adapters::common::install_tls_provider();

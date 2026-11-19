@@ -31,8 +31,8 @@ use crate::{
         Network, Reaction, SearchScope, fixtures, now_ms,
     },
     paths::Paths,
-    pictures::kitty::KittyBackend,
 };
+use tuilibr::pictures::kitty::KittyBackend;
 
 mod answers;
 mod attachments;

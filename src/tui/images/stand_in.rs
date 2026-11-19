@@ -139,7 +139,7 @@ fn mix(from: [f32; 3], to: [f32; 3], amount: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pictures::shape::copies;
+    use tuilibr::pictures::shape::copies;
 
     fn rgba(image: &DynamicImage, x: u32, y: u32) -> [u8; 4] {
         image.to_rgba8().get_pixel(x, y).0

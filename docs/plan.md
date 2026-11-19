@@ -548,8 +548,9 @@ minute, also while the app is idle.
 - Pictures need the Kitty graphics protocol. At start, the TUI asks the tty for the cell size
   and sends a Kitty probe (`tui::terminal::TerminalAnswers::query`), in raw mode before the
   reader of the keys starts.
-- The picture module `src/pictures/` is a copy of phewr, with all decoders. It decodes, resizes,
-  shapes the copies, runs the decode jobs and writes the Kitty output. Never edit the copy. phewr runs `just pictures-sync`, and `src/pictures/SOURCE` holds the sums.
+- The picture module is `tuilibr::pictures` of the crate `../tuilibr`, with all decoders
+  (features `turbo`, `heic`, `jxl`, `sips`). It decodes, resizes, shapes the copies, runs the
+  decode jobs and writes the Kitty output. A change of the module is a change in tuilibr.
   `src/tui/images.rs` keeps its own LRU of box copies, not `ThumbnailCache`, and no disk cache.
 - The probe at the start picks the transfer medium (`tui::probe_transfer`). A local terminal that
   reads a temp file gets `t=t`, another terminal gets `t=d`, and SSH gets PNG.

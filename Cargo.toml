@@ -112,27 +112,6 @@ cast_precision_loss = "allow"
 large_futures = "allow"
 assert_is_empty = "allow"
 
-[features]
-default = ["turbo", "heic", "jxl", "sips", "kitty-flush", "kitty-events", "kitty-layers", "kitty-overlay"]
-# Fast JPEG decoding with DCT downscaling, through the Homebrew libjpeg-turbo.
-turbo = ["dep:turbojpeg"]
-# HEIC, HEIF and AVIF through the Homebrew libheif (>= 1.19).
-heic = ["dep:libheif-rs"]
-# JPEG XL in pure Rust (jxl-oxide).
-jxl = ["dep:jxl-oxide", "dep:jxl-render"]
-# Camera RAW, PSD, PDF, SVG and the other ImageIO formats through macOS `/usr/bin/sips`.
-sips = ["dep:tempfile"]
-# The parts of the Kitty frame engine of the picture module that an app turns on (phewr
-# docs/picture-refactor.md, phase 4b). schnattr calls flush, the events, the layer under the cells
-# and the overlay.
-kitty-flush = []
-kitty-events = []
-kitty-layers = []
-kitty-overlay = []
-kitty-placing = []
-kitty-pass-bytes = []
-kitty-store = []
-
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 crossterm = "0.29"
@@ -154,8 +133,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 toml = { version = "1", features = ["preserve_order"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# The shared screen frame, later the pictures too (../tuilibr, docs/frame-refactor.md).
-tuilibr = { path = "../tuilibr" }
+# The shared screen frame and the picture module (../tuilibr, docs/frame-refactor.md,
+# docs/picture-refactor.md). The features turn on the native decoders.
+tuilibr = { path = "../tuilibr", features = ["turbo", "heic", "jxl", "sips"] }
 unicode-segmentation = "1"
 unicode-width = "0.2"
 
@@ -189,24 +169,17 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 # The picture module (`src/pictures/`, a copy of phewr): the versions of phewr.
 base64 = "0.23"
-fast_image_resize = "6.1"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "qoi", "tga", "tiff", "webp"] }
-jxl-oxide = { version = "=0.12.6", features = ["moxcms"], optional = true }
-jxl-render = { version = "=0.12.4", optional = true }
-kamadak-exif = "0.6"
-libheif-rs = { version = "3", optional = true }
 lru = "0.19"
-moxcms = "0.9.2"
-rayon = "1.12"
-rustix = { version = "1", features = ["event"] }
-tempfile = { version = "3.27", optional = true }
 # Without the default feature `cmake`, turbojpeg-sys finds the Homebrew libjpeg-turbo through
 # pkgconf and never builds it from source.
-turbojpeg = { version = "1.5", default-features = false, features = ["pkg-config", "require-simd"], optional = true }
 
 [dev-dependencies]
 insta = "1.49.0"
+# The test helpers of the picture module (`write_heif`) and libheif for the HEIC test of the cache.
+libheif-rs = "3"
 tempfile = "3.27"
+tuilibr = { path = "../tuilibr", features = ["test-support"] }
 tokio = { version = "1", features = ["test-util"] }
 
 [profile.release]

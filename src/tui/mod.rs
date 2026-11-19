@@ -40,10 +40,10 @@ use crate::{
     config::Config,
     ipc::{Pushed, Request, Response, client::Client},
     paths::Paths,
-    pictures::kitty::{
-        KittyBackend, Loops, protocol, query,
-        screen::{BEGIN_SYNC, END_SYNC},
-    },
+};
+use tuilibr::pictures::kitty::{
+    KittyBackend, Loops, protocol, query,
+    screen::{BEGIN_SYNC, END_SYNC},
 };
 
 use answers::LateAnswers;

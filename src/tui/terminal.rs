@@ -2,10 +2,8 @@
 //! Kitty graphics protocol. The query of the picture module sends both questions in one write
 //! and reads the tty itself, so it runs in raw mode before the reader of the keys starts.
 
-use crate::{
-    pictures::kitty::query::{self, query_cell_size_and_probe, window_cell_pixel_size},
-    tui::frame::CellSize,
-};
+use crate::tui::frame::CellSize;
+use tuilibr::pictures::kitty::query::{self, query_cell_size_and_probe, window_cell_pixel_size};
 
 /// The id of the probe. The terminal repeats it in its answer.
 const PROBE_ID: &str = "i=31";

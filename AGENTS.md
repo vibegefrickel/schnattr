@@ -236,9 +236,6 @@ src/tui/          mod.rs (run, event loop, run_picker), app/ (App, list, questio
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers
 src/adapters/     mod.rs (build per account), common/, sqlite_files.rs, contacts.rs, <network>/
 src/model/        Network, ConvId, Conversation, Message and the shared test rows (fixtures.rs)
-src/pictures/     the picture module, a copy of phewr (decode, resize, shape, jobs, kitty). Never
-                  edit it: phewr runs `just pictures-sync`. SOURCE holds the sums.
-tests/fixtures/   the fixtures of the module tests, copied from phewr
 src/              main.rs, config.rs, paths.rs, log_file.rs, secrets.rs, macos.rs, prompt.rs,
                   hash.rs (fnv1a, stable across runs)
 ```
@@ -264,10 +261,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service).
-- **Picture libraries:** turbojpeg-sys finds the Homebrew libjpeg-turbo through pkgconf (feature
-  `pkg-config`, no `cmake`). libjpeg-turbo and libheif link dynamically. The `mod pictures;` line
-  in `main.rs` holds the lint level of the module, and the `kitty-*` features in `Cargo.toml` turn
-  on the engine parts.
+- **The frame and the picture module are the crate `tuilibr`** (`../tuilibr`, a path dependency,
+  `tuilibr/docs/plan.md`). schnattr turns on its features `turbo`, `heic`, `jxl` and `sips`, so
+  turbojpeg-sys finds the Homebrew libjpeg-turbo through pkgconf, and libjpeg-turbo and libheif
+  link dynamically. `main` sets the app name with `tuilibr::pictures::names::set_app_name`, so the
+  module names its temp files, its threads and its `SCHNATTR_*` variables after schnattr. A
+  `#[cfg(test)]` item of the crate is invisible here. The tests of schnattr get the test helpers
+  through the dev-dependency feature `test-support`.
 
 ### Daemon, store and IPC
 

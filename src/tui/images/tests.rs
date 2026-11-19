@@ -731,12 +731,12 @@ fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
 }
 
 #[test]
-#[cfg(all(feature = "heic", feature = "sips", target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn a_heic_photo_under_another_extension_decodes_through_sips() {
     use libheif_rs::{CompressionFormat, ImageOrientation};
     let dir = tempfile::tempdir().unwrap();
     let photo = dir.path().join("contact-0123.img");
-    crate::pictures::test_support::write_heif(
+    tuilibr::pictures::test_support::write_heif(
         &photo,
         CompressionFormat::Hevc,
         ImageOrientation::Normal,

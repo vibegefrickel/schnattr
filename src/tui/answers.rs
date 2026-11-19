@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{Event as CEvent, KeyCode, KeyEventKind, KeyModifiers};
 
-use crate::pictures::kitty::{answers::AnswerKeys, query};
+use tuilibr::pictures::kitty::{answers::AnswerKeys, query};
 
 /// The filter of the terminal events. Every event passes it once, in its order.
 ///
