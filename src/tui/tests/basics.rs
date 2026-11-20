@@ -464,16 +464,18 @@ fn backspace_removes_a_whole_grapheme() {
 }
 
 #[test]
-fn a_line_edit_removes_a_whole_grapheme() {
-    use crate::tui::compose::LineEdit;
-    let mut text = String::from("go ❤️");
-    LineEdit::Backspace.apply(&mut text);
-    assert_eq!(text, "go ");
-    LineEdit::Push('x').apply(&mut text);
-    LineEdit::DeleteWord.apply(&mut text);
-    assert_eq!(text, "go ");
-    LineEdit::DeleteWord.apply(&mut text);
-    assert_eq!(text, "");
+fn a_line_input_removes_a_whole_grapheme() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, "fgo ❤️");
+    let query = |app: &App| app.find.as_ref().unwrap().query.text().to_owned();
+    handle_key(&mut app, key(KeyCode::Backspace));
+    assert_eq!(query(&app), "go ");
+    press(&mut app, "x");
+    handle_key(&mut app, ctrl('w'));
+    assert_eq!(query(&app), "go ");
+    handle_key(&mut app, ctrl('w'));
+    assert_eq!(query(&app), "");
 }
 
 // ---------------------------------------------------------------------------------------------

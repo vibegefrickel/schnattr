@@ -1,50 +1,27 @@
-//! The edits of the composer: thin calls into the shared text field, which steps over graphemes
-//! (a flag or a family emoji is one step and one backspace), plus the edits of the one-line
-//! inputs, which keep their cursor at the end.
+//! The edits of the composer and of the one-line inputs: thin calls into the shared text field,
+//! which steps over graphemes (a flag or a family emoji is one step and one backspace).
 
-use unicode_segmentation::UnicodeSegmentation as _;
-
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tuilibr::text_field::{Edit, TextField, edit_for_key};
 
 use super::{App, app::ComposerMode};
 
-/// An edit of a one-line input: the command line, the finder and the search query.
-#[derive(Clone, Copy)]
-pub enum LineEdit {
-    Push(char),
-    /// Remove the last grapheme.
-    Backspace,
-    Clear,
-    /// Remove the last word and the whitespace after it.
-    DeleteWord,
+/// The edit that a key makes in a one-line input (the command line, the finder, the search
+/// query), or `None` for a key of the app. Ctrl-U clears the whole line, as in the composer. The
+/// editor of Ctrl-G has no use for one line.
+pub fn line_edit(key: &KeyEvent) -> Option<Edit> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('u') {
+        return Some(Edit::Clear);
+    }
+    edit_for_key(key).filter(|edit| !matches!(edit, Edit::OpenEditor | Edit::Newline))
 }
 
-impl LineEdit {
-    /// The edit that a key makes: text, Backspace, ctrl+u or ctrl+w.
-    pub fn from_key(code: KeyCode, ctrl: bool) -> Option<Self> {
-        match code {
-            KeyCode::Backspace => Some(Self::Backspace),
-            KeyCode::Char('u') if ctrl => Some(Self::Clear),
-            KeyCode::Char('w') if ctrl => Some(Self::DeleteWord),
-            KeyCode::Char(c) if !ctrl => Some(Self::Push(c)),
-            _ => None,
-        }
-    }
-
-    pub fn apply(self, text: &mut String) {
-        match self {
-            Self::Push(c) => text.push(c),
-            Self::Backspace => text.truncate(prev_boundary(text)),
-            Self::Clear => text.clear(),
-            Self::DeleteWord => {
-                let kept = text
-                    .trim_end()
-                    .trim_end_matches(|c: char| !c.is_whitespace())
-                    .len();
-                text.truncate(kept);
-            }
-        }
-    }
+/// Apply `edit` to a one-line input. True when the text changed, so that the caller drops what
+/// it derived from the old text. A cursor move keeps the text.
+pub fn apply_line_edit(field: &mut TextField, edit: Edit) -> bool {
+    let before = field.text().to_owned();
+    field.apply(edit);
+    field.text() != before
 }
 
 /// Insert typed or pasted text at the cursor.
@@ -100,9 +77,4 @@ pub fn end(app: &mut App) {
 
 pub fn clear(app: &mut App) {
     app.composer.field.clear();
-}
-
-/// The byte offset of the last grapheme of `s`, for the Backspace of a one-line input.
-fn prev_boundary(s: &str) -> usize {
-    s.grapheme_indices(true).next_back().map_or(0, |(i, _)| i)
 }

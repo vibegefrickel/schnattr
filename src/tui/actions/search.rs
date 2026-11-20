@@ -1,5 +1,7 @@
 //! `/` search: the query, its results and the jump to a hit.
 
+use tuilibr::text_field::TextField;
+
 use crate::{
     ipc::{Request, Response},
     model::SearchScope,
@@ -15,7 +17,7 @@ pub fn start_search(app: &mut App) {
         _ => app.tab.map_or(SearchScope::All, SearchScope::Network),
     };
     app.search = Some(Search {
-        query: String::new(),
+        query: TextField::default(),
         results: Vec::new(),
         sel: 0,
         editing: true,
@@ -38,11 +40,12 @@ pub fn close_search(app: &mut App) {
     };
 }
 
-/// A change to the search query that the user types. An answer that is still on its way is for
-/// the query as it was, so the TUI drops it.
-pub fn edit_search_query(app: &mut App, change: impl FnOnce(&mut String)) {
-    if let Some(s) = app.search.as_mut() {
-        change(&mut s.query);
+/// A change to the search query that the user types. `change` tells whether the text changed:
+/// then an answer that is still on its way is for the query as it was, so the TUI drops it.
+pub fn edit_search_query(app: &mut App, change: impl FnOnce(&mut TextField) -> bool) {
+    if let Some(s) = app.search.as_mut()
+        && change(&mut s.query)
+    {
         s.asked = None;
     }
 }

@@ -332,8 +332,8 @@ fn command_parts(app: &App) -> Vec<String> {
     let Some(line) = &app.command else {
         return Vec::new();
     };
-    let names = if line.candidates.is_empty() && !line.text.contains([' ', '!']) {
-        command::candidates(&line.text)
+    let names = if line.candidates.is_empty() && !line.field.text().contains([' ', '!']) {
+        command::candidates(line.field.text())
     } else {
         line.candidates.clone()
     };

@@ -175,11 +175,11 @@ async fn search_keys_edit_run_browse_and_jump() {
     app.focus = Focus::Timeline;
     press(&mut app, "/hellox");
     handle_key(&mut app, key(KeyCode::Backspace));
-    assert_eq!(app.search.as_ref().unwrap().query, "hello");
+    assert_eq!(app.search.as_ref().unwrap().query.text(), "hello");
     handle_key(&mut app, ctrl('u'));
     handle_key(&mut app, ctrl('x'));
     handle_key(&mut app, key(KeyCode::Tab));
-    assert_eq!(app.search.as_ref().unwrap().query, "");
+    assert_eq!(app.search.as_ref().unwrap().query.text(), "");
     press(&mut app, " ");
     handle_key(&mut app, key(KeyCode::Enter));
     assert!(app.search.is_none(), "a blank query closes the search");
@@ -222,7 +222,7 @@ async fn search_keys_edit_run_browse_and_jump() {
         crossterm::event::Event::Paste("two\nlines".into()),
     );
     assert_eq!(
-        app.search.as_ref().unwrap().query,
+        app.search.as_ref().unwrap().query.text(),
         " two lines",
         "was \" found \""
     );
@@ -601,4 +601,43 @@ fn o_picks_the_opener_by_type_open_entry_and_gallery() {
         file(0, "viewer"),
         "an svg is no picture"
     );
+}
+
+#[test]
+fn the_arrows_move_the_cursor_in_the_finder() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, "ffmly");
+    let query = |app: &App| app.find.as_ref().unwrap().query.text().to_owned();
+    for _ in 0..3 {
+        handle_key(&mut app, key(KeyCode::Left));
+    }
+    press(&mut app, "a");
+    handle_key(&mut app, key(KeyCode::Right));
+    press(&mut app, "i");
+    assert_eq!(query(&app), "family");
+    assert_eq!(listed(&app), ["Family"]);
+    // Ctrl+u clears the whole query, also with the cursor inside it.
+    handle_key(&mut app, key(KeyCode::Left));
+    handle_key(&mut app, ctrl('u'));
+    assert_eq!(query(&app), "");
+    assert!(
+        app.find.is_some(),
+        "only backspace on an empty query leaves the finder"
+    );
+}
+
+#[test]
+fn the_arrows_move_the_cursor_in_the_search_query() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, "/wrld");
+    for _ in 0..3 {
+        handle_key(&mut app, key(KeyCode::Left));
+    }
+    press(&mut app, "o");
+    handle_key(&mut app, key(KeyCode::Right));
+    handle_key(&mut app, key(KeyCode::Delete));
+    assert_eq!(app.search.as_ref().unwrap().query.text(), "word");
+    assert!(app.search.as_ref().unwrap().editing);
 }

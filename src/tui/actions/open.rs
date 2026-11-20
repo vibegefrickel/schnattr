@@ -160,7 +160,7 @@ fn follow_merge_in_search(app: &mut App, from: &ConvId, into: &ConvId) {
         s.results.retain(|m| &m.conv != from);
         s.sel = s.sel.min(s.results.len().saturating_sub(1));
     } else {
-        let query = s.query.clone();
+        let query = s.query.text().to_owned();
         run_search(app, query, SEARCH_LIMIT);
     }
 }

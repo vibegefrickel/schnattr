@@ -26,7 +26,9 @@ pub fn complete_command(app: &mut App) {
     let Some(line) = app.command.as_mut() else {
         return;
     };
-    (line.text, line.candidates) = command::complete(&line.text);
+    let (text, candidates) = command::complete(line.field.text());
+    line.field.set_text(text);
+    line.candidates = candidates;
 }
 
 /// Enter on the command line: the line closes, and the command runs or the status line says
@@ -35,7 +37,7 @@ pub fn run_command(app: &mut App) {
     let Some(line) = app.command.take() else {
         return;
     };
-    match command::parse(&line.text) {
+    match command::parse(line.field.text()) {
         Ok(Some(parsed)) => run(app, parsed),
         Ok(None) => {}
         Err(e) => app.status.notice(e.to_string()),

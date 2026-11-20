@@ -7,11 +7,13 @@ use crate::model::{ConvId, Conversation};
 
 use std::time::Instant;
 
-use super::{App, Focus, actions::open_anywhere, compose::LineEdit};
+use tuilibr::text_field::TextField;
+
+use super::{App, Focus, actions::open_anywhere};
 
 /// Find mode: the list shows the chats matching `query`, best first.
 pub struct Find {
-    pub query: String,
+    pub query: TextField,
     /// The chat that was selected before finding. When the user leaves find mode, the list
     /// selects it again.
     pub before: Option<ConvId>,
@@ -32,7 +34,7 @@ impl Find {
 /// Rank the chats again for the current query.
 pub fn refresh(app: &mut App) {
     if let Some(find) = &mut app.find {
-        find.order = ranked_order(&app.convs, &find.query);
+        find.order = ranked_order(&app.convs, find.query.text());
     }
 }
 
@@ -164,7 +166,7 @@ pub fn fold(text: &str) -> String {
 /// something.
 pub fn start(app: &mut App) {
     app.find = Some(Find {
-        query: String::new(),
+        query: TextField::default(),
         before: app.selected_id(),
         focus_before: app.focus,
         order: (0..app.convs.len()).collect(),
@@ -213,20 +215,13 @@ pub fn click(app: &mut App, row: usize) {
     }
 }
 
-/// Change the query. The list selects the best match again.
-pub fn edit(app: &mut App, change: impl FnOnce(&mut String)) {
-    if let Some(find) = &mut app.find {
-        change(&mut find.query);
+/// Change the query. `change` tells whether the text changed: then the list selects the best
+/// match again. A cursor move keeps the selection.
+pub fn edit(app: &mut App, change: impl FnOnce(&mut TextField) -> bool) {
+    if let Some(find) = &mut app.find
+        && change(&mut find.query)
+    {
         app.sidebar_sel = 0;
         refresh(app);
-    }
-}
-
-/// Backspace: one char less. On an empty query, it leaves find mode.
-pub fn backspace(app: &mut App) {
-    if app.find.as_ref().is_some_and(|f| f.query.is_empty()) {
-        close(app);
-    } else {
-        edit(app, |q| LineEdit::Backspace.apply(q));
     }
 }

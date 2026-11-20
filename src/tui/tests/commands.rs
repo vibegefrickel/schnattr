@@ -252,7 +252,7 @@ fn alerts_arriving_together_share_the_line_and_esc_dismisses_them_one_by_one() {
 fn command_line(app: &App) -> Option<(&str, Vec<&'static str>)> {
     app.command
         .as_ref()
-        .map(|c| (c.text.as_str(), c.candidates.clone()))
+        .map(|c| (c.field.text(), c.candidates.clone()))
 }
 
 #[test]
@@ -289,7 +289,7 @@ fn colon_opens_the_command_line_in_the_list_and_the_chat_and_esc_closes_it() {
     app.focus = Focus::Sidebar;
     press(&mut app, "f:");
     assert!(app.command.is_none());
-    assert_eq!(app.find.as_ref().unwrap().query, ":");
+    assert_eq!(app.find.as_ref().unwrap().query.text(), ":");
 }
 
 #[test]
@@ -336,6 +336,32 @@ fn the_command_line_takes_the_bottom_row_and_the_cursor() {
     assert_eq!(
         terminal.get_cursor_position().unwrap(),
         ratatui::layout::Position::new(98, 29)
+    );
+}
+
+#[test]
+fn the_arrows_move_the_cursor_on_the_command_line() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    press(&mut app, ":rload");
+    for _ in 0..4 {
+        handle_key(&mut app, key(KeyCode::Left));
+    }
+    press(&mut app, "e");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
+    assert_eq!(
+        terminal.get_cursor_position().unwrap(),
+        ratatui::layout::Position::new(5, 29),
+        "on the `l` after `❯ :re`"
+    );
+    handle_key(&mut app, key(KeyCode::Right));
+    handle_key(&mut app, key(KeyCode::End));
+    assert_eq!(
+        app.command
+            .as_ref()
+            .map(|c| (c.field.text(), c.field.cursor())),
+        Some(("reload", 6))
     );
 }
 

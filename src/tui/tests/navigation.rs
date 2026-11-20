@@ -286,7 +286,7 @@ fn f_finds_across_tabs_and_enter_opens_the_chat_ready_to_write() {
 
     // j and k are text here. ctrl+w and ctrl+u edit the query.
     press(&mut app, "jk");
-    assert_eq!(app.find.as_ref().unwrap().query, "jk");
+    assert_eq!(app.find.as_ref().unwrap().query.text(), "jk");
     assert!(listed(&app).is_empty());
     handle_key(&mut app, ctrl('w'));
     press(&mut app, "fam");
@@ -374,7 +374,7 @@ fn esc_and_backspace_leave_the_finder_without_changing_anything() {
     app.focus = Focus::Sidebar;
     press(&mut app, "fa");
     handle_key(&mut app, key(KeyCode::Backspace));
-    assert_eq!(app.find.as_ref().map(|f| f.query.as_str()), Some(""));
+    assert_eq!(app.find.as_ref().map(|f| f.query.text()), Some(""));
     handle_key(&mut app, key(KeyCode::Backspace));
     assert!(app.find.is_none(), "backspace on an empty query leaves");
     assert_eq!((app.sidebar_sel, app.focus), (1, Focus::Sidebar));
@@ -385,7 +385,7 @@ fn esc_and_backspace_leave_the_finder_without_changing_anything() {
     assert!(app.find.is_some());
     handle_key(&mut app, key(KeyCode::Esc));
     press(&mut app, "/f");
-    assert_eq!(app.search.as_ref().unwrap().query, "f");
+    assert_eq!(app.search.as_ref().unwrap().query.text(), "f");
     assert!(app.find.is_none());
 }
 
@@ -599,7 +599,7 @@ fn a_paste_types_into_the_finder_without_newlines() {
     app.focus = Focus::Sidebar;
     press(&mut app, "f");
     crate::tui::on_terminal_event(&mut app, CEvent::Paste("fam\nily\r\n".into()));
-    assert_eq!(app.find.as_ref().unwrap().query, "family");
+    assert_eq!(app.find.as_ref().unwrap().query.text(), "family");
     assert_eq!(listed(&app), ["Family"]);
     assert!(app.composer.field.text().is_empty());
 }
@@ -653,7 +653,7 @@ fn opening_a_chat_elsewhere_remembers_the_tabs_selection() {
 fn the_finder_ranks_again_when_the_chats_change() {
     let (_dir, mut app) = fixture();
     crate::tui::find::start(&mut app);
-    crate::tui::find::edit(&mut app, |q| q.push_str("zed"));
+    crate::tui::find::edit(&mut app, |q| q.insert_text("zed"));
     assert!(app.sidebar_items().is_empty());
     let zed = Conversation {
         last_activity: 1_700_000_000_000,

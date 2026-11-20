@@ -17,7 +17,7 @@ use super::{
         toggle_layout, toggle_list, yank,
     },
     app::{CANCEL, ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
-    compose::{self, LineEdit},
+    compose::{self, apply_line_edit, line_edit},
     find,
     frame::{Choice, QuestionView, question_answer},
 };
@@ -75,7 +75,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
         return;
     }
     if app.command.is_some() {
-        handle_command_key(app, key, ctrl);
+        handle_command_key(app, key);
         return;
     }
     // Ctrl+a attaches in each focus of an open chat and keeps a reply target: Esc drops it.
@@ -109,7 +109,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
     }
 
     match app.focus {
-        Focus::Search => handle_search_key(app, key, ctrl),
+        Focus::Search => handle_search_key(app, key),
         Focus::Composer => handle_composer_key(app, key, ctrl),
         Focus::Sidebar => handle_sidebar_key(app, key),
         Focus::Timeline => handle_timeline_key(app, key, ctrl),
@@ -373,50 +373,49 @@ fn handle_shared_key(app: &mut App, key: KeyEvent) -> bool {
 }
 
 /// The command line: text edits it, Tab completes, enter runs, esc closes. Backspace on an
-/// empty line closes it too, as in vim. Every edit drops the candidates of the last Tab.
-fn handle_command_key(app: &mut App, key: KeyEvent, ctrl: bool) {
+/// empty line closes it too, as in vim. Every change of the text drops the candidates of the
+/// last Tab.
+fn handle_command_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => app.command = None,
         KeyCode::Enter => run_command(app),
         KeyCode::Tab => complete_command(app),
-        KeyCode::Backspace if app.command.as_ref().is_some_and(|c| c.text.is_empty()) => {
+        KeyCode::Backspace if app.command.as_ref().is_some_and(|c| c.field.is_empty()) => {
             app.command = None;
         }
-        code => {
-            if let Some(edit) = LineEdit::from_key(code, ctrl) {
-                edit_command(app, |text| edit.apply(text));
+        _ => {
+            if let Some(edit) = line_edit(&key)
+                && let Some(line) = app.command.as_mut()
+                && apply_line_edit(&mut line.field, edit)
+            {
+                line.candidates.clear();
             }
         }
     }
 }
 
-/// A change to the command text: the listed candidates belong to the old text and go.
-fn edit_command(app: &mut App, edit: impl FnOnce(&mut String)) {
-    if let Some(line) = app.command.as_mut() {
-        edit(&mut line.text);
-        line.candidates.clear();
-    }
-}
-
-/// Find mode: text edits the query, arrows and ctrl+n / ctrl+p pick a match.
+/// Find mode: text edits the query, the up and down arrows and ctrl+n / ctrl+p pick a match.
+/// Backspace on an empty query leaves find mode.
 fn handle_find_key(app: &mut App, key: KeyEvent, ctrl: bool) {
     match key.code {
         KeyCode::Esc => find::close(app),
         KeyCode::Enter => find::open(app),
-        KeyCode::Backspace => find::backspace(app),
+        KeyCode::Backspace if app.find.as_ref().is_some_and(|f| f.query.is_empty()) => {
+            find::close(app);
+        }
         KeyCode::Up => app.step_selection(false),
         KeyCode::Down => app.step_selection(true),
         KeyCode::Char('p') if ctrl => app.step_selection(false),
         KeyCode::Char('n') if ctrl => app.step_selection(true),
-        code => {
-            if let Some(edit) = LineEdit::from_key(code, ctrl) {
-                find::edit(app, |query| edit.apply(query));
+        _ => {
+            if let Some(edit) = line_edit(&key) {
+                find::edit(app, |query| apply_line_edit(query, edit));
             }
         }
     }
 }
 
-fn handle_search_key(app: &mut App, key: KeyEvent, ctrl: bool) {
+fn handle_search_key(app: &mut App, key: KeyEvent) {
     let Some(search) = app.search.as_mut() else {
         app.focus = Focus::Sidebar;
         return;
@@ -427,16 +426,16 @@ fn handle_search_key(app: &mut App, key: KeyEvent, ctrl: bool) {
             KeyCode::Esc if !search.results.is_empty() => search.editing = false,
             KeyCode::Esc => close_search(app),
             KeyCode::Enter => {
-                let query = search.query.trim().to_owned();
+                let query = search.query.text().trim().to_owned();
                 if query.is_empty() {
                     close_search(app);
                     return;
                 }
                 run_search(app, query, SEARCH_LIMIT);
             }
-            code => {
-                if let Some(edit) = LineEdit::from_key(code, ctrl) {
-                    edit_search_query(app, |query| edit.apply(query));
+            _ => {
+                if let Some(edit) = line_edit(&key) {
+                    edit_search_query(app, |query| apply_line_edit(query, edit));
                 }
             }
         }

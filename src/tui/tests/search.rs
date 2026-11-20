@@ -56,7 +56,7 @@ fn slash_is_text_in_the_composer_and_the_finder() {
     crate::tui::find::start(&mut app);
     press(&mut app, "/");
     assert!(app.search.is_none());
-    assert_eq!(app.find.as_ref().map(|f| f.query.as_str()), Some("/"));
+    assert_eq!(app.find.as_ref().map(|f| f.query.text()), Some("/"));
 }
 
 #[tokio::test]

@@ -322,17 +322,18 @@ fn on_terminal_event(app: &mut App, ev: CEvent) {
         // A recording takes no text.
         CEvent::Paste(_) if app.records() => {}
         CEvent::Paste(text) if app.find.is_some() => {
-            find::edit(app, |q| {
-                q.extend(text.chars().filter(|c| !matches!(c, '\n' | '\r')));
-            });
+            let text: String = text.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+            find::edit(app, |q| q.insert_text(&text));
         }
         CEvent::Paste(text) if app.focus == Focus::Composer => compose::paste(app, &text),
         CEvent::Paste(text)
             if app.focus == Focus::Search && app.search.as_ref().is_some_and(|s| s.editing) =>
         {
-            actions::edit_search_query(app, |q| {
-                q.extend(text.chars().map(|c| if c.is_control() { ' ' } else { c }));
-            });
+            let text: String = text
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            actions::edit_search_query(app, |q| q.insert_text(&text));
         }
         CEvent::FocusGained => {
             app.terminal_focused = true;

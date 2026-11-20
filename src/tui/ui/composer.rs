@@ -39,8 +39,8 @@ fn shown(app: &App, mode: Mode) -> Shown {
     if mode == Mode::Confirm {
         return status(app);
     }
-    if let Some(text) = typed_elsewhere(app, mode) {
-        return Shown::Typed(TextField::from(text));
+    if let Some(field) = typed_elsewhere(app, mode) {
+        return Shown::Typed(field);
     }
     if !app.status.text.is_empty() && !mode.types_in_composer() {
         return status(app);
@@ -61,15 +61,25 @@ pub fn shows_status(app: &App) -> bool {
     matches!(shown(app, app.mode()), Shown::Question(_) | Shown::Status)
 }
 
-/// The text of the input that takes the omnibox in place of the draft. It is the command line
-/// with its `:`, the finder query or the search query.
-fn typed_elsewhere(app: &App, mode: Mode) -> Option<String> {
+/// The input that takes the omnibox in place of the draft. It is the command line with its
+/// `:`, the finder query or the search query.
+fn typed_elsewhere(app: &App, mode: Mode) -> Option<TextField> {
     match mode {
-        Mode::Command => app.command.as_ref().map(|c| format!(":{}", c.text)),
+        Mode::Command => app.command.as_ref().map(|c| with_colon(&c.field)),
         Mode::Filter => app.find.as_ref().map(|f| f.query.clone()),
         Mode::Search => app.search.as_ref().map(|s| s.query.clone()),
         _ => None,
     }
+}
+
+/// The command line as the omnibox shows it: a `:` before the text, and the cursor at the same
+/// place in the text.
+fn with_colon(field: &TextField) -> TextField {
+    let before = field.text_before_cursor();
+    let mut shown = TextField::from(field.text().get(before.len()..).unwrap_or_default());
+    shown.move_start();
+    shown.insert_text(&format!(":{before}"));
+    shown
 }
 
 /// Whether the typed row takes keys as text: a search with results in view moves through them.

@@ -367,13 +367,13 @@ fn keys_without_a_meaning_leave_the_command_line_and_the_finder_alone() {
     press(&mut app, ":pi");
     handle_key(&mut app, key(KeyCode::F(5)));
     handle_key(&mut app, ctrl('x'));
-    assert_eq!(app.command.as_ref().map(|c| c.text.as_str()), Some("pi"));
+    assert_eq!(app.command.as_ref().map(|c| c.field.text()), Some("pi"));
     handle_key(&mut app, key(KeyCode::Esc));
 
     press(&mut app, "fal");
     handle_key(&mut app, key(KeyCode::F(5)));
     handle_key(&mut app, ctrl('x'));
-    assert_eq!(app.find.as_ref().map(|f| f.query.as_str()), Some("al"));
+    assert_eq!(app.find.as_ref().map(|f| f.query.text()), Some("al"));
 }
 
 #[test]

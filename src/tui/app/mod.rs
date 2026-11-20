@@ -110,7 +110,7 @@ pub enum HelpPage {
 }
 
 pub struct Search {
-    pub query: String,
+    pub query: TextField,
     pub results: Vec<Message>,
     pub sel: usize,
     pub editing: bool,
@@ -217,11 +217,12 @@ pub struct ComposerState {
     pub last_attach_dir: Option<std::path::PathBuf>,
 }
 
-/// The command line (`:`) while it is open: it takes the omnibox, and the
-/// terminal cursor stands at the end of its text.
+/// The command line (`:`) while it is open: it takes the omnibox, and the terminal cursor
+/// stands at the edit position.
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
 pub struct CommandLine {
-    pub text: String,
+    /// The text after the `:`.
+    pub field: TextField,
     /// The names that an ambiguous Tab listed. They show after the text until the next edit.
     pub candidates: Vec<&'static str>,
 }
