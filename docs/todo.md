@@ -5,26 +5,29 @@
 ## Handoff
 
 - Date: 2026-11-20
-- Commit: f1018fb
-- Done: everything shared comes from `../tuilibr` (path dependency): the frame, the bar, the
-  dialog box, the question row, the omnibox, the picture module with the loops, the terminal
-  setup, the `TextField` with Ctrl+G, the layout (maximal by default) and the time code.
-  `tuilibr/docs/plan.md` is the master of the plan, and this session orchestrates it.
-- Done: phase 4 and phase 4d through auto-review workers. Videos, GIFs, stickers (also TGS,
-  `4ad2048`) and Live Photos show a still and loop on screen. A received video decodes only when
-  its card is on screen. The dialog padding of tuilibr (`49ed9d5`).
-- Done: jiff 1 in place of `time`, the stricter checks, a clean cargo deny, the shared audit.
-  A chat opens in normal mode after a notification, the finder or a search (`f1018fb`). The
-  maintainer saw MP4s, GIFs and TGS stickers loop in a real terminal.
-- Open (agent): nothing of the plan is open for schnattr. The one-line inputs are on `TextField`
-  (`50456a3`). The apps keep `path = "../tuilibr"` (no phase 5). wettr is the fifth app.
-- Open (user): check a tile grid that loops and a scroll that stops it, also in herdr. Send one
-  iPhone Live Photo over iMessage. Try Ctrl+G. Open live checks: three account checks, then Telegram,
-  Signal, WhatsApp and "Every network".
-- Done: the one-line inputs on `TextField` (`50456a3`), tests for the schnattr side of the open
-  live checks (`a5b8688`). A worker fixes the order of a picker batch and the Keychain message.
-- Health: `just check` passes on 2026-11-20 with 1 422 tests (1 skipped), audit included. No
-  worker is live.
+- Commit: c7f3bc1
+- Done: everything shared comes from `../tuilibr`: the frame, the dialogs, the question row, the
+  omnibox, the pictures with the shared loop player, the terminal setup, the text fields, the
+  layout and the time code. Videos, GIFs, TGS stickers and Live Photos loop on screen.
+- Done (2026-11-20): the one-line inputs on `TextField`, normal mode after a notification or the
+  finder, tests for the open live checks, the picker batch keeps its order, logout names every
+  Keychain item, the full lint match with tuilibr (only `unsafe_code` stays at `warn`), batch A,
+  the loop player (`ad11ee7`).
+- Open (agent): batch B is a worker that stopped in its fix round (`batch-b`, worktree
+  `~/.herdr/worktrees/schnattr/batch-b`, the brief in `/tmp/schnattr-brief-batch-b.md`): the
+  maintainer interrupted it on 2026-11-20 before the machine went off. Its round 1 passed
+  `just check`; the fix round keeps the Ctrl+G text after a failed take-back, keeps the media
+  cache off `sync_all`, and names the reader poll bound as a crate gap. Run `status.sh`, ask the
+  worker to finish the round and write its report, then `review.sh --auto batch-b` and merge. Then batch C, the XDG folder move, as its
+  own worker. The maintainer chose "move, with safeguards" on 2026-11-20: stop a running daemon
+  through the old socket, back up the store, move `~/Library/Application Support/schnattr` to
+  `~/.local/share/schnattr` and `~/Library/Caches/schnattr` to `~/.cache/schnattr` once, rewrite
+  `local_path`, `motion` and `thumbnail` in one store transaction, keep the old folder until the
+  copy and the rewrite succeed, tests for each case. tuilibr adds no move hook.
+- Open (user): look at a video, a GIF and a TGS sticker loop after a focus loss and gain. Send
+  one iPhone Live Photo over iMessage. Try Ctrl+G. Open live checks: three account checks, then
+  Telegram, Signal, WhatsApp and "Every network".
+- Health: `just check` passes with 1 433 tests (1 skipped), audit included.
 
 ## Open work
 
