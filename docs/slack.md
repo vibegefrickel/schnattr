@@ -425,7 +425,7 @@ interval that commands do not restart:
     redirects to another host. A redirect away from Slack or an HTML body (the login page) is an
     auth failure.
   - The path always comes from `common::media_path`. Each fetch writes its own
-    `.<name>.<pid>.<counter>.schnattr-part` file (`common::PartFile`) and renames it at the
+    `.<name>.<pid>.<sequence>.tmp` file (`common::PartFile`) and renames it at the
     end. So a broken download never looks complete, and two fetches of one file never write
     into each other. An aborted fetch removes its part file. The live file fetches belong to
     the session and stop at shutdown and logout.
