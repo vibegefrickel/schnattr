@@ -285,7 +285,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
 - **TGS stickers** need the tuilibr feature `lottie`. Its renderer `tlottie` is a git source,
   pinned by rev in tuilibr, so `deny.toml` allows that one git URL. Any Telegram contact can send
-  it data: the bounds are 1 MiB per file, the JSON cap of tuilibr, `decode_caught`, and the
+  it data. The bounds: tuilibr refuses a TGS file above 64 KiB and a JSON above 4 MiB, a loop
+  render stops after 500 ms and keeps the still (`docs/pictures.md` rule 10 of tuilibr, measured
+  on 13 hostile stickers: at most 0.34 s for a still on a pool thread), `decode_caught`, and the
   decode only for a card on screen.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service). **jiff:** schnattr uses jiff 1 for its own dates
