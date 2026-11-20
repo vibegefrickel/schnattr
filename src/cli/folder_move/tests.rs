@@ -1,6 +1,6 @@
 //! The one-time move of the folders, in temporary folders only.
 
-use std::{io, os::unix::fs::PermissionsExt as _, pin::Pin, sync::Arc, time::SystemTime};
+use std::{os::unix::fs::PermissionsExt as _, pin::Pin, sync::Arc, time::SystemTime};
 
 use tokio::sync::{broadcast, watch};
 
@@ -59,7 +59,7 @@ impl Folders {
 
 /// The real rename, with a short wait for a daemon.
 const QUICK: Seams = Seams {
-    rename: tree::rename,
+    rename: |from, to| fs::rename(from, to),
     stop_wait: Duration::from_secs(1),
 };
 
@@ -175,7 +175,8 @@ fn a_move_across_volumes_copies_compares_and_then_deletes() {
 
 /// The part folder of a copy to `to`.
 fn tree_part(to: &Path) -> PathBuf {
-    with_suffix(to, ".part")
+    let name = to.file_name().unwrap().to_string_lossy();
+    to.with_file_name(format!(".{name}.part"))
 }
 
 #[test]

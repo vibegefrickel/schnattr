@@ -18,15 +18,13 @@
 //! gets one warning. When only the two cache folders exist, both stay with a warning. A folder
 //! leaves its old place only after a rename, or after a copy that the compare found equal.
 
-mod tree;
-
 #[cfg(test)]
 mod tests;
 
 use std::{
     ffi::OsString,
     fs,
-    io::IsTerminal as _,
+    io::{self, IsTerminal as _},
     os::unix::ffi::{OsStrExt as _, OsStringExt as _},
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
@@ -34,6 +32,7 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow};
+use tuilibr::dirs;
 
 use crate::{
     paths::{OldFolders, Paths},
@@ -52,17 +51,52 @@ const MOVE_LOCK: &str = ".schnattr-move.lock";
 /// What the user does when an old daemon blocks the move.
 const QUIT_ADVICE: &str = "Nothing moved. Quit each schnattr that runs, then start schnattr again.";
 
+/// The rename of a folder. A test replaces it to act as two volumes.
+type Rename = fn(&Path, &Path) -> io::Result<()>;
+
+/// Move the folder `from` to `to` with the shared core, and log what it did. A failed copy
+/// leaves `from` as it was.
+fn move_tree(from: &Path, to: &Path, rename: Rename, notes: &mut Notes) -> Result<()> {
+    let other_volume = dirs::OtherVolume::Copy { remove_old: true };
+    let moved = dirs::move_once_with(from, to, other_volume, rename)
+        .with_context(|| format!("move {} to {}", from.display(), to.display()))?;
+    match moved {
+        dirs::Moved::Renamed => {
+            notes.info(format!("Moved {} to {}.", from.display(), to.display()));
+        }
+        dirs::Moved::Copied => {
+            notes.info(format!(
+                "{} is on another volume than {}. Copied it.",
+                from.display(),
+                to.display()
+            ));
+            notes.info(format!("Deleted {} after the copy.", from.display()));
+        }
+        dirs::Moved::CopiedOldStays(e) => notes.warn(format!(
+            "The copy in {} is complete, but schnattr cannot delete {}: {e}. Delete it by hand.",
+            to.display(),
+            from.display()
+        )),
+        other @ (dirs::Moved::NoOld | dirs::Moved::NewExists | dirs::Moved::LeftOnOtherVolume) => {
+            return Err(anyhow!(
+                "nothing moved ({other:?}), a folder changed during the move"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The parts of the move that a test replaces.
 #[derive(Debug, Clone, Copy)]
 struct Seams {
-    rename: tree::Rename,
+    rename: Rename,
     /// How long the move waits for a daemon in the old data folder to stop.
     stop_wait: Duration,
 }
 
 /// The real file system and the real wait.
 const REAL: Seams = Seams {
-    rename: tree::rename,
+    rename: |from, to| fs::rename(from, to),
     stop_wait: Duration::from_secs(30),
 };
 
@@ -157,7 +191,7 @@ fn move_data(
     }
     let _held = hold_daemon_lock(&old_paths)?;
     let backed_up = back_up_store(&old_paths)?;
-    tree::move_tree(from, to, seams.rename, notes)
+    move_tree(from, to, seams.rename, notes)
         .with_context(|| format!("{} stays as it was", from.display()))?;
     if backed_up {
         let backup = crate::store::backup_dir(&paths.store_db()).join(STORE_BACKUP);
@@ -266,7 +300,7 @@ fn move_cache(paths: &Paths, old: &OldFolders, seams: Seams, notes: &mut Notes) 
     let marker = from.join(MOVED_FROM);
     fs::write(&marker, from.as_os_str().as_bytes())
         .with_context(|| format!("write {}", marker.display()))?;
-    tree::move_tree(from, to, seams.rename, notes)
+    move_tree(from, to, seams.rename, notes)
         .with_context(|| format!("{} stays as it was", from.display()))?;
     match std::os::unix::fs::symlink(to, from) {
         Ok(()) => notes.info(format!(
@@ -432,7 +466,7 @@ impl Notes {
         reason = "the move runs before the log, and the user must see it"
     )]
     fn publish(self) {
-        if std::io::stderr().is_terminal() {
+        if io::stderr().is_terminal() {
             for note in &self.0 {
                 eprintln!("schnattr: {}", note.text);
             }
