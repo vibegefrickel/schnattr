@@ -201,8 +201,8 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   `tuilibr::text_field::line_edit_for_key` gives their edit: the readline map without Up, Down and
   Ctrl-G. Ctrl-U clears, and Alt and a letter types the letter. Ctrl+G opens the draft in the editor
   of the user (`editor.rs`): the event loop lends the terminal through `Session::lend` of tuilibr,
-  which holds the reader (`ReaderPause`). A failed take-back keeps the edited text
-  (`editor::run_pending_with`), as for the file picker.
+  which holds the reader (`ReaderPause`), through `Session::lend_keeping`: a failed take-back keeps the edited text and
+  the files that the picker chose (`LendError::value`), as for the file picker.
 - **Only the user enters insert mode.** A chat opens in normal mode, with the focus on the
   timeline, after a notification, the finder or a search jump (`actions::open_anywhere`). Only a
   key (`i`, `r`, the modes that need typing) or a click into the composer row focuses the
@@ -494,8 +494,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   back on screen. The loop frames go out in the `Update` of `flush` before `Screen::write_frame`,
   so they share the sync, the cursor restore and the byte cap. The still copies take the Kitty ids
   below `LOOP_IDS_START` (2^31), and the player takes the rest. The event loop wakes at the next
-  frame of a loop (`ImageCache::loop_wake`, at least `LOOP_WAKE_MIN` 10 ms), but not while stills
-  wait for their transfer; then the 100 ms tick paces it. `images::motion::loop_source`
+  frame of a loop (`ImageCache::loop_wake`, `LoopPlayer::next_wake`). While stills wait for their
+  transfer, the player holds the loops, and the 100 ms tick paces them. `images::motion::loop_source`
   picks the file of a loop. The motion of a Live Photo (`Attachment::motion`) loops in
   place of its still when its file exists. `sips` follows no external reference in a received
   SVG: no file, no URL, no external entity; it draws a red box in place of an external image

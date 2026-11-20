@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-20
-- Commit: c9ea646
+- Commit: f8a616d
 - Done: everything shared comes from `../tuilibr`: the frame, the dialogs, the question row, the
   omnibox, the pictures with the shared loop player, the terminal setup and reader, the text
   fields, the layout, the time code, the log, the file and program helpers, the folders.
@@ -13,10 +13,10 @@
   `TextField`, tests for the open live checks, the picker batch order, the Keychain message, the
   full lint match (only `unsafe_code` stays at `warn`), batches A and B (`9954a9c`), the loop
   player (`ad11ee7`), and the XDG folders with a one-time safe move (`c9ea646`).
-- Open (agent): a small worker adopts the gap fixes of tuilibr `7a30b15` (drop the `waiting()`
-  guard and `LOOP_WAKE_MIN`, `is_decoding`, `run_caught_with`, `lend_keeping` for the picker,
-  `write_atomic_unsynced`, `remove_stale_temps_of`, no own repaint after the editor). No worker
-  may start the TUI from a worktree based on a commit before `c9ea646`.
+- Done: the gap fixes of tuilibr `7a30b15` (`f8a616d`): no own wake floor, the picker keeps its
+  files after a failed take-back, loop panics log at `warn`.
+- Open (agent): nothing of the plan is open for schnattr. No worker may start the TUI from a
+  worktree based on a commit before `c9ea646`.
 - Open (user): quit the old TUI, `just install`, start `schnattr`: the move prints each step.
   Delete `~/.local/share/schnattr/backups/before-xdg-move.db` when all runs well. Look at a video,
   a GIF and a TGS sticker loop. Send one iPhone Live Photo over iMessage. Try Ctrl+G. Open live
