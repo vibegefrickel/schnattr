@@ -176,8 +176,8 @@ async fn the_picker_sends_every_chosen_file_in_order() {
         &mut terminal,
         &mut |_: &mut Terminal<TestBackend>, args: &[String]| {
             seen = args.to_vec();
-            std::fs::write(&args[1], &chosen)?;
-            Ok(())
+            std::fs::write(&args[1], &chosen).unwrap();
+            Ok(Ok(String::new()))
         },
     )
     .unwrap();
@@ -206,6 +206,46 @@ async fn the_picker_sends_every_chosen_file_in_order() {
 }
 
 #[tokio::test]
+async fn a_failed_take_back_of_the_terminal_keeps_the_picked_files_and_says_so() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let one = dir.path().join("one.png");
+    std::fs::write(&one, b"1").unwrap();
+    app.composer.picker = Some(vec!["fake".into(), "{out}".into()]);
+    app.focus = Focus::Timeline;
+    press(&mut app, "a");
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>, args: &[String]| {
+            std::fs::write(&args[1], format!("{}\n", one.display())).unwrap();
+            Err(tuilibr::terminal::LendError {
+                error: std::io::Error::other("no raw mode"),
+                value: Some(Ok(String::new())),
+            })
+        },
+    )
+    .unwrap();
+    fake.settle(&mut app).await;
+    let reqs = fake.requests();
+    assert!(
+        matches!(&reqs[..], [Request::SendFile { path, .. }] if *path == one),
+        "{reqs:?}"
+    );
+    assert!(
+        app.status.alert_line().contains("no raw mode"),
+        "{}",
+        app.status.alert_line()
+    );
+    assert_ne!(
+        app.composer.mode,
+        ComposerMode::Attach,
+        "no path field: the picker ran"
+    );
+}
+
+#[tokio::test]
 async fn a_picker_without_choice_or_that_fails_falls_back() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
     app.composer.picker = Some(vec!["fake".into(), "{out}".into()]);
@@ -216,7 +256,7 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, _: &[String]| Ok(()),
+        &mut |_: &mut Terminal<TestBackend>, _: &[String]| Ok(Ok(String::new())),
     )
     .unwrap();
     assert_eq!(app.status.text, "Nothing attached");
@@ -226,7 +266,9 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, _: &[String]| anyhow::bail!("yazi exited with 1"),
+        &mut |_: &mut Terminal<TestBackend>, _: &[String]| {
+            Ok(Err(anyhow::anyhow!("yazi exited with 1")))
+        },
     )
     .unwrap();
     assert!(
@@ -241,6 +283,56 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
         (ComposerMode::Attach, Focus::Composer),
         "the path field takes over"
     );
+
+    // The terminal does not let go, so the picker does not start.
+    app.leave_mode();
+    app.focus = Focus::Timeline;
+    press(&mut app, "a");
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>, _: &[String]| {
+            Err(tuilibr::terminal::LendError {
+                error: std::io::Error::other("no cooked mode"),
+                value: None,
+            })
+        },
+    )
+    .unwrap();
+    assert!(
+        app.status
+            .alert_line()
+            .contains("File picker failed: no cooked mode"),
+        "{}",
+        app.status.alert_line()
+    );
+    assert_eq!(
+        (app.composer.mode.clone(), app.focus),
+        (ComposerMode::Attach, Focus::Composer),
+        "the path field takes over after a failed release"
+    );
+
+    // The picker fails, and the terminal does not come back: both errors show.
+    app.leave_mode();
+    app.focus = Focus::Timeline;
+    press(&mut app, "a");
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>, _: &[String]| {
+            Err(tuilibr::terminal::LendError {
+                error: std::io::Error::other("no raw mode"),
+                value: Some(Err(anyhow::anyhow!("yazi exited with 2"))),
+            })
+        },
+    )
+    .unwrap();
+    let alerts = app.status.alert_line();
+    assert!(
+        alerts.contains("yazi exited with 2") && alerts.contains("no raw mode"),
+        "{alerts}"
+    );
+    assert_eq!(app.composer.mode, ComposerMode::Attach);
     fake.settle(&mut app).await;
     assert!(fake.requests().is_empty());
 

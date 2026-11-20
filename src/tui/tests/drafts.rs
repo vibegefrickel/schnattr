@@ -326,7 +326,7 @@ async fn the_event_loop_saves_the_draft_on_quit() {
             msg_rx,
             app,
             move || key_rx,
-            |_, _| Ok(String::new())
+            |_, _| Ok(Ok(String::new()))
         ),
         driver
     );
@@ -426,10 +426,10 @@ fn edit_with_loan(app: &mut App, run: bool, error: &str) {
     app.composer.pending_editor = true;
     let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
     let mut lend = |_: &mut Terminal<TestBackend>, work: &mut dyn FnMut() -> Result<String>| {
-        if run {
-            work()?;
-        }
-        Err(anyhow::anyhow!("{error}"))
+        Err(tuilibr::terminal::LendError {
+            error: std::io::Error::other(error.to_owned()),
+            value: run.then(work),
+        })
     };
     crate::tui::editor::run_pending_with(app, &mut terminal, &mut lend, |text, _| {
         Ok(format!("{text} edited"))

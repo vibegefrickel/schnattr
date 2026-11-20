@@ -837,13 +837,9 @@ impl ImageCache {
     }
 
     /// The time from `now` to the next draw that a loop on screen needs, so a loop plays at its
-    /// own pace. `None` when no loop plays or while stills of the last pass wait.
+    /// own pace. `None` when no loop plays. While stills of the last pass wait, the player holds
+    /// the loops back and gives the next tick of its clock, not zero.
     pub(crate) fn loop_wake(&self, now: Instant) -> Option<Duration> {
-        // While stills of the last pass wait, the player holds every loop back. The tick and
-        // `pictures_wait` then keep the pace of the drain, not a wake at once.
-        if !self.screen.waiting().is_empty() {
-            return None;
-        }
         self.loops.player.next_wake(now)
     }
 

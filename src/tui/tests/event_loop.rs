@@ -182,7 +182,7 @@ async fn run_event_loop_with<F: Future>(
                 msg_rx,
                 app,
                 move || key_rx,
-                |_, _| Ok(String::new())
+                |_, _| Ok(Ok(String::new()))
             ),
             drive(key_tx)
         )

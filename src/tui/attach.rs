@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use tuilibr::terminal::LendError;
 
-use super::{App, actions, compose};
+use super::{App, Lent, actions, compose};
 use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
 
 /// Completion candidates listed in the status line before "+N more".
@@ -54,11 +55,12 @@ pub(super) fn chosen(contents: &str) -> Vec<PathBuf> {
 }
 
 /// After `a`: `pick` runs the filled picker command with the terminal. Then the TUI sends what
-/// it chose. Afterwards the TUI draws the screen again in full, because the picker drew over it.
+/// it chose, also after a failed take-back of the terminal. Afterwards the TUI draws the screen
+/// again in full, because the picker drew over it.
 pub(super) fn run_pending<B>(
     app: &mut App,
     terminal: &mut ratatui::Terminal<B>,
-    pick: &mut impl FnMut(&mut ratatui::Terminal<B>, &[String]) -> Result<()>,
+    pick: &mut impl FnMut(&mut ratatui::Terminal<B>, &[String]) -> Lent,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend,
@@ -88,27 +90,54 @@ where
         .clone()
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
-    let picked = pick(terminal, &fill(&command, &out, &dir));
+    match pick(terminal, &fill(&command, &out, &dir)) {
+        Ok(Ok(_)) => send_chosen(app, &conv, &out),
+        Ok(Err(e)) => fall_back(app, &e),
+        // Both failed: the user learns of each error.
+        Err(LendError {
+            error,
+            value: Some(Err(e)),
+        }) => {
+            fall_back(app, &e);
+            app.status
+                .alert(format!("Taking back the terminal failed: {error}"));
+        }
+        // The picker ran, so its files go out. Only the terminal did not come back in full.
+        Err(LendError {
+            error,
+            value: Some(Ok(_)),
+        }) => {
+            send_chosen(app, &conv, &out);
+            app.status
+                .alert(format!("Taking back the terminal failed: {error}"));
+        }
+        // The terminal did not let go, so the picker did not start.
+        Err(LendError { error, value: None }) => fall_back(app, &error),
+    }
+    // The files go out before the clear, so a clear that fails keeps them.
     terminal.clear()?;
     // The clear deleted every picture, so the next frame sends them again.
     app.images.screen_cleared();
-    match picked {
-        Ok(()) => {
-            let files = std::fs::read_to_string(&out).map_or_default(|s| chosen(&s));
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the file names are read already, and the next pick deletes the file first"
-            )]
-            let _ = std::fs::remove_file(&out);
-            send_files(app, &conv, files);
-        }
-        Err(e) => {
-            app.status
-                .alert(format!("File picker failed: {e:#}. Type the path instead."));
-            actions::start_typed_attach(app);
-        }
-    }
     Ok(())
+}
+
+/// Sends the files that the picker wrote to `out`, then deletes `out`.
+fn send_chosen(app: &mut App, conv: &ConvId, out: &Path) {
+    let files = std::fs::read_to_string(out).map_or_default(|s| chosen(&s));
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the file names are read already, and the next pick deletes the file first"
+    )]
+    let _ = std::fs::remove_file(out);
+    send_files(app, conv, files);
+}
+
+/// A failed picker gives the path field, so the user can type the path.
+fn fall_back(app: &mut App, error: &dyn std::fmt::Display) {
+    app.status.alert(format!(
+        "File picker failed: {error:#}. Type the path instead."
+    ));
+    actions::start_typed_attach(app);
 }
 
 /// The program of the picker and its arguments. An empty command is an error.

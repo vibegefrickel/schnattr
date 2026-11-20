@@ -42,7 +42,7 @@ use crate::{
 use tuilibr::{
     pictures::kitty::{Loops, protocol, query::LateAnswers},
     terminal::{
-        Modes, ReaderPause, Session,
+        LendError, Modes, ReaderPause, Session,
         answers::Filtered,
         spawn_filtered_reader,
         start::{Start, StartOptions, query as query_terminal},
@@ -58,11 +58,12 @@ use start::ensure_daemon;
 pub(crate) use start::stop_for_move;
 use tasks::Tasks;
 
+/// What a loan of the terminal gives back. The result of the child stays also after a failed
+/// take-back of the terminal (`LendError::value`), so the edited text and the picked files stay.
+type Lent = std::result::Result<Result<String>, LendError<Result<String>>>;
+
 /// The loop wakes this often to expire status lines and flush a debounced sidebar open.
 const TICK: Duration = Duration::from_millis(100);
-/// The shortest wait for a loop frame. A loop that waits for its transfer asks for a draw at
-/// once, and this floor keeps those draws from spinning the event loop.
-const LOOP_WAKE_MIN: Duration = Duration::from_millis(10);
 /// The kitty keyboard protocol, so that shift+enter differs from enter. A terminal without the
 /// protocol ignores the request.
 const KEYBOARD_FLAGS: crossterm::event::KeyboardEnhancementFlags =
@@ -121,7 +122,7 @@ pub(crate) fn run(paths: Paths, cfg: Config) -> Result<()> {
         msg_rx,
         app,
         move || read_terminal_events(owed_answers, reader_pause),
-        |terminal, work| session.lend(terminal, Some(&pause), work)?,
+        |terminal, work| session.lend_keeping(terminal, Some(&pause), work),
     ));
     // The event loop deleted the pictures at its end, so the terminal can go back.
     if let Err(e) = session.restore() {
@@ -459,10 +460,7 @@ async fn event_loop<B>(
     mut msg_rx: mpsc::UnboundedReceiver<tasks::Msg>,
     mut app: App,
     keys: impl FnOnce() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>>,
-    mut lend: impl FnMut(
-        &mut ratatui::Terminal<B>,
-        &mut dyn FnMut() -> Result<String>,
-    ) -> Result<String>,
+    mut lend: impl FnMut(&mut ratatui::Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Lent,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend + PictureOutput,
@@ -524,7 +522,7 @@ where
                 app.status.text = "The daemon connection is lost. Reconnecting…".into();
             },
             Some(msg) = msg_rx.recv() => events::handle_msg(&mut app, msg),
-            () = tokio::time::sleep(loop_wake.unwrap_or_default().max(LOOP_WAKE_MIN)), if loop_wake.is_some() => {}
+            () = tokio::time::sleep(loop_wake.unwrap_or_default()), if loop_wake.is_some() => {}
             Some(result) = reconnect_rx.recv() => {
                 reconnecting = false;
                 match result {
@@ -556,12 +554,13 @@ where
         }
         // The picker and the editor each borrow the terminal through `lend`. An empty picker
         // command fails before the TUI lets go of the terminal.
-        let mut pick = |terminal: &mut ratatui::Terminal<B>, args: &[String]| -> Result<()> {
-            attach::picker_program(args)?;
+        let mut pick = |terminal: &mut ratatui::Terminal<B>, args: &[String]| -> Lent {
+            if let Err(e) = attach::picker_program(args) {
+                return Ok(Err(e));
+            }
             lend(terminal, &mut || {
                 attach::run_command(args).map(|()| String::new())
-            })?;
-            Ok(())
+            })
         };
         attach::run_pending(&mut app, terminal, &mut pick)?;
         editor::run_pending(&mut app, terminal, &mut lend);

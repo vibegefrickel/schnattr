@@ -4,9 +4,9 @@
 
 use anyhow::Result;
 use ratatui::{Terminal, backend::Backend};
-use tuilibr::{terminal::repaint_on_next_draw, text_field::editor::edit_text};
+use tuilibr::{terminal::LendError, text_field::editor::edit_text};
 
-use super::{App, app::ComposerMode};
+use super::{App, Lent, app::ComposerMode};
 
 /// After Ctrl+G: `lend` gives the terminal to the editor with the text of the composer, and the
 /// next frame paints every cell. The editor drew over the screen, so the next frame also sends
@@ -14,7 +14,7 @@ use super::{App, app::ComposerMode};
 pub(super) fn run_pending<B: Backend>(
     app: &mut App,
     terminal: &mut Terminal<B>,
-    lend: &mut impl FnMut(&mut Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Result<String>,
+    lend: &mut impl FnMut(&mut Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Lent,
 ) {
     run_pending_with(app, terminal, lend, |text, multi_line| {
         Ok(edit_text(text, multi_line)?)
@@ -25,7 +25,7 @@ pub(super) fn run_pending<B: Backend>(
 pub(super) fn run_pending_with<B: Backend>(
     app: &mut App,
     terminal: &mut Terminal<B>,
-    lend: &mut impl FnMut(&mut Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Result<String>,
+    lend: &mut impl FnMut(&mut Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Lent,
     mut edit: impl FnMut(&str, bool) -> Result<String>,
 ) {
     if !std::mem::take(&mut app.composer.pending_editor) {
@@ -34,15 +34,11 @@ pub(super) fn run_pending_with<B: Backend>(
     let text = app.composer.field.text().to_owned();
     // A path has one line. A draft has many.
     let multi_line = app.composer.mode != ComposerMode::Attach;
-    // The work keeps the result of the editor itself, because a failed take-back of the terminal
-    // returns only its own error, and the edited text must not get lost.
-    let mut edited = None;
-    let lent = lend(terminal, &mut || {
-        edited = Some(edit(&text, multi_line));
-        Ok(String::new())
-    });
-    // A failed take-back skips the repaint of the loan, so the repaint comes here too.
-    repaint_on_next_draw(terminal);
+    // A failed take-back of the terminal keeps the edited text in its error.
+    let (edited, lent) = match lend(terminal, &mut || edit(&text, multi_line)) {
+        Ok(edited) => (Some(edited), Ok(())),
+        Err(LendError { error, value }) => (value, Err(error)),
+    };
     app.images.screen_cleared();
     match edited {
         Some(Ok(text)) => {

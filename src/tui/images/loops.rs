@@ -18,7 +18,7 @@ use tuilibr::pictures::{
         thumbnail_cache::GridPicture,
     },
     kitty::{
-        loops::player::{self, LoopLimits, LoopOutcome, LoopPlayer, LoopTicket, run_caught},
+        loops::player::{self, LoopLimits, LoopOutcome, LoopPlayer, LoopTicket, run_caught_with},
         screen::{Placements, Screen},
     },
     motion::{
@@ -206,6 +206,19 @@ impl Loops {
         self.started.iter().map(|key| key.key.as_str()).collect()
     }
 
+    /// The keys of the boxes of this frame whose job runs now, for the tests.
+    #[cfg(test)]
+    pub(super) fn decoding(&self) -> Vec<&str> {
+        let mut keys: Vec<&str> = self
+            .asks
+            .keys()
+            .filter(|key| self.player.is_decoding(key))
+            .map(|key| key.key.as_str())
+            .collect();
+        keys.sort_unstable();
+        keys
+    }
+
     /// The keys of the loops that show a frame now, for the tests.
     #[cfg(test)]
     pub(super) fn playing(&self) -> Vec<&str> {
@@ -251,7 +264,10 @@ fn spawn(
     tx: mpsc::UnboundedSender<Msg>,
 ) {
     spawn_job(ThumbPhase::Sharp, move || {
-        let outcome = run_caught(|| loop_job(decoder, &motion, &ticket, &ask));
+        let outcome = run_caught_with(
+            || loop_job(decoder, &motion, &ticket, &ask),
+            |panic| tracing::warn!(panic, "A loop decode panicked. The loop counts as failed."),
+        );
         #[expect(
             clippy::let_underscore_must_use,
             reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"

@@ -295,8 +295,7 @@ fn a_loop_starts_after_the_still_and_plays_on_the_ticks() {
         "the still waits for the loop"
     );
     flushed(&mut cache);
-    assert_eq!(cache.loops.started(), ["m:clip.mp4"]);
-    assert!(cache.loops.player.pending());
+    assert_eq!(cache.loops.decoding(), ["m:clip.mp4"]);
     next_result(&mut cache, &mut rx);
     assert_eq!(cache.loops.held(), ["m:clip.mp4"]);
     assert!(
@@ -375,8 +374,7 @@ fn a_job_stops_when_its_box_leaves() {
     stills(&mut cache, &mut rx, &[&clip]);
     draw(&mut cache, &[(&clip, BOX)], 0, false);
     flushed(&mut cache);
-    assert_eq!(cache.loops.started(), ["m:clip.mp4"]);
-    assert!(cache.loops.player.pending());
+    assert_eq!(cache.loops.decoding(), ["m:clip.mp4"]);
     draw(&mut cache, &[], 0, false);
     flushed(&mut cache);
     assert!(!cache.loops.player.pending());
@@ -487,8 +485,7 @@ fn a_live_photo_shows_its_still_first_and_then_loops_its_motion() {
     draw(&mut cache, &[(&photo, BOX)], 0, false);
     assert_eq!(still_keys(&cache), ["m:live.png"], "the still shows first");
     flushed(&mut cache);
-    assert_eq!(cache.loops.started(), ["m:live.png"]);
-    assert!(cache.loops.player.pending());
+    assert_eq!(cache.loops.decoding(), ["m:live.png"]);
     next_result(&mut cache, &mut rx);
     draw(&mut cache, &[(&photo, BOX)], 0, false);
     flushed(&mut cache);
@@ -676,19 +673,22 @@ fn a_loop_behind_waiting_stills_wakes_on_the_tick() {
     assert_eq!(cache.loops.held(), ["m:clip.mp4"]);
     draw(&mut cache, &boxes, 0, false);
     assert!(cache.loops.player.needs_send());
-    assert_eq!(
-        cache.loop_wake(Instant::now()),
-        None,
-        "the tick keeps the pace of the drain"
-    );
     assert!(cache.pictures_wait(), "the tick draws again");
+    // The flush finds stills that wait, so the player holds the loop back.
+    flushed(&mut cache);
+    assert!(cache.loops.playing().is_empty(), "the loop waits");
+    let wake = cache.loop_wake(Instant::now());
+    assert!(
+        wake.is_some_and(|wake| wake > Duration::ZERO),
+        "the next tick of the clock keeps the pace of the drain, not a wake at once: {wake:?}"
+    );
 
     for _ in 0..10 {
-        flushed(&mut cache);
         if cache.screen.waiting().is_empty() {
             break;
         }
         draw(&mut cache, &boxes, 0, false);
+        flushed(&mut cache);
     }
     draw(&mut cache, &boxes, 0, false);
     assert!(cache.loops.player.needs_send());

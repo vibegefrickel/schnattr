@@ -373,11 +373,11 @@ pub(crate) fn avatar_path(media_dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Cache a picture once under `<media>/avatars/<prefix>-<hash of the bytes>.img` and return its
-/// path. The write goes to a temp file (`tuilibr::files::temp_path`) and then a rename. A crash
-/// then cannot leave a truncated picture, and two writers of the same picture cannot clash. The
-/// hash is a fixed one, so a toolchain update does not orphan the cache. This does one small
-/// plain write for each new picture, without `fsync`, so async callers accept the short block.
-/// A picture that a crash loses comes again with the next import.
+/// path. The write goes to a temp file and then a rename (`tuilibr::files::write_atomic_unsynced`).
+/// A crash then cannot leave a truncated picture, and two writers of the same picture cannot
+/// clash. The hash is a fixed one, so a toolchain update does not orphan the cache. This does one
+/// small plain write for each new picture, without `fsync`, so async callers accept the short
+/// block. A picture that a crash loses comes again with the next import.
 pub(crate) fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<PathBuf> {
     let path = avatar_path(media_dir, &format!("{prefix}-{:016x}.img", fnv1a(bytes)));
     if !path.exists() {
@@ -386,16 +386,7 @@ pub(crate) fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Opt
         if first_in_run(dir) {
             sweep_in_background(dir.to_owned());
         }
-        let tmp = tuilibr::files::temp_path(&path).ok()?;
-        std::fs::write(&tmp, bytes).ok()?;
-        if std::fs::rename(&tmp, &path).is_err() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the write failed already, and the sweep of a later run deletes a temporary file that stays"
-            )]
-            let _ = std::fs::remove_file(&tmp);
-            return None;
-        }
+        tuilibr::files::write_atomic_unsynced(&path, bytes, None).ok()?;
     }
     Some(path)
 }

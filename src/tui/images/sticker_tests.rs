@@ -134,8 +134,7 @@ fn a_tgs_sticker_loops_on_screen_and_plays_on_the_ticks() {
         "the still waits for the loop"
     );
     flushed(&mut cache);
-    assert_eq!(cache.loops.started(), ["m:square.tgs"]);
-    assert!(cache.loops.player.pending());
+    assert_eq!(cache.loops.decoding(), ["m:square.tgs"]);
     next_result(&mut cache, &mut rx);
     assert_eq!(cache.loops.held(), ["m:square.tgs"]);
     assert!(
@@ -213,7 +212,7 @@ fn a_sticker_of_one_frame_keeps_its_still() {
     assert!(cache.is_picture(&att), "plain Lottie JSON shows too");
     draw(&mut cache, &[(&att, BOX)], 0, false);
     flushed(&mut cache);
-    assert_eq!(cache.loops.started(), ["m:still.json"]);
+    assert_eq!(cache.loops.decoding(), ["m:still.json"]);
     next_result(&mut cache, &mut rx);
     assert!(cache.loops.held().is_empty(), "one frame is no loop");
 
