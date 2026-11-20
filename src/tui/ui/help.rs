@@ -84,11 +84,11 @@ const TEXT_WIDTH: u16 = 23;
 const _: () = assert!(2 * (KEY_WIDTH + TEXT_WIDTH) + COLUMN_GAP + DIALOG_FRAME_COLUMNS <= 80 - 4);
 
 /// The column of the explanations on the commands page.
-pub const COMMAND_TEXT_WIDTH: usize = 58;
+pub(crate) const COMMAND_TEXT_WIDTH: usize = 58;
 /// The column of the command names on the commands page.
 const NAME_WIDTH: usize = 11;
 
-pub fn draw(f: &mut Frame<'_>, page: HelpPage) {
+pub(super) fn draw(f: &mut Frame<'_>, page: HelpPage) {
     let area = f.area();
     if area.width < 10 || area.height < 4 {
         return;

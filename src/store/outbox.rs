@@ -12,7 +12,7 @@ use crate::model::{ConvId, Delivery, Message};
 
 /// What a queued send carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OutboxKind {
+pub(crate) enum OutboxKind {
     Text,
     /// A file send: `path` is set and `body` is the caption.
     File,
@@ -40,7 +40,7 @@ impl OutboxKind {
 }
 
 /// A send to queue: the fields of one `outbox` row.
-pub struct NewSend<'a> {
+pub(crate) struct NewSend<'a> {
     pub conv: &'a ConvId,
     pub kind: OutboxKind,
     pub body: &'a str,
@@ -50,7 +50,7 @@ pub struct NewSend<'a> {
 
 /// A queued send.
 #[derive(Clone, Debug)]
-pub struct OutboxItem {
+pub(crate) struct OutboxItem {
     pub id: i64,
     pub account: String,
     pub conv: ConvId,
@@ -73,7 +73,7 @@ impl Store {
     /// message and the chat activity. A worker tick can then never see the row without the
     /// message. `optimistic` builds the message from the local id
     /// `<account>:local:<id>`. Returns the outbox id and the stored message.
-    pub async fn outbox_enqueue(
+    pub(crate) async fn outbox_enqueue(
         &self,
         send: NewSend<'_>,
         optimistic: impl FnOnce(&str) -> Message,
@@ -126,7 +126,7 @@ impl Store {
 
     /// Pending items of an account whose backoff ended, oldest first. An item waits while an
     /// older one of its chat waits for its backoff, so sends keep their order across passes.
-    pub async fn outbox_due(&self, account: &str, now: i64) -> Result<Vec<OutboxItem>> {
+    pub(crate) async fn outbox_due(&self, account: &str, now: i64) -> Result<Vec<OutboxItem>> {
         let rows = sqlx::query(
             "SELECT * FROM outbox AS o WHERE account = ? AND state = 'pending' AND next_attempt <= ?
              AND NOT EXISTS (SELECT 1 FROM outbox AS e WHERE e.conv = o.conv AND e.id < o.id
@@ -142,17 +142,17 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub async fn outbox_item(&self, id: i64) -> Result<Option<OutboxItem>> {
+    pub(crate) async fn outbox_item(&self, id: i64) -> Result<Option<OutboxItem>> {
         let query = sqlx::query("SELECT * FROM outbox WHERE id = ?").bind(id);
         self.fetch_one(query, outbox_from_row).await
     }
 
-    pub async fn outbox_by_local_id(&self, local_id: &str) -> Result<Option<OutboxItem>> {
+    pub(crate) async fn outbox_by_local_id(&self, local_id: &str) -> Result<Option<OutboxItem>> {
         let query = sqlx::query("SELECT * FROM outbox WHERE local_id = ?").bind(local_id);
         self.fetch_one(query, outbox_from_row).await
     }
 
-    pub async fn outbox_mark(&self, id: i64, state: &str) -> Result<()> {
+    pub(crate) async fn outbox_mark(&self, id: i64, state: &str) -> Result<()> {
         sqlx::query("UPDATE outbox SET state = ? WHERE id = ?")
             .bind(state)
             .bind(id)
@@ -165,7 +165,7 @@ impl Store {
     /// `next_attempt`. A parked item marks its optimistic message failed in the same
     /// transaction. Then a crash never leaves a message pending whose send the worker gave up.
     /// Returns the message that it marked, or `None`.
-    pub async fn outbox_fail(
+    pub(crate) async fn outbox_fail(
         &self,
         id: i64,
         error: &str,
@@ -192,7 +192,7 @@ impl Store {
     }
 
     /// Put a failed item back in the queue for an immediate attempt.
-    pub async fn outbox_retry(&self, id: i64) -> Result<()> {
+    pub(crate) async fn outbox_retry(&self, id: i64) -> Result<()> {
         sqlx::query("UPDATE outbox SET state = 'pending', attempts = 0, next_attempt = 0, last_error = NULL WHERE id = ?")
             .bind(id)
             .execute(&self.pool)
@@ -202,7 +202,7 @@ impl Store {
 
     /// Drop a sent item and its optimistic message in one transaction, so a crash between the
     /// two never leaves the message pending. Returns whether the message was still there.
-    pub async fn outbox_finish(&self, id: i64, local_id: &str) -> Result<bool> {
+    pub(crate) async fn outbox_finish(&self, id: i64, local_id: &str) -> Result<bool> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("DELETE FROM outbox WHERE id = ?")
             .bind(id)
@@ -217,7 +217,7 @@ impl Store {
     }
 
     /// Items left in `sending` by a crashed daemon go back to pending at startup.
-    pub async fn outbox_recover(&self) -> Result<u64> {
+    pub(crate) async fn outbox_recover(&self) -> Result<u64> {
         let r = sqlx::query("UPDATE outbox SET state = 'pending' WHERE state = 'sending'")
             .execute(&self.pool)
             .await?;

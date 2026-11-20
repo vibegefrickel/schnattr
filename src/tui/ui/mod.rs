@@ -31,7 +31,7 @@ use crate::{
 /// the list sits above the chat. The status bar sits right under them, as in vim, with the
 /// network tabs at its left edge. The omnibox is the last row. The omnibox grows with its text,
 /// up to eight rows, and leaves rows for the chat above. The pane without the focus is dimmed.
-pub fn draw(f: &mut Frame<'_>, app: &mut App) {
+pub(super) fn draw(f: &mut Frame<'_>, app: &mut App) {
     let body = f.area();
     app.images.begin_frame(body);
     let max_input = body.height.saturating_sub(5).clamp(1, 8);
@@ -133,7 +133,7 @@ fn chat_dimmed(app: &App) -> bool {
     list_active(app)
 }
 
-pub const fn network_color(n: Network) -> Color {
+pub(super) const fn network_color(n: Network) -> Color {
     match n {
         Network::Signal => Color::Blue,
         Network::Imessage => Color::Green,

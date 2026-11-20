@@ -6,29 +6,33 @@ use anyhow::{Result, anyhow};
 use crate::{adapter::permanent, model::ConvId};
 
 /// `<account>:<remote>:<network id>`, the message id format that every adapter uses.
-pub fn message_id(account: &str, remote: &str, network_id: impl std::fmt::Display) -> String {
+pub(crate) fn message_id(
+    account: &str,
+    remote: &str,
+    network_id: impl std::fmt::Display,
+) -> String {
     format!("{account}:{remote}:{network_id}")
 }
 
 /// `<message id>:a<index>`.
-pub fn attachment_id(message_id: &str, index: usize) -> String {
+pub(crate) fn attachment_id(message_id: &str, index: usize) -> String {
     format!("{message_id}:a{index}")
 }
 
 /// `<message id>:a<index>` -> (message id, index), the inverse of [`attachment_id`].
-pub fn attachment_parts(attachment_id: &str) -> Option<(&str, usize)> {
+pub(crate) fn attachment_parts(attachment_id: &str) -> Option<(&str, usize)> {
     let (message_id, index) = attachment_id.rsplit_once(":a")?;
     Some((message_id, index.parse().ok()?))
 }
 
 /// The network's own id at the end of a schnattr message id.
-pub fn network_id(message_id: &str) -> Option<&str> {
+pub(crate) fn network_id(message_id: &str) -> Option<&str> {
     message_id.rsplit(':').next()
 }
 
 /// The network id behind `message_id`, which must be a message of `conv`. Anything else is a
 /// wrong id and not worth a retry.
-pub fn network_id_of<'a>(conv: &ConvId, message_id: &'a str) -> Result<&'a str> {
+pub(crate) fn network_id_of<'a>(conv: &ConvId, message_id: &'a str) -> Result<&'a str> {
     network_id(message_id)
         .filter(|id| self::message_id(&conv.account, &conv.remote, id) == message_id)
         .ok_or_else(|| permanent(anyhow!("not a message of this chat: {message_id}")))
@@ -36,7 +40,7 @@ pub fn network_id_of<'a>(conv: &ConvId, message_id: &'a str) -> Result<&'a str> 
 
 /// Titles that a better name replaces: truncated ids and group placeholders. A group placeholder is
 /// `(group)` (Telegram) or `group ` and six hex digits (Signal), so a real title stays.
-pub fn is_placeholder(title: &str) -> bool {
+pub(crate) fn is_placeholder(title: &str) -> bool {
     title == "(group)"
         || (title.ends_with('…') && title.chars().count() <= 9)
         || title
@@ -46,13 +50,13 @@ pub fn is_placeholder(title: &str) -> bool {
 
 /// A title that is only a phone number (`+` and digits): what an adapter shows while it knows no
 /// name yet. This happens for example right after a restart. It never replaces a stored name.
-pub fn is_phone_number(title: &str) -> bool {
+pub(crate) fn is_phone_number(title: &str) -> bool {
     let digits = title.strip_prefix('+').unwrap_or(title);
     digits.len() >= 5 && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// The first characters of a long id, for a name that we have nothing better for.
-pub fn short_id(key: &str) -> String {
+pub(crate) fn short_id(key: &str) -> String {
     format!("{}…", key.chars().take(8).collect::<String>())
 }
 

@@ -39,7 +39,7 @@ const TITLE_CELLS: usize = 40;
 /// the time whole as long as the bar has room: the tabs give way to the icons and the time.
 /// Returns where the tabs landed, for the mouse. On a narrow bar, the tabs scroll so that the
 /// current tab shows, and `H` and `L` reach the others.
-pub fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
+pub(super) fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, Option<Network>)> {
     let mode = app.mode();
     let mut middle = Vec::with_capacity(2);
     if let Some(status) = status_part(app) {

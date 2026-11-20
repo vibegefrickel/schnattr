@@ -6,7 +6,7 @@ use crate::model::Network;
 
 /// Where the last frame put things, so a click or wheel event can find its target.
 #[derive(Default, Debug)]
-pub struct Hits {
+pub(crate) struct Hits {
     pub tabs: Vec<(Rect, Option<Network>)>,
     /// The chat list and the index of its first visible row.
     pub list: Rect,
@@ -25,13 +25,13 @@ pub struct Hits {
 
 impl Hits {
     /// The tab drawn at `at`, as (where, which).
-    pub fn tab_at(&self, at: Position) -> Option<&(Rect, Option<Network>)> {
+    pub(crate) fn tab_at(&self, at: Position) -> Option<&(Rect, Option<Network>)> {
         self.tabs.iter().find(|(r, _)| r.contains(at))
     }
 
     /// Index into `App::sidebar_items` of the list row at `at` (it can be past the end). The
     /// spare row under the last whole chat of an odd height holds no chat.
-    pub fn list_row(&self, at: Position) -> Option<usize> {
+    pub(crate) fn list_row(&self, at: Position) -> Option<usize> {
         let height = self.list_row_height.max(1);
         let drawn = self.list.height - self.list.height % height;
         (self.list.contains(at) && at.y - self.list.y < drawn)
@@ -39,14 +39,14 @@ impl Hits {
     }
 
     /// Index into the search results of the row at `at` (it can be past the end).
-    pub fn result_row(&self, at: Position) -> Option<usize> {
+    pub(crate) fn result_row(&self, at: Position) -> Option<usize> {
         self.results
             .contains(at)
             .then(|| self.results_offset + usize::from(at.y - self.results.y))
     }
 
     /// Index into `TimelineView::messages` of the message drawn at `at`.
-    pub fn message_at(&self, at: Position) -> Option<usize> {
+    pub(crate) fn message_at(&self, at: Position) -> Option<usize> {
         self.messages
             .iter()
             .find(|(r, _)| r.contains(at))

@@ -37,9 +37,9 @@ use indexmap::IndexMap;
 use tokio::sync::{Notify, RwLock, broadcast, oneshot};
 
 pub(crate) use lock::{lock_holder, lock_is_held, single_instance};
-pub use logout::remove_account_dirs;
-pub use prune::replace_backups;
-pub use startup::run;
+pub(crate) use logout::remove_account_dirs;
+pub(crate) use prune::replace_backups;
+pub(crate) use startup::run;
 
 use crate::{
     adapter::{AdapterHandle, Command},
@@ -50,7 +50,7 @@ use crate::{
     store::Store,
 };
 
-pub struct Daemon {
+pub(crate) struct Daemon {
     /// Itself, for work that outlives a request (a block the network finishes late).
     this: Weak<Self>,
     store: Store,

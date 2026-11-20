@@ -19,10 +19,10 @@ use super::{
 };
 
 /// The status line until the first conversation list arrives.
-pub const CONNECTING: &str = "Connecting to the daemon…";
+pub(super) const CONNECTING: &str = "Connecting to the daemon…";
 
 /// Applies the result of a background task.
-pub fn handle_msg(app: &mut App, msg: Msg) {
+pub(super) fn handle_msg(app: &mut App, msg: Msg) {
     match msg {
         Msg::Status(s) => app.status.notice(s),
         Msg::Error(s) => app.status.alert(s),
@@ -204,7 +204,7 @@ fn on_conversation_removed(app: &mut App, conv: &ConvId) {
     }
 }
 
-pub fn handle_push(app: &mut App, pushed: Pushed) {
+pub(super) fn handle_push(app: &mut App, pushed: Pushed) {
     match pushed {
         Pushed::Account(push) => handle_account_push(app, push),
         // The daemon dropped pushes for us: fetch everything again. When the list shows that the
@@ -220,7 +220,7 @@ pub fn handle_push(app: &mut App, pushed: Pushed) {
 
 /// The account list from the daemon replaces ours, and the status line follows each state. An
 /// error stays as an alert. A connected account loses its old alerts.
-pub fn apply_accounts(app: &mut App, accounts: Vec<Account>) {
+pub(super) fn apply_accounts(app: &mut App, accounts: Vec<Account>) {
     for a in &accounts {
         show_state(app, &a.id, &a.state);
     }
@@ -238,7 +238,7 @@ fn show_state(app: &mut App, account: &str, state: &ConnState) {
 
 /// After a batch of pushes: one read up to the newest message of the open chat, for all
 /// messages of the batch that it showed.
-pub fn after_pushes(app: &mut App) {
+pub(super) fn after_pushes(app: &mut App) {
     if app
         .read_after_pushes
         .take()

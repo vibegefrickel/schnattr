@@ -32,7 +32,7 @@ use crate::{
 /// Draws the list in `list_area`, without padding: the divider or the box in `ui::draw` frames
 /// it. In the minimal layout, the last row stays empty over the status bar (or over the line to
 /// the chat in the narrow layout). Returns where it landed, for the mouse.
-pub fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
+pub(super) fn draw(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> Hits {
     let list_area = Rect {
         height: list_area.height.saturating_sub(super::spare_rows(app)),
         ..list_area

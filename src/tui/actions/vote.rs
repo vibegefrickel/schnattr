@@ -7,7 +7,7 @@ use crate::tui::{App, app::ComposerMode, tasks::Msg};
 
 /// `v`: the composer takes the option numbers of the selected poll, with our vote prefilled, so
 /// the user can change or clear it.
-pub fn start_vote(app: &mut App) {
+pub(crate) fn start_vote(app: &mut App) {
     let Some(m) = app.timeline.selected_message() else {
         return;
     };

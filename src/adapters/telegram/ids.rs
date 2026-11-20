@@ -11,12 +11,12 @@ use super::State;
 use crate::{adapters::common, model::ConvId};
 
 /// Conversation key: the Bot-API style dialog id (users positive, chats negative, channels -100…).
-pub fn remote_of(id: PeerId) -> String {
+pub(super) fn remote_of(id: PeerId) -> String {
     id.bot_api_dialog_id()
         .map_or_else(|| "self".into(), |i| i.to_string())
 }
 
-pub fn peer_of(remote: &str) -> Option<PeerId> {
+pub(super) fn peer_of(remote: &str) -> Option<PeerId> {
     remote
         .parse::<i64>()
         .ok()

@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
 /// Print `label` and read one trimmed line.
-pub fn prompt(label: &str) -> Result<String> {
+pub(crate) fn prompt(label: &str) -> Result<String> {
     prompt_from(io::stdin().lock(), io::stdout(), label)
 }
 
@@ -22,7 +22,7 @@ fn prompt_from(mut input: impl BufRead, mut out: impl Write, label: &str) -> Res
 }
 
 /// A yes/no question with no as the default: `true` only on `y` or `yes`.
-pub fn confirm(question: &str) -> Result<bool> {
+pub(crate) fn confirm(question: &str) -> Result<bool> {
     confirm_from(io::stdin().lock(), io::stdout(), question)
 }
 
@@ -42,7 +42,7 @@ fn is_yes(answer: &str) -> bool {
 
 /// Print `hint`, then `payload` as a terminal QR code. When the terminal cannot draw one, the
 /// payload follows as plain text, so that the user can still type or copy it.
-pub fn show_qr(hint: &str, payload: &str) {
+pub(crate) fn show_qr(hint: &str, payload: &str) {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a stdout that refuses writes cannot show the code in any form"
@@ -65,7 +65,7 @@ fn show_qr_to(out: &mut impl Write, hint: &str, payload: &str) -> io::Result<()>
 
 /// Like `prompt`, with terminal echo off (passwords, API hashes). The function reads a piped
 /// input as it is.
-pub fn prompt_hidden(label: &str) -> Result<String> {
+pub(crate) fn prompt_hidden(label: &str) -> Result<String> {
     if !io::stdin().is_terminal() {
         return prompt(label);
     }

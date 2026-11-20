@@ -13,7 +13,7 @@ use crate::{model::Network, paths::Paths};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Config {
+pub(crate) struct Config {
     /// The cap for cached attachments per daemon (all accounts together). The oldest go first.
     #[serde(default = "default_media_cache_mb")]
     pub media_cache_mb: u64,
@@ -84,7 +84,7 @@ impl Default for Config {
 /// `attach_picker`: which program picks files to attach.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
-pub enum AttachPicker {
+pub(crate) enum AttachPicker {
     /// With yazi on PATH, yazi. Else the user types the path.
     #[default]
     Auto,
@@ -113,7 +113,7 @@ impl TryFrom<String> for AttachPicker {
 
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum ReadReceipts {
+pub(crate) enum ReadReceipts {
     #[default]
     OnOpen,
     Never,
@@ -122,7 +122,7 @@ pub enum ReadReceipts {
 /// How the TUI announces new messages in conversations that are not on screen.
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Notifications {
+pub(crate) enum Notifications {
     /// An installed terminal-notifier (a click brings the terminal to the front), else
     /// `osascript`
     #[default]
@@ -136,7 +136,7 @@ pub enum Notifications {
 /// Network markers in the TUI.
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Icons {
+pub(crate) enum Icons {
     /// Nerd Fonts glyphs (needs a terminal with the symbols, Ghostty has them built in)
     #[default]
     Nerd,
@@ -147,7 +147,7 @@ pub enum Icons {
 /// Per-network settings. The section name selects the variant, never a field.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
-pub enum AccountConfig {
+pub(crate) enum AccountConfig {
     Signal {
         #[serde(default)]
         label: Option<String>,
@@ -244,7 +244,7 @@ fn workspace_accounts(
 }
 
 /// A workspace name is safe inside ids and Keychain keys: no dots, colons or upper case.
-pub fn is_workspace_name(name: &str) -> bool {
+pub(crate) fn is_workspace_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()
@@ -266,7 +266,7 @@ fn account_config(
 }
 
 impl AccountConfig {
-    pub const fn network(&self) -> Network {
+    pub(crate) const fn network(&self) -> Network {
         match self {
             Self::Signal { .. } => Network::Signal,
             Self::Imessage { .. } => Network::Imessage,
@@ -276,7 +276,7 @@ impl AccountConfig {
         }
     }
 
-    pub fn label(&self) -> Option<&str> {
+    pub(crate) fn label(&self) -> Option<&str> {
         match self {
             Self::Signal { label, .. }
             | Self::Imessage { label, .. }
@@ -289,7 +289,7 @@ impl AccountConfig {
 
 /// The Keychain items that `schnattr login --reset` and `schnattr logout` forget for an account on
 /// this network.
-pub const fn secret_names(network: Network) -> &'static [&'static str] {
+pub(crate) const fn secret_names(network: Network) -> &'static [&'static str] {
     match network {
         Network::Telegram => &["api_id", "api_hash"],
         Network::Slack => &[SLACK_USER_TOKEN, SLACK_APP_TOKEN],
@@ -299,20 +299,20 @@ pub const fn secret_names(network: Network) -> &'static [&'static str] {
 
 /// The Keychain item names of the tokens of a Slack account, `<account>.user_token` and
 /// `.app_token`.
-pub const SLACK_USER_TOKEN: &str = "user_token";
-pub const SLACK_APP_TOKEN: &str = "app_token";
+pub(crate) const SLACK_USER_TOKEN: &str = "user_token";
+pub(crate) const SLACK_APP_TOKEN: &str = "app_token";
 
 /// The tokens of a Slack workspace, as far as the Keychain has them. The user token (`xoxp-`)
 /// is for the Web API, the app-level token (`xapp-`) for Socket Mode.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct SlackTokens {
+pub(crate) struct SlackTokens {
     pub user: Option<String>,
     pub app: Option<String>,
 }
 
 impl SlackTokens {
     /// Both tokens, or `None` while the account still needs `schnattr login`.
-    pub fn both(self) -> Option<(String, String)> {
+    pub(crate) fn both(self) -> Option<(String, String)> {
         self.user.zip(self.app)
     }
 }
@@ -329,7 +329,7 @@ impl std::fmt::Debug for SlackTokens {
 
 /// The tokens of a Slack account through `lookup` (`secrets::get`, the Keychain). They never go
 /// into the config file.
-pub fn slack_credentials(
+pub(crate) fn slack_credentials(
     account: &str,
     lookup: impl Fn(&str) -> Result<Option<String>>,
 ) -> Result<SlackTokens> {
@@ -344,7 +344,7 @@ pub fn slack_credentials(
 
 /// The `api_id` and `api_hash` of a Telegram account through `lookup` (`secrets::get`, the
 /// Keychain). `None` until `schnattr login` stored both.
-pub fn telegram_credentials(
+pub(crate) fn telegram_credentials(
     account: &str,
     lookup: impl Fn(&str) -> Result<Option<String>>,
 ) -> Result<Option<(i32, String)>> {
@@ -355,7 +355,7 @@ pub fn telegram_credentials(
 
 /// Read the config. If there is none yet, write the commented template first. The value is
 /// `true` for the call that wrote it (the first run).
-pub fn load(paths: &Paths) -> Result<(Config, bool)> {
+pub(crate) fn load(paths: &Paths) -> Result<(Config, bool)> {
     let file = paths.config_file();
     let created = !file.exists();
     if created {
@@ -369,7 +369,7 @@ pub fn load(paths: &Paths) -> Result<(Config, bool)> {
 }
 
 /// The config from its toml text. An unknown key is an error.
-pub fn parse(text: &str) -> Result<Config> {
+pub(crate) fn parse(text: &str) -> Result<Config> {
     Ok(toml::from_str(text)?)
 }
 

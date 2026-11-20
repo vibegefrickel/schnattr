@@ -20,12 +20,12 @@ use super::Pushed;
 use super::peer::Peer;
 use super::{Frame, Request, Response, encode_frame, read_frame};
 
-pub trait Handler: Send + Sync + 'static {
+pub(crate) trait Handler: Send + Sync + 'static {
     fn handle(&self, req: Request) -> Pin<Box<dyn Future<Output = Response> + Send + '_>>;
     fn subscribe(&self) -> broadcast::Receiver<Pushed>;
 }
 
-pub fn bind(path: &Path) -> Result<Listener> {
+pub(crate) fn bind(path: &Path) -> Result<Listener> {
     std::fs::create_dir_all(path.parent().context("socket path has no parent")?)?;
     #[expect(
         clippy::let_underscore_must_use,
@@ -40,7 +40,7 @@ pub fn bind(path: &Path) -> Result<Listener> {
 
 /// Accept connections until `shutdown` turns true, then close the ones still open. A client
 /// must learn at once that the daemon is gone, and not wait on a reply that never comes.
-pub async fn serve(
+pub(crate) async fn serve(
     listener: Listener,
     handler: Arc<dyn Handler>,
     mut shutdown: watch::Receiver<bool>,

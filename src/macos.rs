@@ -7,15 +7,15 @@ use std::{fs::File, io, path::Path, process::Command};
 use anyhow::{Context as _, Result, ensure};
 
 /// System Settings → Privacy & Security → Full Disk Access.
-pub const FULL_DISK_ACCESS_PANE: &str =
+pub(crate) const FULL_DISK_ACCESS_PANE: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
 /// System Settings → Privacy & Security → Automation.
-pub const AUTOMATION_PANE: &str =
+pub(crate) const AUTOMATION_PANE: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation";
 
 /// System Settings → Privacy & Security → Microphone.
-pub const MICROPHONE_PANE: &str =
+pub(crate) const MICROPHONE_PANE: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 
 /// Terminal apps by bundle id and `TERM_PROGRAM`, with the name that System Settings lists them
@@ -34,13 +34,13 @@ const TERMINALS: &[(&str, &str, &str)] = &[
 /// Quote `s` as an `AppleScript` string literal.
 ///
 /// `/usr/bin/security -i` tokenizes the same way, so `secrets` quotes with it too.
-pub fn applescript_string(s: &str) -> String {
+pub(crate) fn applescript_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// Whether `err` or a cause is a refusal of access by the OS. EPERM is what privacy protection
 /// answers, EACCES what file modes answer.
-pub fn is_permission_denied(err: &anyhow::Error) -> bool {
+pub(crate) fn is_permission_denied(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| {
         let io = cause.downcast_ref::<io::Error>().or_else(|| {
             cause.downcast_ref::<sqlx::Error>().and_then(|e| match e {
@@ -54,26 +54,26 @@ pub fn is_permission_denied(err: &anyhow::Error) -> bool {
 
 /// Whether the OS refuses to open `path` although it is there. sqlite only says "unable to
 /// open database file".
-pub fn access_denied(path: &Path) -> bool {
+pub(crate) fn access_denied(path: &Path) -> bool {
     File::open(path).is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
 }
 
 /// Whether the open of `path` failed with `err` because of missing permissions, not a missing
 /// or broken file.
-pub fn open_denied(err: &anyhow::Error, path: &Path) -> bool {
+pub(crate) fn open_denied(err: &anyhow::Error, path: &Path) -> bool {
     is_permission_denied(err) || access_denied(path)
 }
 
 /// Whether the stderr of osascript says that macOS refused Apple Events: -1743 not authorized,
 /// -1744 macOS must ask the user first.
-pub fn automation_denied(stderr: &str) -> bool {
+pub(crate) fn automation_denied(stderr: &str) -> bool {
     ["-1743", "-1744"].iter().any(|code| stderr.contains(code))
 }
 
 /// Whether the stderr of ffmpeg says that `AVFoundation` did not open the microphone. Then
 /// macOS refused the permission, and ffmpeg names no reason of its own. Only the lines of
 /// `AVFoundation` count: "Permission denied" on the output file is no microphone refusal.
-pub fn microphone_denied(stderr: &str) -> bool {
+pub(crate) fn microphone_denied(stderr: &str) -> bool {
     stderr
         .lines()
         .map(str::to_lowercase)
@@ -90,7 +90,7 @@ pub fn microphone_denied(stderr: &str) -> bool {
 }
 
 /// The fix for a refused Microphone permission, as one line for the status line.
-pub fn microphone_hint() -> String {
+pub(crate) fn microphone_hint() -> String {
     format!(
         "Allow {} to use the microphone (System Settings → Privacy & Security → Microphone)",
         responsible()
@@ -98,13 +98,13 @@ pub fn microphone_hint() -> String {
 }
 
 /// The ffmpeg that records voice messages, from the PATH of this process.
-pub fn ffmpeg() -> Option<std::path::PathBuf> {
+pub(crate) fn ffmpeg() -> Option<std::path::PathBuf> {
     binary_on_path("ffmpeg", std::env::var("PATH").ok())
 }
 
 /// Who macOS holds the privacy grants of schnattr against: the terminal app that started it,
 /// and the multiplexer in between.
-pub fn responsible() -> String {
+pub(crate) fn responsible() -> String {
     let var = |key: &str| std::env::var(key).ok();
     let terminal = responsible_from(
         var("__CFBundleIdentifier").as_deref(),
@@ -119,7 +119,7 @@ pub fn responsible() -> String {
 /// The terminal multiplexer that schnattr runs inside, from the markers that each one sets.
 /// For everything that starts in it, macOS reads the grants of the multiplexer, not the grants
 /// of the terminal app.
-pub fn multiplexer(var: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
+pub(crate) fn multiplexer(var: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
     if var("TERM_PROGRAM").as_deref() == Some("herdr") {
         Some("herdr")
     } else if var("TMUX").is_some() {
@@ -135,7 +135,7 @@ pub fn multiplexer(var: impl Fn(&str) -> Option<String>) -> Option<&'static str>
 
 /// The real file of `name` on `path` (symlinks resolved). System Settings needs the actual
 /// binary, which Homebrew keeps under a versioned Cellar path.
-pub fn binary_on_path(name: &str, path: Option<String>) -> Option<std::path::PathBuf> {
+pub(crate) fn binary_on_path(name: &str, path: Option<String>) -> Option<std::path::PathBuf> {
     std::env::split_paths(&path?)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
@@ -143,7 +143,7 @@ pub fn binary_on_path(name: &str, path: Option<String>) -> Option<std::path::Pat
 }
 
 /// "Ghostty and herdr (/opt/homebrew/Cellar/herdr/0.9.3/bin/herdr)": both need the grant.
-pub fn with_multiplexer(terminal: &str, mux: &str, binary: Option<&Path>) -> String {
+pub(crate) fn with_multiplexer(terminal: &str, mux: &str, binary: Option<&Path>) -> String {
     match binary {
         Some(path) => format!("{terminal} and {mux} ({})", path.display()),
         None => format!("{terminal} and {mux}"),
@@ -152,7 +152,7 @@ pub fn with_multiplexer(terminal: &str, mux: &str, binary: Option<&Path>) -> Str
 
 /// [`responsible`] from the environment that it reads. The bundle id is the app itself, while
 /// `TERM_PROGRAM` can name a multiplexer.
-pub fn responsible_from(bundle: Option<&str>, term_program: Option<&str>) -> String {
+pub(crate) fn responsible_from(bundle: Option<&str>, term_program: Option<&str>) -> String {
     let by_bundle = |id: &str| {
         TERMINALS.iter().find(|t| t.0 == id).map_or_else(
             || id.rsplit('.').next().unwrap_or(id).to_owned(),
@@ -173,7 +173,7 @@ pub fn responsible_from(bundle: Option<&str>, term_program: Option<&str>) -> Str
 }
 
 /// The fix for missing Full Disk Access, as one line for a status bar or a log.
-pub fn full_disk_access_hint(what: &str) -> String {
+pub(crate) fn full_disk_access_hint(what: &str) -> String {
     format!(
         "no access to {what}: give {} Full Disk Access (System Settings → Privacy & Security → \
          Full Disk Access; ⌘⇧G in the + dialog takes a path), restart them, then restart schnattr",
@@ -182,7 +182,7 @@ pub fn full_disk_access_hint(what: &str) -> String {
 }
 
 /// The fix for a refused Automation permission (sending through Messages.app).
-pub fn automation_hint() -> String {
+pub(crate) fn automation_hint() -> String {
     format!(
         "Messages refused control by {}: allow it in System Settings → Privacy & Security → \
          Automation",
@@ -191,7 +191,7 @@ pub fn automation_hint() -> String {
 }
 
 /// Show a System Settings pane, for example [`FULL_DISK_ACCESS_PANE`].
-pub fn open_settings(pane: &str) -> Result<()> {
+pub(crate) fn open_settings(pane: &str) -> Result<()> {
     let status = Command::new("/usr/bin/open")
         .arg(pane)
         .status()

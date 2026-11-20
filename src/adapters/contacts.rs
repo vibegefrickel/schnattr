@@ -34,7 +34,7 @@ struct Book {
 /// Interior mutability, so that adapters keep a plain `Arc<Contacts>` while the daemon reloads
 /// it.
 #[derive(Default, Debug)]
-pub struct Contacts {
+pub(crate) struct Contacts {
     book: RwLock<Book>,
     /// The modification times of the databases that the last load read, to notice changes
     /// cheaply.
@@ -42,20 +42,20 @@ pub struct Contacts {
 }
 
 impl Contacts {
-    pub async fn load() -> Self {
+    pub(crate) async fn load() -> Self {
         let c = Self::default();
         c.reload().await;
         c
     }
 
     /// Entries in the current book.
-    pub fn entries(&self) -> usize {
+    pub(crate) fn entries(&self) -> usize {
         self.read().entries
     }
 
     /// Read every database again. The previous book stays in place until the new one is
     /// complete.
-    pub async fn reload(&self) {
+    pub(crate) async fn reload(&self) {
         self.reload_from(db_paths()).await;
     }
 
@@ -82,7 +82,7 @@ impl Contacts {
     }
 
     /// Whether a database changed (or appeared) since the last load.
-    pub fn stale(&self) -> bool {
+    pub(crate) fn stale(&self) -> bool {
         self.stale_against(db_paths())
     }
 
@@ -104,22 +104,22 @@ impl Contacts {
     }
 
     /// Name for a phone number (any formatting, with or without country code) or e-mail address.
-    pub fn name_for(&self, handle: &str) -> Option<String> {
+    pub(crate) fn name_for(&self, handle: &str) -> Option<String> {
         self.read().name_for(handle)
     }
 
     /// `name_for` with the handle itself as fallback.
-    pub fn display(&self, handle: &str) -> String {
+    pub(crate) fn display(&self, handle: &str) -> String {
         self.name_for(handle).unwrap_or_else(|| handle.to_owned())
     }
 
     /// Contact picture for a phone number or e-mail address.
-    pub fn photo_for(&self, handle: &str) -> Option<Photo> {
+    pub(crate) fn photo_for(&self, handle: &str) -> Option<Photo> {
         self.read().photo_for(handle)
     }
 
     /// The contact picture written once under `<media_dir>/avatars/`, for the TUI to show.
-    pub fn photo_file(&self, handle: &str, media_dir: &std::path::Path) -> Option<PathBuf> {
+    pub(crate) fn photo_file(&self, handle: &str, media_dir: &std::path::Path) -> Option<PathBuf> {
         common::cache_picture(media_dir, "contact", &self.photo_for(handle)?)
     }
 }
@@ -300,7 +300,7 @@ fn display_name(
 }
 
 /// Digits only. The international prefix `00` becomes nothing, like a leading `+`.
-pub fn normalize_phone(s: &str) -> String {
+pub(crate) fn normalize_phone(s: &str) -> String {
     let digits: String = s.chars().filter(char::is_ascii_digit).collect();
     digits
         .strip_prefix("00")
@@ -314,13 +314,13 @@ fn suffix_key(digits: &str) -> Option<String> {
 }
 
 /// The address books that `address_books` found.
-pub fn db_paths() -> Vec<PathBuf> {
+pub(crate) fn db_paths() -> Vec<PathBuf> {
     address_books().paths
 }
 
 /// The Contacts databases that a listing finds, and whether macOS refused the listing.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct AddressBooks {
+pub(crate) struct AddressBooks {
     /// The address books of every Contacts account that exist, readable or not.
     pub paths: Vec<PathBuf>,
     /// macOS refused to list the accounts (no Full Disk Access), so books can be missing.
@@ -328,7 +328,7 @@ pub struct AddressBooks {
 }
 
 /// The address books below the home directory. Without a home directory, there are none.
-pub fn address_books() -> AddressBooks {
+pub(crate) fn address_books() -> AddressBooks {
     home_dir().map_or_else(|_| AddressBooks::default(), |home| address_books_in(&home))
 }
 

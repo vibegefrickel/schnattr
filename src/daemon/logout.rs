@@ -120,7 +120,7 @@ impl Daemon {
 /// files of the timeline. A loop file names no account, so the whole loop folder goes, and the
 /// TUI decodes the loops of the other accounts again. A missing directory is fine. The store
 /// copies belong to `replace_backups`, which writes a new one first.
-pub fn remove_account_dirs(paths: &Paths, account: &str) -> Result<()> {
+pub(crate) fn remove_account_dirs(paths: &Paths, account: &str) -> Result<()> {
     let dirs = [
         paths.account_dir(account),
         paths.media_dir(account),

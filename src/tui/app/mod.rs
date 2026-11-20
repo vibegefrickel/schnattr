@@ -27,23 +27,23 @@ use super::{
     tasks::Tasks,
 };
 
-pub use hits::Hits;
-pub use list::stepped;
-pub use question::{Ask, CANCEL, Question};
-pub use unread::{first_unread, unread_before};
+pub(super) use hits::Hits;
+pub(super) use list::stepped;
+pub(super) use question::{Ask, CANCEL, Question};
+pub(super) use unread::{first_unread, unread_before};
 
 /// Messages fetched per history page.
-pub const HISTORY_PAGE: u32 = 200;
+pub(super) const HISTORY_PAGE: u32 = 200;
 /// How many alerts share the status line before the oldest is dropped.
-pub const MAX_ALERTS: usize = 4;
+pub(super) const MAX_ALERTS: usize = 4;
 /// Between alerts shown on one line.
-pub const ALERT_SEPARATOR: &str = " · ";
+pub(super) const ALERT_SEPARATOR: &str = " · ";
 /// Upper bound for messages held in memory for the open conversation.
-pub const MAX_LOADED_MESSAGES: usize = 2000;
-pub const SEARCH_LIMIT: u32 = 100;
+pub(super) const MAX_LOADED_MESSAGES: usize = 2000;
+pub(super) const SEARCH_LIMIT: u32 = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Focus {
+pub(crate) enum Focus {
     Sidebar,
     Timeline,
     Composer,
@@ -52,7 +52,7 @@ pub enum Focus {
 
 /// What the keys do now, as the block in the status bar names it. Derived, never stored.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mode {
+pub(crate) enum Mode {
     Normal,
     Insert,
     Edit,
@@ -68,7 +68,7 @@ pub enum Mode {
 
 impl Mode {
     /// The name in the long block.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Normal => "NORMAL",
             Self::Insert => "INSERT",
@@ -85,7 +85,7 @@ impl Mode {
     }
 
     /// The letter in the short block. A question gets `?`, because `C` is the command line.
-    pub fn letter(self) -> char {
+    pub(crate) fn letter(self) -> char {
         match self {
             Self::Confirm => '?',
             other => other.name().chars().next().unwrap_or('?'),
@@ -93,7 +93,7 @@ impl Mode {
     }
 
     /// The composer text is what the user types.
-    pub const fn types_in_composer(self) -> bool {
+    pub(crate) const fn types_in_composer(self) -> bool {
         matches!(
             self,
             Self::Insert | Self::Edit | Self::React | Self::Vote | Self::Attach
@@ -103,13 +103,13 @@ impl Mode {
 
 /// The pages of the help overlay.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum HelpPage {
+pub(crate) enum HelpPage {
     #[default]
     Keys,
     Commands,
 }
 
-pub struct Search {
+pub(crate) struct Search {
     pub query: TextField,
     pub results: Vec<Message>,
     pub sel: usize,
@@ -124,7 +124,7 @@ pub struct Search {
 /// What enter does with the composer text. Everything but `Write` is entered from the
 /// timeline and left with esc or on completion.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub enum ComposerMode {
+pub(crate) enum ComposerMode {
     #[default]
     Write,
     /// The text is a path to a file to send.
@@ -145,7 +145,7 @@ pub enum ComposerMode {
     clippy::struct_excessive_bools,
     reason = "independent paging flags, not a state machine"
 )]
-pub struct TimelineView {
+pub(crate) struct TimelineView {
     pub messages: Vec<Message>,
     pub cursor: usize,
     /// The open chat's unread count when it was opened: opening marks it read right after.
@@ -200,7 +200,7 @@ impl Default for TimelineView {
 
 /// The composer's text and what enter does with it, plus the attach picker.
 #[derive(Default)]
-pub struct ComposerState {
+pub(crate) struct ComposerState {
     /// The text and its cursor. The shared field steps over graphemes and wraps its rows.
     pub field: TextField,
     /// Ctrl+G asked for the editor of the user. The event loop lends it the terminal.
@@ -220,7 +220,7 @@ pub struct ComposerState {
 /// The command line (`:`) while it is open: it takes the omnibox, and the terminal cursor
 /// stands at the edit position.
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
-pub struct CommandLine {
+pub(crate) struct CommandLine {
     /// The text after the `:`.
     pub field: TextField,
     /// The names that an ambiguous Tab listed. They show after the text until the next edit.
@@ -229,7 +229,7 @@ pub struct CommandLine {
 
 /// The line in the composer's bottom border: a notice, the alerts or a question.
 #[derive(Default)]
-pub struct StatusLine {
+pub(crate) struct StatusLine {
     pub text: String,
     /// The status text as first seen by the tick, and when: it expires after a few seconds.
     pub since: Option<(String, Instant)>,
@@ -244,7 +244,7 @@ pub struct StatusLine {
     clippy::struct_excessive_bools,
     reason = "independent UI flags, not a state machine"
 )]
-pub struct App {
+pub(crate) struct App {
     pub paths: Paths,
     pub cfg: Config,
     /// The time zone of the Mac for each shown date and time. Tests pin UTC.
@@ -313,7 +313,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(
+    pub(crate) fn new(
         paths: Paths,
         cfg: Config,
         zone: TimeZone,
@@ -364,7 +364,7 @@ impl App {
 
     /// The mode of the keys: a recording first, then a question, then the inputs that take the
     /// box, then the composer, else NORMAL.
-    pub fn mode(&self) -> Mode {
+    pub(crate) fn mode(&self) -> Mode {
         if self.records() {
             Mode::Record
         } else if self.status.question.is_some() {
@@ -390,30 +390,30 @@ impl App {
     }
 
     /// A recording runs or finishes its file: only enter and esc act, and only while it runs.
-    pub const fn records(&self) -> bool {
+    pub(crate) const fn records(&self) -> bool {
         matches!(self.composer.mode, ComposerMode::Record { .. })
     }
 
-    pub fn open_conv(&self) -> Option<&Conversation> {
+    pub(crate) fn open_conv(&self) -> Option<&Conversation> {
         let id = self.open.as_ref()?;
         self.convs.iter().find(|c| &c.id == id)
     }
 
     /// Back to plain writing with the chat's draft: after esc or a completed mode action.
-    pub fn leave_mode(&mut self) {
+    pub(crate) fn leave_mode(&mut self) {
         self.composer.mode = ComposerMode::Write;
         self.restore_draft();
     }
 
     /// The chat's saved draft into the composer, the cursor at its end.
-    pub fn restore_draft(&mut self) {
+    pub(crate) fn restore_draft(&mut self) {
         self.composer.field.set_text(self.drafts.saved.body.clone());
         self.composer
             .reply_to
             .clone_from(&self.drafts.saved.reply_to);
     }
 
-    pub fn conv_title(&self, id: &ConvId) -> String {
+    pub(crate) fn conv_title(&self, id: &ConvId) -> String {
         self.convs
             .iter()
             .find(|c| &c.id == id)
@@ -423,12 +423,12 @@ impl App {
 
 impl TimelineView {
     /// The index of the newest loaded message (0 when none is loaded).
-    pub const fn last_index(&self) -> usize {
+    pub(crate) const fn last_index(&self) -> usize {
         self.messages.len().saturating_sub(1)
     }
 
     /// A history page replaces the loaded window. `more` says that the daemon has older rows.
-    pub fn replace_page(&mut self, messages: Vec<Message>, more: bool) {
+    pub(crate) fn replace_page(&mut self, messages: Vec<Message>, more: bool) {
         let kept: HashSet<&str> = messages.iter().map(|m| m.id.as_str()).collect();
         self.line_cache.retain(|id, _| kept.contains(id.as_str()));
         self.messages = messages;
@@ -437,21 +437,21 @@ impl TimelineView {
     }
 
     /// The cursor on the message `id`, or on the newest loaded one when it is not loaded.
-    pub fn cursor_to(&mut self, id: Option<&str>) {
+    pub(crate) fn cursor_to(&mut self, id: Option<&str>) {
         self.cursor = id
             .and_then(|t| self.messages.iter().position(|m| m.id == t))
             .unwrap_or_else(|| self.last_index());
     }
 
     /// The message under the timeline cursor.
-    pub fn selected_message(&self) -> Option<&Message> {
+    pub(crate) fn selected_message(&self) -> Option<&Message> {
         self.messages.get(self.cursor)
     }
 
     /// A live message into the loaded window, true when it is new there. A changed one replaces
     /// its row (false). One newer than a window that does not reach the newest stays out
     /// (false): between the two lie messages not loaded.
-    pub fn upsert_message(&mut self, m: Message) -> bool {
+    pub(crate) fn upsert_message(&mut self, m: Message) -> bool {
         let at_bottom = self.cursor + 1 >= self.messages.len();
         if let Some(x) = self.messages.iter_mut().find(|x| x.id == m.id) {
             self.line_cache.remove(&m.id);
@@ -484,7 +484,7 @@ impl TimelineView {
     /// the cut never splits messages of one timestamp: the part dropped lies on the far side
     /// of the bound and never comes back. The run stays loaded instead, a window over the
     /// bound by its size.
-    pub fn trim_messages(&mut self) {
+    pub(crate) fn trim_messages(&mut self) {
         let len = self.messages.len();
         if len <= MAX_LOADED_MESSAGES {
             return;
@@ -520,7 +520,12 @@ impl TimelineView {
     }
 
     /// Wrapped lines of `m`'s text block at `width`, measured once per (width, body) pair.
-    pub fn text_lines(&mut self, m: &Message, width: u16, measure: impl FnOnce() -> u16) -> u16 {
+    pub(crate) fn text_lines(
+        &mut self,
+        m: &Message,
+        width: u16,
+        measure: impl FnOnce() -> u16,
+    ) -> u16 {
         if let Some((w, len, lines)) = self.line_cache.get(&m.id)
             && *w == width
             && *len == m.body.len()
@@ -537,19 +542,19 @@ impl TimelineView {
 impl StatusLine {
     /// What the pending question is about, if one waits.
     #[cfg(test)]
-    pub fn asks(&self) -> Option<&Ask> {
+    pub(crate) fn asks(&self) -> Option<&Ask> {
         self.question.as_ref().map(|q| &q.ask)
     }
 
     /// A status line that hides after a few seconds.
-    pub fn notice(&mut self, text: impl Into<String>) {
+    pub(crate) fn notice(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.since = None;
     }
 
     /// An error or a hint that needs action: it stays until esc or the next status line. Alerts
     /// that arrive together (every account's start-up error) share the line, newest last.
-    pub fn alert(&mut self, text: impl Into<String>) {
+    pub(crate) fn alert(&mut self, text: impl Into<String>) {
         let text = text.into();
         if !self.alerts_shown() {
             self.alerts.clear();
@@ -563,18 +568,18 @@ impl StatusLine {
     }
 
     /// The alerts as one status line.
-    pub fn alert_line(&self) -> String {
+    pub(crate) fn alert_line(&self) -> String {
         self.alerts.join(ALERT_SEPARATOR)
     }
 
     /// The status line is the alerts (nothing replaced them since).
-    pub fn alerts_shown(&self) -> bool {
+    pub(crate) fn alerts_shown(&self) -> bool {
         !self.alerts.is_empty() && self.text == self.alert_line()
     }
 
     /// The alerts of `account` go when it connects again, so an old error does not stay in view.
     /// The other alerts stay. A line that replaced the alerts stays too.
-    pub fn clear_account(&mut self, account: &str) {
+    pub(crate) fn clear_account(&mut self, account: &str) {
         let shown = self.alerts_shown();
         let prefix = format!("{account}: ");
         let before = self.alerts.len();
@@ -585,7 +590,7 @@ impl StatusLine {
     }
 
     /// Esc on the status line: the oldest alert goes, the others stay. Any other line clears.
-    pub fn dismiss(&mut self) {
+    pub(crate) fn dismiss(&mut self) {
         if self.alerts_shown() {
             self.alerts.remove(0);
             self.text = self.alert_line();

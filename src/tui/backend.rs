@@ -17,7 +17,7 @@ use ratatui::{
 /// A backend that writes the trailing cells of a wide character first, then the character. A
 /// terminal that draws it wide covers them. A terminal that draws it narrow keeps the blanks.
 /// The cell after it always gets its own cursor move.
-pub struct WideCells<B>(pub B);
+pub(super) struct WideCells<B>(pub B);
 
 impl<B: Backend> Backend for WideCells<B> {
     type Error = B::Error;
@@ -90,7 +90,7 @@ fn trailing_first(cells: &mut [(u16, u16, &Cell)]) {
 
 /// The output of the picture engine. It writes the Kitty commands of a frame right after
 /// ratatui wrote the cells of the frame, through the same writer.
-pub trait PictureOutput {
+pub(super) trait PictureOutput {
     /// Writes the bytes of the picture engine and flushes them.
     fn write_pictures(&mut self, bytes: &[u8]) -> std::io::Result<()>;
 }

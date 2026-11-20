@@ -1,18 +1,18 @@
-pub mod common;
-pub mod contacts;
-pub mod imessage;
-pub mod signal;
-pub mod slack;
-pub mod sqlite_files;
-pub mod telegram;
-pub mod whatsapp;
+pub(crate) mod common;
+pub(crate) mod contacts;
+pub(crate) mod imessage;
+pub(crate) mod signal;
+pub(crate) mod slack;
+pub(crate) mod sqlite_files;
+pub(crate) mod telegram;
+pub(crate) mod whatsapp;
 
 use std::path::PathBuf;
 
 use crate::{adapter::Adapter, config::AccountConfig, paths::Paths};
 
 /// Build the adapter for an account config. Every network has one.
-pub fn build(account: &str, cfg: &AccountConfig, paths: &Paths) -> Box<dyn Adapter> {
+pub(crate) fn build(account: &str, cfg: &AccountConfig, paths: &Paths) -> Box<dyn Adapter> {
     match cfg {
         AccountConfig::Signal { .. } => Box::new(signal::SignalAdapter {
             store_path: signal_store(paths, account),
@@ -43,19 +43,19 @@ pub fn build(account: &str, cfg: &AccountConfig, paths: &Paths) -> Box<dyn Adapt
     }
 }
 
-pub fn telegram_session(paths: &Paths, account: &str) -> PathBuf {
+pub(crate) fn telegram_session(paths: &Paths, account: &str) -> PathBuf {
     paths.account_dir(account).join("telegram.json")
 }
 
-pub fn slack_account_file(paths: &Paths, account: &str) -> PathBuf {
+pub(crate) fn slack_account_file(paths: &Paths, account: &str) -> PathBuf {
     paths.account_dir(account).join("slack.json")
 }
 
-pub fn whatsapp_store(paths: &Paths, account: &str) -> PathBuf {
+pub(crate) fn whatsapp_store(paths: &Paths, account: &str) -> PathBuf {
     paths.account_dir(account).join("whatsapp.db")
 }
 
-pub fn signal_store(paths: &Paths, account: &str) -> PathBuf {
+pub(crate) fn signal_store(paths: &Paths, account: &str) -> PathBuf {
     paths.account_dir(account).join("signal.db")
 }
 

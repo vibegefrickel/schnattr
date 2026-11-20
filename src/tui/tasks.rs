@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// Results of background work, applied to the `App` by `events::handle_msg`.
-pub enum Msg {
+pub(crate) enum Msg {
     Status(String),
     /// A failed request. It stays on the status line until the user dismisses it.
     Error(String),
@@ -74,7 +74,7 @@ pub enum Msg {
 }
 
 /// What a send took out of the composer, kept until the daemon answers.
-pub struct Unsent {
+pub(crate) struct Unsent {
     pub conv: ConvId,
     /// The composer text right after the send. Another text means that the user typed since.
     pub left: String,
@@ -85,7 +85,7 @@ pub struct Unsent {
 
 /// Which history page a `Msg::History` carries, which decides where it goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Page {
+pub(crate) enum Page {
     /// The newest page of a chat that just opened.
     Newest,
     /// The page before the oldest loaded message.
@@ -97,10 +97,11 @@ pub enum Page {
 }
 
 /// Answers a request: the daemon client in production, a closure in tests.
-pub type Responder = Arc<dyn Fn(Request) -> BoxFuture<'static, Result<Response>> + Send + Sync>;
+pub(super) type Responder =
+    Arc<dyn Fn(Request) -> BoxFuture<'static, Result<Response>> + Send + Sync>;
 
 /// The handle of the UI for background work: where requests go and where their results come back.
-pub struct Tasks {
+pub(crate) struct Tasks {
     tx: mpsc::UnboundedSender<Msg>,
     /// `None` in headless renders and before the first connection: the TUI drops requests and
     /// does not spawn them.
@@ -112,7 +113,7 @@ pub struct Tasks {
 impl Tasks {
     /// A handle that answers through `responder`. The event loop drains the receiver.
     #[cfg(test)]
-    pub fn new(responder: Responder) -> (Self, mpsc::UnboundedReceiver<Msg>) {
+    pub(crate) fn new(responder: Responder) -> (Self, mpsc::UnboundedReceiver<Msg>) {
         let (mut tasks, rx) = Self::unconnected();
         tasks.set_responder(responder);
         (tasks, rx)
@@ -120,7 +121,7 @@ impl Tasks {
 
     /// A handle without a daemon yet: the first frame draws before the connect. When the
     /// connection comes, the event loop installs the responder (`set_responder`).
-    pub fn unconnected() -> (Self, mpsc::UnboundedReceiver<Msg>) {
+    pub(crate) fn unconnected() -> (Self, mpsc::UnboundedReceiver<Msg>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (
             Self {
@@ -134,7 +135,7 @@ impl Tasks {
 
     /// No daemon at all (headless renders): results have nowhere to go, so the TUI drops requests.
     #[cfg(test)]
-    pub fn detached() -> Self {
+    pub(crate) fn detached() -> Self {
         let (tx, _) = mpsc::unbounded_channel();
         Self {
             tx,
@@ -144,28 +145,28 @@ impl Tasks {
     }
 
     /// Point in-flight-free requests at a new daemon connection: the first one or a reconnect.
-    pub fn set_responder(&mut self, responder: Responder) {
+    pub(crate) fn set_responder(&mut self, responder: Responder) {
         self.responder = Some(responder);
     }
 
     /// A newer daemon runs: from now on, each failed request also shows the alert that says so.
-    pub fn mark_newer_daemon(&self) {
+    pub(crate) fn mark_newer_daemon(&self) {
         self.newer_daemon.store(true, Ordering::SeqCst);
     }
 
     /// Whether a newer daemon runs, so that no reconnect can reach a daemon of this build.
-    pub fn newer_daemon(&self) -> bool {
+    pub(crate) fn newer_daemon(&self) -> bool {
         self.newer_daemon.load(Ordering::SeqCst)
     }
 
     /// For workers that report back without a request (picture decoding).
-    pub fn sender(&self) -> mpsc::UnboundedSender<Msg> {
+    pub(crate) fn sender(&self) -> mpsc::UnboundedSender<Msg> {
         self.tx.clone()
     }
 
     /// Send `req` to the daemon in the background. `then` turns the answer into zero or more
     /// messages for the UI (`None`, `Some(msg)` or an array all work).
-    pub fn request<I>(
+    pub(crate) fn request<I>(
         &self,
         req: Request,
         then: impl FnOnce(Result<Response>) -> I + Send + 'static,
@@ -186,7 +187,7 @@ impl Tasks {
     /// `request` for a batch whose order counts: each request goes out after the answer to the
     /// one before. Separate requests can reach the store in any order. A refused request does not
     /// stop the requests after it, and each answer goes through its own `then`.
-    pub fn request_in_order<F, I>(&self, requests: Vec<(Request, F)>)
+    pub(crate) fn request_in_order<F, I>(&self, requests: Vec<(Request, F)>)
     where
         F: FnOnce(Result<Response>) -> I + Send + 'static,
         I: IntoIterator<Item = Msg>,
@@ -207,14 +208,14 @@ impl Tasks {
 
     /// Send `req` and wait for the answer, for the last request before the runtime ends
     /// (quitting). At that time, the runtime cancels a spawned request.
-    pub async fn call(&self, req: Request) -> Result<Response> {
+    pub(crate) async fn call(&self, req: Request) -> Result<Response> {
         let responder = self.responder.as_ref().context("no daemon client")?;
         responder(req).await
     }
 
     /// `request` for the usual case. A failed request becomes a status line, and the TUI drops a
     /// reply of an unexpected shape. `then` only sees the expected one.
-    pub fn request_or_report(
+    pub(crate) fn request_or_report(
         &self,
         req: Request,
         what: &'static str,
@@ -255,7 +256,7 @@ fn deliver<I>(
 }
 
 /// The production responder: every request goes over the daemon socket.
-pub fn client_responder(client: Arc<Client>) -> Responder {
+pub(super) fn client_responder(client: Arc<Client>) -> Responder {
     Arc::new(move |req| {
         let client = Arc::clone(&client);
         Box::pin(async move { client.request(req).await })
@@ -263,12 +264,12 @@ pub fn client_responder(client: Arc<Client>) -> Responder {
 }
 
 /// A status line for a failed request.
-pub fn failed(what: &str, e: &anyhow::Error) -> Msg {
+pub(super) fn failed(what: &str, e: &anyhow::Error) -> Msg {
     Msg::Error(failure_text(what, e))
 }
 
 /// The alert text for a failed request: "What failed: why".
-pub fn failure_text(what: &str, e: &anyhow::Error) -> String {
+pub(super) fn failure_text(what: &str, e: &anyhow::Error) -> String {
     let mut what = what.to_owned();
     if let Some(first) = what.get_mut(..1) {
         first.make_ascii_uppercase();

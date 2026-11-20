@@ -29,9 +29,9 @@ use crate::{
     model::{Attachment, ConnState},
 };
 
-pub use login::requirements;
+pub(crate) use login::requirements;
 use send::{Payload, deliver, send, sendable};
-pub use session::open;
+pub(crate) use session::open;
 use session::{ChatRow, Marker};
 
 const POLL: Duration = Duration::from_secs(2);
@@ -39,13 +39,13 @@ const POLL: Duration = Duration::from_secs(2);
 /// How often the adapter tries chat.db again while Full Disk Access is missing.
 const ACCESS_PROBE: Duration = Duration::from_secs(30);
 
-pub struct ImessageAdapter {
+pub(crate) struct ImessageAdapter {
     /// `None`: the user's own chat.db ([`chat_db`]). Tests pass a stand-in.
     pub db_path: Option<PathBuf>,
 }
 
 /// The user's own chat.db, the only one schnattr reads.
-pub fn chat_db() -> Result<PathBuf> {
+pub(crate) fn chat_db() -> Result<PathBuf> {
     Ok(crate::paths::home_dir()?.join("Library/Messages/chat.db"))
 }
 

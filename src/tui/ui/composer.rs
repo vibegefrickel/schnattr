@@ -57,7 +57,7 @@ fn status(app: &App) -> Shown {
 }
 
 /// Whether the status text is in the omnibox. Else the status bar carries it.
-pub fn shows_status(app: &App) -> bool {
+pub(super) fn shows_status(app: &App) -> bool {
     matches!(shown(app, app.mode()), Shown::Question(_) | Shown::Status)
 }
 
@@ -120,14 +120,14 @@ fn view<'a>(app: &'a App, mode: Mode, shown: &'a Shown) -> OmniboxView<'a> {
 
 /// The rows that the omnibox needs: one for a typed line or the status text, else the rows
 /// of the draft.
-pub fn lines(app: &App, width: u16) -> u16 {
+pub(super) fn lines(app: &App, width: u16) -> u16 {
     let mode = app.mode();
     let shown = shown(app, mode);
     frame::omnibox_rows(&view(app, mode, &shown), width)
 }
 
 /// Draws the choice. The crate keeps the column of right padding and places the cursor.
-pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) {
+pub(super) fn draw(f: &mut Frame<'_>, app: &App, area: Rect) {
     let mode = app.mode();
     let shown = shown(app, mode);
     frame::draw_omnibox(f, area, &view(app, mode, &shown));

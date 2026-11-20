@@ -34,7 +34,7 @@ const MAX_STICKER_BYTES: u64 = 1 << 20;
 
 /// The programs of the video stills and of the video loops, and the folder of the loop files.
 #[derive(Clone, Debug)]
-pub struct Motion {
+pub(crate) struct Motion {
     /// `ffmpeg` and `ffprobe`. Without them, a video stays a card, and only a sticker loops.
     pub tools: Option<Tools>,
     pub cache_dir: PathBuf,
@@ -43,7 +43,7 @@ pub struct Motion {
 impl Motion {
     /// The programs next to `ffmpeg`, or on the PATH. Without `ffmpeg` or `ffprobe`, a video
     /// stays a card and only the TGS stickers loop.
-    pub fn find(ffmpeg: Option<PathBuf>, cache_dir: PathBuf) -> Self {
+    pub(crate) fn find(ffmpeg: Option<PathBuf>, cache_dir: PathBuf) -> Self {
         Self {
             tools: ffmpeg.and_then(tools_beside),
             cache_dir,

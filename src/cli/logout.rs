@@ -11,7 +11,7 @@ use super::daemon_request;
 use crate::{config, daemon, ipc, model::Network, paths::Paths, prompt, secrets, store};
 
 /// Remove `account` after a confirmation, unless `yes`.
-pub fn run(paths: &Paths, account: &str, yes: bool) -> Result<()> {
+pub(super) fn run(paths: &Paths, account: &str, yes: bool) -> Result<()> {
     let (cfg, _) = config::load(paths)?;
     let Some(acc) = cfg.accounts.get(account) else {
         bail!(

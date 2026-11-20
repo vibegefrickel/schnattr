@@ -15,8 +15,8 @@ pub(crate) mod sticker_tests;
 #[cfg(test)]
 mod tests;
 
-pub use loops::LoopResult;
-pub use motion::Motion;
+pub(super) use loops::LoopResult;
+pub(super) use motion::Motion;
 
 use std::{
     collections::HashMap,
@@ -82,7 +82,7 @@ const RETRY_FAILED_AFTER: Duration = Duration::from_secs(15);
 
 /// The cache key of the picture of a chat, for the header and the list. Each box gets its own
 /// copy with its own Kitty id, because the engine places a copy without a scale.
-pub fn avatar_key(conv: &ConvId) -> String {
+pub(super) fn avatar_key(conv: &ConvId) -> String {
     format!("{AVATAR_PREFIX}{conv}")
 }
 
@@ -94,7 +94,7 @@ const AVATAR_PREFIX: &str = "avatar:";
 /// The kind and the hash of the title pick the picture. So a rename gets a new key, and nothing
 /// has to forget the old one. Two chats with the same kind and title share the entry, and the
 /// engine places it twice.
-pub fn stand_in_key(group: bool, title: &str) -> String {
+pub(super) fn stand_in_key(group: bool, title: &str) -> String {
     let kind = if group { "group" } else { "direct" };
     format!("{STAND_IN_PREFIX}{kind}:{:016x}", fnv1a(title.as_bytes()))
 }
@@ -114,7 +114,7 @@ fn kind_of(key: &str) -> Kind {
 }
 
 /// The status line in a terminal without the Kitty graphics protocol.
-pub const NO_PICTURES: &str =
+pub(super) const NO_PICTURES: &str =
     "Pictures need a terminal with the Kitty graphics protocol (Ghostty, Kitty, WezTerm).";
 
 /// What a picture file looked like at its decode: modification time and size.
@@ -154,7 +154,7 @@ fn file_stamp(path: &Path) -> File {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-pub struct ImageCache {
+pub(crate) struct ImageCache {
     /// The answers of the terminal at the start: the cell size in pixels and the graphics
     /// protocol.
     terminal: Start,
@@ -384,7 +384,7 @@ impl Entry {
 impl ImageCache {
     /// A cache for the terminal that `terminal` describes, with the transfer medium that its
     /// probe picked.
-    pub fn new(terminal: Start, tx: mpsc::UnboundedSender<Msg>) -> Self {
+    pub(crate) fn new(terminal: Start, tx: mpsc::UnboundedSender<Msg>) -> Self {
         if !terminal.kitty {
             tracing::info!(
                 "The terminal does not answer for the Kitty graphics protocol, so schnattr \
@@ -418,13 +418,13 @@ impl ImageCache {
     /// Whether the terminal can show pictures. The engine speaks only the Kitty graphics
     /// protocol. In another terminal, the cache gives no sizes, and the list and the header
     /// draw no picture box (`frame::Pictures::shows_pictures`).
-    pub const fn shows_pictures(&self) -> bool {
+    pub(crate) const fn shows_pictures(&self) -> bool {
         self.terminal.kitty
     }
 
     /// The notice for a terminal without pictures, once per run. `None` after the first call
     /// and in a terminal that shows pictures.
-    pub const fn take_notice(&mut self) -> Option<&'static str> {
+    pub(crate) const fn take_notice(&mut self) -> Option<&'static str> {
         if self.shows_pictures() || self.notice_given {
             return None;
         }
@@ -436,7 +436,7 @@ impl ImageCache {
     /// enlarged. `None` for an attachment that is no picture (`is_picture`), for files not on
     /// disk, and until the decode ends. The layout ask never starts the decode of a video or a
     /// sticker: only its card on screen does (`ask_still`).
-    pub fn size_for(
+    pub(crate) fn size_for(
         &mut self,
         att: &Attachment,
         max_cols: u16,
@@ -456,14 +456,14 @@ impl ImageCache {
     /// TGS sticker or a video (with ffmpeg) after its still decoded. Before that, and after a
     /// failed decode, such a file stays a card. `size_for` or `ask_still` starts the decode.
     /// `Attachment::is_image` stays the test of the gallery.
-    pub fn is_picture(&self, att: &Attachment) -> bool {
+    pub(crate) fn is_picture(&self, att: &Attachment) -> bool {
         is_picture(att, self.has_videos()) && (att.is_image() || self.sizes.contains_key(&att.id))
     }
 
     /// The card of `att` is on screen in this frame. A video or a sticker without its first
     /// frame starts the decode now, so ffmpeg and the Lottie renderer read only a file that the
     /// user scrolls to. The box takes the height of the still after the decode.
-    pub fn ask_still(&mut self, att: &Attachment) {
+    pub(crate) fn ask_still(&mut self, att: &Attachment) {
         if !route_of(att).is_some_and(Route::waits_for_card)
             || !is_picture(att, self.has_videos())
             || self.sizes.contains_key(&att.id)
@@ -480,7 +480,7 @@ impl ImageCache {
 
     /// The programs of the video stills and of the loops, and the folder of the loop files.
     /// Without programs, a video stays a card. Without a folder, nothing loops.
-    pub fn set_motion(&mut self, motion: Option<Motion>) {
+    pub(crate) fn set_motion(&mut self, motion: Option<Motion>) {
         self.loops.motion = motion;
     }
 
@@ -511,7 +511,13 @@ impl ImageCache {
     /// an animation, a sticker or the motion of a Live Photo plays its loop there when its
     /// frames are ready. Returns `false` while the picture has no bitmap: the caller then writes a
     /// placeholder into the box.
-    pub fn place(&mut self, att: &Attachment, area: Rect, right: bool, dimmed: bool) -> bool {
+    pub(crate) fn place(
+        &mut self,
+        att: &Attachment,
+        area: Rect,
+        right: bool,
+        dimmed: bool,
+    ) -> bool {
         let Some(path) = self.still_path(att) else {
             return false;
         };
@@ -523,7 +529,13 @@ impl ImageCache {
     /// of the more tile, below the text of its cells, and it never loops. The first ask starts
     /// the decode. Returns `false` while the picture has no bitmap: the caller then writes a
     /// placeholder into the tile.
-    pub fn place_tile(&mut self, att: &Attachment, area: Rect, under: bool, dimmed: bool) -> bool {
+    pub(crate) fn place_tile(
+        &mut self,
+        att: &Attachment,
+        area: Rect,
+        under: bool,
+        dimmed: bool,
+    ) -> bool {
         let Some(path) = self.still_path(att) else {
             return false;
         };
@@ -576,12 +588,12 @@ impl ImageCache {
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
-    pub const fn font_size(&self) -> CellSize {
+    pub(crate) const fn font_size(&self) -> CellSize {
         self.terminal.cell
     }
 
     /// A decode for `key` is running. The timeline shows a placeholder in the meantime.
-    pub fn is_pending(&self, key: &str) -> bool {
+    pub(crate) fn is_pending(&self, key: &str) -> bool {
         self.entries
             .peek(key)
             .is_some_and(|s| matches!(s.state, State::Pending(_)))
@@ -590,7 +602,7 @@ impl ImageCache {
     /// Like `size_for`, for any picture on disk (avatars). `key` identifies the cache entry.
     /// The list and the header ask right before they place the picture, so the ask counts as a
     /// draw.
-    pub fn size_for_path(
+    pub(crate) fn size_for_path(
         &mut self,
         key: &str,
         path: &Path,
@@ -631,7 +643,7 @@ impl ImageCache {
     /// Like `size_for_path`, for the generated picture of a chat without one. The first ask
     /// builds it: it is small and needs no worker. `key` comes from `stand_in_key` with the
     /// same `group` and `title`.
-    pub fn size_for_stand_in(
+    pub(crate) fn size_for_stand_in(
         &mut self,
         key: &str,
         group: bool,
@@ -678,7 +690,7 @@ impl ImageCache {
     /// Puts the picture of the file `path` under `key` on `cells` in this frame, as the
     /// `dimmed` copy for a pane without the focus. Returns `false` while the picture has
     /// no bitmap: the caller then places the stand-in.
-    pub fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
+    pub(crate) fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
         self.place_as(key, path, (cells, dimmed), kind_of(key), false)
     }
 
@@ -698,7 +710,7 @@ impl ImageCache {
 
     /// Puts the generated picture that `size_for_stand_in` built under `key` on `cells` in this
     /// frame.
-    pub fn place_stand_in(&mut self, key: &str, cells: Rect, dimmed: bool) {
+    pub(crate) fn place_stand_in(&mut self, key: &str, cells: Rect, dimmed: bool) {
         self.mark_drawn(key);
         self.put(key, cells, dimmed);
     }
@@ -758,7 +770,7 @@ impl ImageCache {
 
     /// Start a frame of `area`: what the last frame drew stays pinned through this one. A new
     /// size of the screen means a clear, so the next flush sends every picture again.
-    pub fn begin_frame(&mut self, area: Rect) {
+    pub(crate) fn begin_frame(&mut self, area: Rect) {
         self.frame += 1;
         self.trim_hidden_copies();
         self.asks = 0;
@@ -815,12 +827,12 @@ impl ImageCache {
 
     /// Whether pictures of the last flush wait for a later pass, or a loop on screen waits for
     /// its first frame or its next one. The TUI then draws again.
-    pub fn pictures_wait(&self) -> bool {
+    pub(crate) fn pictures_wait(&self) -> bool {
         !self.screen.waiting().is_empty() || self.loops.waiting(Instant::now())
     }
 
     /// An overlay covers the screen: this frame shows no picture.
-    pub fn hide(&mut self) {
+    pub(crate) fn hide(&mut self) {
         self.placements.hide();
     }
 
@@ -828,7 +840,7 @@ impl ImageCache {
     /// did not place loses its placement, and a copy that left the cache leaves the terminal.
     /// The new loop frames go first, in the same synchronized update, and their bytes count for
     /// the byte cap of the pass. A loop whose box left the screen leaves the terminal.
-    pub fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+    pub(crate) fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
         // The layout asks of this frame start now, behind its draw asks.
         self.pump();
         self.loops.drop_hidden();
@@ -870,24 +882,24 @@ impl ImageCache {
     }
 
     /// The frames of a loop job, kept while the job still runs and its box is on screen.
-    pub fn loop_ready(&mut self, result: LoopResult) {
+    pub(crate) fn loop_ready(&mut self, result: LoopResult) {
         self.loops.ready(result);
     }
 
     /// The TUI cleared the screen, and the clear deleted every picture. The next flush sends
     /// every picture again.
-    pub fn screen_cleared(&mut self) {
+    pub(crate) fn screen_cleared(&mut self) {
         self.screen.cleared();
     }
 
     /// The terminal has the focus again and can have dropped pictures. The next flush sends the
     /// pixels of every picture that it places again.
-    pub fn focus_gained(&mut self) {
+    pub(crate) fn focus_gained(&mut self) {
         self.screen.focus_gained();
     }
 
     /// The terminal keeps a picture until a delete. When the TUI quits, it deletes all of them.
-    pub fn delete_all(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+    pub(crate) fn delete_all(&mut self, out: &mut impl io::Write) -> io::Result<()> {
         self.screen.delete_all(out)
     }
 
@@ -964,7 +976,7 @@ impl ImageCache {
     /// The result of the worker, kept only while its slot still waits for this decode. A slot
     /// that the cache forgot or evicted in the meantime decodes again on its next draw. An older
     /// decode that finishes late never replaces a newer one.
-    pub fn ready(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
+    pub(crate) fn ready(&mut self, key: String, decode: u64, image: Option<DynamicImage>) {
         self.jobs.running.remove(&key);
         self.settle(key, decode, image);
         self.pump();
@@ -999,7 +1011,7 @@ impl ImageCache {
 
     /// Store a decoded picture under `key` as a new slot that keeps the file stamp and the draw
     /// mark of the old slot. The copies for the boxes come at the first place.
-    pub fn insert_decoded(&mut self, key: String, image: Option<DynamicImage>) {
+    pub(crate) fn insert_decoded(&mut self, key: String, image: Option<DynamicImage>) {
         let state = image.map_or(State::Failed, |img| State::Ready(Box::new(Entry::new(img))));
         let file = self.entries.peek(&key).and_then(|s| s.file);
         let drawn = self.entries.peek(&key).map_or(0, |s| s.drawn);
@@ -1187,7 +1199,7 @@ impl ImageCache {
 
     /// Drop the bitmap and the size of `key`: its file is gone or replaced. The next draw
     /// decodes afresh.
-    pub fn forget(&mut self, key: &str) {
+    pub(crate) fn forget(&mut self, key: &str) {
         self.remove(key);
         self.sizes.remove(key);
         self.loops.forget(key);
@@ -1196,7 +1208,7 @@ impl ImageCache {
 
     /// Whether the cache holds the decoded picture under `key`, for the tests.
     #[cfg(test)]
-    pub fn is_ready(&self, key: &str) -> bool {
+    pub(crate) fn is_ready(&self, key: &str) -> bool {
         self.entries
             .peek(key)
             .is_some_and(|s| matches!(s.state, State::Ready(_)))
@@ -1204,7 +1216,7 @@ impl ImageCache {
 
     /// Whether the current frame drew `key`, for the render tests.
     #[cfg(test)]
-    pub fn drawn_now(&self, key: &str) -> bool {
+    pub(crate) fn drawn_now(&self, key: &str) -> bool {
         self.entries
             .peek(key)
             .is_some_and(|s| s.drawn == self.frame)
@@ -1212,13 +1224,13 @@ impl ImageCache {
 
     /// The cache with the transfer medium of `backend`, for the tests of the output.
     #[cfg(test)]
-    pub const fn set_backend(&mut self, backend: KittyBackend) {
+    pub(crate) const fn set_backend(&mut self, backend: KittyBackend) {
         self.backend = backend;
     }
 
     /// The keys of the decodes that run now, sorted, for the tests of the order.
     #[cfg(test)]
-    pub fn decoding(&self) -> Vec<&str> {
+    pub(crate) fn decoding(&self) -> Vec<&str> {
         let mut keys: Vec<&str> = self.jobs.running.iter().map(String::as_str).collect();
         keys.sort_unstable();
         keys
@@ -1226,14 +1238,14 @@ impl ImageCache {
 
     /// The number of decodes that the cache started, for the render tests.
     #[cfg(test)]
-    pub const fn decodes_started(&self) -> u64 {
+    pub(crate) const fn decodes_started(&self) -> u64 {
         self.decodes
     }
 
     /// The pictures of the frame that the TUI draws now, for the render tests: the key, the
     /// cells and the copy.
     #[cfg(test)]
-    pub fn placed(&self) -> Vec<Placed<'_>> {
+    pub(crate) fn placed(&self) -> Vec<Placed<'_>> {
         self.placements
             .cells()
             .into_iter()
@@ -1261,14 +1273,14 @@ impl ImageCache {
     }
 
     /// Drop the picture of a chat: its file is gone or replaced.
-    pub fn forget_avatar(&mut self, conv: &ConvId) {
+    pub(crate) fn forget_avatar(&mut self, conv: &ConvId) {
         self.forget(&avatar_key(conv));
     }
 }
 
 /// One picture of the frame, for the render tests.
 #[cfg(test)]
-pub struct Placed<'a> {
+pub(crate) struct Placed<'a> {
     pub key: &'a str,
     pub cells: Rect,
     pub dimmed: bool,

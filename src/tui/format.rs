@@ -3,7 +3,7 @@
 use jiff::{Timestamp, ZonedDateTime, civil::Date, fmt::strtime, tz::TimeZone};
 
 /// The time for today, the weekday and the date within the year, else the full date.
-pub fn fmt_when(ts: i64, zone: &TimeZone) -> String {
+pub(super) fn fmt_when(ts: i64, zone: &TimeZone) -> String {
     let Some(t) = zoned(ts, zone) else {
         return String::new();
     };
@@ -26,19 +26,19 @@ fn zoned(ts: i64, zone: &TimeZone) -> Option<ZonedDateTime> {
 }
 
 /// The day of `ts` in `zone`, for the rules of the timeline.
-pub fn local_date(ts: i64, zone: &TimeZone) -> Option<Date> {
+pub(super) fn local_date(ts: i64, zone: &TimeZone) -> Option<Date> {
     zoned(ts, zone).map(|t| t.date())
 }
 
 /// The hour of `ts` in `zone`.
-pub fn local_hour(ts: i64, zone: &TimeZone) -> i8 {
+pub(super) fn local_hour(ts: i64, zone: &TimeZone) -> i8 {
     zoned(ts, zone).map_or(0, |t| t.hour())
 }
 
 /// A recent day in words, for the rules of the timeline: `Today`, `Yesterday`, `last Monday`
 /// within the last six days. For an older day, `None`: each message shows its date, so a rule
 /// with a date only repeats it.
-pub fn day_label(day: Date, now: Timestamp, zone: &TimeZone) -> Option<String> {
+pub(super) fn day_label(day: Date, now: Timestamp, zone: &TimeZone) -> Option<String> {
     let back = now
         .to_zoned_datetime(zone.clone())
         .date()
@@ -55,7 +55,7 @@ pub fn day_label(day: Date, now: Timestamp, zone: &TimeZone) -> Option<String> {
 
 /// `s` with each control character (newline, tab) as a space. Network text must stay on one
 /// line, so that the drawn line and its measure agree.
-pub fn one_line(s: &str) -> String {
+pub(super) fn one_line(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
@@ -85,7 +85,7 @@ const TEXT_DEFAULT_EMOJI: &[char] = &[
 
 /// `emoji` in emoji style: U+FE0F after each emoji that a terminal draws as text by default, so
 /// `❤` shows as the red heart `❤️`. Reactions of all networks compare in this form.
-pub fn emoji_style(emoji: &str) -> String {
+pub(super) fn emoji_style(emoji: &str) -> String {
     let mut out = String::with_capacity(emoji.len() + 3);
     let mut chars = emoji.chars().peekable();
     while let Some(c) = chars.next() {

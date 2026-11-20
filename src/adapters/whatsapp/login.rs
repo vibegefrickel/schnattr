@@ -24,7 +24,7 @@ pub(super) const fn stop_reason(ev: &WaEvent) -> Option<Stop> {
 }
 
 /// Print one pairing code as a terminal QR, with the plain payload as a fallback.
-pub fn show_code(code: &str, valid_secs: u64) {
+pub(crate) fn show_code(code: &str, valid_secs: u64) {
     let hint = format!(
         "Phone: WhatsApp > Linked devices > Link a device, then scan (valid {valid_secs} s):"
     );

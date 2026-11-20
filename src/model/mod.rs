@@ -3,14 +3,14 @@
 
 mod conversation;
 #[cfg(test)]
-pub mod fixtures;
+pub(crate) mod fixtures;
 mod message;
 
 use std::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-pub use self::{
+pub(crate) use self::{
     conversation::{ConvKind, Conversation, Draft},
     message::{
         Attachment, Author, Delivery, ME, MediaItem, Message, MsgKind, Poll, PollVote, Reaction,
@@ -18,14 +18,14 @@ pub use self::{
     },
 };
 
-pub type AccountId = String;
+pub(crate) type AccountId = String;
 
 /// What a chat delete answers where the network cannot delete chats.
-pub const CANNOT_DELETE_CHATS: &str = "this network cannot delete chats";
+pub(crate) const CANNOT_DELETE_CHATS: &str = "this network cannot delete chats";
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
-pub enum Network {
+pub(crate) enum Network {
     Signal,
     Imessage,
     Whatsapp,
@@ -34,7 +34,7 @@ pub enum Network {
 }
 
 impl Network {
-    pub const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Signal,
         Self::Imessage,
         Self::Whatsapp,
@@ -43,7 +43,7 @@ impl Network {
     ];
 
     /// The network as its makers write it.
-    pub const fn title(self) -> &'static str {
+    pub(crate) const fn title(self) -> &'static str {
         match self {
             Self::Signal => "Signal",
             Self::Imessage => "iMessage",
@@ -55,7 +55,7 @@ impl Network {
 
     /// The lowercase name. It is also the account id and the `[accounts.<name>]` section in the
     /// config.
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Signal => "signal",
             Self::Imessage => "imessage",
@@ -67,7 +67,7 @@ impl Network {
 
     /// The Nerd Fonts glyph (Ghostty ships the symbol set as a built-in fallback).
     /// Signal and iMessage have no brand glyph: a chat bubble and the Apple logo stand in.
-    pub const fn icon(self) -> &'static str {
+    pub(crate) const fn icon(self) -> &'static str {
         match self {
             Self::Signal => "\u{F0B79}",  // md-chat
             Self::Imessage => "\u{F179}", // fa-apple
@@ -81,20 +81,20 @@ impl Network {
     /// several per sender, so the key of its reactions is the sender and the emoji. Telegram
     /// premium allows several too, but its adapter sets ours as the only one. The others arrive
     /// as the complete list of a message (`Event::Reactions`), which replaces the stored one.
-    pub const fn one_reaction_per_sender(self) -> bool {
+    pub(crate) const fn one_reaction_per_sender(self) -> bool {
         !matches!(self, Self::Slack)
     }
 
     /// Whether the network can delete a chat for us. `iMessage` (a read-only `chat.db`, no delete
     /// in `AppleScript`) and Slack (no delete of a channel or a DM for one user) cannot. A
     /// delete in schnattr alone differs from the network.
-    pub const fn can_delete_chats(self) -> bool {
+    pub(crate) const fn can_delete_chats(self) -> bool {
         !matches!(self, Self::Imessage | Self::Slack)
     }
 
     /// Where the user removes this device or app by hand, for a network where `schnattr logout`
     /// cannot revoke it. `None` where there is nothing to remove.
-    pub const fn unlink_hint(self) -> Option<&'static str> {
+    pub(crate) const fn unlink_hint(self) -> Option<&'static str> {
         match self {
             Self::Signal => Some("remove the device under Signal > Settings > Linked devices"),
             Self::Whatsapp => Some("remove the device under WhatsApp > Linked devices"),
@@ -107,13 +107,13 @@ impl Network {
 
 /// `account:remote`, where `remote` is the own conversation key of the network.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ConvId {
+pub(crate) struct ConvId {
     pub account: AccountId,
     pub remote: String,
 }
 
 impl ConvId {
-    pub fn new(account: impl Into<String>, remote: impl Into<String>) -> Self {
+    pub(crate) fn new(account: impl Into<String>, remote: impl Into<String>) -> Self {
         Self {
             account: account.into(),
             remote: remote.into(),
@@ -122,13 +122,13 @@ impl ConvId {
 
     /// The id for log lines. Remotes are phone numbers or e-mail addresses on some networks,
     /// so the id keeps only the first characters, enough to tell chats apart.
-    pub fn redacted(&self) -> String {
+    pub(crate) fn redacted(&self) -> String {
         format!("{}:{}", self.account, redact(&self.remote))
     }
 }
 
 /// A network id for log lines: the first four characters, enough to tell two apart.
-pub fn redact(id: &str) -> String {
+pub(crate) fn redact(id: &str) -> String {
     format!("{}…", id.chars().take(4).collect::<String>())
 }
 
@@ -150,14 +150,14 @@ impl FromStr for ConvId {
 
 /// What a message search covers: where the user was at the start of the search.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub enum SearchScope {
+pub(crate) enum SearchScope {
     All,
     Network(Network),
     Conversation(ConvId),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub enum ConnState {
+pub(crate) enum ConnState {
     Disconnected,
     Connecting,
     Connected,
@@ -166,20 +166,20 @@ pub enum ConnState {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Account {
+pub(crate) struct Account {
     pub id: AccountId,
     pub network: Network,
     pub label: String,
     pub state: ConnState,
 }
 
-pub fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-pub fn human_size(bytes: u64) -> String {
+pub(crate) fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;
     let mut i = 0;

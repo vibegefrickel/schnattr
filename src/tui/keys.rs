@@ -22,7 +22,7 @@ use super::{
     frame::{Choice, QuestionView, question_answer},
 };
 
-pub fn handle_key(app: &mut App, key: KeyEvent) {
+pub(super) fn handle_key(app: &mut App, key: KeyEvent) {
     dispatch_key(app, key);
     reveal_focused_list(app);
 }
@@ -118,7 +118,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
 
 /// Left clicks pick a tab, chat, message or search hit, or move the focus. The wheel is `j` / `k`
 /// under the pointer, whatever has the focus. Like a key, both cancel a pending question.
-pub fn handle_mouse(app: &mut App, ev: MouseEvent) {
+pub(super) fn handle_mouse(app: &mut App, ev: MouseEvent) {
     // A click must not move the focus out of a recording: only enter or esc ends it.
     if app.records() {
         return;

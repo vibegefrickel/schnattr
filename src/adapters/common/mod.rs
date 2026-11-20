@@ -19,31 +19,31 @@ use anyhow::{Context as _, Result};
 
 /// The default mute refusal. The daemon and TUI tests compare against it.
 #[cfg(test)]
-pub use commands::CANNOT_MUTE;
-pub use commands::{Commands, Reply, Run, report_stopped, run_commands};
-pub use ids::{
+pub(crate) use commands::CANNOT_MUTE;
+pub(crate) use commands::{Commands, Reply, Run, report_stopped, run_commands};
+pub(crate) use ids::{
     attachment_id, attachment_parts, is_phone_number, is_placeholder, message_id, network_id,
     network_id_of, short_id,
 };
 /// Reads the quarantine attribute in the fetch tests of each network.
 #[cfg(test)]
-pub use media::quarantine_of;
-pub use media::{
+pub(crate) use media::quarantine_of;
+pub(crate) use media::{
     EXPLICIT_DOWNLOAD_LIMIT, PartFile, attach_fetched, avatar_path, cache_picture, cached_file,
     check_explicit, check_fetched, fetch_limit, media_path, mime_of_path, save_attachment,
     should_fetch, write_media,
 };
-pub use reactions::{lower_unlisted, unlisted_reactors};
-pub use unavailable::{drain, not_linked, unavailable_until, wait_for_login};
-pub use voice::{Container, VoiceInfo, voice_send, waveform_64, waveform_telegram};
+pub(crate) use reactions::{lower_unlisted, unlisted_reactors};
+pub(crate) use unavailable::{drain, not_linked, unavailable_until, wait_for_login};
+pub(crate) use voice::{Container, VoiceInfo, voice_send, waveform_64, waveform_telegram};
 
 /// Lock a std mutex, and accept a poisoned one (the data is a plain cache).
-pub fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A background task that ends with its owner, however the owner returns.
-pub struct AbortOnDrop(pub tokio::task::JoinHandle<()>);
+pub(crate) struct AbortOnDrop(pub tokio::task::JoinHandle<()>);
 
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {
@@ -53,19 +53,19 @@ impl Drop for AbortOnDrop {
 
 /// Display names remembered per network key, shared by the update stream and the command loop.
 #[derive(Default)]
-pub struct NameCache(std::sync::Mutex<std::collections::HashMap<String, String>>);
+pub(crate) struct NameCache(std::sync::Mutex<std::collections::HashMap<String, String>>);
 
 impl NameCache {
-    pub fn get(&self, key: &str) -> Option<String> {
+    pub(crate) fn get(&self, key: &str) -> Option<String> {
         lock(&self.0).get(key).cloned()
     }
 
-    pub fn contains(&self, key: &str) -> bool {
+    pub(crate) fn contains(&self, key: &str) -> bool {
         lock(&self.0).contains_key(key)
     }
 
     /// Remember a non-empty name.
-    pub fn remember(&self, key: &str, name: &str) {
+    pub(crate) fn remember(&self, key: &str, name: &str) {
         let name = name.trim();
         if !name.is_empty() {
             lock(&self.0).insert(key.to_owned(), name.to_owned());
@@ -74,12 +74,12 @@ impl NameCache {
 
     /// Remove one entry, so that the next lookup resolves it again (a placeholder got a real
     /// name).
-    pub fn forget(&self, key: &str) {
+    pub(crate) fn forget(&self, key: &str) {
         lock(&self.0).remove(key);
     }
 
     /// Remove everything (a contacts sync replaced the source of names).
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         lock(&self.0).clear();
     }
 }
@@ -87,7 +87,7 @@ impl NameCache {
 /// The members of a group as an announce carries them: names without ourselves, and the full
 /// count with ourselves. A Telegram channel or megagroup has the count only.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct Members {
+pub(crate) struct Members {
     pub names: Vec<String>,
     pub count: Option<u32>,
 }
@@ -95,14 +95,14 @@ pub struct Members {
 /// A sender-chosen timestamp, clamped to a day into the future. Signal names messages by the
 /// clock of the sender. A far-future value pins a chat to the top and hides the unread count
 /// for good.
-pub fn clamp_future(ts_ms: i64) -> i64 {
+pub(crate) fn clamp_future(ts_ms: i64) -> i64 {
     const DAY: i64 = 24 * 60 * 60 * 1000;
     ts_ms.min(crate::model::now_ms() + DAY)
 }
 
 /// Run a blocking write off the runtime threads. The function logs a failure under `what` and
 /// otherwise ignores it (the next write carries the same state).
-pub async fn blocking_or_warn(
+pub(crate) async fn blocking_or_warn(
     what: impl std::fmt::Display,
     f: impl FnOnce() -> Result<()> + Send + 'static,
 ) {
@@ -114,7 +114,7 @@ pub async fn blocking_or_warn(
 }
 
 /// The pause after the n-th failed connection in a row.
-pub const fn reconnect_backoff(failures: u32) -> Duration {
+pub(crate) const fn reconnect_backoff(failures: u32) -> Duration {
     Duration::from_secs(match failures {
         0 | 1 => 5,
         2 => 15,
@@ -126,7 +126,7 @@ pub const fn reconnect_backoff(failures: u32) -> Duration {
 /// and account files hold keys or tokens from the first byte on. Each write has a temporary
 /// name of its own ([`temporary_path`]), so two writers of one path cannot clash. The function
 /// first removes stale temporary files next to `path`.
-pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -188,7 +188,7 @@ fn temporary_of(file_name: &str) -> Option<&str> {
 }
 
 /// Whether `file_name` is a [`temporary_path`] name, so a cache scan never counts or keeps it.
-pub fn is_temporary_name(file_name: &str) -> bool {
+pub(crate) fn is_temporary_name(file_name: &str) -> bool {
     temporary_of(file_name).is_some()
 }
 
@@ -220,7 +220,7 @@ fn remove_stale_temporaries(dir: &Path, of: impl Fn(&str) -> bool) {
 }
 
 /// The JSON state file at `path`. It is `None` while there is no file yet.
-pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
@@ -231,7 +231,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T
 }
 
 /// Save `value` as compact JSON through [`write_private`].
-pub fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
+pub(crate) fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     write_private(path, &serde_json::to_vec(value)?)
 }
 
@@ -239,7 +239,7 @@ pub fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
 /// feature set that libsignal-service locks). Without a process default, reqwest panics. Make
 /// ring that default. The call is idempotent. libsignal-service installs the same provider and
 /// ignores an existing one.
-pub fn install_tls_provider() {
+pub(crate) fn install_tls_provider() {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "an error means that a provider is the process default already, and that is the goal"

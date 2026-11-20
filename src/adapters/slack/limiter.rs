@@ -33,7 +33,7 @@ fn per_minute(method: &str) -> f64 {
 /// Who waits for a call: the user (sends, the start-up import, downloads) or the background
 /// backfill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Priority {
+pub(super) enum Priority {
     User,
     /// Counts double and never takes a bucket below half. The backfill gets at most half of the
     /// rate of a method, and a user action always finds a burst left.
@@ -42,7 +42,7 @@ pub enum Priority {
 
 /// Token buckets per method at [`RATE_SHARE`] of its tier, so Slack's 429 stays the exception.
 #[derive(Default)]
-pub struct Limiter {
+pub(super) struct Limiter {
     buckets: StdMutex<HashMap<String, Bucket>>,
 }
 
@@ -54,7 +54,7 @@ struct Bucket {
 
 impl Limiter {
     /// Wait until the limiter allows a call of `method` at `priority`. Then count the call.
-    pub async fn acquire_as(&self, method: &str, priority: Priority) {
+    pub(super) async fn acquire_as(&self, method: &str, priority: Priority) {
         while let Some(wait) = self.take(method, priority, Instant::now()) {
             tokio::time::sleep(wait).await;
         }

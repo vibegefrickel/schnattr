@@ -75,7 +75,7 @@ fn decode_loop(motion: &Motion, path: &Path, cancel: &AtomicBool) -> io::Result<
 /// One loop: the attachment and the pixel box of its still copy. Another box of the same
 /// attachment is another loop.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct LoopKey {
+pub(super) struct LoopKey {
     key: String,
     size: (u32, u32),
     kind: Kind,
@@ -88,7 +88,7 @@ impl LoopKey {
 }
 
 /// The result of a loop job, for `ImageCache::loop_ready`.
-pub struct LoopResult {
+pub(crate) struct LoopResult {
     key: LoopKey,
     number: u64,
     outcome: LoopOutcome,

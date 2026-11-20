@@ -286,7 +286,7 @@ pub(super) async fn back_up_store(store: &Store, paths: &Paths) {
 
 /// `Store::replace_backups` into the backup directory after a logout. This function logs the
 /// outcome and returns it for the CLI, which has no log.
-pub async fn replace_backups(store: &Store, paths: &Paths) -> Backups {
+pub(crate) async fn replace_backups(store: &Store, paths: &Paths) -> Backups {
     // The daily copy writes the same partial file, and it must not land in a cleared directory.
     let _one_at_a_time = BACKUP.lock().await;
     let backups = store

@@ -47,16 +47,16 @@ const IMPORT_ATTACHMENT_LIMIT: u64 = 5 * 1024 * 1024;
 /// (tests).
 type Live<'a> = Option<&'a Arc<Client>>;
 
-pub const TOS_NOTICE: &str = "WhatsApp's terms prohibit unofficial clients. Linking one can lead to a \
+pub(crate) const TOS_NOTICE: &str = "WhatsApp's terms prohibit unofficial clients. Linking one can lead to a \
 temporary or permanent account ban (faq.whatsapp.com/1217634902127718). To accept that risk, set \
 acknowledge_unofficial = true in the account config.";
 
-pub use login::show_code;
+pub(crate) use login::show_code;
 use login::{Stop, stop_reason};
 use session::open_store;
-pub use session::{is_linked, remove_store};
+pub(crate) use session::{is_linked, remove_store};
 
-pub struct WhatsappAdapter {
+pub(crate) struct WhatsappAdapter {
     pub store_path: PathBuf,
     pub acknowledged: bool,
 }

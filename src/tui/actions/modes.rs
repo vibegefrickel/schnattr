@@ -18,14 +18,14 @@ use crate::tui::{
 };
 
 /// `1`..`6` in react mode.
-pub const QUICK_REACTIONS: [&str; 6] = ["❤️", "👍", "👎", "😂", "‼️", "❓"];
+pub(crate) const QUICK_REACTIONS: [&str; 6] = ["❤️", "👍", "👎", "😂", "‼️", "❓"];
 
 /// How long a notice stays in the omnibox and the status bar.
-pub const STATUS_SHOWN_FOR: Duration = Duration::from_secs(10);
+pub(crate) const STATUS_SHOWN_FOR: Duration = Duration::from_secs(10);
 
 /// From the tick: drop a question that is no longer shown, and clear a notice after
 /// `STATUS_SHOWN_FOR` (never a question or an alert). When it clears one, it returns true.
-pub fn expire_status(app: &mut App, now: Instant) -> bool {
+pub(crate) fn expire_status(app: &mut App, now: Instant) -> bool {
     drop_hidden_question(app);
     // "Connecting" stays until the first conversation list or its failure replaces it.
     if app.status.alerts_shown()
@@ -71,7 +71,7 @@ pub(super) fn finish_mode(app: &mut App) {
 
 /// Esc in the composer: a mode goes away with its text, and the draft comes back. Plain
 /// writing keeps its text and drops the reply target.
-pub fn cancel_mode(app: &mut App) {
+pub(crate) fn cancel_mode(app: &mut App) {
     if app.composer.mode == ComposerMode::Write {
         app.composer.reply_to = None;
     } else {
@@ -81,7 +81,7 @@ pub fn cancel_mode(app: &mut App) {
 }
 
 /// `a`: the composer takes a path to a file to send.
-pub fn start_attach(app: &mut App) {
+pub(crate) fn start_attach(app: &mut App) {
     if let Some(refused) = super::send::refusal(app) {
         app.status.text = refused.into();
         return;
@@ -96,13 +96,13 @@ pub fn start_attach(app: &mut App) {
 }
 
 /// The typed-path field (Tab completes), without a picker or after one failed.
-pub fn start_typed_attach(app: &mut App) {
+pub(crate) fn start_typed_attach(app: &mut App) {
     app.composer.completion = None;
     enter_mode(app, ComposerMode::Attach, "");
 }
 
 /// `x`: the composer takes an emoji for the selected message.
-pub fn start_react(app: &mut App) {
+pub(crate) fn start_react(app: &mut App) {
     let Some(message_id) = app.timeline.selected_message().map(|m| m.id.clone()) else {
         return;
     };
@@ -110,7 +110,7 @@ pub fn start_react(app: &mut App) {
 }
 
 /// `e`: edit the selected message. Only our own text can change.
-pub fn start_edit(app: &mut App) {
+pub(crate) fn start_edit(app: &mut App) {
     let Some(m) = app.timeline.selected_message() else {
         return;
     };
@@ -123,7 +123,7 @@ pub fn start_edit(app: &mut App) {
 }
 
 /// The selected message as a question. When the message is not ours to delete, a notice.
-pub fn delete_ask(app: &mut App) -> Option<Ask> {
+pub(super) fn delete_ask(app: &mut App) -> Option<Ask> {
     let m = app.timeline.selected_message()?;
     if !m.from_me || m.kind == MsgKind::Deleted {
         app.status.notice("Only your own messages can be deleted");
@@ -133,14 +133,14 @@ pub fn delete_ask(app: &mut App) -> Option<Ask> {
 }
 
 /// Put a question on the status line. The next key answers it.
-pub fn ask(app: &mut App, mut q: Question) {
+pub(super) fn ask(app: &mut App, mut q: Question) {
     q.shown = q.prompt(app);
     app.status.text.clone_from(&q.shown);
     app.status.question = Some(q);
 }
 
 /// The `y`: do what the question asked.
-pub fn confirm(app: &App, q: Question) {
+pub(crate) fn confirm(app: &App, q: Question) {
     match q.ask {
         Ask::DeleteMessage(message_id) => confirm_delete(app, message_id),
         Ask::Block(conv) => confirm_block(app, conv),
@@ -150,7 +150,7 @@ pub fn confirm(app: &App, q: Question) {
 }
 
 /// The account of the chat that `:logout` acts on (the same chat as `:mute`) as a question.
-pub fn logout_ask(app: &mut App) -> Option<Ask> {
+pub(super) fn logout_ask(app: &mut App) -> Option<Ask> {
     let Some(account) = target_conv(app).map(|c| c.id.account.clone()) else {
         app.status.notice("Nothing selected");
         return None;
@@ -222,13 +222,13 @@ fn confirm_delete(app: &App, message_id: String) {
 }
 
 /// The selected conversation as a block question.
-pub fn block_ask(app: &mut App) -> Option<Ask> {
+pub(super) fn block_ask(app: &mut App) -> Option<Ask> {
     app.selected_conv().map(|c| Ask::Block(c.id.clone()))
 }
 
 /// A notice or alert replaced the question on the status line. No key can answer a question
 /// that is not shown, so this function drops it.
-pub fn drop_hidden_question(app: &mut App) {
+pub(crate) fn drop_hidden_question(app: &mut App) {
     if app
         .status
         .question
@@ -261,7 +261,7 @@ fn confirm_block(app: &App, conv: ConvId) {
 }
 
 /// The selected conversation as a delete question. When its network keeps chats, a notice.
-pub fn delete_conversation_ask(app: &mut App) -> Option<Ask> {
+pub(super) fn delete_conversation_ask(app: &mut App) -> Option<Ask> {
     let c = app.selected_conv()?;
     if !c.network.can_delete_chats() {
         app.status.notice(crate::model::CANNOT_DELETE_CHATS);
@@ -313,7 +313,7 @@ fn target_conv(app: &App) -> Option<&Conversation> {
 
 /// `:mute`: mute or unmute the selected (sidebar) or open (timeline) conversation on its network.
 /// When the network takes it, the daemon pushes the row back. Else the refusal becomes the status.
-pub fn toggle_mute(app: &App) {
+pub(crate) fn toggle_mute(app: &App) {
     let Some(c) = target_conv(app) else { return };
     let (conv, muted) = (c.id.clone(), !c.muted);
     let (what, status) = if muted {
@@ -329,7 +329,7 @@ pub fn toggle_mute(app: &App) {
 
 /// `:pin`: pin or unpin, as `:mute` mutes. The daemon stores it, and the pushed row moves in the
 /// list.
-pub fn toggle_pin(app: &App) {
+pub(crate) fn toggle_pin(app: &App) {
     let Some(c) = target_conv(app) else { return };
     let (conv, pinned) = (c.id.clone(), !c.pinned);
     let status = if pinned { "pinned" } else { "unpinned" };
@@ -341,7 +341,7 @@ pub fn toggle_pin(app: &App) {
 
 /// `:read-all`: mark every conversation of the current tab read, locally only. No receipts go
 /// out.
-pub fn mark_all_read(app: &App) {
+pub(crate) fn mark_all_read(app: &App) {
     let accounts: Vec<Option<String>> = match app.tab {
         None => vec![None],
         Some(network) => app

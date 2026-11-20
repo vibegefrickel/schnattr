@@ -26,14 +26,14 @@ struct Persisted {
     updates_state: UpdatesState,
 }
 
-pub struct FileSession {
+pub(crate) struct FileSession {
     path: PathBuf,
     data: StdMutex<SessionData>,
     dirty: AtomicBool,
 }
 
 #[derive(Debug)]
-pub struct FileSessionError;
+pub(crate) struct FileSessionError;
 
 impl std::fmt::Display for FileSessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -44,7 +44,7 @@ impl std::fmt::Display for FileSessionError {
 impl std::error::Error for FileSessionError {}
 
 impl FileSession {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
         let mut data = SessionData::default();
         // Anything `exists` cannot see (a parent that is a file) is a fresh session too.
         if path.exists()
@@ -75,7 +75,7 @@ impl FileSession {
     }
 
     /// If the session changed since the last flush, write it (atomic rename, mode 0600).
-    pub fn flush(&self) -> Result<()> {
+    pub(crate) fn flush(&self) -> Result<()> {
         if !self.dirty.swap(false, Ordering::SeqCst) {
             return Ok(());
         }

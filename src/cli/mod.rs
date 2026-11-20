@@ -65,7 +65,7 @@ enum Command {
 }
 
 /// Parse the command line and run the chosen command (without a command, the TUI).
-pub fn run() -> Result<()> {
+pub(crate) fn run() -> Result<()> {
     run_command(Cli::parse().command, Paths::from_env()?)
 }
 

@@ -18,11 +18,11 @@ use interprocess::local_socket::tokio::Stream;
 use super::{Request, Response};
 
 /// The answer to a request that a foreign peer must not send.
-pub const REFUSED: &str = "refused: the client is not the schnattr binary";
+pub(super) const REFUSED: &str = "refused: the client is not the schnattr binary";
 
 /// The executable at the other end of one connection. The server reads it once, at the open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Peer {
+pub(super) enum Peer {
     /// The same executable as the daemon: the TUI and the CLI commands.
     Schnattr,
     /// Another executable. `None` means that the server cannot read its path.
@@ -31,7 +31,7 @@ pub enum Peer {
 
 impl Peer {
     /// Read the peer of `conn`. A peer that the server cannot read counts as foreign.
-    pub fn of(conn: &Stream) -> Self {
+    pub(super) fn of(conn: &Stream) -> Self {
         let peer = match peer_path(conn) {
             Ok(peer) => peer,
             Err(e) => {
@@ -46,7 +46,7 @@ impl Peer {
     }
 
     /// The error reply for a `req` that this peer must not send, logged at `warn`.
-    pub fn refusal(&self, req: &Request) -> Option<Response> {
+    pub(super) fn refusal(&self, req: &Request) -> Option<Response> {
         let Self::Foreign(path) = self else {
             return None;
         };
@@ -73,7 +73,7 @@ const fn needs_schnattr(req: &Request) -> bool {
 
 /// Whether `peer` names the file at the canonical path `own`. A peer path that the function
 /// cannot resolve never matches.
-pub fn peer_is_trusted(peer: &Path, own: &Path) -> bool {
+pub(super) fn peer_is_trusted(peer: &Path, own: &Path) -> bool {
     peer.canonicalize().is_ok_and(|peer| peer == own)
 }
 

@@ -13,7 +13,7 @@ const LISTED: usize = 6;
 
 /// The picker command for `config`, with `{out}` / `{dir}` still unfilled. When `find` locates
 /// yazi, `auto` is yazi.
-pub fn picker_command(
+pub(super) fn picker_command(
     config: &AttachPicker,
     find: impl Fn(&str) -> Option<PathBuf>,
 ) -> Option<Vec<String>> {
@@ -33,7 +33,7 @@ pub fn picker_command(
 }
 
 /// `command` with the chooser file and the start directory filled in.
-pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
+pub(super) fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
     command
         .iter()
         .map(|arg| {
@@ -44,7 +44,7 @@ pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
 }
 
 /// The paths a picker wrote, one per line, in the order that the user picked them.
-pub fn chosen(contents: &str) -> Vec<PathBuf> {
+pub(super) fn chosen(contents: &str) -> Vec<PathBuf> {
     contents
         .lines()
         .map(str::trim)
@@ -55,7 +55,7 @@ pub fn chosen(contents: &str) -> Vec<PathBuf> {
 
 /// After `a`: `pick` runs the filled picker command with the terminal. Then the TUI sends what
 /// it chose. Afterwards the TUI draws the screen again in full, because the picker drew over it.
-pub fn run_pending<B>(
+pub(super) fn run_pending<B>(
     app: &mut App,
     terminal: &mut ratatui::Terminal<B>,
     pick: &mut impl FnMut(&[String]) -> Result<()>,
@@ -112,12 +112,12 @@ where
 }
 
 /// The program of the picker and its arguments. An empty command is an error.
-pub fn picker_program(args: &[String]) -> Result<(&String, &[String])> {
+pub(super) fn picker_program(args: &[String]) -> Result<(&String, &[String])> {
     args.split_first().context("empty attach_picker command")
 }
 
 /// Runs the picker command in the terminal and waits for it.
-pub fn run_command(args: &[String]) -> Result<()> {
+pub(super) fn run_command(args: &[String]) -> Result<()> {
     let (program, rest) = picker_program(args)?;
     let status = std::process::Command::new(program)
         .args(rest)
@@ -128,7 +128,7 @@ pub fn run_command(args: &[String]) -> Result<()> {
 }
 
 /// Every picked file as its own attachment, in order. The TUI names and skips missing files.
-pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
+pub(super) fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
     if files.is_empty() {
         app.status.notice("Nothing attached");
         return;
@@ -162,7 +162,7 @@ pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
 
 /// Where Tab completion stands: the matches of the last Tab and which one is shown.
 #[derive(Debug, Default)]
-pub struct Completion {
+pub(crate) struct Completion {
     matches: Vec<String>,
     at: Option<usize>,
     /// The composer text that this completion produced. Any other edit starts a new completion.
@@ -170,7 +170,7 @@ pub struct Completion {
 }
 
 /// The directory part as typed (through the last `/`) and the name prefix after it.
-pub fn split(input: &str) -> (&str, &str) {
+pub(super) fn split(input: &str) -> (&str, &str) {
     // `/` is ASCII, so the byte after it is always a character boundary.
     input
         .rfind('/')
@@ -179,7 +179,7 @@ pub fn split(input: &str) -> (&str, &str) {
 
 /// The completed inputs for `input` from the `(name, is_dir)` entries of its directory. If the
 /// prefix does not start with a dot, hidden entries stay out. Directories get a trailing `/`.
-pub fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String> {
+pub(super) fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String> {
     let (dir, prefix) = split(input);
     let mut out: Vec<String> = entries
         .iter()
@@ -193,7 +193,7 @@ pub fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String> {
 }
 
 /// The longest prefix that every match shares, on character boundaries.
-pub fn common_prefix(matches: &[String]) -> String {
+pub(super) fn common_prefix(matches: &[String]) -> String {
     let Some((first, rest)) = matches.split_first() else {
         return String::new();
     };
@@ -233,7 +233,7 @@ fn entries(input: &str) -> Vec<(String, bool)> {
 
 /// Tab (`back` = shift+Tab) in the typed-path field: complete to the longest shared prefix,
 /// then cycle through the matches. The candidates show in the status line.
-pub fn complete(app: &mut App, back: bool) {
+pub(super) fn complete(app: &mut App, back: bool) {
     if let Some(c) = &mut app.composer.completion
         && c.shown == app.composer.field.text()
         && c.matches.len() > 1

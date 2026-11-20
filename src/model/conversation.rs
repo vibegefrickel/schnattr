@@ -8,13 +8,13 @@ use super::{ConvId, Network};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum ConvKind {
+pub(crate) enum ConvKind {
     Dm,
     Group,
 }
 
 impl ConvKind {
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Dm => "dm",
             Self::Group => "group",
@@ -38,7 +38,7 @@ impl FromStr for ConvKind {
     clippy::struct_excessive_bools,
     reason = "independent flags (mute, writable, pin, picture removed), not one state"
 )]
-pub struct Conversation {
+pub(crate) struct Conversation {
     pub id: ConvId,
     pub network: Network,
     pub kind: ConvKind,
@@ -76,7 +76,12 @@ pub struct Conversation {
 impl Conversation {
     /// A conversation as an adapter first announces it. Writable, unread and activity come
     /// from the store, and it has no picture or member count yet.
-    pub fn new(id: ConvId, network: Network, kind: ConvKind, title: impl Into<String>) -> Self {
+    pub(crate) fn new(
+        id: ConvId,
+        network: Network,
+        kind: ConvKind,
+        title: impl Into<String>,
+    ) -> Self {
         Self {
             id,
             network,
@@ -101,7 +106,7 @@ impl Conversation {
 /// The composer of plain writing as the user left it in a chat: its text and the message that
 /// it replies to. The daemon keeps it, so it survives chat switches and restarts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Draft {
+pub(crate) struct Draft {
     pub body: String,
     pub reply_to: Option<String>,
 }
@@ -109,7 +114,7 @@ pub struct Draft {
 #[cfg(test)]
 impl Draft {
     /// A draft fixture.
-    pub fn of(body: &str, reply_to: Option<&str>) -> Self {
+    pub(crate) fn of(body: &str, reply_to: Option<&str>) -> Self {
         Self {
             body: body.into(),
             reply_to: reply_to.map(Into::into),
@@ -119,7 +124,7 @@ impl Draft {
 
 impl Draft {
     /// Nothing worth keeping: blank text and no reply target.
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.body.trim().is_empty() && self.reply_to.is_none()
     }
 }

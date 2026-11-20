@@ -18,12 +18,12 @@ const SERVICE: &str = "schnattr";
 
 /// The Keychain account name for a secret of a schnattr account, for example
 /// `telegram.api_hash`.
-pub fn key(account: &str, name: &str) -> String {
+pub(crate) fn key(account: &str, name: &str) -> String {
     format!("{account}.{name}")
 }
 
 /// The secret under `key`. If the Keychain has no such item, `None`.
-pub fn get(key: &str) -> Result<Option<String>> {
+pub(crate) fn get(key: &str) -> Result<Option<String>> {
     get_with(SECURITY, key)
 }
 
@@ -55,7 +55,7 @@ fn lookup_result(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Opti
 }
 
 /// Store `value` under `key`. The new item replaces an older item.
-pub fn set(key: &str, value: &str) -> Result<()> {
+pub(crate) fn set(key: &str, value: &str) -> Result<()> {
     run_interactive(SECURITY, &add_command(key, value)?)
 }
 
@@ -76,13 +76,13 @@ fn add_command(key: &str, value: &str) -> Result<String> {
 
 /// Remove the item under `key`. Without an item, `false`. If the Keychain refused (locked,
 /// denied), an error, so that the caller can say that the secret is still there.
-pub fn delete(key: &str) -> Result<bool> {
+pub(crate) fn delete(key: &str) -> Result<bool> {
     delete_with(SECURITY, key)
 }
 
 /// What a logout did to the Keychain items of an account.
 #[derive(Debug, Default)]
-pub struct Forgotten {
+pub(crate) struct Forgotten {
     /// The keys of the items that went.
     pub removed: Vec<String>,
     /// The keys of the items that the Keychain kept, each with the reason.
@@ -91,7 +91,7 @@ pub struct Forgotten {
 
 impl Forgotten {
     /// One line that names each item that stayed, and why. Without such an item, `None`.
-    pub fn stayed_line(&self) -> Option<String> {
+    pub(crate) fn stayed_line(&self) -> Option<String> {
         let (first, _) = self.stayed.first()?;
         let mut reasons: Vec<&str> = Vec::new();
         for (_, reason) in &self.stayed {
@@ -115,12 +115,12 @@ impl Forgotten {
 
 /// Delete every Keychain item of `account` (none on most networks), for `schnattr logout` and
 /// `:logout`.
-pub fn forget(account: &str, network: Network) -> Forgotten {
+pub(crate) fn forget(account: &str, network: Network) -> Forgotten {
     forget_with(account, network, delete)
 }
 
 /// [`forget`] through `delete`, so that a test can stand in for a locked Keychain.
-pub fn forget_with(
+pub(crate) fn forget_with(
     account: &str,
     network: Network,
     delete: impl Fn(&str) -> Result<bool>,

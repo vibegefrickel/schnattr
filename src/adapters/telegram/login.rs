@@ -15,7 +15,7 @@ use grammers_session::{
 use super::session::FileSession;
 use crate::prompt::{self, prompt_hidden};
 
-pub async fn login(session_path: PathBuf, api_id: i32, api_hash: String) -> Result<()> {
+pub(crate) async fn login(session_path: PathBuf, api_id: i32, api_hash: String) -> Result<()> {
     let session = Arc::new(FileSession::open(&session_path)?);
     let SenderPool {
         runner,

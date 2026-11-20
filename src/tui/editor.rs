@@ -10,7 +10,7 @@ use super::{App, app::ComposerMode};
 
 /// After Ctrl+G: `lend` gives the terminal to the editor with the text of the composer. The
 /// editor drew over the screen, so the next frame paints every cell and sends every picture.
-pub fn run_pending<B: Backend>(
+pub(super) fn run_pending<B: Backend>(
     app: &mut App,
     terminal: &mut Terminal<B>,
     lend: &mut impl FnMut(&mut dyn FnMut() -> Result<String>) -> Result<String>,

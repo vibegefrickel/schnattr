@@ -27,7 +27,7 @@ macro_rules! settled_upsert {
 /// A conversation whose reads here are ahead of the receipts that the network got. Receipts
 /// are owed for (`receipted_upto`, `owed_upto`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OwedReceipts {
+pub(crate) struct OwedReceipts {
     pub conv: ConvId,
     pub receipted_upto: i64,
     pub owed_upto: i64,
@@ -37,7 +37,11 @@ impl Store {
     /// The user read `conv` here: the marker and the owed range move forward (never back). The
     /// update is one statement, so it starts as a write, and two concurrent reads cannot
     /// interleave. Returns what is owed now. When the network already has it all, returns `None`.
-    pub async fn mark_read(&self, conv: &ConvId, upto_ts: i64) -> Result<Option<OwedReceipts>> {
+    pub(crate) async fn mark_read(
+        &self,
+        conv: &ConvId,
+        upto_ts: i64,
+    ) -> Result<Option<OwedReceipts>> {
         let row = sqlx::query(
             "INSERT INTO read_markers (conv, upto_ts, owed_upto) VALUES (?1, ?2, ?2)
              ON CONFLICT(conv) DO UPDATE SET
@@ -60,13 +64,13 @@ impl Store {
     /// Read elsewhere (another device, or our own message passed it): the marker moves, and no
     /// receipts become owed. A read that covers the whole owed range settles it: the network
     /// knows about it from there.
-    pub async fn mark_read_settled(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
+    pub(crate) async fn mark_read_settled(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
         settle_read(&self.pool, conv, upto_ts).await
     }
 
     /// The receipts up to `upto_ts` reached the network (or the daemon gave them up). The
     /// receipted position moves there (never back), and the failed attempts start over.
-    pub async fn receipted(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
+    pub(crate) async fn receipted(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
         sqlx::query(
             "UPDATE read_markers SET receipted_upto = MAX(receipted_upto, ?2), receipt_attempts = 0
              WHERE conv = ?1",
@@ -79,7 +83,7 @@ impl Store {
     }
 
     /// A resend of the owed receipts of `conv` failed once more. Returns how often in a row.
-    pub async fn receipt_failed(&self, conv: &ConvId) -> Result<i64> {
+    pub(crate) async fn receipt_failed(&self, conv: &ConvId) -> Result<i64> {
         let n: Option<i64> = sqlx::query_scalar(
             "UPDATE read_markers SET receipt_attempts = receipt_attempts + 1 WHERE conv = ?
              RETURNING receipt_attempts",
@@ -92,7 +96,11 @@ impl Store {
 
     /// Up to `limit` conversations of `account` that still owe read receipts, most recently
     /// read first.
-    pub async fn owed_receipts(&self, account: &str, limit: usize) -> Result<Vec<OwedReceipts>> {
+    pub(crate) async fn owed_receipts(
+        &self,
+        account: &str,
+        limit: usize,
+    ) -> Result<Vec<OwedReceipts>> {
         let rows = sqlx::query(
             "SELECT conv, receipted_upto, owed_upto FROM read_markers
              WHERE receipted_upto < owed_upto AND substr(conv, 1, length(?1) + 1) = ?1 || ':'
@@ -117,7 +125,7 @@ impl Store {
     /// Move every conversation's read marker (optionally of one account) to its newest incoming
     /// message. This is local only: nothing sends or owes receipts, and what reads here still
     /// owe stays owed. Returns the number of markers that it wrote.
-    pub async fn mark_all_read(&self, account: Option<&str>) -> Result<u64> {
+    pub(crate) async fn mark_all_read(&self, account: Option<&str>) -> Result<u64> {
         let r = sqlx::query(concat!(
             "INSERT INTO read_markers (conv, upto_ts, receipted_upto)
              SELECT conv, MAX(ts), MAX(ts) FROM messages
@@ -131,7 +139,7 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub async fn read_marker(&self, conv: &ConvId) -> Result<i64> {
+    pub(crate) async fn read_marker(&self, conv: &ConvId) -> Result<i64> {
         let v: Option<i64> = sqlx::query_scalar("SELECT upto_ts FROM read_markers WHERE conv = ?")
             .bind(conv.to_string())
             .fetch_optional(&self.pool)
@@ -140,7 +148,7 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub async fn receipted_marker(&self, conv: &ConvId) -> Result<i64> {
+    pub(crate) async fn receipted_marker(&self, conv: &ConvId) -> Result<i64> {
         let v: Option<i64> =
             sqlx::query_scalar("SELECT receipted_upto FROM read_markers WHERE conv = ?")
                 .bind(conv.to_string())

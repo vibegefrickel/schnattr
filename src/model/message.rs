@@ -8,7 +8,7 @@ use super::ConvId;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum MsgKind {
+pub(crate) enum MsgKind {
     Text,
     Media,
     Sticker,
@@ -21,7 +21,7 @@ pub enum MsgKind {
 /// The options and the votes of a poll message (`MsgKind::Poll`). The question is the body
 /// of the message, so the chat list, the search and the notifications show it as text.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Poll {
+pub(crate) struct Poll {
     pub options: Vec<String>,
     pub allow_multiple: bool,
     /// One per voter: a newer vote of the same voter replaces the older one.
@@ -33,7 +33,7 @@ pub struct Poll {
 /// The vote of one person: the indexes into `Poll::options`. After the person takes the vote
 /// back, none.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PollVote {
+pub(crate) struct PollVote {
     pub sender: String,
     pub sender_id: String,
     pub options: Vec<u32>,
@@ -45,7 +45,7 @@ pub struct PollVote {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum Delivery {
+pub(crate) enum Delivery {
     Pending,
     Sent,
     Delivered,
@@ -55,7 +55,7 @@ pub enum Delivery {
 
 /// One cached picture or video of a chat, for its gallery (`Request::ChatMedia`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct MediaItem {
+pub(crate) struct MediaItem {
     pub message_id: String,
     /// The index of the attachment in `Message::attachments`.
     pub index: usize,
@@ -63,7 +63,7 @@ pub struct MediaItem {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Attachment {
+pub(crate) struct Attachment {
     pub id: String,
     pub mime: String,
     pub size: Option<u64>,
@@ -92,7 +92,7 @@ const LONG_TEXT_MIME: &str = "text/x-signal-plain";
 
 /// Whether `mime` names the long text of a Signal message, in any letter case and with or
 /// without parameters.
-pub fn is_long_text_mime(mime: &str) -> bool {
+pub(crate) fn is_long_text_mime(mime: &str) -> bool {
     mime.split(';')
         .next()
         .is_some_and(|essence| essence.trim().eq_ignore_ascii_case(LONG_TEXT_MIME))
@@ -100,7 +100,7 @@ pub fn is_long_text_mime(mime: &str) -> bool {
 
 impl Attachment {
     /// An attachment with nothing known but its id and mime type. Adapters fill in the rest.
-    pub fn new(id: String, mime: impl Into<String>) -> Self {
+    pub(crate) fn new(id: String, mime: impl Into<String>) -> Self {
         Self {
             id,
             mime: mime.into(),
@@ -117,19 +117,19 @@ impl Attachment {
         }
     }
 
-    pub fn is_image(&self) -> bool {
+    pub(crate) fn is_image(&self) -> bool {
         self.mime.starts_with("image/") && !self.mime.contains("svg")
     }
     /// A video goes into the gallery of the chat, as a picture does.
-    pub fn is_video(&self) -> bool {
+    pub(crate) fn is_video(&self) -> bool {
         self.mime.starts_with("video/")
     }
     /// Whether this is the full text of a long Signal message. Once the adapter fetched it, the
     /// body holds the text, and the file says nothing more.
-    pub fn is_long_text(&self) -> bool {
+    pub(crate) fn is_long_text(&self) -> bool {
         is_long_text_mime(&self.mime)
     }
-    pub fn display_name(&self) -> String {
+    pub(crate) fn display_name(&self) -> String {
         self.filename
             .clone()
             .or_else(|| {
@@ -145,14 +145,14 @@ impl Attachment {
 /// An incoming message that the user read now. Signal names it by sender and timestamp,
 /// `WhatsApp` by message id (and sender in groups).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Receipt {
+pub(crate) struct Receipt {
     pub message_id: String,
     pub sender_id: String,
     pub ts: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Reaction {
+pub(crate) struct Reaction {
     pub emoji: String,
     pub sender: String,
     pub sender_id: String,
@@ -160,7 +160,7 @@ pub struct Reaction {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Message {
+pub(crate) struct Message {
     /// Globally unique: `<account>:<remote>:<network id>` (`common::message_id`).
     pub id: String,
     pub conv: ConvId,
@@ -181,12 +181,12 @@ pub struct Message {
 }
 
 /// `sender` and `sender_id` of our own messages on every network.
-pub const ME: &str = "me";
+pub(crate) const ME: &str = "me";
 
 /// Who wrote a message or reaction. Ours is `Me` on every network. So the send echo, the sync
 /// copy of the phone and a re-import agree on one sender, and the daemon keeps one of each.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Author {
+pub(crate) enum Author {
     Me,
     Peer { name: String, id: String },
 }
@@ -194,7 +194,7 @@ pub enum Author {
 impl Author {
     /// `Me` for our own content, else the peer with its display name and network key. Every
     /// adapter knows ownership, by a flag or by a comparison of ids.
-    pub fn of(from_me: bool, name: impl Into<String>, id: impl Into<String>) -> Self {
+    pub(crate) fn of(from_me: bool, name: impl Into<String>, id: impl Into<String>) -> Self {
         if from_me {
             Self::Me
         } else {
@@ -205,7 +205,7 @@ impl Author {
         }
     }
 
-    pub const fn is_me(&self) -> bool {
+    pub(crate) const fn is_me(&self) -> bool {
         matches!(self, Self::Me)
     }
 
@@ -220,7 +220,7 @@ impl Author {
 
 impl Poll {
     /// A poll as its author created it: no votes yet, open.
-    pub const fn new(options: Vec<String>, allow_multiple: bool) -> Self {
+    pub(crate) const fn new(options: Vec<String>, allow_multiple: bool) -> Self {
         Self {
             options,
             allow_multiple,
@@ -233,7 +233,7 @@ impl Poll {
     /// than the stored one is a late arrival and changes nothing. The function drops a vote that
     /// names no option of the poll, or several options where the poll takes one, as the Signal
     /// clients do. Return whether anything changed.
-    pub fn record(&mut self, vote: PollVote) -> bool {
+    pub(crate) fn record(&mut self, vote: PollVote) -> bool {
         if !self.accepts(&vote.options) {
             return false;
         }
@@ -263,13 +263,13 @@ impl Poll {
     }
 
     /// Our votes. Without a vote of ours, none.
-    pub fn own_vote(&self) -> Option<&PollVote> {
+    pub(crate) fn own_vote(&self) -> Option<&PollVote> {
         self.votes.iter().find(|v| v.sender_id == ME)
     }
 }
 
 impl PollVote {
-    pub fn new(author: Author, options: Vec<u32>, count: u32, ts: i64) -> Self {
+    pub(crate) fn new(author: Author, options: Vec<u32>, count: u32, ts: i64) -> Self {
         let (sender, sender_id) = author.into_sender();
         Self {
             sender,
@@ -282,7 +282,7 @@ impl PollVote {
 }
 
 impl Reaction {
-    pub fn new(emoji: impl Into<String>, author: Author, ts: i64) -> Self {
+    pub(crate) fn new(emoji: impl Into<String>, author: Author, ts: i64) -> Self {
         let (sender, sender_id) = author.into_sender();
         Self {
             emoji: emoji.into(),
@@ -296,7 +296,7 @@ impl Reaction {
 impl Message {
     /// A message as the network delivered or synced it: no reply, attachments, reactions or
     /// edit yet. Ours count as sent, everything else as delivered.
-    pub fn new(
+    pub(crate) fn new(
         id: String,
         conv: ConvId,
         ts: i64,
@@ -329,7 +329,7 @@ impl Message {
     }
 
     /// A message that we sent ourselves, as every adapter echoes it after a successful send.
-    pub fn own(
+    pub(crate) fn own(
         conv: ConvId,
         id: String,
         ts: i64,
@@ -350,7 +350,7 @@ impl Message {
     }
 
     /// What remains of a message that the network side deleted.
-    pub fn tombstone(id: String, conv: ConvId, ts: i64, author: Author) -> Self {
+    pub(crate) fn tombstone(id: String, conv: ConvId, ts: i64, author: Author) -> Self {
         Self::new(id, conv, ts, author, MsgKind::Deleted, String::new())
     }
 }

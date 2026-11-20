@@ -12,7 +12,7 @@ use std::{
 use crate::model::{ConvId, Network};
 
 /// A recording stops by itself after 5 minutes: the TUI sends it, and ffmpeg gets `-t` too.
-pub const LIMIT: Duration = Duration::from_secs(300);
+pub(super) const LIMIT: Duration = Duration::from_secs(300);
 
 /// How long ffmpeg gets after SIGINT to write the end of the file.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -22,7 +22,7 @@ const EXIT_AFTER_SIGNAL: i32 = 255;
 
 /// The file format of a recording, by what the network of the chat plays as a voice message.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Format {
+pub(crate) enum Format {
     /// Ogg Opus, mono, 48 kHz, 24 kbit/s.
     Opus,
     /// AAC in M4A, mono, 44.1 kHz, through the `AudioToolbox` encoder of macOS.
@@ -31,7 +31,7 @@ pub enum Format {
 
 impl Format {
     /// `WhatsApp` and Telegram play Ogg Opus as voice messages. The others get AAC.
-    pub const fn of(network: Network) -> Self {
+    pub(crate) const fn of(network: Network) -> Self {
         match network {
             Network::Whatsapp | Network::Telegram => Self::Opus,
             Network::Signal | Network::Imessage | Network::Slack => Self::Aac,
@@ -39,7 +39,7 @@ impl Format {
     }
 
     /// The file extension, which also picks the container of ffmpeg.
-    pub const fn extension(self) -> &'static str {
+    pub(crate) const fn extension(self) -> &'static str {
         match self {
             Self::Opus => "ogg",
             Self::Aac => "m4a",
@@ -56,7 +56,7 @@ impl Format {
 }
 
 /// A running recorder process. It is `Send`: a thread waits for its end after enter.
-pub trait Child: Send {
+pub(crate) trait Child: Send {
     /// How the process ended, `None` while it records. The error is what ffmpeg wrote to
     /// stderr, else its exit status.
     fn exited(&mut self) -> Option<Result<(), String>>;
@@ -67,10 +67,10 @@ pub trait Child: Send {
 }
 
 /// Starts a recorder from the ffmpeg binary, the file to write and its format.
-pub type Start = Box<dyn Fn(&Path, &Path, Format) -> io::Result<Box<dyn Child>>>;
+pub(super) type Start = Box<dyn Fn(&Path, &Path, Format) -> io::Result<Box<dyn Child>>>;
 
 /// The recorder of the TUI: where ffmpeg is, how a recording starts, the one that runs.
-pub struct Voice {
+pub(crate) struct Voice {
     /// The ffmpeg that `tui::run` found on the PATH. Without it, `m` names the install.
     pub ffmpeg: Option<PathBuf>,
     pub start: Start,
@@ -88,18 +88,18 @@ impl Default for Voice {
 }
 
 /// Where the recordings go: `<cache>/voice/`. A file there is one of our voice messages.
-pub fn dir(cache_dir: &Path) -> PathBuf {
+pub(super) fn dir(cache_dir: &Path) -> PathBuf {
     cache_dir.join("voice")
 }
 
 /// The file of a new recording: `<cache>/voice/<unix ms>.<ogg|m4a>`.
-pub fn path_for(cache_dir: &Path, now_ms: i64, format: Format) -> PathBuf {
+pub(super) fn path_for(cache_dir: &Path, now_ms: i64, format: Format) -> PathBuf {
     dir(cache_dir).join(format!("{now_ms}.{}", format.extension()))
 }
 
 /// The line of the stderr of ffmpeg that names the cause: the first one, without the
 /// `[AVFoundation indev @ 0x…]` prefix.
-pub fn first_error(stderr: &str) -> &str {
+pub(super) fn first_error(stderr: &str) -> &str {
     let line = stderr
         .lines()
         .map(str::trim)
@@ -112,7 +112,7 @@ pub fn first_error(stderr: &str) -> &str {
 
 /// One recording for `conv` into `path`. If it is dropped without `finish`, it ends the process
 /// and deletes the file. Esc, a failure and a quit of the TUI leave nothing behind.
-pub struct Recording {
+pub(crate) struct Recording {
     pub conv: ConvId,
     pub path: PathBuf,
     pub started: Instant,
@@ -121,7 +121,12 @@ pub struct Recording {
 }
 
 impl Recording {
-    pub fn new(conv: ConvId, path: PathBuf, started: Instant, child: Box<dyn Child>) -> Self {
+    pub(crate) fn new(
+        conv: ConvId,
+        path: PathBuf,
+        started: Instant,
+        child: Box<dyn Child>,
+    ) -> Self {
         Self {
             conv,
             path,
@@ -132,13 +137,13 @@ impl Recording {
     }
 
     /// How the process ended by itself, `None` while it records.
-    pub fn exited(&mut self) -> Option<Result<(), String>> {
+    pub(crate) fn exited(&mut self) -> Option<Result<(), String>> {
         self.child.exited()
     }
 
     /// Stop the process so that it writes the end of the file. The file then stays for the
     /// send, and the chat and the path come back.
-    pub fn finish(mut self) -> Result<(ConvId, PathBuf), String> {
+    pub(crate) fn finish(mut self) -> Result<(ConvId, PathBuf), String> {
         self.child.stop(STOP_GRACE)?;
         if !self.path.is_file() {
             return Err("ffmpeg wrote no file".to_owned());

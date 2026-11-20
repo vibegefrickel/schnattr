@@ -20,7 +20,7 @@ use crate::tui::{
 };
 
 /// `y`: copy the selected message's text with `pbcopy`.
-pub fn yank(app: &mut App) {
+pub(crate) fn yank(app: &mut App) {
     let Some(m) = app.timeline.messages.get(app.timeline.cursor) else {
         return;
     };
@@ -62,7 +62,7 @@ pub(in crate::tui) enum Opening {
 
 /// `o` / enter: open an attachment of the message (`opening`), else its first link. The TUI
 /// downloads a missing file first.
-pub fn open_attachment(app: &mut App) {
+pub(crate) fn open_attachment(app: &mut App) {
     let Some(m) = app.timeline.messages.get(app.timeline.cursor).cloned() else {
         return;
     };
@@ -210,7 +210,7 @@ fn open_pictures(app: &mut App, m: &Message, cmd: &str) {
 /// `S`: save every attachment of the selected message to the Downloads folder. A file on disk
 /// copies at once, and a missing file downloads first. The long text of a Signal message is the
 /// body already, so it stays out.
-pub fn save_attachments(app: &mut App) {
+pub(crate) fn save_attachments(app: &mut App) {
     let Some(m) = app.timeline.messages.get(app.timeline.cursor).cloned() else {
         return;
     };

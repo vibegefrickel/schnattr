@@ -4,13 +4,13 @@
 use super::{App, Focus};
 
 /// The label of Esc after a question: nothing happens.
-pub const CANCEL: &str = "cancel";
+pub(crate) const CANCEL: &str = "cancel";
 use crate::model::ConvId;
 
 /// A pending confirmation on the status line. The very next key or click answers it. Only
 /// `:delete`, `:block` and `:logout` ask, and `y` confirms.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Question {
+pub(crate) struct Question {
     pub ask: Ask,
     /// The prompt as it was put on the status line, empty until `actions::ask` shows it.
     pub shown: String,
@@ -18,7 +18,7 @@ pub struct Question {
 
 /// What a question is about.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Ask {
+pub(crate) enum Ask {
     /// This own message is deleted for everyone.
     DeleteMessage(String),
     /// This conversation is reported, blocked and deleted.
@@ -31,7 +31,7 @@ pub enum Ask {
 }
 
 impl Question {
-    pub const fn new(ask: Ask) -> Self {
+    pub(crate) const fn new(ask: Ask) -> Self {
         Self {
             ask,
             shown: String::new(),
@@ -39,7 +39,7 @@ impl Question {
     }
 
     /// The text that asks it. The answers follow it on the row (`answers`, `CANCEL`).
-    pub fn prompt(&self, app: &App) -> String {
+    pub(crate) fn prompt(&self, app: &App) -> String {
         let what = match &self.ask {
             Ask::DeleteMessage(_) => "delete for everyone".to_owned(),
             Ask::DeleteConversation(conv) => {
@@ -57,7 +57,7 @@ impl Question {
     }
 
     /// The one answer key and its label, drawn after the text by `frame::draw_question`.
-    pub const fn answers(&self) -> [(char, &'static str); 1] {
+    pub(crate) const fn answers(&self) -> [(char, &'static str); 1] {
         let label = match self.ask {
             Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete",
             Ask::Block(_) => "block",
@@ -67,7 +67,7 @@ impl Question {
     }
 
     /// The focus that `y` must be pressed in: the part that the question is about.
-    pub const fn focus(&self) -> Focus {
+    pub(crate) const fn focus(&self) -> Focus {
         match self.ask {
             Ask::DeleteMessage(_) => Focus::Timeline,
             Ask::Block(_) | Ask::DeleteConversation(_) => Focus::Sidebar,
@@ -76,7 +76,7 @@ impl Question {
     }
 
     /// The status line once anything else answered it.
-    pub const fn cancelled(&self) -> &'static str {
+    pub(crate) const fn cancelled(&self) -> &'static str {
         match self.ask {
             Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete cancelled",
             Ask::Block(_) => "block cancelled",

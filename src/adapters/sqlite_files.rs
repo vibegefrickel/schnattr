@@ -13,7 +13,7 @@ const PROBE_BUSY: Duration = Duration::from_secs(1);
 ///
 /// Both `table` and `sql` are `&'static str` because they are always literals and
 /// sqlx otherwise requires an explicit `AssertSqlSafe` waiver.
-pub async fn probe(path: &Path, table: &'static str, sql: &'static str) -> Result<bool> {
+pub(crate) async fn probe(path: &Path, table: &'static str, sql: &'static str) -> Result<bool> {
     use sqlx::Connection as _;
     let opts = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(path)
@@ -35,7 +35,7 @@ pub async fn probe(path: &Path, table: &'static str, sql: &'static str) -> Resul
 }
 
 /// Remove a SQLite file with its `-wal` and `-shm` sidecars. Missing files are fine.
-pub fn remove_with_sidecars(path: &Path) -> Result<()> {
+pub(crate) fn remove_with_sidecars(path: &Path) -> Result<()> {
     for file in sidecars(path) {
         match std::fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -49,7 +49,7 @@ pub fn remove_with_sidecars(path: &Path) -> Result<()> {
 }
 
 /// The SQLite file plus its `-wal` and `-shm` sidecars.
-pub fn sidecars(path: &Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn sidecars(path: &Path) -> Vec<std::path::PathBuf> {
     let name = path.as_os_str().to_owned();
     ["", "-wal", "-shm"]
         .iter()

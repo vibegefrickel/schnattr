@@ -26,7 +26,7 @@ use crate::{
 /// The chat header, its rule and the timeline, without a frame: the shared lines in `ui::draw`
 /// frame them. Returns the area below the rule, so the box of the maximal layout can join the
 /// rule.
-pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
+pub(super) fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
     let below = draw_top(f, app, area)?;
     // In the minimal layout, one empty row between the last message and the status bar.
     let [timeline, _gap] = Layout::vertical([
@@ -40,7 +40,7 @@ pub fn draw_main(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
 
 /// The header and its rule, for the timeline and the search results alike. Returns the area
 /// below the rule.
-pub fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
+pub(super) fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<Rect> {
     let conv = app
         .open
         .as_ref()

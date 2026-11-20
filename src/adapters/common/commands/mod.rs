@@ -37,7 +37,7 @@ fn spawn_adapter(
 }
 
 /// Log and announce an adapter that ended with an error. The daemon restarts it.
-pub async fn report_stopped(ctx: &AdapterContext, res: &Result<()>) {
+pub(crate) async fn report_stopped(ctx: &AdapterContext, res: &Result<()>) {
     if let Err(e) = res {
         tracing::error!("{} adapter stopped: {e:#}", ctx.network.name());
         ctx.emit(Event::State(ConnState::Error(format!("{e:#}"))))
@@ -47,7 +47,7 @@ pub async fn report_stopped(ctx: &AdapterContext, res: &Result<()>) {
 
 /// The whole run of an adapter: what [`spawn_adapter`] starts on the shared runtime for every
 /// adapter except Signal. Signal needs its own thread.
-pub trait Run: Send + 'static {
+pub(crate) trait Run: Send + 'static {
     fn run(
         self,
         ctx: AdapterContext,
@@ -67,7 +67,7 @@ impl<T: Run> Adapter for T {
 
 /// What an adapter does with each command. [`run_commands`] owns the loop, the shutdown and
 /// the replies.
-pub trait Commands {
+pub(crate) trait Commands {
     /// The interval of `tick`. `run_commands` reads it once at its start. The ticks keep it
     /// while commands arrive. `None` means that the adapter has nothing periodic.
     fn tick_every(&self) -> Option<Duration> {
@@ -158,7 +158,7 @@ pub trait Commands {
 
 /// The answer to a command. It is there at once, or it still comes from a task of the adapter.
 /// The task keeps a slow transfer from holding up the command loop.
-pub enum Reply<T> {
+pub(crate) enum Reply<T> {
     Now(Result<T>),
     /// A task that ends without answering leaves the command unanswered.
     Later(oneshot::Receiver<Result<T>>),
@@ -166,7 +166,7 @@ pub enum Reply<T> {
 
 impl<T: Send + 'static> Reply<T> {
     /// The answer of `task`, run on a task of its own.
-    pub fn spawn(task: impl Future<Output = Result<T>> + Send + 'static) -> Self {
+    pub(crate) fn spawn(task: impl Future<Output = Result<T>> + Send + 'static) -> Self {
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
             #[expect(
@@ -206,7 +206,7 @@ impl<T: Send + 'static> Reply<T> {
 #[cfg(test)]
 impl<T> Reply<T> {
     /// The answer, after a wait for a later one. If none comes, this panics.
-    pub async fn answered(self) -> Result<T> {
+    pub(crate) async fn answered(self) -> Result<T> {
         match self {
             Self::Now(res) => res,
             Self::Later(rx) => rx.await.expect("the task answers"),
@@ -216,15 +216,15 @@ impl<T> Reply<T> {
 
 /// The answer of a network that cannot mute, short enough for the status line. `:delete` in the
 /// chat list deletes the chat instead.
-pub const CANNOT_MUTE: &str = "This network has no mute. `:delete` deletes the chat.";
+pub(crate) const CANNOT_MUTE: &str = "This network has no mute. `:delete` deletes the chat.";
 /// What a vote answers where the network has no polls.
-pub const CANNOT_VOTE: &str = "This network has no polls.";
+pub(super) const CANNOT_VOTE: &str = "This network has no polls.";
 
 /// The logout answer of a network (or an unlinked account) with nothing to revoke.
 const NOTHING_TO_REVOKE: &str = "nothing to revoke";
 
 /// Serve commands (and the handler's periodic tick) until `Shutdown` or a closed channel.
-pub async fn run_commands(
+pub(crate) async fn run_commands(
     mut cmds: mpsc::Receiver<Command>,
     handler: &mut impl Commands,
 ) -> Result<()> {

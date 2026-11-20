@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result};
 
 #[derive(Clone, Debug)]
 #[expect(clippy::struct_field_names, reason = "they are the four directories")]
-pub struct Paths {
+pub(crate) struct Paths {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
@@ -15,7 +15,7 @@ pub struct Paths {
 }
 
 impl Paths {
-    pub fn from_env() -> Result<Self> {
+    pub(crate) fn from_env() -> Result<Self> {
         Ok(Self::from_env_with(
             &home_dir()?,
             std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
@@ -36,37 +36,37 @@ impl Paths {
         }
     }
 
-    pub fn config_file(&self) -> PathBuf {
+    pub(crate) fn config_file(&self) -> PathBuf {
         self.config_dir.join("config.toml")
     }
-    pub fn socket(&self) -> PathBuf {
+    pub(crate) fn socket(&self) -> PathBuf {
         self.data_dir.join("sock")
     }
-    pub fn store_db(&self) -> PathBuf {
+    pub(crate) fn store_db(&self) -> PathBuf {
         self.data_dir.join("schnattr.db")
     }
-    pub fn log_file(&self) -> PathBuf {
+    pub(crate) fn log_file(&self) -> PathBuf {
         self.data_dir.join("daemon.log")
     }
-    pub fn account_dir(&self, account: &str) -> PathBuf {
+    pub(crate) fn account_dir(&self, account: &str) -> PathBuf {
         self.data_dir.join("accounts").join(account)
     }
-    pub fn media_dir(&self, account: &str) -> PathBuf {
+    pub(crate) fn media_dir(&self, account: &str) -> PathBuf {
         self.cache_dir.join("media").join(account)
     }
     /// The gallery folders of the TUI: one folder of links per chat (`o` on a picture).
-    pub fn gallery_dir(&self) -> PathBuf {
+    pub(crate) fn gallery_dir(&self) -> PathBuf {
         self.cache_dir.join("gallery")
     }
     /// The loop files of the videos and animations in the timeline, and the tone map cubes of
     /// ffmpeg. A warm folder starts a loop without ffmpeg.
-    pub fn loops_dir(&self) -> PathBuf {
+    pub(crate) fn loops_dir(&self) -> PathBuf {
         self.cache_dir.join("loops")
     }
 
     /// Create the directories. Data and cache hold sessions and messages, so they are
     /// owner-only.
-    pub fn ensure_dirs(&self) -> std::io::Result<()> {
+    pub(crate) fn ensure_dirs(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt as _;
         for d in [&self.config_dir, &self.data_dir, &self.cache_dir] {
             std::fs::create_dir_all(d)?;
@@ -78,18 +78,18 @@ impl Paths {
     }
 
     /// The lock file that keeps a second daemon from stealing the socket.
-    pub fn lock_file(&self) -> PathBuf {
+    pub(crate) fn lock_file(&self) -> PathBuf {
         self.data_dir.join("daemon.lock")
     }
 }
 
 /// `$HOME`. Without it in the environment, the password database.
-pub fn home_dir() -> Result<PathBuf> {
+pub(crate) fn home_dir() -> Result<PathBuf> {
     std::env::home_dir().context("no home directory: HOME is not set and the user has none")
 }
 
 /// Expand a leading `~/` (chat.db stores attachment paths that way).
-pub fn expand_tilde(p: &str) -> Result<PathBuf> {
+pub(crate) fn expand_tilde(p: &str) -> Result<PathBuf> {
     match p.strip_prefix("~/") {
         Some(rest) => Ok(home_dir()?.join(rest)),
         None => Ok(PathBuf::from(p)),
@@ -99,7 +99,7 @@ pub fn expand_tilde(p: &str) -> Result<PathBuf> {
 /// Config, data and cache directories under one temporary root.
 #[cfg(test)]
 impl Paths {
-    pub fn temp(root: &Path) -> Self {
+    pub(crate) fn temp(root: &Path) -> Self {
         Self {
             config_dir: root.join("config"),
             data_dir: root.join("data"),

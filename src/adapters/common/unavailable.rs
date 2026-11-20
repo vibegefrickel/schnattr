@@ -79,14 +79,14 @@ impl Commands for Unavailable<'_> {
 }
 
 /// Answer every command with `reason` until shutdown.
-pub async fn drain(cmds: mpsc::Receiver<Command>, reason: &str) -> Result<()> {
+pub(crate) async fn drain(cmds: mpsc::Receiver<Command>, reason: &str) -> Result<()> {
     run_commands(cmds, &mut Unavailable(reason)).await
 }
 
 /// Announce that the account needs `schnattr login`. Answer commands with `reason`, and return
 /// the reply of the first `Command::Login`. If the adapter shuts down first, the result is
 /// `None`.
-pub async fn wait_for_login(
+pub(crate) async fn wait_for_login(
     ctx: &AdapterContext,
     cmds: &mut mpsc::Receiver<Command>,
     reason: &str,
@@ -123,7 +123,7 @@ pub async fn wait_for_login(
 /// Answer commands with `reason` until `ready()` holds. The function asks `ready()` every
 /// `every`. This is for a blocker that the user removes outside schnattr (a permission). If the
 /// adapter shuts down first, the result is `false`.
-pub async fn unavailable_until(
+pub(crate) async fn unavailable_until(
     cmds: &mut mpsc::Receiver<Command>,
     reason: &str,
     every: Duration,
@@ -159,7 +159,7 @@ pub async fn unavailable_until(
 }
 
 /// Announce that the account needs `schnattr login` and answer commands until shutdown.
-pub async fn not_linked(
+pub(crate) async fn not_linked(
     ctx: &AdapterContext,
     cmds: mpsc::Receiver<Command>,
     reason: &str,

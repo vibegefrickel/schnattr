@@ -2,7 +2,7 @@
 //! CLI prints instead.
 
 /// `schnattr login imessage` prints this: the permissions for the app that runs schnattr.
-pub fn requirements() -> String {
+pub(crate) fn requirements() -> String {
     format!(
         "iMessage needs no login. Give {} Full Disk Access (System Settings → Privacy & \
          Security → Full Disk Access), restart it, then allow it to control Messages when macOS \

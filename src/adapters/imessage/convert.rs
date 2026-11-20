@@ -171,7 +171,7 @@ pub(super) fn delivery(error: i64, date_read: i64, date_delivered: i64, is_sent:
 
 /// The text from the `attributedBody` typedstream, or the legacy `text` column without a
 /// typedstream.
-pub fn body_text(text: Option<String>, blob: Option<&[u8]>) -> Option<String> {
+pub(super) fn body_text(text: Option<String>, blob: Option<&[u8]>) -> Option<String> {
     if let Some(bytes) = blob {
         let mut ts = TypedStreamDeserializer::new(bytes);
         if let Ok(iter) = ts.iter_root() {

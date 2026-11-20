@@ -4,7 +4,7 @@
 /// What a command line can run: the rare and the dangerous actions. A command exists only where
 /// no usable key does the same.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Command {
+pub(super) enum Command {
     /// The chat in the list, the own message in the chat.
     Delete,
     Block,
@@ -21,7 +21,7 @@ pub enum Command {
 
 impl Command {
     /// What it does, for `:help`: one line that fits the overlay at 80 columns.
-    pub const fn about(self) -> &'static str {
+    pub(super) const fn about(self) -> &'static str {
         match self {
             Self::Block => "report the chat in the list as spam, block it, delete it",
             Self::Delete => "delete the chat in the list, or your message in a chat",
@@ -37,7 +37,7 @@ impl Command {
 }
 
 /// Every command by its name, in the order that Tab lists them.
-pub const COMMANDS: [(&str, Command); 9] = [
+pub(super) const COMMANDS: [(&str, Command); 9] = [
     ("block", Command::Block),
     ("delete", Command::Delete),
     ("help", Command::Help),
@@ -51,7 +51,7 @@ pub const COMMANDS: [(&str, Command); 9] = [
 
 /// A typed command line, understood.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Parsed {
+pub(super) struct Parsed {
     pub command: Command,
     /// `!` after the name: a dangerous command runs without its question.
     pub bang: bool,
@@ -59,7 +59,7 @@ pub struct Parsed {
 
 /// Why a line did not run. The status line shows it.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum ParseError {
+pub(super) enum ParseError {
     Unknown(String),
     /// `!` after a command that asks nothing.
     NoBang(&'static str),
@@ -76,7 +76,7 @@ impl std::fmt::Display for ParseError {
 
 /// The line as typed: `Ok(None)` for a blank one, else the command or why it is none. Only
 /// `delete`, `block` and `logout` take the `!`, because only they ask.
-pub fn parse(line: &str) -> Result<Option<Parsed>, ParseError> {
+pub(super) fn parse(line: &str) -> Result<Option<Parsed>, ParseError> {
     let text = line.trim();
     if text.is_empty() {
         return Ok(None);
@@ -95,7 +95,7 @@ pub fn parse(line: &str) -> Result<Option<Parsed>, ParseError> {
 }
 
 /// The names that start with `prefix`, in the order of `COMMANDS`.
-pub fn candidates(prefix: &str) -> Vec<&'static str> {
+pub(super) fn candidates(prefix: &str) -> Vec<&'static str> {
     COMMANDS
         .iter()
         .map(|(name, _)| *name)
@@ -105,7 +105,7 @@ pub fn candidates(prefix: &str) -> Vec<&'static str> {
 
 /// Tab on `text`: the text completed as far as the matching names agree. When more than one
 /// name matches, it also gives the names. A text with a `!` or a space is past the name and stays.
-pub fn complete(text: &str) -> (String, Vec<&'static str>) {
+pub(super) fn complete(text: &str) -> (String, Vec<&'static str>) {
     if text.contains(['!', ' ']) {
         return (text.to_owned(), Vec::new());
     }

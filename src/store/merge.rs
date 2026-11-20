@@ -22,7 +22,7 @@ impl Store {
     /// than its marker. Else the store forgets `from`, and `into` stays deleted. `into` keeps
     /// the later marker. If `from` is not stored, returns `false`, and its marker still goes to
     /// `into`.
-    pub async fn merge_conversation(
+    pub(crate) async fn merge_conversation(
         &self,
         from: &ConvId,
         into: &ConvId,
@@ -76,7 +76,7 @@ impl Store {
 
     /// The network re-keyed a blocked chat. The block moves to `into`, and the store forgets
     /// `into` like any blocked chat. `from` is no longer blocked (nothing reaches it any more).
-    pub async fn move_block(&self, from: &ConvId, into: &ConvId) -> Result<()> {
+    pub(crate) async fn move_block(&self, from: &ConvId, into: &ConvId) -> Result<()> {
         let (from, into) = (from.to_string(), into.to_string());
         let mut tx = self.pool.begin().await?;
         sqlx::query(

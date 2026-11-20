@@ -16,10 +16,10 @@ use crate::tui::{
 };
 
 /// When no further key arrives for this long, sidebar movement opens the selected conversation.
-pub const OPEN_DEBOUNCE: Duration = Duration::from_millis(80);
+pub(crate) const OPEN_DEBOUNCE: Duration = Duration::from_millis(80);
 
 /// Open the conversation under the sidebar cursor and fetch its newest history page.
-pub fn open_selected(app: &mut App) {
+pub(crate) fn open_selected(app: &mut App) {
     app.pending_open = None;
     let Some(conv) = app.selected_id() else {
         return;
@@ -33,7 +33,7 @@ pub fn open_selected(app: &mut App) {
 /// A click on the notification of `conv`. Leave whatever covers the chat (help, finder,
 /// search, command line, a question). Open the chat in normal mode, as the finder does. If the
 /// list has no such chat, it returns false.
-pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
+pub(crate) fn open_chat(app: &mut App, conv: &ConvId) -> bool {
     // A recording keeps its chat: only enter or esc ends it.
     if app.records() {
         return false;
@@ -52,7 +52,7 @@ pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
 /// row. The list hides a Signal contact without a message until it is the open chat
 /// (`app::list::is_empty_contact`). The finder shows such a chat. If the list has no such chat, it
 /// returns false.
-pub fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
+pub(crate) fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
     let Some(network) = app.convs.iter().find(|c| &c.id == conv).map(|c| c.network) else {
         return false;
     };
@@ -84,7 +84,7 @@ fn open_selected_or_defer(app: &mut App) {
 /// From the event loop tick: open the selection after the debounce. If it opens it, it returns
 /// true. While the finder is open, the open stays pending, so esc opens the restored selection,
 /// not a match.
-pub fn flush_pending_open(app: &mut App, now: Instant) -> bool {
+pub(crate) fn flush_pending_open(app: &mut App, now: Instant) -> bool {
     if app.find.is_some()
         || app
             .pending_open
@@ -97,7 +97,7 @@ pub fn flush_pending_open(app: &mut App, now: Instant) -> bool {
 }
 
 /// Fetch the open conversation again from scratch (after a reconnect or a missed-events resync).
-pub fn reopen(app: &mut App) {
+pub(crate) fn reopen(app: &mut App) {
     if let Some(conv) = app.open.clone() {
         open_conversation(app, conv, None);
     }
@@ -105,7 +105,7 @@ pub fn reopen(app: &mut App) {
 
 /// Close the open chat (gone from the list): empty timeline, the focus back on the list. The
 /// chat that is now under the selection opens after the usual debounce.
-pub fn close_open(app: &mut App) {
+pub(crate) fn close_open(app: &mut App) {
     if let Some(conv) = app.open.take() {
         drafts::forget(app, &conv);
     }
@@ -123,7 +123,7 @@ pub fn close_open(app: &mut App) {
 /// `from` joined `into` (the network re-keyed the chat). The selection, the remembered tab
 /// selections, an unsaved draft and the open chat (at the newest page of `into`) go with it. If
 /// `into` is not listed, it returns false and changes nothing.
-pub fn follow_merge(app: &mut App, from: &ConvId, into: &ConvId) -> bool {
+pub(crate) fn follow_merge(app: &mut App, from: &ConvId, into: &ConvId) -> bool {
     if !app.convs.iter().any(|c| &c.id == into) {
         return false;
     }
@@ -169,7 +169,7 @@ fn follow_merge_in_search(app: &mut App, from: &ConvId, into: &ConvId) {
 /// and the selection goes to the first chat. If the list still has it, the chat gets a draft
 /// that the daemon missed again. When `reopen_open` asks for that (after a resync), the TUI
 /// fetches the chat again. With no chat open, the selection opens.
-pub fn after_reload(app: &mut App, reopen_open: bool) {
+pub(crate) fn after_reload(app: &mut App, reopen_open: bool) {
     let open_gone = app
         .open
         .as_ref()
@@ -252,7 +252,7 @@ pub(super) fn open_conversation(app: &mut App, conv: ConvId, around: Option<i64>
 }
 
 /// Fetch the page before the oldest loaded message (`k` at the top, `g`).
-pub fn load_older(app: &mut App) {
+pub(crate) fn load_older(app: &mut App) {
     if app.timeline.loading_older || app.timeline.oldest_reached {
         return;
     }
@@ -284,7 +284,7 @@ pub fn load_older(app: &mut App) {
 
 /// Fetch the page after the newest loaded message (`j` at the bottom) while the view does not
 /// reach the newest. After a failure, the next `j` asks again.
-pub fn load_newer(app: &mut App) {
+pub(crate) fn load_newer(app: &mut App) {
     if app.timeline.loading_newer || app.timeline.newest_reached {
         return;
     }
@@ -318,7 +318,7 @@ pub fn load_newer(app: &mut App) {
 /// `j` / `k` in a message taller than the chat: scroll it by half a screen while some of it is
 /// hidden in that direction. If nothing is hidden there, it returns false, so the key moves the
 /// cursor.
-pub fn scroll_tall_message(app: &mut App, down: bool) -> bool {
+pub(crate) fn scroll_tall_message(app: &mut App, down: bool) -> bool {
     let (above, below) = app.timeline.hidden_rows;
     let hidden = if down { below } else { above };
     let Some(top) = app.timeline.top_line.filter(|_| hidden > 0) else {
@@ -336,7 +336,7 @@ pub fn scroll_tall_message(app: &mut App, down: bool) -> bool {
 }
 
 /// `k`: the previous message, or an older page at the first one.
-pub fn step_up(app: &mut App) {
+pub(crate) fn step_up(app: &mut App) {
     if app.timeline.cursor == 0 {
         load_older(app);
     } else {
@@ -346,7 +346,7 @@ pub fn step_up(app: &mut App) {
 
 /// `j` / ctrl+d: the cursor `n` messages down. If the cursor is at the bottom of a view that does
 /// not reach the newest message, the next page comes in.
-pub fn step_down(app: &mut App, n: usize) {
+pub(crate) fn step_down(app: &mut App, n: usize) {
     let last = app.timeline.last_index();
     if app.timeline.cursor >= last {
         load_newer(app);
@@ -355,7 +355,7 @@ pub fn step_down(app: &mut App, n: usize) {
 }
 
 /// `G`: the newest message. If the view does not reach it, the newest page opens instead.
-pub fn to_newest(app: &mut App) {
+pub(crate) fn to_newest(app: &mut App) {
     if app.timeline.newest_reached {
         app.timeline.cursor = app.timeline.last_index();
     } else {
@@ -365,7 +365,7 @@ pub fn to_newest(app: &mut App) {
 
 /// Tell the daemon that the user read everything up to the newest loaded message. The daemon
 /// decides whether the network gets read receipts. The local marker always moves.
-pub fn mark_read(app: &App) {
+pub(crate) fn mark_read(app: &App) {
     let (Some(conv), Some(last)) = (app.open.clone(), app.timeline.messages.last()) else {
         return;
     };
@@ -377,13 +377,13 @@ pub fn mark_read(app: &App) {
 }
 
 /// `:reload`: fetch the conversation list again.
-pub fn reload(app: &mut App) {
+pub(crate) fn reload(app: &mut App) {
     reload_conversations(app);
     app.status.text = "Reloading…".into();
 }
 
 /// The account states again: a resync means that the TUI missed pushes of state changes.
-pub fn reload_accounts(app: &App) {
+pub(crate) fn reload_accounts(app: &App) {
     app.tasks.request_or_report(
         Request::Accounts,
         "loading the accounts",
@@ -395,7 +395,7 @@ pub fn reload_accounts(app: &App) {
 }
 
 /// One conversation list fetch at a time, however often it is asked for.
-pub fn reload_conversations(app: &mut App) {
+pub(crate) fn reload_conversations(app: &mut App) {
     if app.conversations_refresh_pending {
         return;
     }

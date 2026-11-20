@@ -17,14 +17,14 @@ use tokio::{sync::Notify, task::JoinHandle};
 
 /// Why the daemon has to stop after a core task is gone.
 #[derive(Default)]
-pub struct Watchdog {
+pub(super) struct Watchdog {
     reason: OnceLock<String>,
     notify: Notify,
 }
 
 impl Watchdog {
     /// A core task is gone. Keep the first reason and wake the daemon's main loop.
-    pub fn fail(&self, reason: String) {
+    pub(super) fn fail(&self, reason: String) {
         tracing::error!("{reason}. The daemon stops so a fresh one can start.");
         #[expect(
             clippy::let_underscore_must_use,
@@ -35,17 +35,17 @@ impl Watchdog {
     }
 
     /// The first failure, or `None`.
-    pub fn reason(&self) -> Option<&str> {
+    pub(super) fn reason(&self) -> Option<&str> {
         self.reason.get().map(String::as_str)
     }
 
     /// Resolves after a core task failed (also for a failure before the call).
-    pub async fn failed(&self) {
+    pub(super) async fn failed(&self) {
         self.notify.notified().await;
     }
 
     /// Spawn `fut` as the core task `name`. After a panic, its output is `None`.
-    pub fn spawn<T: Send + 'static>(
+    pub(super) fn spawn<T: Send + 'static>(
         self: &Arc<Self>,
         name: impl Into<String>,
         fut: impl Future<Output = T> + Send + 'static,
@@ -63,7 +63,7 @@ impl Watchdog {
 }
 
 /// The message of a panic payload (`panic!` with a literal or a formatted string).
-pub fn panic_text(payload: &(dyn Any + Send)) -> &str {
+pub(super) fn panic_text(payload: &(dyn Any + Send)) -> &str {
     payload
         .downcast_ref::<&str>()
         .copied()

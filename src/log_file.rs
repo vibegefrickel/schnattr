@@ -17,7 +17,7 @@ use std::{
 };
 
 /// The size at which the log starts over.
-pub const LOG_CAP: u64 = 10 * 1024 * 1024;
+pub(crate) const LOG_CAP: u64 = 10 * 1024 * 1024;
 
 pub(crate) struct CappedLog {
     path: PathBuf,
@@ -28,7 +28,7 @@ pub(crate) struct CappedLog {
 
 impl CappedLog {
     /// Open `path` for appending. A log already past `cap` moves aside first.
-    pub fn open(path: PathBuf, cap: u64) -> io::Result<Self> {
+    pub(crate) fn open(path: PathBuf, cap: u64) -> io::Result<Self> {
         let log = Self {
             file: Mutex::new(open_append(&path)?),
             path,

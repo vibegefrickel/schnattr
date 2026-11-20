@@ -41,7 +41,7 @@ static MISSING_WARNED: AtomicBool = AtomicBool::new(false);
 /// The container of an audio file, from its first bytes: each network plays one of them as a
 /// voice message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Container {
+pub(crate) enum Container {
     /// Ogg with an Opus stream (`WhatsApp`, Telegram).
     OggOpus,
     /// MPEG-4 audio, an M4A file (Signal).
@@ -52,7 +52,7 @@ pub enum Container {
 
 /// What a voice message carries next to its file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct VoiceInfo {
+pub(crate) struct VoiceInfo {
     /// If `ffprobe` cannot tell, the value is 0.
     pub duration_ms: u32,
     /// Mono samples at 8 kHz. If `ffmpeg` cannot decode the file, the list is empty.
@@ -62,7 +62,7 @@ pub struct VoiceInfo {
 impl VoiceInfo {
     /// The duration in whole seconds, as the networks count it: rounded, and at least 1 for a
     /// recording with a known duration. A short note then does not read as unknown.
-    pub fn seconds(&self) -> u32 {
+    pub(crate) fn seconds(&self) -> u32 {
         if self.duration_ms == 0 {
             return 0;
         }
@@ -73,7 +73,7 @@ impl VoiceInfo {
 /// The measured voice message of a send. When the file goes out as a plain file, the result is
 /// `None`. The cause is a send that is no voice send, or a `network` that plays only `wanted`
 /// as a voice message.
-pub async fn voice_send(
+pub(crate) async fn voice_send(
     path: &Path,
     voice: bool,
     wanted: Container,
@@ -113,7 +113,7 @@ async fn container(path: &Path) -> std::io::Result<Container> {
 }
 
 /// The container that the first bytes of a file name.
-pub fn container_of(head: &[u8]) -> Container {
+pub(super) fn container_of(head: &[u8]) -> Container {
     if head.starts_with(b"OggS") && head.windows(8).any(|w| w == b"OpusHead") {
         Container::OggOpus
     } else if head.get(4..8) == Some(b"ftyp".as_slice()) {
@@ -125,7 +125,7 @@ pub fn container_of(head: &[u8]) -> Container {
 
 /// The duration and the samples of `path`. A failure sends the voice message without them, so
 /// it logs at `warn`, and a missing tool warns once per run.
-pub async fn measure(path: &Path) -> VoiceInfo {
+pub(super) async fn measure(path: &Path) -> VoiceInfo {
     match probe(path).await {
         Ok(info) => info,
         Err(e) if is_missing_tool(&e) => {
@@ -145,7 +145,7 @@ pub async fn measure(path: &Path) -> VoiceInfo {
 }
 
 /// The duration through `ffprobe` and the decoded samples through `ffmpeg`.
-pub async fn probe(path: &Path) -> Result<VoiceInfo> {
+pub(super) async fn probe(path: &Path) -> Result<VoiceInfo> {
     let mut duration = Command::new(tool("ffprobe"));
     duration
         .args(["-v", "error", "-show_entries", "format=duration"])
@@ -243,7 +243,7 @@ pub(super) fn samples_of(bytes: &[u8]) -> Vec<i16> {
 }
 
 /// The `WhatsApp` waveform: 64 bytes from 0 to 100, the loudest part at 100.
-pub fn waveform_64(samples: &[i16]) -> [u8; 64] {
+pub(crate) fn waveform_64(samples: &[i16]) -> [u8; 64] {
     let mut waveform = [0; 64];
     waveform.copy_from_slice(&levels(samples, 64, WHATSAPP_TOP));
     waveform
@@ -251,7 +251,7 @@ pub fn waveform_64(samples: &[i16]) -> [u8; 64] {
 
 /// The Telegram waveform: 100 values of 5 bits, packed little-endian, value `i` at bit `i * 5`
 /// (63 bytes), as the Telegram apps write it.
-pub fn waveform_telegram(samples: &[i16]) -> Vec<u8> {
+pub(crate) fn waveform_telegram(samples: &[i16]) -> Vec<u8> {
     pack_5_bits(&levels(samples, TELEGRAM_BUCKETS, TELEGRAM_TOP))
 }
 

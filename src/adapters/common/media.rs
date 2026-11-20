@@ -17,7 +17,7 @@ use crate::{adapter::permanent, model::Attachment};
 
 /// Attach a fetched file to `att`, or log why the fetch failed. The attachment stays in the
 /// list, and the user can still download it on demand.
-pub fn attach_fetched(att: &mut Attachment, network: &str, res: Result<PathBuf>) {
+pub(crate) fn attach_fetched(att: &mut Attachment, network: &str, res: Result<PathBuf>) {
     match res {
         Ok(path) => att.local_path = Some(path),
         Err(e) => tracing::warn!("{network}: fetch attachment: {e:#}"),
@@ -25,7 +25,7 @@ pub fn attach_fetched(att: &mut Attachment, network: &str, res: Result<PathBuf>)
 }
 
 /// The mime type for an outgoing file, by extension.
-pub fn mime_of_path(path: &Path) -> String {
+pub(crate) fn mime_of_path(path: &Path) -> String {
     mime_guess::from_path(path)
         .first_or_octet_stream()
         .to_string()
@@ -33,7 +33,7 @@ pub fn mime_of_path(path: &Path) -> String {
 
 /// A picture cached on disk: the existing file, else what `fetch` returns (written once).
 /// If `fetch` gives `Ok(None)` or empty bytes, the peer has no picture.
-pub async fn cached_file<Fut>(path: PathBuf, fetch: impl FnOnce() -> Fut) -> Option<PathBuf>
+pub(crate) async fn cached_file<Fut>(path: PathBuf, fetch: impl FnOnce() -> Fut) -> Option<PathBuf>
 where
     Fut: Future<Output = Result<Option<Vec<u8>>>>,
 {
@@ -94,11 +94,11 @@ const LIVE_ATTACHMENT_LIMIT: u64 = 25 * 1024 * 1024;
 /// The adapter refuses an explicit download (`o` on an attachment) above this declared size.
 /// Signal and `WhatsApp` hand the whole file over in memory, and nothing in a chat is worth a
 /// gigabyte of it.
-pub const EXPLICIT_DOWNLOAD_LIMIT: u64 = 1024 * 1024 * 1024;
+pub(crate) const EXPLICIT_DOWNLOAD_LIMIT: u64 = 1024 * 1024 * 1024;
 
 /// Refuse an explicit download whose declared size is above [`EXPLICIT_DOWNLOAD_LIMIT`]. A
 /// retry cannot help, so the error is permanent.
-pub fn check_explicit(att: &Attachment) -> Result<()> {
+pub(crate) fn check_explicit(att: &Attachment) -> Result<()> {
     match att.size {
         Some(size) if size > EXPLICIT_DOWNLOAD_LIMIT => Err(permanent(anyhow!(
             "{} is {} and too large to fetch here",
@@ -111,7 +111,7 @@ pub fn check_explicit(att: &Attachment) -> Result<()> {
 
 /// The size that an automatic fetch can have: the live cap, or the cap of the adapter for
 /// imports.
-pub const fn fetch_limit(live: bool, import_limit: u64) -> u64 {
+pub(crate) const fn fetch_limit(live: bool, import_limit: u64) -> u64 {
     if live {
         LIVE_ATTACHMENT_LIMIT
     } else {
@@ -120,13 +120,13 @@ pub const fn fetch_limit(live: bool, import_limit: u64) -> u64 {
 }
 
 /// Whether to fetch an attachment right away. Unknown sizes count as large.
-pub fn should_fetch(live: bool, size: Option<u64>, import_limit: u64) -> bool {
+pub(crate) fn should_fetch(live: bool, size: Option<u64>, import_limit: u64) -> bool {
     size.is_some_and(|s| s <= fetch_limit(live, import_limit))
 }
 
 /// The declared size passed the policy. The bytes that arrived must stay under the same cap,
 /// because the peer picks the declared size, not the real one. `None` is an explicit download.
-pub fn check_fetched(len: usize, limit: Option<u64>) -> Result<()> {
+pub(crate) fn check_fetched(len: usize, limit: Option<u64>) -> Result<()> {
     let len = u64::try_from(len).unwrap_or(u64::MAX);
     match limit {
         Some(cap) if len > cap => Err(anyhow!("attachment is {len} bytes, declared under {cap}")),
@@ -280,7 +280,7 @@ fn usual_extension(mime: &str) -> Option<&'static str> {
 /// [`extension_for`]. Without a name, the stem is `attachment`. The path is the same on each
 /// call. The function sanitises every part that comes from the network, so the path cannot
 /// leave `media_dir`.
-pub fn media_path(
+pub(crate) fn media_path(
     media_dir: &Path,
     message_id: &str,
     index: usize,
@@ -304,7 +304,7 @@ pub fn media_path(
 /// Write fetched attachment bytes to the media cache under the name that `media_path` gives
 /// them.
 /// The quarantine attribute goes on before the rename, so the final name never lacks it.
-pub async fn save_attachment(
+pub(crate) async fn save_attachment(
     media_dir: &Path,
     message_id: &str,
     index: usize,
@@ -355,7 +355,7 @@ fn quarantine(path: &Path) -> std::io::Result<()> {
 
 /// The quarantine attribute of `path`, read with the system tool, for the tests of each fetch.
 #[cfg(test)]
-pub fn quarantine_of(path: &Path) -> Option<String> {
+pub(crate) fn quarantine_of(path: &Path) -> Option<String> {
     let out = std::process::Command::new("/usr/bin/xattr")
         .args(["-p", "com.apple.quarantine"])
         .arg(path)
@@ -368,7 +368,7 @@ pub fn quarantine_of(path: &Path) -> Option<String> {
 
 /// Where the cache holds a profile or group picture: `<media>/avatars/<name>`. The name is
 /// sanitised like the name of an attachment.
-pub fn avatar_path(media_dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn avatar_path(media_dir: &Path, name: &str) -> PathBuf {
     media_dir.join("avatars").join(safe_filename(name))
 }
 
@@ -377,7 +377,7 @@ pub fn avatar_path(media_dir: &Path, name: &str) -> PathBuf {
 /// truncated picture, and two writers of the same picture cannot clash. The hash is a fixed one,
 /// so a toolchain update does not orphan the cache. This does one small plain write for each
 /// new picture, so async callers accept the short block.
-pub fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<PathBuf> {
+pub(crate) fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<PathBuf> {
     let path = avatar_path(media_dir, &format!("{prefix}-{:016x}.img", fnv1a(bytes)));
     if !path.exists() {
         let dir = path.parent()?;
@@ -401,7 +401,7 @@ pub fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<Pat
 
 /// Write downloaded bytes to the media cache without blocking the runtime. The bytes go to a
 /// [`PartFile`] first, so the final name only ever holds a whole file.
-pub async fn write_media(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) async fn write_media(path: &Path, bytes: &[u8]) -> Result<()> {
     let written = async {
         let part = PartFile::beside(path).await?;
         part.write(bytes).await?;
@@ -416,7 +416,7 @@ pub async fn write_media(path: &Path, bytes: &[u8]) -> Result<()> {
 /// one file never write into each other, and each one renames a whole file into place. If this
 /// guard drops before `finish`, the temporary file goes: after an error, and also after an
 /// abort of the task of the fetch.
-pub struct PartFile {
+pub(crate) struct PartFile {
     path: PathBuf,
     temporary: PathBuf,
     finished: bool,
@@ -425,7 +425,7 @@ pub struct PartFile {
 impl PartFile {
     /// Make the directory of `path` and reserve a temporary name beside it. The stale temporary
     /// files of an earlier run in that directory go first.
-    pub async fn beside(path: &Path) -> std::io::Result<Self> {
+    pub(crate) async fn beside(path: &Path) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
             tokio::fs::create_dir_all(dir).await?;
             if first_in_run(dir) {
@@ -445,13 +445,13 @@ impl PartFile {
     }
 
     /// The temporary path that a streaming download writes to.
-    pub fn temporary(&self) -> &Path {
+    pub(crate) fn temporary(&self) -> &Path {
         &self.temporary
     }
 
     /// Open the temporary file for a stream. It must not exist yet, so that no other writer
     /// shares it.
-    pub async fn create(&self) -> std::io::Result<tokio::fs::File> {
+    pub(crate) async fn create(&self) -> std::io::Result<tokio::fs::File> {
         tokio::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -460,7 +460,7 @@ impl PartFile {
     }
 
     /// Write all of `bytes` into the temporary file at once.
-    pub async fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+    pub(crate) async fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
         use tokio::io::AsyncWriteExt as _;
         let mut file = self.create().await?;
         file.write_all(bytes).await?;
@@ -469,14 +469,14 @@ impl PartFile {
 
     /// Mark the temporary file for Gatekeeper before the rename, so the final name never exists
     /// without the attribute. A failure only logs: the file stays usable.
-    pub fn quarantine(&self) {
+    pub(crate) fn quarantine(&self) {
         if let Err(e) = quarantine(&self.temporary) {
             tracing::warn!(path = %self.path.display(), "quarantine: {e}");
         }
     }
 
     /// Rename the whole file into its place in the media cache.
-    pub async fn finish(mut self) -> std::io::Result<()> {
+    pub(crate) async fn finish(mut self) -> std::io::Result<()> {
         tokio::fs::rename(&self.temporary, &self.path).await?;
         self.finished = true;
         Ok(())

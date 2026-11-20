@@ -121,7 +121,7 @@ struct Measured {
     cursor_from: usize,
 }
 
-pub fn draw(f: &mut Frame<'_>, app: &mut App, area: Rect) {
+pub(crate) fn draw(f: &mut Frame<'_>, app: &mut App, area: Rect) {
     let inner = area.inner(Margin::new(1, 0));
     if inner.height == 0 || inner.width < 8 {
         return;

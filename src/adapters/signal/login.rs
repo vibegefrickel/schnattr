@@ -16,7 +16,7 @@ use super::{load_manager, session::open_store};
 use crate::{adapters::sqlite_files, prompt};
 
 /// Link this Mac. With `reset`, drop the current link first. Without it, a linked account stays.
-pub async fn link(store_path: PathBuf, device_name: String, reset: bool) -> Result<()> {
+pub(crate) async fn link(store_path: PathBuf, device_name: String, reset: bool) -> Result<()> {
     if reset {
         remove_store(&store_path)?;
         println!(

@@ -20,10 +20,10 @@ use crate::tui::{
 };
 
 /// The status line of `m` without ffmpeg.
-pub const NO_FFMPEG: &str = "Install ffmpeg (brew install ffmpeg) to record voice messages";
+pub(crate) const NO_FFMPEG: &str = "Install ffmpeg (brew install ffmpeg) to record voice messages";
 
 /// `m`: record the default microphone for the open chat, in the format of its network.
-pub fn start_recording(app: &mut App) {
+pub(crate) fn start_recording(app: &mut App) {
     if let Some(refused) = refusal(app) {
         app.status.text = refused.into();
         return;
@@ -61,7 +61,7 @@ pub fn start_recording(app: &mut App) {
 
 /// Enter while recording, and the limit: ffmpeg gets SIGINT and finishes the file on a thread,
 /// and the mode shows "stopping" until `recording_stopped` sends it.
-pub fn send_recording(app: &mut App) {
+pub(crate) fn send_recording(app: &mut App) {
     let Some(recording) = app.voice.recording.take() else {
         return;
     };
@@ -85,7 +85,7 @@ pub fn send_recording(app: &mut App) {
 
 /// ffmpeg finished: the whole file goes to the outbox as a voice message, else the reason
 /// shows.
-pub fn recording_stopped(app: &mut App, result: Result<(ConvId, PathBuf), String>) {
+pub(crate) fn recording_stopped(app: &mut App, result: Result<(ConvId, PathBuf), String>) {
     end_mode(app);
     let (conv, path) = match result {
         Ok(done) => done,
@@ -107,7 +107,7 @@ pub fn recording_stopped(app: &mut App, result: Result<(ConvId, PathBuf), String
 }
 
 /// Esc while recording: the TUI kills ffmpeg at once, and the file goes (`Recording` on drop).
-pub fn cancel_recording(app: &mut App) {
+pub(crate) fn cancel_recording(app: &mut App) {
     if app.voice.recording.take().is_none() {
         return;
     }
@@ -117,7 +117,7 @@ pub fn cancel_recording(app: &mut App) {
 
 /// From the tick: count the seconds and send at the limit. If ffmpeg failed, end the mode. When
 /// the screen changed, it returns true.
-pub fn tick_recording(app: &mut App, now: Instant) -> bool {
+pub(crate) fn tick_recording(app: &mut App, now: Instant) -> bool {
     let Some(recording) = app.voice.recording.as_mut() else {
         return false;
     };

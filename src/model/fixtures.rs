@@ -3,7 +3,7 @@
 use super::{ConvKind, Conversation, Delivery, ME, Message, MsgKind, Network, Receipt};
 
 /// A receipt for the message `<sender>:<ts>`.
-pub fn receipt(sender: &str, ts: i64) -> Receipt {
+pub(crate) fn receipt(sender: &str, ts: i64) -> Receipt {
     Receipt {
         message_id: format!("{sender}:{ts}"),
         sender_id: sender.to_owned(),
@@ -11,7 +11,7 @@ pub fn receipt(sender: &str, ts: i64) -> Receipt {
     }
 }
 
-pub fn conv(id: &str) -> Conversation {
+pub(crate) fn conv(id: &str) -> Conversation {
     Conversation::new(
         id.parse().expect("conversation id"),
         Network::Signal,
@@ -20,7 +20,7 @@ pub fn conv(id: &str) -> Conversation {
     )
 }
 
-pub fn message(id: &str, conv: &str, ts: i64, from_me: bool, body: &str) -> Message {
+pub(crate) fn message(id: &str, conv: &str, ts: i64, from_me: bool, body: &str) -> Message {
     let (sender, sender_id) = if from_me {
         (ME, ME)
     } else {

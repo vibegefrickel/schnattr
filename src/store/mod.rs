@@ -26,26 +26,26 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool},
 };
 
-pub use conversations::Unlisted;
-pub use outbox::{NewSend, OutboxItem, OutboxKind};
-pub use read_markers::OwedReceipts;
+pub(crate) use conversations::Unlisted;
+pub(crate) use outbox::{NewSend, OutboxItem, OutboxKind};
+pub(crate) use read_markers::OwedReceipts;
 
 /// How long a write waits for the lock of another one before it fails.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
-pub struct Store {
+pub(crate) struct Store {
     pool: SqlitePool,
 }
 
 impl Store {
-    pub async fn open(path: &Path) -> Result<Self> {
+    pub(crate) async fn open(path: &Path) -> Result<Self> {
         Self::open_waiting(path, BUSY_TIMEOUT).await
     }
 
     /// A store whose writes give up on a lock sooner, so that tests of a busy store stay fast.
     #[cfg(test)]
-    pub async fn open_impatient(path: &Path, busy_timeout: Duration) -> Result<Self> {
+    pub(crate) async fn open_impatient(path: &Path, busy_timeout: Duration) -> Result<Self> {
         Self::open_waiting(path, busy_timeout).await
     }
 
@@ -94,7 +94,7 @@ impl Store {
         Ok(Self { pool })
     }
 
-    pub async fn counts(&self) -> Result<(i64, i64)> {
+    pub(crate) async fn counts(&self) -> Result<(i64, i64)> {
         let row = sqlx::query("SELECT (SELECT COUNT(*) FROM conversations) AS c, (SELECT COUNT(*) FROM messages) AS m")
             .fetch_one(&self.pool)
             .await?;
@@ -102,7 +102,7 @@ impl Store {
     }
 
     /// How many conversations and messages `account` has in the store.
-    pub async fn account_counts(&self, account: &str) -> Result<(i64, i64)> {
+    pub(crate) async fn account_counts(&self, account: &str) -> Result<(i64, i64)> {
         let row = sqlx::query(
             "SELECT (SELECT COUNT(*) FROM conversations WHERE account = ?1) AS c,
                     (SELECT COUNT(*) FROM messages WHERE account = ?1) AS m",
@@ -117,7 +117,7 @@ impl Store {
     /// it. Rows keyed by conversation go by the `<account>:` prefix of their id. This includes
     /// `blocked` and `deleted_chats`, so a fresh login starts without them. The FTS triggers
     /// follow the messages.
-    pub async fn delete_account(&self, account: &str) -> Result<()> {
+    pub(crate) async fn delete_account(&self, account: &str) -> Result<()> {
         let prefix = format!("{account}:");
         let mut tx = self.pool.begin().await?;
         for sql in [
@@ -154,7 +154,7 @@ impl Store {
     /// function removes the oldest daily copies beyond `keep`. Returns the new file. The store
     /// holds history that a linked device never gets again. A Time Machine copy of a live WAL
     /// database is no backup.
-    pub async fn backup(&self, dir: &Path, keep: usize) -> Result<Option<PathBuf>> {
+    pub(crate) async fn backup(&self, dir: &Path, keep: usize) -> Result<Option<PathBuf>> {
         tokio::fs::create_dir_all(dir).await?;
         let today = jiff::Timestamp::now()
             .to_zoned_datetime(jiff::tz::TimeZone::UTC)
@@ -189,7 +189,7 @@ impl Store {
     /// there. After a logout, each older copy holds the history of the removed account. A failed
     /// copy leaves the older copies alone, because they are then the only backup. A failed
     /// removal does not stop the others.
-    pub async fn replace_backups(&self, dir: &Path) -> Backups {
+    pub(crate) async fn replace_backups(&self, dir: &Path) -> Backups {
         let today = jiff::Timestamp::now()
             .to_zoned_datetime(jiff::tz::TimeZone::UTC)
             .date();
@@ -219,7 +219,7 @@ impl Store {
 
     /// Daily upkeep: fresh query planner statistics, merged search index segments, and a WAL
     /// file that shrinks back after the writes of the day.
-    pub async fn optimize(&self) -> Result<()> {
+    pub(crate) async fn optimize(&self) -> Result<()> {
         sqlx::query("PRAGMA optimize").execute(&self.pool).await?;
         // The work is bounded, because a full `optimize` of years of trigrams holds the write
         // lock.
@@ -233,7 +233,7 @@ impl Store {
     }
 
     /// Flush and close every connection. Call this once at shutdown.
-    pub async fn close(&self) {
+    pub(crate) async fn close(&self) {
         self.pool.close().await;
     }
 }
@@ -245,7 +245,7 @@ const DAILY_PREFIX: &str = "schnattr-";
 /// Whether `e` is a lock that another write held past the busy timeout (`SQLITE_BUSY`,
 /// `SQLITE_LOCKED` or one of their extended codes). This is the one store error that a retry
 /// can fix.
-pub fn is_busy(e: &anyhow::Error) -> bool {
+pub(crate) fn is_busy(e: &anyhow::Error) -> bool {
     e.chain()
         .filter_map(|cause| cause.downcast_ref::<sqlx::Error>())
         .filter_map(sqlx::Error::as_database_error)
@@ -254,13 +254,13 @@ pub fn is_busy(e: &anyhow::Error) -> bool {
 }
 
 /// Where the copies of the store at `path` go: the daily ones.
-pub fn backup_dir(path: &Path) -> PathBuf {
+pub(crate) fn backup_dir(path: &Path) -> PathBuf {
     path.with_file_name("backups")
 }
 
 /// What `Store::replace_backups` did with the copies of the store.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Backups {
+pub(crate) enum Backups {
     /// The new copy exists, and every older copy is gone.
     Replaced { path: PathBuf, removed: usize },
     /// The new copy exists, but these older copies stayed (name and error).
@@ -276,7 +276,7 @@ pub enum Backups {
 impl Backups {
     /// Whether no older copy stayed behind.
     #[must_use]
-    pub const fn complete(&self) -> bool {
+    pub(crate) const fn complete(&self) -> bool {
         matches!(self, Self::Replaced { .. })
     }
 }

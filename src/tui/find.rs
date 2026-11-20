@@ -12,7 +12,7 @@ use tuilibr::text_field::TextField;
 use super::{App, Focus, actions::open_anywhere};
 
 /// Find mode: the list shows the chats matching `query`, best first.
-pub struct Find {
+pub(crate) struct Find {
     pub query: TextField,
     /// The chat that was selected before finding. When the user leaves find mode, the list
     /// selects it again.
@@ -26,13 +26,13 @@ pub struct Find {
 
 impl Find {
     /// The matching chats of `convs`, best first.
-    pub fn matches<'a>(&self, convs: &'a [Conversation]) -> Vec<&'a Conversation> {
+    pub(crate) fn matches<'a>(&self, convs: &'a [Conversation]) -> Vec<&'a Conversation> {
         self.order.iter().filter_map(|&i| convs.get(i)).collect()
     }
 }
 
 /// Rank the chats again for the current query.
-pub fn refresh(app: &mut App) {
+pub(super) fn refresh(app: &mut App) {
     if let Some(find) = &mut app.find {
         find.order = ranked_order(&app.convs, find.query.text());
     }
@@ -40,7 +40,7 @@ pub fn refresh(app: &mut App) {
 
 /// Every chat that matches `query`, best first. For an empty query, all of them by activity.
 #[cfg(test)]
-pub fn ranked<'a>(convs: &'a [Conversation], query: &str) -> Vec<&'a Conversation> {
+pub(super) fn ranked<'a>(convs: &'a [Conversation], query: &str) -> Vec<&'a Conversation> {
     ranked_order(convs, query)
         .into_iter()
         .map(|i| &convs[i])
@@ -130,7 +130,7 @@ fn is_subsequence(text: &str, query: &str) -> bool {
 
 /// Lower case without accents, so "jose" finds "José" and "strasse" finds "Straße". Combining
 /// marks go: decomposed (NFD) titles and lowercasing (`İ` is "i\u{307}") carry them.
-pub fn fold(text: &str) -> String {
+pub(super) fn fold(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
         match c {
@@ -164,7 +164,7 @@ pub fn fold(text: &str) -> String {
 
 /// `f`: find a chat. The list takes the focus and shows every chat until the user types
 /// something.
-pub fn start(app: &mut App) {
+pub(super) fn start(app: &mut App) {
     app.find = Some(Find {
         query: TextField::default(),
         before: app.selected_id(),
@@ -179,7 +179,7 @@ pub fn start(app: &mut App) {
 /// Esc: back to the list of the tab as it was, selection and focus included. A selection that is
 /// not the open chat (a debounced open the finder held back) opens after the usual debounce.
 /// If the open chat went away in the meantime, the focus stays on the list.
-pub fn close(app: &mut App) {
+pub(super) fn close(app: &mut App) {
     let Some(find) = app.find.take() else {
         return;
     };
@@ -199,7 +199,7 @@ pub fn close(app: &mut App) {
 
 /// Enter: open the selected match in normal mode. A chat outside the current tab switches to
 /// All, so the open chat is the one selected in the list.
-pub fn open(app: &mut App) {
+pub(super) fn open(app: &mut App) {
     let Some(id) = app.selected_id() else {
         return;
     };
@@ -208,7 +208,7 @@ pub fn open(app: &mut App) {
 }
 
 /// A click on match `row` opens it as enter does.
-pub fn click(app: &mut App, row: usize) {
+pub(super) fn click(app: &mut App, row: usize) {
     if row < app.sidebar_items().len() {
         app.sidebar_sel = row;
         open(app);
@@ -217,7 +217,7 @@ pub fn click(app: &mut App, row: usize) {
 
 /// Change the query. `change` tells whether the text changed: then the list selects the best
 /// match again. A cursor move keeps the selection.
-pub fn edit(app: &mut App, change: impl FnOnce(&mut TextField) -> bool) {
+pub(super) fn edit(app: &mut App, change: impl FnOnce(&mut TextField) -> bool) {
     if let Some(find) = &mut app.find
         && change(&mut find.query)
     {

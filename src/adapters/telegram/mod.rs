@@ -35,8 +35,8 @@ use crate::{
     model::{Attachment, ConnState, ConvId, Message},
 };
 
-pub use login::login;
-pub use session::FileSession;
+pub(crate) use login::login;
+pub(crate) use session::FileSession;
 use updates::Seen;
 
 /// How often the adapter saves the session while updates arrive.
@@ -54,7 +54,7 @@ fn not_linked_text(id: &str) -> String {
     format!("Telegram account is not linked. Run `schnattr login {id}`")
 }
 
-pub struct TelegramAdapter {
+pub(crate) struct TelegramAdapter {
     pub session_path: PathBuf,
     pub api_id: i32,
 }

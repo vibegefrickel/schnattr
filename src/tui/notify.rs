@@ -10,7 +10,7 @@ use super::App;
 type Command = (String, Vec<String>);
 
 /// How long a message counts as fresh enough to notify.
-pub const NOTIFY_WINDOW_MS: i64 = 60_000;
+pub(super) const NOTIFY_WINDOW_MS: i64 = 60_000;
 
 /// Even with clocks of senders that run ahead, the TUI remembers at most this many ids.
 const NOTIFIED_MAX: usize = 1000;
@@ -18,7 +18,7 @@ const NOTIFIED_MAX: usize = 1000;
 /// The messages that notified already: a reaction, an edit or a download pushes the same row
 /// again, and that push stays quiet.
 #[derive(Debug, Default)]
-pub struct Notified {
+pub(crate) struct Notified {
     /// The message ids with their `ts`, oldest notification first.
     ids: VecDeque<(i64, String)>,
     /// What the fake notifier of the tests showed: the title and the body.
@@ -29,7 +29,7 @@ pub struct Notified {
 impl Notified {
     /// Records `id` and tells whether this is its first push. Ids older than the window cannot
     /// notify any more, so the record does not keep them.
-    pub fn first(&mut self, id: &str, ts: i64, now: i64) -> bool {
+    pub(crate) fn first(&mut self, id: &str, ts: i64, now: i64) -> bool {
         if ts <= now - NOTIFY_WINDOW_MS {
             return true;
         }
@@ -133,7 +133,7 @@ fn open_command(exe: &Path, conv: &ConvId) -> String {
 
 /// The notification in the way of this run (`App::notifications`), ready for `show`. A click
 /// opens `conv`. `None` while the run shows none.
-pub fn notification(app: &App, conv: &ConvId, title: &str, body: &str) -> Option<Command> {
+pub(super) fn notification(app: &App, conv: &ConvId, title: &str, body: &str) -> Option<Command> {
     // The terminal app that started the TUI, as macOS tells GUI-launched processes.
     let terminal = std::env::var("__CFBundleIdentifier").ok();
     let run = std::env::current_exe()
@@ -154,7 +154,7 @@ pub fn notification(app: &App, conv: &ConvId, title: &str, body: &str) -> Option
 
 /// Shows a notification. Tests never call it: `events::on_message` records the notification.
 #[cfg(not(test))]
-pub fn show(notification: Command) {
+pub(super) fn show(notification: Command) {
     spawn_all(vec![notification]);
 }
 
@@ -176,7 +176,7 @@ fn herdr_focus(env: impl Fn(&str) -> Option<String>) -> Vec<Command> {
 
 /// A click on a notification opened a chat here: inside herdr, show the workspace and the
 /// tab of this TUI. terminal-notifier already brought the terminal app to the front.
-pub fn show_this_tui() {
+pub(super) fn show_this_tui() {
     spawn_all(herdr_focus(|key| std::env::var(key).ok()));
 }
 

@@ -14,7 +14,7 @@ use crate::model::{
     PollVote, Reaction, Receipt,
 };
 
-pub enum Command {
+pub(crate) enum Command {
     SendText(SendText, oneshot::Sender<Result<()>>),
     SendFile(SendFile, oneshot::Sender<Result<()>>),
     /// Fetch an attachment that only has a `remote_ref`. The reply holds the local path.
@@ -91,7 +91,7 @@ pub enum Command {
 }
 
 /// A text message to send.
-pub struct SendText {
+pub(crate) struct SendText {
     pub conv: ConvId,
     pub body: String,
     pub reply_to: Option<String>,
@@ -104,7 +104,7 @@ pub struct SendText {
 #[cfg(test)]
 impl SendText {
     /// `body` to `conv`, no reply, key 0.
-    pub fn new(conv: ConvId, body: &str) -> Self {
+    pub(crate) fn new(conv: ConvId, body: &str) -> Self {
         Self {
             conv,
             body: body.into(),
@@ -115,7 +115,7 @@ impl SendText {
 }
 
 /// A file to send.
-pub struct SendFile {
+pub(crate) struct SendFile {
     pub conv: ConvId,
     pub path: PathBuf,
     pub caption: Option<String>,
@@ -131,7 +131,7 @@ pub struct SendFile {
 #[cfg(test)]
 impl SendFile {
     /// `path` to `conv`, no caption, no reply, key 0.
-    pub fn new(conv: ConvId, path: &str) -> Self {
+    pub(crate) fn new(conv: ConvId, path: &str) -> Self {
         Self {
             conv,
             path: path.into(),
@@ -146,7 +146,7 @@ impl SendFile {
 /// The user read `conv`. `receipts` lists the incoming messages that became read. The adapter
 /// always tells our own other devices (read sync). It tells the senders only with
 /// `notify_senders` (read receipts, `read_receipts = "on_open"`).
-pub struct MarkRead {
+pub(crate) struct MarkRead {
     pub conv: ConvId,
     pub receipts: Vec<Receipt>,
     pub notify_senders: bool,
@@ -154,7 +154,7 @@ pub struct MarkRead {
 
 #[cfg(test)]
 impl MarkRead {
-    pub fn new(conv: ConvId, receipts: Vec<Receipt>, notify_senders: bool) -> Self {
+    pub(crate) fn new(conv: ConvId, receipts: Vec<Receipt>, notify_senders: bool) -> Self {
         Self {
             conv,
             receipts,
@@ -165,7 +165,7 @@ impl MarkRead {
 
 /// Add (or with `remove` take back) our reaction on a message. The adapter itself emits the
 /// `Event::Reaction` that results.
-pub struct React {
+pub(crate) struct React {
     pub conv: ConvId,
     pub message_id: String,
     /// The stored author (`ME` for ours). When the adapter does not remember who wrote the target
@@ -177,7 +177,7 @@ pub struct React {
 
 /// Our vote on a poll: the option indexes (none takes the vote back) and its count, one above
 /// our stored vote. Networks without polls answer with a permanent error.
-pub struct Vote {
+pub(crate) struct Vote {
     pub conv: ConvId,
     pub message_id: String,
     /// The stored author of the poll (`ME` for ours), as `React::sender_id`.
@@ -189,7 +189,7 @@ pub struct Vote {
 
 /// The messages that a block names, for networks that report or delete up to a message.
 #[derive(Clone, Debug, Default)]
-pub struct BlockMessages {
+pub(crate) struct BlockMessages {
     /// The newest incoming message: the one that the block reports as spam.
     pub last_incoming: Option<Message>,
     /// The newest message overall, ours included: the chat delete reaches up to it.
@@ -197,7 +197,7 @@ pub struct BlockMessages {
 }
 
 #[derive(Clone, Debug)]
-pub enum Event {
+pub(crate) enum Event {
     State(ConnState),
     Conversation(Conversation),
     Message(Message),
@@ -282,13 +282,13 @@ pub enum Event {
 }
 
 #[derive(Clone, Debug)]
-pub struct AdapterEvent {
+pub(crate) struct AdapterEvent {
     pub account: AccountId,
     pub event: Event,
 }
 
 #[derive(Clone)]
-pub struct AdapterContext {
+pub(crate) struct AdapterContext {
     pub account: AccountId,
     pub network: Network,
     pub media_dir: PathBuf,
@@ -302,7 +302,7 @@ pub struct AdapterContext {
 
 impl Event {
     /// What the store learns about our own reaction after the network accepted it.
-    pub fn own_reaction(
+    pub(crate) fn own_reaction(
         conv: ConvId,
         message_id: String,
         emoji: impl Into<String>,
@@ -318,7 +318,7 @@ impl Event {
     }
 
     /// What the store learns about our own vote after the network accepted it.
-    pub fn own_vote(
+    pub(crate) fn own_vote(
         conv: ConvId,
         message_id: String,
         options: Vec<u32>,
@@ -333,7 +333,7 @@ impl Event {
     }
 
     /// What the store learns about our own message after the network accepted the delete.
-    pub fn own_tombstone(conv: ConvId, message_id: String, ts: i64) -> Self {
+    pub(crate) fn own_tombstone(conv: ConvId, message_id: String, ts: i64) -> Self {
         Self::Message(Message::tombstone(message_id, conv, ts, Author::Me))
     }
 }
@@ -341,7 +341,7 @@ impl Event {
 /// An adapter context against a temporary media directory, with the event receiver and the
 /// directory that keeps it alive.
 #[cfg(test)]
-pub fn test_context(
+pub(crate) fn test_context(
     account: &str,
     network: Network,
 ) -> (
@@ -365,7 +365,7 @@ pub fn test_context(
 /// Start `adapter` for the account named after `network`. Let it answer one text send to
 /// `remote`, then shut it down. The result is the events that it emitted and the send's error.
 #[cfg(test)]
-pub async fn start_and_shutdown(
+pub(crate) async fn start_and_shutdown(
     adapter: impl Adapter + 'static,
     network: Network,
     remote: &str,
@@ -389,13 +389,13 @@ pub async fn start_and_shutdown(
 
 /// Every event that an adapter emitted so far.
 #[cfg(test)]
-pub fn drain_events(rx: &mut mpsc::Receiver<AdapterEvent>) -> Vec<Event> {
+pub(crate) fn drain_events(rx: &mut mpsc::Receiver<AdapterEvent>) -> Vec<Event> {
     std::iter::from_fn(|| rx.try_recv().ok().map(|e| e.event)).collect()
 }
 
 /// The messages among `events`, in order.
 #[cfg(test)]
-pub fn messages(events: &[Event]) -> Vec<&Message> {
+pub(crate) fn messages(events: &[Event]) -> Vec<&Message> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -407,7 +407,7 @@ pub fn messages(events: &[Event]) -> Vec<&Message> {
 
 /// The conversation rows among `events`, in order.
 #[cfg(test)]
-pub fn conversations(events: &[Event]) -> Vec<&Conversation> {
+pub(crate) fn conversations(events: &[Event]) -> Vec<&Conversation> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -418,7 +418,7 @@ pub fn conversations(events: &[Event]) -> Vec<&Conversation> {
 }
 
 impl AdapterContext {
-    pub async fn emit(&self, event: Event) {
+    pub(crate) async fn emit(&self, event: Event) {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "the event channel closes only when the daemon stops, and then nobody needs the event"
@@ -436,7 +436,7 @@ impl AdapterContext {
 /// A send failure that the outbox must not retry: wrong input, unsupported operation, account
 /// not linked. The outbox treats every other failure as transient and retries it with backoff.
 #[derive(Debug)]
-pub struct Permanent(pub anyhow::Error);
+pub(crate) struct Permanent(pub anyhow::Error);
 
 impl std::fmt::Display for Permanent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -447,17 +447,17 @@ impl std::fmt::Display for Permanent {
 impl std::error::Error for Permanent {}
 
 /// Mark `err` as not worth retrying.
-pub fn permanent(err: impl Into<anyhow::Error>) -> anyhow::Error {
+pub(crate) fn permanent(err: impl Into<anyhow::Error>) -> anyhow::Error {
     anyhow::Error::new(Permanent(err.into()))
 }
 
 /// Whether `err` (or any cause in its chain) carries the mark of [`permanent`].
-pub fn is_permanent(err: &anyhow::Error) -> bool {
+pub(crate) fn is_permanent(err: &anyhow::Error) -> bool {
     err.chain()
         .any(<dyn std::error::Error + 'static>::is::<Permanent>)
 }
 
-pub trait Adapter: Send {
+pub(crate) trait Adapter: Send {
     /// Start the adapter. The call must return quickly. The adapter owns its own tasks or thread.
     /// The returned channel resolves after the adapter stopped, with the reason, so the daemon
     /// can restart it.
@@ -468,7 +468,7 @@ pub trait Adapter: Send {
     ) -> oneshot::Receiver<Result<()>>;
 }
 
-pub struct AdapterHandle {
+pub(crate) struct AdapterHandle {
     pub network: Network,
     pub cmds: mpsc::Sender<Command>,
     /// The supervisor's own inbox: pause and resume around `schnattr login`.
@@ -478,7 +478,7 @@ pub struct AdapterHandle {
 /// Requests to an account's supervisor rather than to its adapter. The supervisor answers each
 /// one after it is done.
 #[derive(Debug)]
-pub enum Control {
+pub(crate) enum Control {
     /// Stop the adapter and hold it stopped, so a login can use its store or session.
     Pause(oneshot::Sender<()>),
     /// Build and start the adapter again at once, without the restart backoff.

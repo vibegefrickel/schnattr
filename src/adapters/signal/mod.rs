@@ -47,7 +47,7 @@ use crate::{
     model::{Attachment, ConnState, ConvId, Message},
 };
 
-pub use login::link;
+pub(crate) use login::link;
 use names::Names;
 use send::{OneAtATime, Transport};
 use session::open_store;
@@ -73,7 +73,7 @@ fn not_linked_text(id: &str) -> String {
     format!("The Signal account is not linked. Run `schnattr login {id}`.")
 }
 
-pub struct SignalAdapter {
+pub(crate) struct SignalAdapter {
     pub store_path: PathBuf,
 }
 
@@ -177,7 +177,7 @@ fn identity(ids: &ServiceIds) -> Event {
 }
 
 /// Whether the store at `store_path` holds a registration (`schnattr doctor`).
-pub async fn is_linked(store_path: &Path) -> Result<bool> {
+pub(crate) async fn is_linked(store_path: &Path) -> Result<bool> {
     session::is_linked(store_path).await
 }
 

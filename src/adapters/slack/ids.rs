@@ -24,7 +24,7 @@ struct OpenedChannel {
 
 /// Users (`U…`) and enterprise users (`W…`), not bots, teams or channels: the ids worth a
 /// `users.info` and the remotes of DMs.
-pub fn is_user_id(id: &str) -> bool {
+pub(super) fn is_user_id(id: &str) -> bool {
     (id.starts_with('U') || id.starts_with('W')) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
@@ -90,7 +90,7 @@ impl State {
 }
 
 /// `ts` (`"1712345678.123456"`) as seconds and microseconds, the order Slack's timestamps have.
-pub fn ts_key(ts: &str) -> Option<(i64, i64)> {
+pub(super) fn ts_key(ts: &str) -> Option<(i64, i64)> {
     let (secs, micros) = ts.split_once('.').unwrap_or((ts, "0"));
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     if !digits(secs) || !digits(micros) || micros.len() > 6 {
@@ -101,35 +101,35 @@ pub fn ts_key(ts: &str) -> Option<(i64, i64)> {
 
 /// `ts` as milliseconds since the epoch. The microseconds below a millisecond stay only in the
 /// message id.
-pub fn ts_to_ms(ts: &str) -> Option<i64> {
+pub(super) fn ts_to_ms(ts: &str) -> Option<i64> {
     let (secs, micros) = ts_key(ts)?;
     secs.checked_mul(1000)?.checked_add(micros / 1000)
 }
 
 /// Whether `ts` is later than `than`. An empty or broken `than` is "nothing yet".
-pub fn is_newer(ts: &str, than: &str) -> bool {
+pub(super) fn is_newer(ts: &str, than: &str) -> bool {
     ts_key(ts) > ts_key(than)
 }
 
 /// Milliseconds as a `ts` bound for the `oldest`/`latest` parameters.
-pub fn ms_to_ts(ms: i64) -> String {
+pub(super) fn ms_to_ts(ms: i64) -> String {
     format!("{}.{:03}000", ms.div_euclid(1000), ms.rem_euclid(1000))
 }
 
 /// The parent of a thread reply. If `thread_ts` names another message than `ts` itself,
 /// `thread_ts` is the parent.
-pub fn thread_parent<'a>(ts: &str, thread_ts: &'a str) -> Option<&'a str> {
+pub(super) fn thread_parent<'a>(ts: &str, thread_ts: &'a str) -> Option<&'a str> {
     (!thread_ts.is_empty() && thread_ts != ts).then_some(thread_ts)
 }
 
 /// `<file id> <url_private_download>`, the handle a later download starts from.
-pub fn remote_ref(file_id: &str, url: &str) -> String {
+pub(super) fn remote_ref(file_id: &str, url: &str) -> String {
     format!("{file_id} {url}")
 }
 
 /// The file id and the URL of a `remote_ref`. When Slack listed no URL, the URL is empty (Slack
 /// Connect files need `files.info` first).
-pub fn parse_remote_ref(remote: &str) -> Option<(&str, &str)> {
+pub(super) fn parse_remote_ref(remote: &str) -> Option<(&str, &str)> {
     let (id, url) = remote
         .trim()
         .split_once(' ')

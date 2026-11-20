@@ -18,7 +18,7 @@ use crate::{
 
 /// The user scopes that the manifest asks for and that `doctor` looks for (docs/slack.md,
 /// section 2.3).
-pub const USER_SCOPES: [&str; 21] = [
+pub(crate) const USER_SCOPES: [&str; 21] = [
     "channels:history",
     "groups:history",
     "im:history",
@@ -75,7 +75,7 @@ const ATTEMPTS: usize = 3;
 
 /// The app manifest (YAML): user scopes only, no bot user, Socket Mode on, token rotation off
 /// (rotated user tokens expire every 12 hours).
-pub fn manifest(app_name: &str) -> String {
+pub(super) fn manifest(app_name: &str) -> String {
     let name: String = app_name.chars().take(APP_NAME_MAX).collect();
     format!(
         "display_information:\n  name: {name:?}\noauth_config:\n  scopes:\n    user: [{}]\n\
@@ -87,7 +87,7 @@ pub fn manifest(app_name: &str) -> String {
 }
 
 /// The scopes of the manifest that Slack did not grant to the token, in manifest order.
-pub fn missing_scopes(granted: &[String]) -> Vec<&'static str> {
+pub(crate) fn missing_scopes(granted: &[String]) -> Vec<&'static str> {
     USER_SCOPES
         .into_iter()
         .filter(|scope| !granted.iter().any(|g| g == scope))
@@ -105,7 +105,7 @@ pub(super) struct Flow<'a> {
 /// Sign `account` in. If both tokens are in the Keychain, the flow uses them (`--reset` forgets
 /// them), else it asks for pasted ones. In both cases, the flow makes sure that Slack accepts
 /// the tokens before it stores anything.
-pub async fn login(account_file: &Path, account: &str, app_name: &str) -> Result<()> {
+pub(crate) async fn login(account_file: &Path, account: &str, app_name: &str) -> Result<()> {
     let stored = config::slack_credentials(account, secrets::get)?.both();
     let mut ask = |label: &str| prompt_hidden(label);
     let flow = Flow {

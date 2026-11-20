@@ -54,7 +54,7 @@ use tuilibr::{
     time::MinuteClock,
 };
 
-pub use app::{App, ComposerMode, Focus};
+pub(crate) use app::{App, ComposerMode, Focus};
 use backend::PictureOutput;
 use images::{ImageCache, Motion};
 use start::ensure_daemon;
@@ -75,7 +75,7 @@ const MODES: Modes = Modes {
     keyboard_enhancement: Some(KEYBOARD_FLAGS),
 };
 
-pub fn run(paths: Paths, cfg: Config) -> Result<()> {
+pub(crate) fn run(paths: Paths, cfg: Config) -> Result<()> {
     let zone = jiff::tz::TimeZone::system();
     let rt = tokio::runtime::Runtime::new()?;
     let (tasks, msg_rx) = Tasks::unconnected();

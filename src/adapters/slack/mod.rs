@@ -44,8 +44,8 @@ use crate::{
     model::{Attachment, ConnState, ConvId},
 };
 
-pub use login::{USER_SCOPES, login, missing_scopes};
-pub use session::{API_BASE, AccountFile};
+pub(crate) use login::{USER_SCOPES, login, missing_scopes};
+pub(crate) use session::{API_BASE, AccountFile};
 
 /// The account needs `schnattr login`. `id` is the account id that the command takes.
 fn not_linked_text(id: &str) -> String {
@@ -62,7 +62,7 @@ const COMMAND_QUEUE: usize = 64;
 /// How long progress changes gather before the adapter writes `slack.json`.
 const SAVE_DELAY: Duration = Duration::from_secs(10);
 
-pub struct SlackAdapter {
+pub(crate) struct SlackAdapter {
     /// `slack.json` in the account's data directory.
     pub account_file: PathBuf,
     /// The Web API ([`API_BASE`], tests serve their own).

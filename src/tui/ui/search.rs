@@ -17,7 +17,7 @@ use crate::tui::{
 /// Draws the results in the right pane. When a chat is open, they sit below the chat header.
 /// The query is in the omnibox, and its hints are in the status bar. Returns the area of the
 /// result list and its first visible row, for the mouse.
-pub fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
+pub(super) fn draw(f: &mut Frame<'_>, app: &App, area: Rect) -> (Rect, usize) {
     let Some(search) = &app.search else {
         return (Rect::default(), 0);
     };

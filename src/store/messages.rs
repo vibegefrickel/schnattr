@@ -15,7 +15,7 @@ pub(super) const EDGE_RUN_MAX: usize = 1000;
 
 impl Store {
     #[cfg(test)]
-    pub async fn upsert_message(&self, m: &Message) -> Result<()> {
+    pub(crate) async fn upsert_message(&self, m: &Message) -> Result<()> {
         write_message(&self.pool, m).await
     }
 
@@ -25,7 +25,7 @@ impl Store {
     /// overwrite a change that a download or the media pruner made meanwhile. The activity of
     /// the chat moves to the message, and its `unlisted` mark goes. For our own message, the
     /// read marker moves up to it (nobody answers without reading). Returns the stored row.
-    pub async fn store_message(
+    pub(crate) async fn store_message(
         &self,
         m: Message,
         placeholder: impl FnOnce(&Message) -> Result<Conversation>,
@@ -61,7 +61,7 @@ impl Store {
     /// Read, change and write one message inside one write transaction, so concurrent
     /// updaters (the dispatcher, a download, the pruner) never lose each other's change.
     /// `change` returns whether to write the row. For an unknown id, returns `None`.
-    pub async fn update_message(
+    pub(crate) async fn update_message(
         &self,
         id: &str,
         change: impl FnOnce(&mut Message) -> bool,
@@ -81,7 +81,7 @@ impl Store {
         Ok(Some(m))
     }
 
-    pub async fn message(&self, id: &str) -> Result<Option<Message>> {
+    pub(crate) async fn message(&self, id: &str) -> Result<Option<Message>> {
         let row = sqlx::query("SELECT data FROM messages WHERE id = ?")
             .bind(id)
             .fetch_optional(&self.pool)
@@ -92,7 +92,11 @@ impl Store {
     /// Messages of `account` whose stored form contains `needle`. This is a coarse filter, and
     /// the callers match the fields. It uses plain text rather than a LIKE pattern, so ids with
     /// `_` or `%` match literally.
-    pub async fn messages_mentioning(&self, account: &str, needle: &str) -> Result<Vec<Message>> {
+    pub(crate) async fn messages_mentioning(
+        &self,
+        account: &str,
+        needle: &str,
+    ) -> Result<Vec<Message>> {
         let rows =
             sqlx::query("SELECT data FROM messages WHERE account = ? AND instr(data, ?) > 0")
                 .bind(account)
@@ -103,7 +107,7 @@ impl Store {
     }
 
     /// Chronological page that ends before `before_ts` (exclusive). For None, the newest page.
-    pub async fn history(
+    pub(crate) async fn history(
         &self,
         conv: &ConvId,
         before_ts: Option<i64>,
@@ -161,7 +165,7 @@ impl Store {
 
     /// Chronological page starting after `after_ts` (exclusive): paging forward from a view
     /// that does not reach the newest message.
-    pub async fn history_after(
+    pub(crate) async fn history_after(
         &self,
         conv: &ConvId,
         after_ts: i64,
@@ -184,7 +188,7 @@ impl Store {
     /// must occur, also inside words. Tokens of three or more characters go through the trigram
     /// index (case and accents folded). Shorter tokens cannot form a trigram and filter with
     /// LIKE, which folds case for ASCII only.
-    pub async fn search(
+    pub(crate) async fn search(
         &self,
         query: &str,
         limit: usize,
@@ -232,7 +236,7 @@ impl Store {
     }
 
     /// Incoming messages in (`after_ts`, `upto_ts`], as the receipts their senders get.
-    pub async fn unreceipted(
+    pub(crate) async fn unreceipted(
         &self,
         conv: &ConvId,
         after_ts: i64,
@@ -265,7 +269,7 @@ impl Store {
 
     /// Messages with an attachment cached at one of `paths`. The index on `has_local` names the
     /// rows that hold a cached path at all, and the parsed message decides.
-    pub async fn messages_with_local_paths(
+    pub(crate) async fn messages_with_local_paths(
         &self,
         paths: &std::collections::HashSet<std::path::PathBuf>,
     ) -> Result<Vec<Message>> {
@@ -284,7 +288,7 @@ impl Store {
 
     /// The cached pictures and videos of `conv`, oldest first, for the gallery of the chat.
     /// The index on `has_local` names the rows that hold a cached file at all.
-    pub async fn chat_media(&self, conv: &ConvId) -> Result<Vec<MediaItem>> {
+    pub(crate) async fn chat_media(&self, conv: &ConvId) -> Result<Vec<MediaItem>> {
         let rows = sqlx::query(
             "SELECT data FROM messages WHERE conv = ? AND has_local = 1 ORDER BY ts, seq",
         )
@@ -311,7 +315,7 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub async fn delete_message(&self, id: &str) -> Result<bool> {
+    pub(crate) async fn delete_message(&self, id: &str) -> Result<bool> {
         let r = sqlx::query("DELETE FROM messages WHERE id = ?")
             .bind(id)
             .execute(&self.pool)

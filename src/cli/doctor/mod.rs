@@ -47,7 +47,7 @@ struct Report {
 }
 
 /// Print the report. If the Full Disk Access grant is missing, offer its pane.
-pub fn run(paths: &Paths) -> Result<()> {
+pub(super) fn run(paths: &Paths) -> Result<()> {
     let probes = Probes {
         telegram_credentials: |account| config::telegram_credentials(account, secrets::get),
         slack_credentials: |account| config::slack_credentials(account, secrets::get),

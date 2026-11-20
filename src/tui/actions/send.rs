@@ -18,7 +18,7 @@ use crate::tui::{
 };
 
 /// Enter in the composer: what the text means depends on the mode.
-pub fn submit_composer(app: &mut App) {
+pub(crate) fn submit_composer(app: &mut App) {
     match app.composer.mode.clone() {
         ComposerMode::Write => send_composer(app),
         ComposerMode::Attach => send_attachment(app),
@@ -34,7 +34,7 @@ pub fn submit_composer(app: &mut App) {
     }
 }
 
-pub fn send_composer(app: &mut App) {
+pub(crate) fn send_composer(app: &mut App) {
     let body = app.composer.field.text().trim().to_owned();
     let Some(conv) = app.open.clone() else { return };
     if body.is_empty() {
@@ -118,7 +118,12 @@ fn send_attachment(app: &mut App) {
 
 /// Each file to the outbox in its order, without a caption. Each one answers `reply_to` where
 /// the network can. Each refusal gets its own status line.
-pub fn send_files(app: &mut App, conv: &ConvId, paths: Vec<PathBuf>, reply_to: Option<&str>) {
+pub(crate) fn send_files(
+    app: &mut App,
+    conv: &ConvId,
+    paths: Vec<PathBuf>,
+    reply_to: Option<&str>,
+) {
     let requests = paths
         .into_iter()
         .map(|path| {
@@ -156,7 +161,7 @@ fn sent(unsent: Unsent) -> impl FnOnce(anyhow::Result<Response>) -> Option<Msg> 
 
 /// A refused send gives its text and its reply target back to the composer. When the user
 /// typed since, set another reply target or left the chat, the composer stays as it is.
-pub fn restore_unsent(app: &mut App, unsent: Unsent) {
+pub(crate) fn restore_unsent(app: &mut App, unsent: Unsent) {
     let untouched = app.open.as_ref() == Some(&unsent.conv)
         && app.composer.mode == ComposerMode::Write
         && app.composer.field.text() == unsent.left
@@ -169,7 +174,7 @@ pub fn restore_unsent(app: &mut App, unsent: Unsent) {
 }
 
 /// React with `emoji`. The same emoji again takes our reaction back.
-pub fn send_reaction(app: &mut App, message_id: &str, emoji: String) {
+pub(crate) fn send_reaction(app: &mut App, message_id: &str, emoji: String) {
     let remove = app
         .timeline
         .messages
@@ -209,7 +214,7 @@ fn send_edit(app: &mut App, message_id: String) {
 }
 
 /// `s` on a failed message re-queues it.
-pub fn retry_send(app: &mut App) {
+pub(crate) fn retry_send(app: &mut App) {
     let Some(m) = app.timeline.messages.get(app.timeline.cursor) else {
         return;
     };

@@ -11,7 +11,7 @@ use super::{open::open_conversation, select_conv_anywhere};
 use crate::tui::{App, Focus, app::Search, tasks::Msg};
 
 /// `/`: search where the user is, the open chat from the timeline, else the tab of the list.
-pub fn start_search(app: &mut App) {
+pub(crate) fn start_search(app: &mut App) {
     let scope = match (app.focus, &app.open) {
         (Focus::Timeline, Some(conv)) => SearchScope::Conversation(conv.clone()),
         _ => app.tab.map_or(SearchScope::All, SearchScope::Network),
@@ -28,7 +28,7 @@ pub fn start_search(app: &mut App) {
 }
 
 /// Back to where the search started: the chat for a search in it, else the list.
-pub fn close_search(app: &mut App) {
+pub(crate) fn close_search(app: &mut App) {
     let in_conversation = app
         .search
         .take()
@@ -42,7 +42,7 @@ pub fn close_search(app: &mut App) {
 
 /// A change to the search query that the user types. `change` tells whether the text changed:
 /// then an answer that is still on its way is for the query as it was, so the TUI drops it.
-pub fn edit_search_query(app: &mut App, change: impl FnOnce(&mut TextField) -> bool) {
+pub(crate) fn edit_search_query(app: &mut App, change: impl FnOnce(&mut TextField) -> bool) {
     if let Some(s) = app.search.as_mut()
         && change(&mut s.query)
     {
@@ -52,7 +52,7 @@ pub fn edit_search_query(app: &mut App, change: impl FnOnce(&mut TextField) -> b
 
 /// Ask the daemon for the hits of `query`. Only the answer to the latest request fills the
 /// search.
-pub fn run_search(app: &mut App, query: String, limit: u32) {
+pub(crate) fn run_search(app: &mut App, query: String, limit: u32) {
     app.search_generation += 1;
     let generation = app.search_generation;
     let scope = app.search.as_mut().map_or(SearchScope::All, |s| {
@@ -78,7 +78,7 @@ pub fn run_search(app: &mut App, query: String, limit: u32) {
 }
 
 /// Enter on a search hit: open its conversation and put the cursor on the message.
-pub fn jump_to_result(app: &mut App) {
+pub(crate) fn jump_to_result(app: &mut App) {
     let Some(m) = app
         .search
         .as_ref()

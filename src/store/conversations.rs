@@ -13,18 +13,18 @@ impl Store {
     /// (`network_muted`), this function writes it. Otherwise, `set_muted` writes it after the
     /// network accepts a change. A `None` avatar keeps the stored picture. Only `avatar_removed`
     /// clears it.
-    pub async fn upsert_conversation(&self, c: &Conversation) -> Result<()> {
+    pub(crate) async fn upsert_conversation(&self, c: &Conversation) -> Result<()> {
         write_conversation(&self.pool, c).await
     }
 
     #[cfg(test)]
-    pub async fn touch_conversation(&self, conv: &ConvId, ts: i64) -> Result<()> {
+    pub(crate) async fn touch_conversation(&self, conv: &ConvId, ts: i64) -> Result<()> {
         touch_activity(&self.pool, conv, ts).await
     }
 
     /// Mute or unmute. If the conversation is unknown or already was so, returns false. SQLite
     /// counts matched rows, so the `WHERE` leaves out the unchanged ones.
-    pub async fn set_muted(&self, conv: &ConvId, muted: bool) -> Result<bool> {
+    pub(crate) async fn set_muted(&self, conv: &ConvId, muted: bool) -> Result<bool> {
         let r = sqlx::query("UPDATE conversations SET muted = ?1 WHERE id = ?2 AND muted <> ?1")
             .bind(i64::from(muted))
             .bind(conv.to_string())
@@ -34,7 +34,7 @@ impl Store {
     }
 
     /// Pin or unpin. If the conversation is unknown, returns false.
-    pub async fn set_pinned(&self, conv: &ConvId, pinned: bool) -> Result<bool> {
+    pub(crate) async fn set_pinned(&self, conv: &ConvId, pinned: bool) -> Result<bool> {
         let r = sqlx::query("UPDATE conversations SET pinned = ? WHERE id = ?")
             .bind(i64::from(pinned))
             .bind(conv.to_string())
@@ -43,7 +43,7 @@ impl Store {
         Ok(r.rows_affected() > 0)
     }
 
-    pub async fn conversations(&self) -> Result<Vec<Conversation>> {
+    pub(crate) async fn conversations(&self) -> Result<Vec<Conversation>> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{CONV_SELECT} ORDER BY c.last_activity DESC"
         )))
@@ -54,7 +54,7 @@ impl Store {
 
     /// If only existence matters, this is cheaper than `conversation()` (every incoming message
     /// asks).
-    pub async fn conversation_exists(&self, id: &ConvId) -> Result<bool> {
+    pub(crate) async fn conversation_exists(&self, id: &ConvId) -> Result<bool> {
         Ok(sqlx::query("SELECT 1 FROM conversations WHERE id = ?")
             .bind(id.to_string())
             .fetch_optional(&self.pool)
@@ -62,7 +62,7 @@ impl Store {
             .is_some())
     }
 
-    pub async fn conversation(&self, id: &ConvId) -> Result<Option<Conversation>> {
+    pub(crate) async fn conversation(&self, id: &ConvId) -> Result<Option<Conversation>> {
         let query = sqlx::query(sqlx::AssertSqlSafe(format!("{CONV_SELECT} WHERE c.id = ?")))
             .bind(id.to_string());
         self.fetch_one(query, conversation_from_row).await
@@ -72,7 +72,7 @@ impl Store {
     /// every start. Pinned, muted and drafted ones stay: a re-announce cannot bring back a pin or
     /// a draft. It also cannot bring back a mute that the network reports only once (`WhatsApp`:
     /// at pairing).
-    pub async fn delete_empty_conversations(&self) -> Result<u64> {
+    pub(crate) async fn delete_empty_conversations(&self) -> Result<u64> {
         let r = sqlx::query(
             "DELETE FROM conversations WHERE pinned = 0 AND muted = 0
                AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conv = conversations.id)
@@ -83,7 +83,7 @@ impl Store {
         Ok(r.rows_affected())
     }
 
-    pub async fn conversation_ids(&self, account: &str) -> Result<Vec<ConvId>> {
+    pub(crate) async fn conversation_ids(&self, account: &str) -> Result<Vec<ConvId>> {
         let rows = sqlx::query("SELECT id FROM conversations WHERE account = ?")
             .bind(account)
             .fetch_all(&self.pool)
@@ -96,7 +96,7 @@ impl Store {
 
     /// Every conversation of an account with its last activity, the snapshot that
     /// `delete_unlisted` compares against.
-    pub async fn conversation_activity(&self, account: &str) -> Result<Vec<(ConvId, i64)>> {
+    pub(crate) async fn conversation_activity(&self, account: &str) -> Result<Vec<(ConvId, i64)>> {
         let rows = sqlx::query("SELECT id, last_activity FROM conversations WHERE account = ?")
             .bind(account)
             .fetch_all(&self.pool)
@@ -114,7 +114,7 @@ impl Store {
 
     /// Clear the `unlisted` mark of the chats of `account` that a listing names again. Returns
     /// the ids that changed, for a push.
-    pub async fn relist_listed(
+    pub(crate) async fn relist_listed(
         &self,
         account: &str,
         listed: &std::collections::HashSet<ConvId>,
@@ -143,7 +143,7 @@ impl Store {
     /// after the snapshot stays, and so does a chat that is gone already. Without a snapshot,
     /// the network removed the chat, and it goes at once. A pinned chat or a chat with a draft
     /// belongs to the user and stays, with the mark.
-    pub async fn delete_unlisted(
+    pub(crate) async fn delete_unlisted(
         &self,
         conv: &ConvId,
         seen_activity: Option<i64>,
@@ -191,7 +191,7 @@ impl Store {
     /// Forget a chat that the network no longer has and that neither a pin nor a draft keeps
     /// any more. The removal works in the same way as in `delete_unlisted`. Returns whether the
     /// chat went. A chat that only one listing missed stays marked, so the next listing decides.
-    pub async fn release_unlisted(&self, conv: &ConvId) -> Result<bool> {
+    pub(crate) async fn release_unlisted(&self, conv: &ConvId) -> Result<bool> {
         let id = conv.to_string();
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let free = sqlx::query(
@@ -212,7 +212,7 @@ impl Store {
 
     /// Remove a conversation with its messages, read marker, draft and queued sends, all or
     /// nothing. It leaves no delete marker. A delete by the user is `forget_conversation`.
-    pub async fn delete_conversation(&self, conv: &ConvId) -> Result<()> {
+    pub(crate) async fn delete_conversation(&self, conv: &ConvId) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         forget(&mut tx, &conv.to_string()).await?;
         tx.commit().await?;
@@ -221,7 +221,7 @@ impl Store {
 
     /// Forget a blocked conversation with everything queued for it, and remember the block so
     /// that nothing brings it back.
-    pub async fn block_conversation(&self, conv: &ConvId) -> Result<()> {
+    pub(crate) async fn block_conversation(&self, conv: &ConvId) -> Result<()> {
         let id = conv.to_string();
         let mut tx = self.pool.begin().await?;
         sqlx::query("INSERT OR IGNORE INTO blocked (conv, blocked_at) VALUES (?, ?)")
@@ -240,7 +240,7 @@ impl Store {
 
     /// Forget a chat that the user deleted, with everything queued for it, and remember up to
     /// when. Nothing up to `upto_ts` can bring it back. A second delete only moves that time on.
-    pub async fn forget_conversation(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
+    pub(crate) async fn forget_conversation(&self, conv: &ConvId, upto_ts: i64) -> Result<()> {
         let id = conv.to_string();
         let mut tx = self.pool.begin().await?;
         sqlx::query(
@@ -257,7 +257,7 @@ impl Store {
     }
 
     /// Every deleted chat with the time up to which the user deleted it.
-    pub async fn deleted_conversations(&self) -> Result<Vec<(ConvId, i64)>> {
+    pub(crate) async fn deleted_conversations(&self) -> Result<Vec<(ConvId, i64)>> {
         let rows: Vec<(String, i64)> = sqlx::query_as("SELECT conv, upto_ts FROM deleted_chats")
             .fetch_all(&self.pool)
             .await?;
@@ -268,7 +268,7 @@ impl Store {
     }
 
     /// The network ids that an account reported as its own, as of the last refile.
-    pub async fn own_ids(&self, account: &str) -> Result<Vec<String>> {
+    pub(crate) async fn own_ids(&self, account: &str) -> Result<Vec<String>> {
         Ok(
             sqlx::query_scalar("SELECT id FROM own_ids WHERE account = ? ORDER BY id")
                 .bind(account)
@@ -279,7 +279,7 @@ impl Store {
 
     /// Remember the own ids of an account, so that the daemon refiles stored rows once per id
     /// set, not on every reconnect.
-    pub async fn set_own_ids(&self, account: &str, ids: &[String]) -> Result<()> {
+    pub(crate) async fn set_own_ids(&self, account: &str, ids: &[String]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM own_ids WHERE account = ?")
             .bind(account)
@@ -297,7 +297,7 @@ impl Store {
     }
 
     /// Forget a block. If the store held no block, returns `false`.
-    pub async fn unblock_conversation(&self, conv: &ConvId) -> Result<bool> {
+    pub(crate) async fn unblock_conversation(&self, conv: &ConvId) -> Result<bool> {
         let done = sqlx::query("DELETE FROM blocked WHERE conv = ?")
             .bind(conv.to_string())
             .execute(&self.pool)
@@ -305,7 +305,7 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
-    pub async fn blocked_conversations(&self) -> Result<Vec<ConvId>> {
+    pub(crate) async fn blocked_conversations(&self) -> Result<Vec<ConvId>> {
         let ids: Vec<String> = sqlx::query_scalar("SELECT conv FROM blocked")
             .fetch_all(&self.pool)
             .await?;
@@ -422,7 +422,7 @@ impl Miss {
 
 /// What `delete_unlisted` did with a chat that the network no longer lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unlisted {
+pub(crate) enum Unlisted {
     /// The chat is gone, with its messages.
     Removed,
     /// One listing missed the chat. It stays with its messages and a mark that the clients do

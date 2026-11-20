@@ -32,7 +32,7 @@ const LOGOUT_TIMEOUT: Duration = Duration::from_mins(5);
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Response>>>>;
 
-pub struct Client {
+pub(crate) struct Client {
     /// The socket for writes. The reader task holds the other `Arc`, and the lock keeps frames
     /// whole.
     send: Mutex<Arc<Stream>>,
@@ -44,7 +44,7 @@ pub struct Client {
 }
 
 impl Client {
-    pub async fn connect(path: &Path) -> Result<Self> {
+    pub(crate) async fn connect(path: &Path) -> Result<Self> {
         let name = path.to_fs_name::<GenericFilePath>()?;
         let conn = Stream::connect(name)
             .await
@@ -64,11 +64,11 @@ impl Client {
         })
     }
 
-    pub const fn take_pushes(&mut self) -> Option<mpsc::Receiver<Pushed>> {
+    pub(crate) const fn take_pushes(&mut self) -> Option<mpsc::Receiver<Pushed>> {
         self.pushes.take()
     }
 
-    pub async fn request(&self, req: Request) -> Result<Response> {
+    pub(crate) async fn request(&self, req: Request) -> Result<Response> {
         let timeout = if matches!(req, Request::Logout { .. }) {
             LOGOUT_TIMEOUT
         } else {

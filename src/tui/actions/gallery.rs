@@ -77,7 +77,7 @@ pub(super) fn open(app: &mut App, m: &Message, index: usize, cmd: String) {
 /// Ask the daemon for the cached media of `conv`, write the folder, then start `cmd` on the
 /// link of `opened`. The folder holds one link per cached file of the chat, so the write
 /// runs on the blocking pool.
-pub fn show(app: &App, conv: ConvId, opened: MediaItem, cmd: String) {
+pub(crate) fn show(app: &App, conv: ConvId, opened: MediaItem, cmd: String) {
     let root = app.paths.gallery_dir();
     let tx = app.tasks.sender();
     let req = Request::ChatMedia { conv: conv.clone() };

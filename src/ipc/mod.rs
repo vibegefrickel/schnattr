@@ -2,9 +2,9 @@
 //! Frame: u32 little-endian length + postcard(serde) payload. Requests carry an id, and the
 //! matching response echoes it. Pushes use id 0.
 
-pub mod client;
+pub(crate) mod client;
 mod peer;
-pub mod server;
+pub(crate) mod server;
 
 use std::{path::PathBuf, sync::OnceLock};
 
@@ -18,17 +18,17 @@ use crate::model::{
 
 /// A reserved part of the wire shape of `Response::Hello`: it never changes, and nothing
 /// compares it. The build id is the only compatibility gate (see [`build_id`]).
-pub const PROTOCOL_VERSION: u32 = 10;
+pub(crate) const PROTOCOL_VERSION: u32 = 10;
 /// Above any page that the daemon sends (it cuts them at
 /// `daemon::handler::pages::MAX_PAGE_BYTES`). A bigger frame is a bug or a hostile peer. A reply
 /// too large to frame becomes `Response::Error`.
-pub const MAX_FRAME: u32 = 64 * 1024 * 1024;
+pub(crate) const MAX_FRAME: u32 = 64 * 1024 * 1024;
 
 /// The identity of the binary that this process started from (size and mtime of the executable).
 /// The daemon and the TUI are one file, so a mismatch means that the daemon predates the last
 /// build. The first use pins the value, and `main` makes that the process start. A later read
 /// describes the rebuilt file.
-pub fn build_id() -> String {
+pub(crate) fn build_id() -> String {
     static ID: OnceLock<String> = OnceLock::new();
     ID.get_or_init(|| executable_id(std::env::current_exe().ok().as_deref()))
         .clone()
@@ -52,7 +52,7 @@ fn executable_id(exe: Option<&std::path::Path>) -> String {
 /// Whether the build `id` is newer than the build `than`, by the mtime of the executable. A
 /// TUI leaves a newer daemon alone: an older file must not replace an installed update.
 /// An id without an mtime (the crate version fallback, an unknown greeting) counts as older.
-pub fn is_newer_build(id: &str, than: &str) -> bool {
+pub(crate) fn is_newer_build(id: &str, than: &str) -> bool {
     match (build_mtime(id), build_mtime(than)) {
         (Some(id), Some(than)) => id > than,
         (Some(_), None) => true,
@@ -68,13 +68,13 @@ fn build_mtime(id: &str) -> Option<u64> {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Frame<T> {
+pub(crate) struct Frame<T> {
     pub id: u64,
     pub payload: T,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub enum Request {
+pub(crate) enum Request {
     /// This request stays variant 0 without fields, because postcard encodes a variant by its
     /// index. A TUI of one build must greet a daemon of another build to compare the build ids
     /// (`tests::hello_frames_keep_their_bytes`).
@@ -266,7 +266,7 @@ impl Request {
     clippy::large_enum_variant,
     reason = "built once per reply, never stored"
 )]
-pub enum Response {
+pub(crate) enum Response {
     /// This response stays variant 0 with these fields in this order, because postcard encodes
     /// a variant by its index. A TUI of one build must read the greeting of a daemon of another
     /// build (`tests::hello_frames_keep_their_bytes`).
@@ -328,7 +328,7 @@ pub enum Response {
 
 /// What a chat delete did on the network. The chat is gone in schnattr in every case.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub enum NetworkDelete {
+pub(crate) enum NetworkDelete {
     /// The network deleted it for us too, on every device.
     Done,
     /// The network has no delete that schnattr can send: other devices keep the chat.
@@ -344,7 +344,7 @@ pub enum NetworkDelete {
 /// state and login progress that they follow. Adapter-only facts (reactions, receipts, reads)
 /// arrive here as the message or row that they changed.
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub enum Push {
+pub(crate) enum Push {
     State(ConnState),
     Conversation(Conversation),
     Message(Message),
@@ -383,7 +383,7 @@ pub enum Push {
 
 /// A push and the account it is about.
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct AccountPush {
+pub(crate) struct AccountPush {
     pub account: AccountId,
     pub push: Push,
 }
@@ -394,13 +394,16 @@ pub struct AccountPush {
     clippy::large_enum_variant,
     reason = "moved by value like Push itself; boxing only adds noise"
 )]
-pub enum Pushed {
+pub(crate) enum Pushed {
     Account(AccountPush),
     /// The client missed pushes, or all rows of an account changed: reload everything.
     Resync,
 }
 
-pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T) -> Result<()> {
+pub(crate) async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(
+    w: &mut W,
+    msg: &T,
+) -> Result<()> {
     let frame = encode_frame(msg)?;
     w.write_all(&frame).await?;
     w.flush().await?;
@@ -409,7 +412,7 @@ pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T
 
 /// The wire bytes of one frame (length prefix included). When the payload exceeds `MAX_FRAME`,
 /// the function returns an error and writes nothing.
-pub fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
+pub(crate) fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
     let mut frame = vec![0; 4];
     frame = postcard::to_extend(msg, frame)?;
     let len = u32::try_from(frame.len() - 4).context("frame too large")?;
@@ -419,7 +422,9 @@ pub fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
 }
 
 /// `Ok(None)` on a clean EOF.
-pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R) -> Result<Option<T>> {
+pub(crate) async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(
+    r: &mut R,
+) -> Result<Option<T>> {
     let mut len_buf = [0u8; 4];
     match r.read_exact(&mut len_buf).await {
         Ok(_) => {}

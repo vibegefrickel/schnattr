@@ -28,7 +28,7 @@ use crate::{
     store::Store,
 };
 
-pub async fn run(paths: Paths, cfg: Config) -> Result<()> {
+pub(crate) async fn run(paths: Paths, cfg: Config) -> Result<()> {
     let build: Builder = Arc::new(|account, cfg, paths| Some(adapters::build(account, cfg, paths)));
     serve(paths, cfg, &build, load_contacts()).await
 }

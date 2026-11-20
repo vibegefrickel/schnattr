@@ -17,12 +17,12 @@ use super::{
 };
 
 /// `:` in the list or the chat: the command line takes the omnibox.
-pub fn open_command(app: &mut App) {
+pub(crate) fn open_command(app: &mut App) {
     app.command = Some(CommandLine::default());
 }
 
 /// Tab on the command line: the name completed as far as it is clear, else the candidates.
-pub fn complete_command(app: &mut App) {
+pub(crate) fn complete_command(app: &mut App) {
     let Some(line) = app.command.as_mut() else {
         return;
     };
@@ -33,7 +33,7 @@ pub fn complete_command(app: &mut App) {
 
 /// Enter on the command line: the line closes, and the command runs or the status line says
 /// why it did not.
-pub fn run_command(app: &mut App) {
+pub(crate) fn run_command(app: &mut App) {
     let Some(line) = app.command.take() else {
         return;
     };

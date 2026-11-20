@@ -10,7 +10,7 @@ use crate::model::{ConvId, Draft, now_ms};
 impl Store {
     /// Keep `draft` for `conv`. If the draft holds nothing, drop it. If the conversation is
     /// unknown, returns false.
-    pub async fn set_draft(&self, conv: &ConvId, draft: &Draft) -> Result<bool> {
+    pub(crate) async fn set_draft(&self, conv: &ConvId, draft: &Draft) -> Result<bool> {
         if draft.is_empty() {
             self.drop_draft(conv).await?;
             return self.conversation_exists(conv).await;
@@ -33,7 +33,7 @@ impl Store {
     }
 
     /// Forget the draft of `conv` (the user sent it). If there was one, returns true.
-    pub async fn drop_draft(&self, conv: &ConvId) -> Result<bool> {
+    pub(crate) async fn drop_draft(&self, conv: &ConvId) -> Result<bool> {
         let r = sqlx::query("DELETE FROM drafts WHERE conv = ?")
             .bind(conv.to_string())
             .execute(&self.pool)
