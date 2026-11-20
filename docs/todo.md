@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-20
-- Commit: f8a616d
+- Commit: 48053ea
 - Done: everything shared comes from `../tuilibr`: the frame, the dialogs, the question row, the
   omnibox, the pictures with the shared loop player, the terminal setup and reader, the text
   fields, the layout, the time code, the log, the file and program helpers, the folders.
@@ -21,7 +21,8 @@
   Delete `~/.local/share/schnattr/backups/before-xdg-move.db` when all runs well. Look at a video,
   a GIF and a TGS sticker loop. Send one iPhone Live Photo over iMessage. Try Ctrl+G. Open live
   checks: three account checks, then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes with 1 444 tests or more, audit included.
+- Health: `just check` passes on 2026-11-20 with 1 449 tests (1 skipped), audit included. No
+  worker is live.
 
 ## Open work
 
