@@ -47,9 +47,7 @@ pub(super) fn text_lines<'a>(
         let quoted = truncate_width(&quoted, tw.saturating_sub(2) as usize);
         lines.push(Line::from(Span::styled(format!("┃ {quoted}"), dim())));
     }
-    let italic_grey = Style::default()
-        .fg(Color::DarkGray)
-        .add_modifier(Modifier::ITALIC);
+    let italic_grey = dim().italic();
     match m.kind {
         MsgKind::Deleted => lines.push(Line::from(Span::styled("message deleted", italic_grey))),
         MsgKind::System => lines.push(Line::from(Span::styled(m.body.as_str(), italic_grey))),

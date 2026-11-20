@@ -138,7 +138,7 @@ fn tab_label(icons: Icons, tab: Option<Network>) -> String {
 /// The status text on the bar: the alerts in red, a notice in the text color of the bar.
 fn status_style(app: &App) -> Style {
     if app.status.alerts_shown() {
-        Style::default().fg(Color::Red)
+        frame::alert()
     } else {
         Style::default()
     }

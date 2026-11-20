@@ -7,6 +7,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
+use tuilibr::cells::to_u16;
 
 use crate::tui::{
     app::HelpPage,
@@ -118,12 +119,8 @@ fn draw_commands(f: &mut Frame<'_>, area: Rect) {
         Line::raw("With ! (:delete!, :block!, :logout!), they run at once."),
         Line::raw("tab completes a name, esc closes the command line."),
     ]);
-    let width = u16::try_from(NAME_WIDTH + COMMAND_TEXT_WIDTH)
-        .unwrap_or(u16::MAX)
-        .saturating_add(DIALOG_FRAME_COLUMNS);
-    let height = u16::try_from(lines.len())
-        .unwrap_or(u16::MAX)
-        .saturating_add(DIALOG_FRAME_ROWS);
+    let width = to_u16(NAME_WIDTH + COMMAND_TEXT_WIDTH).saturating_add(DIALOG_FRAME_COLUMNS);
+    let height = to_u16(lines.len()).saturating_add(DIALOG_FRAME_ROWS);
     let inner = frame::dialog_box(
         f,
         area,

@@ -5,6 +5,7 @@ use ratatui::{
     text::Line,
     widgets::{Paragraph, Wrap},
 };
+use tuilibr::cells::to_u16;
 
 use super::{
     Item, ItemKind, Layout, Measured, Picture, Shows,
@@ -54,14 +55,14 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
             text_line_count(&text_lines(m, &messages, tw, &zone, false), tw)
         });
         let reactions = reaction_lines(m, tw);
-        let reaction_rows = rows_of(reactions.len());
+        let reaction_rows = to_u16(reactions.len());
         let fixed = text_lines
             .saturating_add(reaction_rows)
             .saturating_add(1 + u16::from(marked))
             .saturating_add(if rule.is_some() { DAY_RULE_ROWS } else { 0 });
         let image_rows = picture_rows(&app.images, m, viewport, fixed);
         let (pictures, grid_height) = measure_grid(&mut app.images, m, width, image_rows);
-        let cards = rows_of(
+        let cards = to_u16(
             (0..m.attachments.len())
                 .filter(|&ai| !in_grid(&app.images, m, &pictures, ai))
                 .count(),
@@ -185,8 +186,8 @@ fn picture_rows(images: &ImageCache, m: &Message, viewport: u16, fixed: u16) -> 
             .count();
         (downloaded, 1)
     };
-    let cards = rows_of(m.attachments.len() - pictures);
-    let per_row = viewport.saturating_sub(fixed.saturating_add(cards)) / rows_of(rows);
+    let cards = to_u16(m.attachments.len() - pictures);
+    let per_row = viewport.saturating_sub(fixed.saturating_add(cards)) / to_u16(rows);
     per_row.min(viewport * 2 / 3).max(2)
 }
 
@@ -267,7 +268,7 @@ fn measure_tiles(
     let count = shown.len().min(MAX_TILES);
     let mut pictures = Vec::with_capacity(count);
     for (row, places) in shown[..count].chunks(usize::from(GRID_COLUMNS)).enumerate() {
-        let n = rows_of(places.len());
+        let n = to_u16(places.len());
         let row_width = n * cols;
         let mut x = if m.from_me {
             width.saturating_sub(row_width)
@@ -284,7 +285,7 @@ fn measure_tiles(
             pictures.push(Picture {
                 att,
                 x,
-                y: rows_of(row).saturating_mul(rows),
+                y: to_u16(row).saturating_mul(rows),
                 cols,
                 rows,
                 shows,
@@ -292,7 +293,7 @@ fn measure_tiles(
             x += cols;
         }
     }
-    let height = rows_of(count.div_ceil(usize::from(GRID_COLUMNS))).saturating_mul(rows);
+    let height = to_u16(count.div_ceil(usize::from(GRID_COLUMNS))).saturating_mul(rows);
     (pictures, height)
 }
 
@@ -322,11 +323,5 @@ fn text_line_count(lines: &[Line<'_>], text_width: u16) -> u16 {
         .wrap(Wrap { trim: false })
         .line_count(text_width.max(1))
         .max(1);
-    rows_of(lines)
-}
-
-/// A count of rows as a terminal height: content beyond 65 535 rows saturates instead of
-/// wrapping (or overflowing the sums it goes into).
-fn rows_of(n: usize) -> u16 {
-    u16::try_from(n).unwrap_or(u16::MAX)
+    to_u16(lines)
 }
