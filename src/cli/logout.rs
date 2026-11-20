@@ -52,9 +52,18 @@ pub fn run(paths: &Paths, account: &str, yes: bool) -> Result<()> {
 
 /// Delete the Keychain items of `account` (none on most networks) and say which items went.
 pub(super) fn forget_secrets(account: &str, network: Network) -> Result<()> {
+    forget_secrets_with(account, network, secrets::delete)
+}
+
+/// [`forget_secrets`] through `delete`, so that a test can stand in for a locked Keychain.
+fn forget_secrets_with(
+    account: &str,
+    network: Network,
+    delete: impl Fn(&str) -> Result<bool>,
+) -> Result<()> {
     for name in config::secret_names(network) {
         let key = secrets::key(account, name);
-        let removed = secrets::delete(&key).with_context(|| {
+        let removed = delete(&key).with_context(|| {
             format!("Keychain item schnattr/{key} is still there, delete it in Keychain Access")
         })?;
         if removed {
@@ -306,6 +315,24 @@ mod tests {
             );
             forget_secrets("account", network).unwrap();
         }
+    }
+
+    #[test]
+    fn a_locked_keychain_names_the_item_that_stays() {
+        let asked = std::sync::Mutex::new(Vec::new());
+        let locked = |key: &str| {
+            asked.lock().unwrap().push(key.to_owned());
+            anyhow::bail!("keychain delete failed (exit code 36): locked")
+        };
+        let err = forget_secrets_with("telegram", Network::Telegram, locked).unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            "Keychain item schnattr/telegram.api_id is still there, delete it in Keychain \
+             Access: keychain delete failed (exit code 36): locked"
+        );
+        assert_eq!(*asked.lock().unwrap(), ["telegram.api_id"]);
+        // A missing item is no failure: the logout of a half-set-up account goes through.
+        forget_secrets_with("slack.acme", Network::Slack, |_| Ok(false)).unwrap();
     }
 
     #[tokio::test]

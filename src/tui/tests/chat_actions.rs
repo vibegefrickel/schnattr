@@ -111,6 +111,36 @@ async fn a_refused_file_gives_the_reply_target_back() {
 }
 
 #[tokio::test]
+async fn every_file_of_a_picker_batch_answers_the_reply_target() {
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let files = ["one.jpg", "two.jpg"].map(|name| dir.path().join(name));
+    for file in &files {
+        std::fs::write(file, b"jpg").unwrap();
+    }
+    app.composer.reply_to = Some("m1".into());
+    crate::tui::attach::send_files(&mut app, &conv("signal:alice"), files.to_vec());
+    assert_eq!(
+        app.composer.reply_to, None,
+        "the batch took the reply target"
+    );
+    assert_eq!(fake.settle(&mut app).await, 2);
+    let mut sent: Vec<_> = fake
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::SendFile { path, reply_to, .. } => Some((path, reply_to)),
+            _ => None,
+        })
+        .collect();
+    sent.sort();
+    assert_eq!(
+        sent,
+        files.map(|file| (file, Some("m1".to_owned()))),
+        "both files go as replies"
+    );
+}
+
+#[tokio::test]
 async fn a_failed_request_lands_in_the_status_line() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| anyhow::bail!("socket closed"));
     actions::reload_conversations(&mut app);

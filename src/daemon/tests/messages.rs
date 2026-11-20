@@ -1055,3 +1055,48 @@ async fn every_text_of_a_message_a_reaction_and_a_vote_loses_control_and_bidi_ch
     assert!(stored.reactions.iter().any(|r| r.sender == "Carol"));
     assert_eq!(stored.poll.unwrap().votes[0].sender, "Dave");
 }
+
+#[tokio::test]
+async fn a_member_edits_and_deletes_their_own_message_and_a_refused_edit_logs_by_network() {
+    let h = harness().await;
+    let (_guard, logs) = capture_logs();
+    for (account, conv) in [("whatsapp", "whatsapp:120@g.us"), ("signal", "signal:g:00")] {
+        let id = format!("{conv}:1");
+        h.daemon.put_conv(conv).await;
+        let mut original = incoming(&id, conv, 10, "typo");
+        original.sender = "Member".into();
+        original.sender_id = "member-id".into();
+        h.daemon
+            .event(account, Event::Message(original.clone()))
+            .await;
+        let mut edit = original;
+        edit.body = "fixed".into();
+        edit.edited_at = Some(20);
+        h.daemon.event(account, Event::Message(edit.clone())).await;
+        assert_eq!(h.daemon.stored_msg(&id).await.body, "fixed", "{account}");
+        // The same member under another id (on WhatsApp, a LID next to a phone number).
+        edit.sender_id = "other-id".into();
+        edit.body = "again".into();
+        edit.edited_at = Some(30);
+        h.daemon.event(account, Event::Message(edit)).await;
+        assert_eq!(h.daemon.stored_msg(&id).await.body, "fixed", "{account}");
+        let tomb = Message::tombstone(
+            id.clone(),
+            conv.parse().unwrap(),
+            40,
+            Author::of(false, "Member", "member-id"),
+        );
+        h.daemon.event(account, Event::Message(tomb)).await;
+        let stored = h.daemon.stored_msg(&id).await;
+        assert_eq!(
+            (stored.kind, stored.sender_id.as_str()),
+            (MsgKind::Deleted, "member-id")
+        );
+    }
+    let levels: Vec<String> = logs
+        .lines("refused an edit")
+        .iter()
+        .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
+        .collect();
+    assert_eq!(levels, ["INFO", "DEBUG"], "WhatsApp first, then Signal");
+}

@@ -54,24 +54,55 @@ async fn outbox_marks_permanent_failures_and_replaces_optimistic_copies() {
     expect_push(&mut h.pushes, |e| matches!(e, Push::MessageRemoved { .. }));
 }
 
-/// Answer the next send command with `outcome`. Returns which kind it was.
+/// Answer the next send command with `outcome`. Returns which kind it was and its text.
 async fn answer_send(
     commands: &mut mpsc::Receiver<Command>,
     outcome: anyhow::Result<()>,
 ) -> (&'static str, Option<String>) {
-    match commands.recv().await.unwrap() {
+    answer_keyed_send(commands, outcome).await.0
+}
+
+/// [`answer_send`], and the send key of the command.
+async fn answer_keyed_send(
+    commands: &mut mpsc::Receiver<Command>,
+    outcome: anyhow::Result<()>,
+) -> ((&'static str, Option<String>), i64) {
+    let (sent, key) = match commands.recv().await.unwrap() {
         Command::SendText(text, reply) => {
-            assert!(text.key > 0, "the send key is the enqueue time");
             reply.send(outcome).unwrap();
-            ("text", Some(text.body))
+            (("text", Some(text.body)), text.key)
         }
         Command::SendFile(file, reply) => {
-            assert!(file.key > 0, "the send key is the enqueue time");
             reply.send(outcome).unwrap();
-            ("file", file.caption)
+            (("file", file.caption), file.key)
         }
         _ => panic!("not a send"),
-    }
+    };
+    assert!(key > 0, "the send key is the enqueue time");
+    (sent, key)
+}
+
+/// The outbox row of `local_id`, once the worker recorded `attempts` attempts. After 5 s, the
+/// test fails.
+async fn after_attempts(h: &Harness, local_id: &str, attempts: i64) -> crate::store::OutboxItem {
+    let poll = async {
+        loop {
+            let item = h
+                .daemon
+                .store
+                .outbox_by_local_id(local_id)
+                .await
+                .unwrap()
+                .unwrap();
+            if item.attempts == attempts {
+                return item;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), poll)
+        .await
+        .unwrap_or_else(|_| panic!("{local_id} never reached {attempts} attempts"))
 }
 
 #[tokio::test]
@@ -92,19 +123,7 @@ async fn the_outbox_worker_sends_when_woken_and_retries_transient_failures() {
     let sent = answer_send(&mut h.commands, Err(anyhow::anyhow!("timeout"))).await;
     assert_eq!(sent, ("text", Some("hello".into())));
     // Wait for the worker to record the failure.
-    let item = loop {
-        let item = h
-            .daemon
-            .store
-            .outbox_by_local_id("signal:local:1")
-            .await
-            .unwrap()
-            .unwrap();
-        if item.attempts == 1 {
-            break item;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
+    let item = after_attempts(&h, "signal:local:1", 1).await;
     assert_eq!(item.state, "pending", "a transient failure is retried");
     assert_eq!(item.last_error.as_deref(), Some("timeout"));
     let m = h.daemon.stored_msg("signal:local:1").await;
@@ -197,19 +216,7 @@ async fn a_send_the_adapter_never_answers_times_out_and_is_queued_again() {
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(181)).await;
     tokio::time::resume();
-    let item = loop {
-        let item = h
-            .daemon
-            .store
-            .outbox_by_local_id("signal:local:1")
-            .await
-            .unwrap()
-            .unwrap();
-        if item.attempts == 1 {
-            break item;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    let item = after_attempts(&h, "signal:local:1", 1).await;
     assert!(
         started.elapsed() >= Duration::from_secs(180),
         "gave up after {:?}",
@@ -273,19 +280,7 @@ async fn a_failed_send_holds_back_the_later_sends_of_its_chat_across_passes() {
     tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
     let sent = answer_send(&mut h.commands, Err(anyhow::anyhow!("timeout"))).await;
     assert_eq!(sent, ("text", Some("first".into())));
-    let first = loop {
-        let item = h
-            .daemon
-            .store
-            .outbox_by_local_id("signal:local:1")
-            .await
-            .unwrap()
-            .unwrap();
-        if item.attempts == 1 {
-            break item;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
+    let first = after_attempts(&h, "signal:local:1", 1).await;
     // The next pass, at the 15 s tick: the first still waits for its backoff, and so does the
     // second. The clock is paused only for the jump: the store's worker threads need real time.
     tokio::time::pause();
@@ -300,4 +295,67 @@ async fn a_failed_send_holds_back_the_later_sends_of_its_chat_across_passes() {
         let sent = answer_send(&mut h.commands, Ok(())).await;
         assert_eq!(sent, ("text", Some(body.into())));
     }
+}
+
+#[tokio::test]
+async fn a_retried_send_carries_the_key_of_its_first_attempt() {
+    let mut h = harness().await;
+    let conv_id = seed_thread(&h).await;
+    h.daemon
+        .enqueue(conv_id, OutboxKind::Text, "hello".into(), None, None)
+        .await
+        .unwrap();
+    // A daemon that stopped during the send finds the row in `sending` at its next start.
+    let due = h.daemon.store.outbox_due("signal", i64::MAX).await.unwrap();
+    h.daemon
+        .store
+        .outbox_mark(due[0].id, "sending")
+        .await
+        .unwrap();
+    assert_eq!(h.daemon.store.outbox_recover().await.unwrap(), 1);
+    tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
+    let (_, first) = answer_keyed_send(&mut h.commands, Err(anyhow::anyhow!("timeout"))).await;
+    let item = after_attempts(&h, "signal:local:1", 1).await;
+    h.daemon.store.outbox_retry(item.id).await.unwrap();
+    h.daemon.wake_outbox("signal");
+    let (_, second) = answer_keyed_send(&mut h.commands, Ok(())).await;
+    // The network names the message by the key, so it can drop the second copy.
+    assert_eq!((first, second), (item.created, item.created));
+}
+
+#[tokio::test]
+async fn the_files_of_one_batch_answer_one_reply_target_in_their_order() {
+    let mut h = harness().await;
+    let conv_id = seed_thread(&h).await;
+    let mut paths = Vec::new();
+    for name in ["one.jpg", "two.jpg"] {
+        let path = h.dir.path().join(name);
+        std::fs::write(&path, b"jpg").unwrap();
+        let r = h
+            .daemon
+            .handle(Request::SendFile {
+                conv: conv_id.clone(),
+                path: path.clone(),
+                caption: None,
+                reply_to: Some("signal:+49:3".into()),
+                voice: false,
+            })
+            .await;
+        assert!(matches!(r, Response::Ok), "{r:?}");
+        paths.push(path);
+    }
+    tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
+    let mut keys = Vec::new();
+    for path in &paths {
+        let Some(Command::SendFile(file, reply)) = h.commands.recv().await else {
+            panic!("not a file send");
+        };
+        assert_eq!(
+            (&file.path, file.reply_to.as_deref()),
+            (path, Some("signal:+49:3"))
+        );
+        keys.push(file.key);
+        reply.send(Ok(())).unwrap();
+    }
+    assert!(keys[0] < keys[1], "each file has its own key: {keys:?}");
 }
