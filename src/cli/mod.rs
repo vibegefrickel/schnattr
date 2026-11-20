@@ -4,13 +4,19 @@
 #![expect(clippy::print_stdout, reason = "command-line output")]
 
 mod doctor;
+mod folder_move;
 mod login;
 mod logout;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::{config, daemon, ipc, model::ConvId, paths::Paths, store, tui};
+use crate::{
+    config, daemon, ipc,
+    model::ConvId,
+    paths::{OldFolders, Paths},
+    store, tui,
+};
 
 #[derive(Parser)]
 #[command(name = "schnattr", version, about = "Unified chat TUI")]
@@ -64,9 +70,14 @@ enum Command {
     Doctor,
 }
 
-/// Parse the command line and run the chosen command (without a command, the TUI).
+/// Parse the command line and run the chosen command (without a command, the TUI). First the
+/// folders of an older build move to the XDG folders, before anything opens a file in them.
 pub(crate) fn run() -> Result<()> {
-    run_command(Cli::parse().command, Paths::from_env()?)
+    let command = Cli::parse().command;
+    let dirs = crate::paths::app_dirs()?;
+    let paths = Paths::from_dirs(&dirs);
+    folder_move::run(&paths, &OldFolders::in_home(&dirs.home))?;
+    run_command(command, paths)
 }
 
 /// Run `future` to completion on a fresh runtime. The commands that talk to the daemon are
@@ -269,6 +280,7 @@ fn init_logging(paths: &Paths, stderr: bool) -> Result<()> {
     } else {
         registry.init();
     }
+    folder_move::log_notes();
     Ok(())
 }
 

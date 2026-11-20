@@ -55,6 +55,7 @@ pub(crate) use app::{App, ComposerMode, Focus};
 use backend::PictureOutput;
 use images::{ImageCache, Motion};
 use start::ensure_daemon;
+pub(crate) use start::stop_for_move;
 use tasks::Tasks;
 
 /// The loop wakes this often to expire status lines and flush a debounced sidebar open.

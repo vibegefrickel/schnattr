@@ -1146,11 +1146,13 @@ async fn o_downloads_the_missing_pictures_then_shows_them_all() {
 }
 
 /// The paths a failed `launch` of `opener` reported in `status` (`<opener> <paths>: <error>`).
+/// The error can hold a `: ` too (`start <program>: <reason>` of `tuilibr::programs::launch`),
+/// and the temporary paths hold none, so the first `: ` ends the paths.
 fn launched_paths(status: &str, opener: &str) -> Vec<String> {
     let rest = status
         .strip_prefix(&format!("{opener} "))
         .unwrap_or_else(|| panic!("not a launch of {opener}: {status}"));
-    let (paths, _) = rest.rsplit_once(": ").unwrap();
+    let (paths, _) = rest.split_once(": ").unwrap();
     paths.split(' ').map(str::to_owned).collect()
 }
 

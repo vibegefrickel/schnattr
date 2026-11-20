@@ -5,6 +5,7 @@
 //! `drafts`, and `merge` for re-keyed chats. `schema` holds the DDL and the store version (see
 //! AGENTS.md, Store schema).
 
+mod cache_paths;
 mod conversations;
 mod drafts;
 mod merge;
@@ -26,6 +27,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool},
 };
 
+pub(crate) use cache_paths::MovedPaths;
 pub(crate) use conversations::Unlisted;
 pub(crate) use outbox::{NewSend, OutboxItem, OutboxKind};
 pub(crate) use read_markers::OwedReceipts;

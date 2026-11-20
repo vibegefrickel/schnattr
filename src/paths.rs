@@ -1,8 +1,13 @@
-//! Filesystem locations: the macOS conventions for data and cache, XDG for the config.
+//! Filesystem locations: the XDG folders of `tuilibr::dirs`, also on macOS. The macOS folders of
+//! the builds before 2026-11-20 are here too, for the one-time move (`cli::folder_move`).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use tuilibr::dirs::AppDirs;
+
+/// The name of the folders of schnattr below each XDG base folder.
+pub(crate) const APP: &str = "schnattr";
 
 #[derive(Clone, Debug)]
 #[expect(clippy::struct_field_names, reason = "they are the four directories")]
@@ -15,24 +20,14 @@ pub(crate) struct Paths {
 }
 
 impl Paths {
-    pub(crate) fn from_env() -> Result<Self> {
-        Ok(Self::from_env_with(
-            &home_dir()?,
-            std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
-        ))
-    }
-
-    /// `from_env` with the environment as an argument, so that tests do not touch the process
-    /// env.
-    fn from_env_with(home: &Path, xdg_config_home: Option<PathBuf>) -> Self {
-        let config_dir = xdg_config_home
-            .unwrap_or_else(|| home.join(".config"))
-            .join("schnattr");
+    /// The config, data and cache folders of `dirs`, and the Downloads folder of its home. The
+    /// log stays in the data folder, next to the socket of the daemon.
+    pub(crate) fn from_dirs(dirs: &AppDirs) -> Self {
         Self {
-            config_dir,
-            data_dir: home.join("Library/Application Support/schnattr"),
-            cache_dir: home.join("Library/Caches/schnattr"),
-            downloads_dir: home.join("Downloads"),
+            config_dir: dirs.config.clone(),
+            data_dir: dirs.data.clone(),
+            cache_dir: dirs.cache.clone(),
+            downloads_dir: dirs.home.join("Downloads"),
         }
     }
 
@@ -74,12 +69,49 @@ impl Paths {
         for d in [&self.data_dir, &self.cache_dir] {
             std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
         }
+        if let Err(e) = exclude_from_backups(&self.cache_dir) {
+            tracing::debug!(
+                "Time Machine still backs up {}: {e}",
+                self.cache_dir.display()
+            );
+        }
         Ok(())
     }
 
     /// The lock file that keeps a second daemon from stealing the socket.
     pub(crate) fn lock_file(&self) -> PathBuf {
         self.data_dir.join("daemon.lock")
+    }
+}
+
+/// The value that `tmutil addexclusion` writes: a binary property list with the string
+/// `com.apple.backupd`.
+const BACKUP_EXCLUSION: &[u8] = b"bplist00_\x10\x11com.apple.backupd\x08\
+    \x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01\
+    \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1c";
+
+/// Keep `dir` out of Time Machine, as `tmutil addexclusion` does. macOS leaves out
+/// `~/Library/Caches`, but not `~/.cache`, and the media cache can hold gigabytes.
+#[expect(unsafe_code, reason = "setxattr has no safe std wrapper")]
+fn exclude_from_backups(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
+    // SAFETY: the path and the name are NUL-terminated C strings. The value pointer and its
+    // length come from one static slice. setxattr only reads them during the call.
+    let result = unsafe {
+        libc::setxattr(
+            path.as_ptr(),
+            c"com.apple.metadata:com_apple_backup_excludeItem".as_ptr(),
+            BACKUP_EXCLUSION.as_ptr().cast(),
+            BACKUP_EXCLUSION.len(),
+            0,
+            0,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
     }
 }
 
@@ -93,6 +125,29 @@ pub(crate) fn expand_tilde(p: &str) -> Result<PathBuf> {
     match p.strip_prefix("~/") {
         Some(rest) => Ok(home_dir()?.join(rest)),
         None => Ok(PathBuf::from(p)),
+    }
+}
+
+/// The XDG folders of schnattr from the variables of the process.
+pub(crate) fn app_dirs() -> Result<AppDirs> {
+    AppDirs::from_env(APP, None).context("no home directory: HOME is not set or empty")
+}
+
+/// The data and the cache folder of the builds before the XDG folders (2026-11-20): the macOS
+/// conventions below the home folder. Only the one-time move reads them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OldFolders {
+    pub data_dir: PathBuf,
+    pub cache_dir: PathBuf,
+}
+
+impl OldFolders {
+    /// The old folders below `home`.
+    pub(crate) fn in_home(home: &Path) -> Self {
+        Self {
+            data_dir: home.join("Library/Application Support").join(APP),
+            cache_dir: home.join("Library/Caches").join(APP),
+        }
     }
 }
 
@@ -115,39 +170,64 @@ mod tests {
 
     use super::*;
 
+    /// The folders of schnattr for the variables in `vars`.
+    fn paths_for(vars: &[(&str, &str)]) -> Paths {
+        let dirs = AppDirs::from_vars(APP, None, |name| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.into())
+        })
+        .unwrap();
+        Paths::from_dirs(&dirs)
+    }
+
     #[test]
-    fn config_follows_xdg_when_set_and_home_otherwise() {
-        let with_xdg = Paths::from_env_with(Path::new("/Users/me"), Some("/xdg/cfg".into()));
-        assert_eq!(with_xdg.config_dir, PathBuf::from("/xdg/cfg/schnattr"));
+    fn the_folders_follow_xdg_when_set_and_home_otherwise() {
+        let with_xdg = paths_for(&[
+            ("HOME", "/Users/me"),
+            ("XDG_CONFIG_HOME", "/xdg/config"),
+            ("XDG_DATA_HOME", "/xdg/data"),
+            ("XDG_CACHE_HOME", "/xdg/cache"),
+        ]);
+        assert_eq!(with_xdg.config_dir, PathBuf::from("/xdg/config/schnattr"));
         assert_eq!(
             with_xdg.config_file(),
-            PathBuf::from("/xdg/cfg/schnattr/config.toml")
+            PathBuf::from("/xdg/config/schnattr/config.toml")
         );
-        let without = Paths::from_env_with(Path::new("/Users/me"), None);
+        assert_eq!(with_xdg.data_dir, PathBuf::from("/xdg/data/schnattr"));
+        assert_eq!(with_xdg.cache_dir, PathBuf::from("/xdg/cache/schnattr"));
+        let without = paths_for(&[("HOME", "/Users/me")]);
         assert_eq!(
             without.config_dir,
             PathBuf::from("/Users/me/.config/schnattr")
         );
+        assert_eq!(
+            without.data_dir,
+            PathBuf::from("/Users/me/.local/share/schnattr")
+        );
+        assert_eq!(
+            without.cache_dir,
+            PathBuf::from("/Users/me/.cache/schnattr")
+        );
+        assert_eq!(
+            without.media_dir("signal"),
+            PathBuf::from("/Users/me/.cache/schnattr/media/signal")
+        );
+        assert_eq!(
+            without.account_dir("telegram"),
+            PathBuf::from("/Users/me/.local/share/schnattr/accounts/telegram")
+        );
+        assert_eq!(without.downloads_dir, PathBuf::from("/Users/me/Downloads"));
     }
 
     #[test]
-    fn data_and_cache_follow_macos_conventions() {
-        let p = Paths::from_env_with(Path::new("/Users/me"), None);
+    fn the_old_folders_are_the_macos_ones() {
         assert_eq!(
-            p.data_dir,
-            PathBuf::from("/Users/me/Library/Application Support/schnattr")
-        );
-        assert_eq!(
-            p.cache_dir,
-            PathBuf::from("/Users/me/Library/Caches/schnattr")
-        );
-        assert_eq!(
-            p.media_dir("signal"),
-            PathBuf::from("/Users/me/Library/Caches/schnattr/media/signal")
-        );
-        assert_eq!(
-            p.account_dir("telegram"),
-            PathBuf::from("/Users/me/Library/Application Support/schnattr/accounts/telegram")
+            OldFolders::in_home(Path::new("/Users/me")),
+            OldFolders {
+                data_dir: "/Users/me/Library/Application Support/schnattr".into(),
+                cache_dir: "/Users/me/Library/Caches/schnattr".into(),
+            }
         );
     }
 
@@ -164,12 +244,12 @@ mod tests {
     }
 
     #[test]
-    fn from_env_reads_the_real_home() {
-        let p = Paths::from_env().unwrap();
-        assert!(p.data_dir.starts_with(home_dir().unwrap()));
-        assert!(p.cache_dir.starts_with(home_dir().unwrap()));
+    fn app_dirs_reads_the_real_home() {
+        let p = Paths::from_dirs(&app_dirs().unwrap());
         assert_eq!(p.downloads_dir, home_dir().unwrap().join("Downloads"));
-        assert!(p.config_dir.ends_with("schnattr"));
+        for dir in [&p.config_dir, &p.data_dir, &p.cache_dir] {
+            assert!(dir.is_absolute() && dir.ends_with(APP), "{}", dir.display());
+        }
     }
 
     #[test]
@@ -185,6 +265,44 @@ mod tests {
             assert_eq!(mode, 0o700, "{}", d.display());
         }
         p.ensure_dirs().expect("idempotent");
+    }
+
+    #[test]
+    fn ensure_dirs_keeps_the_cache_out_of_time_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = Paths::temp(dir.path());
+        p.ensure_dirs().unwrap();
+        // `tmutil isexcluded` cannot tell the data folder: macOS leaves out the whole temporary
+        // folder. So the test reads the attribute itself.
+        let exclusion = |path: &Path| {
+            let out = std::process::Command::new("/usr/bin/xattr")
+                .args(["-px", "com.apple.metadata:com_apple_backup_excludeItem"])
+                .arg(path)
+                .output()
+                .unwrap();
+            out.status.success().then(|| {
+                String::from_utf8_lossy(&out.stdout)
+                    .split_whitespace()
+                    .map(|byte| u8::from_str_radix(byte, 16).unwrap())
+                    .collect::<Vec<u8>>()
+            })
+        };
+        assert_eq!(
+            exclusion(&p.cache_dir).as_deref(),
+            Some(BACKUP_EXCLUSION),
+            "the value of `tmutil addexclusion`"
+        );
+        assert_eq!(
+            exclusion(&p.data_dir),
+            None,
+            "the data folder stays in the backups"
+        );
+        let out = std::process::Command::new("/usr/bin/tmutil")
+            .arg("isexcluded")
+            .arg(&p.cache_dir)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with("[Excluded]"));
     }
 
     #[test]

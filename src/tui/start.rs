@@ -285,6 +285,28 @@ async fn stop_old_daemon(paths: &Paths, c: &Client, greeted: u32) {
     wait_for_exit(paths, pid, asked + Duration::from_secs(30)).await;
 }
 
+/// Stop each daemon in the data folder of `paths`, of any build, for the move of the folders
+/// (`cli::folder_move`). The steps are those of [`stop_old_daemon`]. Then the function waits
+/// until no process holds the lock, `wait` at most. A lock that stays held is an error with the
+/// pid of the holder.
+pub(crate) async fn stop_for_move(paths: &Paths, wait: Duration) -> Result<()> {
+    if let Some((c, greeting)) = greeted_connection(paths).await {
+        stop_old_daemon(paths, &c, greeting.map_or(0, |(_, pid)| pid)).await;
+    }
+    let deadline = tokio::time::Instant::now() + wait;
+    while crate::daemon::lock_is_held(paths)? {
+        if tokio::time::Instant::now() >= deadline {
+            let holder = locked_pid(paths).map_or_default(|pid| format!(" (pid {pid})"));
+            anyhow::bail!(
+                "The daemon{holder} in {} does not stop",
+                paths.data_dir.display()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
 /// Send `Request::Shutdown`. The daemon can close the connection before it writes the reply,
 /// and it stops either way. A daemon that does not answer gets SIGTERM at `grace`, not after
 /// the 60 s of a request. A daemon that refuses a binary at another path (`ipc::peer`) gets it
