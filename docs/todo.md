@@ -433,7 +433,6 @@ Each change to the store needs a migration step (AGENTS.md, "Store schema").
   A fake `Transport` for Signal or a fake WhatsApp client can reach more of these paths. That is
   test infrastructure, not a coverage pass.
 - When the toolchain changes, examine these lints again:
-  - `unreachable_pub`: a binary crate has hundreds of `pub` items, and a change helps no reader.
   - `missing_const_for_fn`.
   - `future_not_send`: Signal runs on a `LocalSet` by design.
   - rustfmt options that only nightly has.
