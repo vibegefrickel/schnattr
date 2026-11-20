@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-20
-- Commit: 6118e53
+- Commit: f1018fb
 - Done: everything shared comes from `../tuilibr` (path dependency): the frame, the bar, the
   dialog box, the question row, the omnibox, the picture module with the loops, the terminal
   setup, the `TextField` with Ctrl+G, the layout (maximal by default) and the time code.
@@ -14,14 +14,16 @@
   `4ad2048`) and Live Photos show a still and loop on screen. A received video decodes only when
   its card is on screen. The dialog padding of tuilibr (`49ed9d5`).
 - Done: jiff 1 in place of `time`, the stricter checks, a clean cargo deny, the shared audit.
-- Open (agent): nothing of the plan is open for schnattr. Later: the one-line inputs (`LineEdit`)
-  on `TextField`. The apps keep `path = "../tuilibr"` (no phase 5). wettr is the fifth app.
-- Open (user): in Ghostty and in herdr, check a video card after a scroll, a video, a GIF, a TGS
-  sticker and a tile grid that loop, and a scroll that stops them. Send one iPhone Live Photo
-  over iMessage. Try Ctrl+G. The mouse row of the keys help reads "click picks, wheel too";
-  reword it within 23 cells if you like. Open live checks: three account checks, then Telegram,
+  A chat opens in normal mode after a notification, the finder or a search (`f1018fb`). The
+  maintainer saw MP4s, GIFs and TGS stickers loop in a real terminal.
+- Open (agent): nothing of the plan is open for schnattr. The one-line inputs are on `TextField`
+  (`50456a3`). The apps keep `path = "../tuilibr"` (no phase 5). wettr is the fifth app.
+- Open (user): check a tile grid that loops and a scroll that stops it, also in herdr. Send one
+  iPhone Live Photo over iMessage. Try Ctrl+G. Open live checks: three account checks, then Telegram,
   Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-20 with 1 417 tests (1 skipped), audit included. No
+- Done: the one-line inputs on `TextField` (`50456a3`), tests for the schnattr side of the open
+  live checks (`a5b8688`). A worker fixes the order of a picker batch and the Keychain message.
+- Health: `just check` passes on 2026-11-20 with 1 422 tests (1 skipped), audit included. No
   worker is live.
 
 ## Open work
@@ -97,7 +99,8 @@ item fails, write the problem under it.
       screen, and then move to the next or the previous message. The wheel does the same.
 - [x] The hidden prompt (`schnattr login slack.<name>` or the Telegram 2FA password): a pasted
       token arrives as one piece, and after Ctrl-C the terminal echoes again.
-- [ ] `schnattr logout` with a locked Keychain reports the item that is still there.
+- [ ] `schnattr logout` with a locked Keychain reports the item that is still there. Tests cover the
+      text (`cli::logout`); the live check is the refusal of a really locked Keychain.
 - [ ] Pin a Telegram or Slack chat. Then leave or archive it on the phone. The list dims the
       chat with the marker, the header says "not on Telegram any more", and enter shows the
       refusal. After an unpin, the chat goes away at once.
@@ -300,7 +303,8 @@ delete or reply.
 - [ ] Send a message. Cut the network before the answer arrives. Let the outbox retry. The
       other side gets the message once. The echo arrives, or the catch-up brings the message
       after a `RANDOM_ID_DUPLICATE` answer.
-- [ ] Send two files from one picker batch with a reply target. Both arrive, as replies.
+- [ ] Send two files from one picker batch with a reply target. Both arrive, as replies. Tests cover the
+      reply target of each file (`tui::tests::chat_actions`, `daemon::tests::outbox`).
 
 #### WhatsApp
 

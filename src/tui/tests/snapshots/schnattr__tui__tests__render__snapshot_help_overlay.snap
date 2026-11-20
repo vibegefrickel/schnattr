@@ -14,7 +14,7 @@ expression: "render(&mut app, 100, 30)"
             │  H L        previous / next tab      o l enter  open attachment or link  │ reply with 
             │  u          next unread chat         S          save files to Downloads  │   multiple 
             │  esc        back                     y          copy the text            │      lines 
-            │  mouse      click picks, wheel too   x          react: 1–6 or an emoji   │            
+            │  mouse      click to pick, scroll    x          react: 1–6 or an emoji   │            
             │                                      v          vote on a poll           │            
             │  Chats                               e          edit own message         │            
             │  enter l    open the chat            s          resend a failed message  │            

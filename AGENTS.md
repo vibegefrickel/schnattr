@@ -185,9 +185,16 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   `app::Mode`, and the drawing code picks the input, the hint and the mode block only from it.
   The draft is a `tuilibr::text_field::TextField` (`ComposerState::field`, the edits in
   `compose.rs`). `ui/composer.rs` picks the one `frame::OmniboxView` (`composer::view`), and
-  `frame::draw_omnibox` draws it. `frame::omnibox_rows` gives its rows. Ctrl+G opens the draft in the editor of
+  `frame::draw_omnibox` draws it. `frame::omnibox_rows` gives its rows. The command line, the
+  finder query and the search query are `TextField`s too (`CommandLine::field`, `Find::query`,
+  `Search::query`). `compose::line_edit` gives their edit: the readline map, with Ctrl-U as
+  clear. Ctrl+G opens the draft in the editor of
   the user (`editor.rs`): the event loop lends the terminal through `tui::lend_terminal`, as for
   the file picker.
+- **Only the user enters insert mode.** A chat opens in normal mode, with the focus on the
+  timeline, after a notification, the finder or a search jump (`actions::open_anywhere`). Only a
+  key (`i`, `r`, the modes that need typing) or a click into the composer row focuses the
+  composer.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
 - **The frame (`tuilibr::frame`, re-exported as `tui::frame`) knows no app type.** `ui/` fills
   its view structs and stores the returned rectangles in `App::hits`. The frame lives in the

@@ -26,7 +26,7 @@ const COLUMNS: [&[Section<'static>]; 2] = [
                 ("H L", "previous / next tab"),
                 ("u", "next unread chat"),
                 ("esc", "back"),
-                ("mouse", "click picks, wheel too"),
+                ("mouse", "click to pick, scroll"),
             ],
         ),
         (
