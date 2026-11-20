@@ -475,15 +475,20 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `Route::waits_for_card`), so ffmpeg reads only a
   received video that the user scrolls to (the maintainer, 2026-11-19). A loop plays in the
   message picture and in each tile on screen, never in a dimmed pane, the header, the list or
-  the more tile. At most `MAX_LOOPS` (4) play or decode, and a loop job starts only when no still
-  decodes. The loop frames go out in the `Update` of `flush` before `Screen::write_frame`, so
-  they share the sync, the cursor restore and the byte cap. The still copies take the Kitty ids
-  below `LOOP_IDS_START` (2^31), and `LoopIds` takes the rest. `images::motion::loop_source`
+  the more tile. The loops run on the shared player of tuilibr
+  (`pictures::kitty::loops::player::LoopPlayer`, `LoopLimits { max_jobs: 4, max_loops: Some(4) }`),
+  and a loop job starts only when no still decodes. A failed loop tries again when its box comes
+  back on screen. The loop frames go out in the `Update` of `flush` before `Screen::write_frame`,
+  so they share the sync, the cursor restore and the byte cap. The still copies take the Kitty ids
+  below `LOOP_IDS_START` (2^31), and the player takes the rest. The event loop wakes at the next
+  frame of a loop (`ImageCache::loop_wake`, at least `LOOP_WAKE_MIN` 10 ms), but not while stills
+  wait for their transfer; then the 100 ms tick paces it. `images::motion::loop_source`
   picks the file of a loop. The motion of a Live Photo (`Attachment::motion`) loops in
   place of its still when its file exists. `sips` follows no external reference in a received
   SVG: no file, no URL, no external entity; it draws a red box in place of an external image
-  (`loop_tests::sips_draws_no_file_that_an_svg_names`, checked by hand on 2026-11-19). Without ffmpeg and ffprobe (`Motion::tools` is `None`), a video stays a card, and only the
-  stickers loop.
+  (`loop_tests::sips_draws_no_file_that_an_svg_names`, checked by hand on 2026-11-19). Without
+  ffmpeg and ffprobe (`Motion::tools` is `None`), a video stays a card, and only the stickers
+  loop.
 - **Only a panic on the UI thread restores the terminal** (`tuilibr::terminal::install_panic_hook_with`
   with `tui::MODES`). A panic of a worker goes to the log and prints nothing onto the screen. `terminal::Session` owns raw mode, the alternate screen and the modes. The
   picker gets the terminal through `Session::suspend` and `Session::resume`. The event loop
