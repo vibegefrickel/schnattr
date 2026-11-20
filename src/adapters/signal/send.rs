@@ -24,7 +24,11 @@ use presage::{
 use presage_store_sqlite::SqliteStore;
 use tokio::sync::Mutex;
 
-use super::{Mgr, convert, ids::message_id, media};
+use super::{
+    Mgr, convert,
+    ids::{self, message_id},
+    media,
+};
 use crate::{
     adapter::{AdapterContext, Event, is_permanent, permanent},
     adapters::common::{self, VoiceInfo},
@@ -163,7 +167,7 @@ pub(super) async fn send_read_receipts(
             read: reads,
             ..Default::default()
         };
-        let now = crate::model::now_ms() as u64;
+        let now = ids::now_ts();
         let own = ServiceId::Aci(me.into());
         if let Err(e) = manager
             .to_contact(own, ContentBody::SynchronizeMessage(sync), now)
@@ -225,7 +229,7 @@ async fn send_receipt(
         r#type: Some(receipt_message::Type::Read as i32),
         timestamp: timestamps.to_vec(),
     };
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     manager
         .to_contact(sid, ContentBody::ReceiptMessage(receipt), now)
         .await
@@ -241,7 +245,7 @@ pub(super) fn receipts_by_sender(receipts: &[Receipt]) -> BTreeMap<String, Vec<u
         by_sender
             .entry(r.sender_id.clone())
             .or_default()
-            .push(r.ts as u64);
+            .push(ids::signal_ts(r.ts));
     }
     by_sender
 }
@@ -269,7 +273,7 @@ pub(super) fn sent_at(key: i64) -> u64 {
     u64::try_from(key)
         .ok()
         .filter(|k| *k > 0)
-        .unwrap_or_else(|| crate::model::now_ms() as u64)
+        .unwrap_or_else(ids::now_ts)
 }
 
 /// A text (or caption with attachments) sent at `ts`. An empty body is no body.
@@ -312,7 +316,7 @@ pub(super) fn sent_echo(
     Event::Message(Message::own(
         conv.clone(),
         id,
-        ts as i64,
+        ids::stored_ts(ts),
         body,
         reply_to,
         atts,

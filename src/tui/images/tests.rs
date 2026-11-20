@@ -432,7 +432,8 @@ fn a_chat_without_a_picture_gets_a_generated_one_at_once() {
     );
     assert_eq!(kind_of(&key), Kind::Chat);
     let (fw, fh) = cache.cell_pixels();
-    let square = |rows: u32, max_cols: u32| ((rows * fh).div_ceil(fw).min(max_cols)) as u16;
+    let square =
+        |rows: u32, max_cols: u32| u16::try_from((rows * fh).div_ceil(fw).min(max_cols)).unwrap();
     assert_eq!(
         cache.size_for_stand_in(&key, true, "Family", 8, 4),
         Some((square(4, 8), 4)),

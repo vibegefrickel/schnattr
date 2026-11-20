@@ -31,7 +31,7 @@ pub enum Format {
 
 impl Format {
     /// `WhatsApp` and Telegram play Ogg Opus as voice messages. The others get AAC.
-    pub fn of(network: Network) -> Self {
+    pub const fn of(network: Network) -> Self {
         match network {
             Network::Whatsapp | Network::Telegram => Self::Opus,
             Network::Signal | Network::Imessage | Network::Slack => Self::Aac,
@@ -39,7 +39,7 @@ impl Format {
     }
 
     /// The file extension, which also picks the container of ffmpeg.
-    pub fn extension(self) -> &'static str {
+    pub const fn extension(self) -> &'static str {
         match self {
             Self::Opus => "ogg",
             Self::Aac => "m4a",
@@ -47,7 +47,7 @@ impl Format {
     }
 
     /// The encoder options of the output: mono, the sample rate, the codec.
-    fn encoder(self) -> &'static [&'static str] {
+    const fn encoder(self) -> &'static [&'static str] {
         match self {
             Self::Opus => &["-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "24k"],
             Self::Aac => &["-ac", "1", "-ar", "44100", "-c:a", "aac_at"],
@@ -254,10 +254,17 @@ impl Child for Ffmpeg {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-
     fn kill(&mut self) {
         if self.outcome.is_none() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the process can have ended already, so the kill and the reap can fail without harm"
+            )]
             let _ = self.process.kill();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the process can have ended already, so the kill and the reap can fail without harm"
+            )]
             let _ = self.process.wait();
         }
     }

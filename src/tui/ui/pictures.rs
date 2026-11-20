@@ -36,7 +36,7 @@ impl ChatPicture {
     }
 
     /// The picture with the image cache that draws it.
-    pub(super) fn with<'a>(&'a self, images: &'a mut ImageCache) -> Placed<'a> {
+    pub(super) const fn with<'a>(&'a self, images: &'a mut ImageCache) -> Placed<'a> {
         Placed {
             picture: self,
             images,

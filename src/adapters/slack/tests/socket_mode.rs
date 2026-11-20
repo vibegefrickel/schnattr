@@ -777,7 +777,7 @@ async fn a_message_full_of_mentions_looks_up_twenty_new_users() {
     let (state, mut rx, _dir) = live_state(&routes, &["C1"]);
     follow(&state, &["C1"]);
     let text = (0..100).fold(String::new(), |mut text, i| {
-        let _ = write!(text, "<@U9{i:04}> ");
+        write!(text, "<@U9{i:04}> ").unwrap();
         text
     });
     state

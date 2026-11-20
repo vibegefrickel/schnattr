@@ -44,7 +44,7 @@ fn sanitize(s: &mut String) {
 }
 
 /// A character that changes what the terminal shows, and that the terminal does not show.
-fn is_unsafe(c: char) -> bool {
+const fn is_unsafe(c: char) -> bool {
     (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{202D}' | '\u{202E}')
 }
 
@@ -57,7 +57,7 @@ enum BidiPair {
 }
 
 /// The pair that `c` opens (`true`) or closes (`false`), so the strip can match them.
-fn bidi_mark(c: char) -> Option<(BidiPair, bool)> {
+const fn bidi_mark(c: char) -> Option<(BidiPair, bool)> {
     match c {
         '\u{202A}' | '\u{202B}' => Some((BidiPair::Embedding, true)),
         '\u{202C}' => Some((BidiPair::Embedding, false)),

@@ -110,6 +110,10 @@ impl Run for WhatsappAdapter {
             let Some(reply) = common::wait_for_login(&ctx, &mut cmds, NOT_AVAILABLE).await else {
                 return Ok(());
             };
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(Ok(()));
         } else {
             ctx.emit(identity(client.pn(), client.lid())).await;
@@ -208,6 +212,7 @@ async fn build_bot(
             async move {
                 st.handle(&ev, &client).await;
                 if let Some(reason) = stop_reason(&ev) {
+                    #[expect(clippy::let_underscore_must_use, reason = "the run can end first and drop the receiver, and then the stop has no use")]
                     let _ = stop.send(reason);
                 }
             }

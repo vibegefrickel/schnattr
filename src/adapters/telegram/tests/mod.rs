@@ -177,7 +177,7 @@ fn harness() -> (
 }
 
 fn now_s() -> i32 {
-    (now_ms() / 1000) as i32
+    i32::try_from(now_ms() / 1000).unwrap_or(i32::MAX)
 }
 
 /// Appends a value to a byte buffer, because grammers 0.12 serializes into a sink closure.

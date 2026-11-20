@@ -26,7 +26,7 @@ pub(super) use sanitize::redact_ids;
 use sanitize::sanitize_event;
 
 /// The conversation of an event. An event without a conversation gives `None`.
-fn conv_of(event: &Event) -> Option<&ConvId> {
+const fn conv_of(event: &Event) -> Option<&ConvId> {
     match event {
         Event::Conversation(c) => Some(&c.id),
         Event::Message(m) => Some(&m.conv),

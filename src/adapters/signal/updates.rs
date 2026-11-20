@@ -14,7 +14,7 @@ use presage::{
 use super::{
     Mgr,
     convert::{Account, convert},
-    ids::thread_remote,
+    ids::{self, thread_remote},
     import::conversations,
     names::Names,
 };
@@ -62,7 +62,7 @@ pub(super) async fn read_events(
         };
         evs.push(Event::Read {
             conv: ConvId::new(ctx.account.clone(), thread_remote(&thread)),
-            upto_ts: ts as i64,
+            upto_ts: ids::stored_ts(ts),
         });
     }
     evs

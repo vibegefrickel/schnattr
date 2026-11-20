@@ -361,8 +361,16 @@ fn send_every_millisecond(count: u32) -> (mpsc::Receiver<Command>, tokio::task::
             if tx.send(Command::SendText(text, reply)).await.is_err() {
                 return;
             }
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the test waits for the answer only, and its content is not under test"
+            )]
             let _ = answer.await;
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the command loop can end first, and then the shutdown has no reader"
+        )]
         let _ = tx.send(Command::Shutdown).await;
     });
     (rx, sender)

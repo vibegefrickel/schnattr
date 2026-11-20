@@ -21,7 +21,7 @@ pub enum Command {
 
 impl Command {
     /// What it does, for `:help`: one line that fits the overlay at 80 columns.
-    pub fn about(self) -> &'static str {
+    pub const fn about(self) -> &'static str {
         match self {
             Self::Block => "report the chat in the list as spam, block it, delete it",
             Self::Delete => "delete the chat in the list, or your message in a chat",

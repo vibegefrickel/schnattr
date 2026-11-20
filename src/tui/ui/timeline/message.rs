@@ -13,7 +13,7 @@ use ratatui::{
 };
 use tuilibr::time::{LengthStyle, media_length};
 
-use super::{Layout, Picture, Shows, layout::in_grid, text_width_for};
+use super::{Layout, Picture, Shows, layout::in_grid, text_width_for, to_cell};
 use crate::{
     model::{Attachment, Delivery, Message, MsgKind},
     tui::{
@@ -155,14 +155,14 @@ pub(super) fn draw_message(
         let para = Paragraph::new(lines)
             .wrap(Wrap { trim: false })
             .alignment(align)
-            .scroll(((text_top - y) as u16, 0));
+            .scroll((to_cell(text_top - y), 0));
         f.render_widget(
             para,
             Rect::new(
                 col.x,
-                text_top as u16,
+                to_cell(text_top),
                 col.width,
-                (text_bottom - text_top) as u16,
+                to_cell(text_bottom - text_top),
             ),
         );
     }
@@ -188,7 +188,7 @@ pub(super) fn draw_message(
             continue;
         }
         if y >= i64::from(rect.y) && y < bottom {
-            let row = Rect::new(col.x, y as u16, col.width, 1);
+            let row = Rect::new(col.x, to_cell(y), col.width, 1);
             images.ask_still(att);
             if images.is_pending(&att.id) {
                 f.render_widget(
@@ -210,7 +210,7 @@ pub(super) fn draw_message(
                 Paragraph::new(line.as_str())
                     .alignment(align)
                     .style(Style::default().fg(Color::Yellow)),
-                Rect::new(col.x, y as u16, col.width, 1),
+                Rect::new(col.x, to_cell(y), col.width, 1),
             );
         }
         y += 1;
@@ -218,7 +218,7 @@ pub(super) fn draw_message(
 }
 
 /// The side of the timeline that a message keeps: own messages at the right.
-fn alignment(m: &Message) -> Alignment {
+const fn alignment(m: &Message) -> Alignment {
     if m.from_me {
         Alignment::Right
     } else {
@@ -243,7 +243,7 @@ fn draw_picture_row(
     let (end, bottom) = (top + i64::from(height), i64::from(rect.y + rect.height));
     if top >= i64::from(rect.y) && end <= bottom {
         for p in row {
-            let area = Rect::new(rect.x + p.x, top as u16, p.cols, p.rows);
+            let area = Rect::new(rect.x + p.x, to_cell(top), p.cols, p.rows);
             let att = &m.attachments[p.att];
             let placed = match p.shows {
                 Shows::Fitted => images.place(att, area, m.from_me, dimmed),
@@ -258,8 +258,8 @@ fn draw_picture_row(
             }
         }
     } else if end > i64::from(rect.y) && top < bottom {
-        let first = top.max(i64::from(rect.y)) as u16;
-        let visible = (end.min(bottom) - i64::from(first)).max(1) as u16;
+        let first = to_cell(top.max(i64::from(rect.y)));
+        let visible = to_cell((end.min(bottom) - i64::from(first)).max(1));
         let names = row
             .iter()
             .map(|p| match p.shows {

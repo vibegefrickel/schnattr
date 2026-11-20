@@ -80,7 +80,7 @@ enum ItemKind {
 }
 
 /// The line above or below a loaded window that does not reach that end of the chat.
-fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
+const fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
     match (kind, app.timeline.loading_older, app.timeline.loading_newer) {
         (ItemKind::LoadNewer, _, true) => "loading newer messages…",
         (ItemKind::LoadNewer, _, false) => "j: load newer messages · G: the newest",
@@ -93,10 +93,24 @@ fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
 fn text_width_for(m: &Message, width: u16) -> u16 {
     if m.from_me {
         // In u32: `width * 75` overflows u16 on very wide terminals.
-        ((u32::from(width) * u32::from(OWN_WIDTH_PERCENT) / 100) as u16).max(8)
+        // The share is at most `width`, so the fallback never applies.
+        u16::try_from(u32::from(width) * u32::from(OWN_WIDTH_PERCENT) / 100)
+            .unwrap_or(width)
+            .max(8)
     } else {
         width
     }
+}
+
+/// A row count as the `i64` of the scroll math. A count above `i64::MAX` saturates.
+fn signed_rows(rows: usize) -> i64 {
+    i64::try_from(rows).unwrap_or(i64::MAX)
+}
+
+/// A row of the scroll math as a cell. The callers clip the row to the screen first, so the
+/// fallbacks (0 below, `u16::MAX` above) never apply.
+fn to_cell(row: i64) -> u16 {
+    u16::try_from(row.max(0)).unwrap_or(u16::MAX)
 }
 
 /// The items of the timeline in order, with the place of the cursor message among them.
@@ -138,24 +152,25 @@ fn render(
     let total: usize = items.iter().map(|i| i.height as usize).sum();
     let bottom_pad = view_h.saturating_sub(total); // when everything fits, stick to the bottom
     for (i, item) in items.iter().enumerate() {
-        let start = starts[i] as i64 - top as i64 + bottom_pad as i64;
+        let start = signed_rows(starts[i]) - signed_rows(top) + signed_rows(bottom_pad);
         let end = start + i64::from(item.height);
-        if end <= 0 || start >= view_h as i64 {
+        if end <= 0 || start >= signed_rows(view_h) {
             continue;
         }
         let y = i64::from(inner.y) + start;
         let visible_top = y.max(i64::from(inner.y));
-        let visible_bottom = (y + i64::from(item.height)).min(i64::from(inner.y) + view_h as i64);
+        let visible_bottom =
+            (y + i64::from(item.height)).min(i64::from(inner.y) + signed_rows(view_h));
         if visible_bottom <= visible_top {
             continue;
         }
         let rect = Rect::new(
             inner.x,
-            visible_top as u16,
+            to_cell(visible_top),
             width,
-            (visible_bottom - visible_top) as u16,
+            to_cell(visible_bottom - visible_top),
         );
-        let clip_top = (visible_top - y) as u16;
+        let clip_top = to_cell(visible_top - y);
         match &item.kind {
             ItemKind::LoadMore | ItemKind::LoadNewer => f.render_widget(
                 Paragraph::new(paging_hint(app, &item.kind))

@@ -27,6 +27,10 @@ pub trait Handler: Send + Sync + 'static {
 
 pub fn bind(path: &Path) -> Result<Listener> {
     std::fs::create_dir_all(path.parent().context("socket path has no parent")?)?;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the socket file of an earlier daemon can be absent, and the bind below reports a real problem"
+    )]
     let _ = std::fs::remove_file(path);
     let name = path.to_fs_name::<GenericFilePath>()?;
     let listener = ListenerOptions::new().name(name).create_tokio()?;
@@ -98,7 +102,7 @@ impl AcceptErrors {
         Ok(())
     }
 
-    fn reset(&mut self) {
+    const fn reset(&mut self) {
         self.0 = 0;
     }
 }
@@ -119,7 +123,7 @@ struct Outgoing {
 
 impl Outgoing {
     /// A frame outside the request limit (pushes, the subscribe and shutdown answers).
-    fn unlimited(frame: Frame<Response>) -> Self {
+    const fn unlimited(frame: Frame<Response>) -> Self {
         Self {
             frame,
             _permit: None,
@@ -149,6 +153,10 @@ async fn handle_conn(conn: Stream, handler: Arc<dyn Handler>) -> Result<()> {
                 id,
                 payload: refusal,
             };
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the writer task ends when the client disconnects, and then the reply has no reader"
+            )]
             let _ = out_tx.send(Outgoing::unlimited(reply)).await;
             continue;
         }
@@ -162,6 +170,10 @@ async fn handle_conn(conn: Stream, handler: Arc<dyn Handler>) -> Result<()> {
                     id,
                     payload: Response::Ok,
                 };
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the writer task ends when the client disconnects, and then the reply has no reader"
+                )]
                 let _ = out_tx.send(Outgoing::unlimited(reply)).await;
             }
             // No permit, so the server does not refuse a Shutdown while handlers run. It still
@@ -213,6 +225,10 @@ async fn answer(
 ) {
     let payload = handle_or_report(handler.as_ref(), req).await;
     let frame = Frame { id, payload };
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the writer task ends when the client disconnects, and then the reply has no reader"
+    )]
     let _ = out
         .send(Outgoing {
             frame,
@@ -385,6 +401,10 @@ mod tests {
                 self.started
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let mut open = self.open.clone();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the test opens the gate or ends, and both let the request go on"
+                )]
                 let _ = open.wait_for(|open| *open).await;
                 Response::Error("x".repeat(self.reply))
             })

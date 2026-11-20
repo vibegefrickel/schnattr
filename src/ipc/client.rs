@@ -64,7 +64,7 @@ impl Client {
         })
     }
 
-    pub fn take_pushes(&mut self) -> Option<mpsc::Receiver<Pushed>> {
+    pub const fn take_pushes(&mut self) -> Option<mpsc::Receiver<Pushed>> {
         self.pushes.take()
     }
 
@@ -121,6 +121,10 @@ async fn read_frames<R: AsyncRead + Unpin>(
                 // Take the waiter out first, so that the answer does not hold the lock.
                 let waiter = pending.lock().await.remove(&frame.id);
                 if let Some(tx) = waiter {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the caller can stop waiting (a timeout) and drop its receiver"
+                    )]
                     let _ = tx.send(frame.payload);
                 }
             }
@@ -164,6 +168,10 @@ impl PushQueue {
         tracing::warn!("push queue full, dropping pushes for a resync");
         let tx = self.tx.clone();
         self.resync = Some(tokio::spawn(async move {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the TUI drops the receiver only when it quits, and then nobody needs the resync"
+            )]
             let _ = tx.send(Pushed::Resync).await;
         }));
     }

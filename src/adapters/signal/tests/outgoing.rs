@@ -250,7 +250,7 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
     let events = drain_events(&mut rx);
     assert!(
         matches!(&events[..], [Event::Reaction { reaction, removed: false, .. }]
-            if reaction.ts == ts as i64 && reaction.sender == ME),
+            if reaction.ts == stored_ts(ts) && reaction.sender == ME),
         "{events:?}"
     );
 
@@ -271,7 +271,10 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
     assert_eq!(edit.target_sent_timestamp, Some(1_600));
     let events = drain_events(&mut rx);
     let m = message(&events[0]);
-    assert_eq!((m.body.as_str(), m.edited_at), ("fixed", Some(ts as i64)));
+    assert_eq!(
+        (m.body.as_str(), m.edited_at),
+        ("fixed", Some(stored_ts(ts)))
+    );
 
     wire.sent.clear();
     commands::delete(&mut wire, &ctx, conv, id.clone())
@@ -381,7 +384,7 @@ async fn votes_carry_the_poll_protocol_and_echo_under_me() {
             echo.count,
             echo.ts
         ),
-        (ME, &[0, 1][..], 3, ts as i64)
+        (ME, &[0, 1][..], 3, stored_ts(ts))
     );
 
     // A poll that is not in the presage store (sent before a new link): the daemon names the author.

@@ -187,7 +187,9 @@ fn spawn_all(commands: Vec<Command>) {
     }
     std::thread::spawn(move || {
         for (program, args) in commands {
-            let _ = std::process::Command::new(program).args(args).output();
+            if let Err(e) = std::process::Command::new(&program).args(args).output() {
+                tracing::debug!("{program}: {e}");
+            }
         }
     });
 }

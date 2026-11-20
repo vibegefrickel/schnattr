@@ -15,7 +15,7 @@ pub(super) enum Stop {
 }
 
 /// Whether `ev` ends this client's run.
-pub(super) fn stop_reason(ev: &WaEvent) -> Option<Stop> {
+pub(super) const fn stop_reason(ev: &WaEvent) -> Option<Stop> {
     match ev {
         WaEvent::PairError(_) | WaEvent::PairingQrCodesExhausted(_) => Some(Stop::PairingFailed),
         WaEvent::LoggedOut(_) => Some(Stop::LoggedOut),

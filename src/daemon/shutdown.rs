@@ -35,8 +35,16 @@ async fn signalled(kind: SignalKind) {
 /// exits. Abandon a stuck adapter after five seconds, so it does not block the shutdown.
 pub(super) async fn shutdown(daemon: &Daemon, sd_tx: watch::Sender<bool>, tasks: BackgroundTasks) {
     for a in daemon.adapters.values() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "an adapter that stopped already dropped its receiver and needs no shutdown"
+        )]
         let _ = a.cmds.send(Command::Shutdown).await;
     }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the background tasks can end first and drop their receivers"
+    )]
     let _ = sd_tx.send(true);
     let all_stopped = tokio::time::timeout(Duration::from_secs(5), async {
         for s in tasks.supervisors {
@@ -48,12 +56,18 @@ pub(super) async fn shutdown(daemon: &Daemon, sd_tx: watch::Sender<bool>, tasks:
         if let Err(e) = tasks.server.await {
             tracing::warn!("ipc server: {e}");
         }
-        let _ = tasks.dispatcher.await;
+        if let Err(e) = tasks.dispatcher.await {
+            tracing::debug!("event dispatcher: {e}");
+        }
     })
     .await;
     if all_stopped.is_err() {
         tracing::warn!("shutdown timed out. Some adapter did not stop in time.");
     }
     daemon.store.close().await;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the next daemon deletes a socket file that stays before it binds (`ipc::server::bind`)"
+    )]
     let _ = std::fs::remove_file(daemon.paths.socket());
 }

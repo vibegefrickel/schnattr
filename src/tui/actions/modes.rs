@@ -180,6 +180,7 @@ fn confirm_logout(app: &App, account: String) {
                 // The `security` tool blocks, so it runs off the async workers.
                 tokio::task::spawn_blocking(move || {
                     let stayed = network.and_then(|n| secrets::forget(&account, n).stayed_line());
+                    #[expect(clippy::let_underscore_must_use, reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message")]
                     let _ = tx.send(logged_out(&account, network, &revoked, stayed));
                 });
                 None

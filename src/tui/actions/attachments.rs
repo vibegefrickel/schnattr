@@ -31,9 +31,16 @@ pub fn yank(app: &mut App) {
             .stdin(std::process::Stdio::piped())
             .spawn()
         {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(body.as_bytes());
+            // The pipe closes at the end of the `if`, before the wait.
+            if let Some(mut stdin) = child.stdin.take()
+                && let Err(e) = stdin.write_all(body.as_bytes())
+            {
+                tracing::debug!("pbcopy: {e}");
             }
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the wait only reaps the child"
+            )]
             let _ = child.wait();
         }
     });
@@ -260,7 +267,7 @@ struct Tally {
 }
 
 impl Tally {
-    fn new(total: usize) -> Self {
+    const fn new(total: usize) -> Self {
         Self {
             total,
             done: 0,

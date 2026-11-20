@@ -26,6 +26,10 @@ impl Watchdog {
     /// A core task is gone. Keep the first reason and wake the daemon's main loop.
     pub fn fail(&self, reason: String) {
         tracing::error!("{reason}. The daemon stops so a fresh one can start.");
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "only the first reason counts, and the log line above has every later one"
+        )]
         let _ = self.reason.set(reason);
         self.notify.notify_one();
     }

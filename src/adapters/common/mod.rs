@@ -114,7 +114,7 @@ pub async fn blocking_or_warn(
 }
 
 /// The pause after the n-th failed connection in a row.
-pub fn reconnect_backoff(failures: u32) -> Duration {
+pub const fn reconnect_backoff(failures: u32) -> Duration {
     Duration::from_secs(match failures {
         0 | 1 => 5,
         2 => 15,
@@ -146,6 +146,10 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
         std::fs::rename(&tmp, path)
     })();
     if written.is_err() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the caller gets the error of the write, and the sweep of stale temporary files deletes a file that stays"
+        )]
         let _ = std::fs::remove_file(&tmp);
     }
     Ok(written?)
@@ -206,6 +210,10 @@ fn remove_stale_temporaries(dir: &Path, of: impl Fn(&str) -> bool) {
                 .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE))
         };
         if ours && stale() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a stale file that stays goes in the next sweep"
+            )]
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -232,6 +240,10 @@ pub fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
 /// ring that default. The call is idempotent. libsignal-service installs the same provider and
 /// ignores an existing one.
 pub fn install_tls_provider() {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "an error means that a provider is the process default already, and that is the goal"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 

@@ -387,7 +387,7 @@ impl Backfill {
 
     /// A chat that announced itself through a live update. The backfill walks it like the others.
     pub(super) fn discovered(&mut self, chat: i64, last_activity: i64) {
-        self.chats.entry(chat).or_insert(Progress {
+        self.chats.entry(chat).or_insert_with(|| Progress {
             last_activity,
             ..Progress::default()
         });
@@ -480,7 +480,7 @@ pub(super) fn dialog_info(raw: &tl::enums::Dialog) -> (i32, i32, Option<bool>) {
 /// A chat is muted while its `mute_until` lies ahead. A mute for a limited time counts until
 /// it ends.
 pub(super) fn muted_now(settings: &tl::enums::PeerNotifySettings) -> bool {
-    let now = (crate::model::now_ms() / 1000) as i32;
+    let now = i32::try_from(crate::model::now_ms() / 1000).unwrap_or(i32::MAX);
     let tl::enums::PeerNotifySettings::Settings(s) = settings;
     s.mute_until.is_some_and(|until| until > now)
 }

@@ -27,7 +27,7 @@ fn dialog(mute_until: Option<i32>) -> tl::enums::Dialog {
 
 #[test]
 fn dialog_info_reads_markers_and_mute_deadline() {
-    let now = (now_ms() / 1000) as i32;
+    let now = now_s();
     assert_eq!(dialog_info(&dialog(None)), (7, 8, Some(false)));
     assert_eq!(
         dialog_info(&dialog(Some(now - 60))).2,

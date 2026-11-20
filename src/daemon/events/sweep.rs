@@ -120,6 +120,10 @@ impl Sweeper {
             Ok(Unlisted::Removed) => {
                 let push = Push::ConversationRemoved { conv };
                 let account = account.clone();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a broadcast fails without a connected client, and a push without a listener is fine"
+                )]
                 let _ = self
                     .bcast
                     .send(Pushed::Account(AccountPush { account, push }));
@@ -149,6 +153,10 @@ async fn push_kept(
         Ok(Some(c)) => {
             let push = Push::Conversation(c);
             let account = account.to_owned();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a broadcast fails without a connected client, and a push without a listener is fine"
+            )]
             let _ = bcast.send(Pushed::Account(AccountPush { account, push }));
         }
         Ok(None) => {}

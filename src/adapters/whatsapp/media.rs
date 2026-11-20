@@ -27,7 +27,7 @@ pub(super) struct MediaRef {
     pub(super) file_name: Option<String>,
 }
 
-pub(super) fn media_type_name(t: MediaType) -> &'static str {
+pub(super) const fn media_type_name(t: MediaType) -> &'static str {
     match t {
         MediaType::Image => "image",
         MediaType::Video => "video",

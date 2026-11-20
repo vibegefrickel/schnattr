@@ -196,6 +196,7 @@ impl Handler {
         while self.transfers.try_join_next().is_some() {}
         let (reply, answer) = oneshot::channel();
         self.transfers.spawn(async move {
+            #[expect(clippy::let_underscore_must_use, reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it")]
             let _ = reply.send(work.await);
         });
         Reply::Later(answer)

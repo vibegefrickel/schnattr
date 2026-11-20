@@ -173,6 +173,10 @@ impl Daemon {
         let line = format!("blocking {conv} failed: {e:#}");
         tracing::warn!("blocking {} failed: {e:#}", conv.redacted());
 
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the warn above reports the failed block, and a store error here leaves the clients with the row of before"
+        )]
         let _ = self.push_conversation(&conv).await;
         self.broadcast(conv.account.clone(), Push::Log(line));
     }

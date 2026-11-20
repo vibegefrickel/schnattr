@@ -299,10 +299,15 @@ fn ids(app: &App) -> Vec<&str> {
         .collect()
 }
 
+/// A loop index as the timestamp of a test row.
+fn index_ts(i: usize) -> i64 {
+    i64::try_from(i).unwrap()
+}
+
 /// A history page for `conv` with `n` messages, oldest first.
 fn page_of(conv: &str, n: usize) -> Vec<Message> {
     (0..n)
-        .map(|i| fixtures::message(&format!("p{i}"), conv, 100 + i as i64, false, "x"))
+        .map(|i| fixtures::message(&format!("p{i}"), conv, 100 + index_ts(i), false, "x"))
         .collect()
 }
 
@@ -360,6 +365,10 @@ impl crate::ipc::server::Handler for SocketDaemon {
                 }
                 Request::History { .. } => empty_page(),
                 Request::Shutdown => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the fake daemon can end first, and then nothing needs the stop"
+                    )]
                     let _ = self.stop.send(true);
                     Response::Ok
                 }

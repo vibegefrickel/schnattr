@@ -186,12 +186,12 @@ async fn a_sender_clock_ahead_names_the_message_by_its_sent_timestamp() {
     let (ctx, _rx, dir) = context();
     let manager = manager(dir.path()).await;
     let names = Names::default();
-    let ahead = now_ms() as u64 + 3 * DAY;
+    let ahead = now_ts() + 3 * DAY;
     let events = live(&manager, &ctx, &names, &data(UUID, ahead, text("hi"))).await;
     let m = message(events.last().unwrap());
     // Reactions, quotes, receipts and deletes address the message by the raw sent timestamp.
     assert_eq!(m.id, format!("signal:{UUID}:{ahead}"));
-    assert!(m.ts <= (now_ms() as u64 + DAY) as i64, "clamped: {}", m.ts);
+    assert!(m.ts <= stored_ts(now_ts() + DAY), "clamped: {}", m.ts);
     let reaction = DataMessage {
         reaction: Some(data_message::Reaction {
             emoji: Some("👍".into()),
@@ -329,7 +329,7 @@ async fn a_transcript_with_a_clock_ahead_keeps_its_sent_timestamp_as_id() {
     let manager = manager(dir.path()).await;
     let names = Names::default();
     names.announce(UUID);
-    let ahead = now_ms() as u64 + 3 * DAY;
+    let ahead = now_ts() + 3 * DAY;
     let transcript = content(
         OWN,
         1_000,
@@ -352,7 +352,7 @@ async fn a_transcript_with_a_clock_ahead_keeps_its_sent_timestamp_as_id() {
         format!("signal:{UUID}:{ahead}"),
         "the id that Signal uses"
     );
-    assert!(m.ts <= (now_ms() as u64 + DAY) as i64, "clamped: {}", m.ts);
+    assert!(m.ts <= stored_ts(now_ts() + DAY), "clamped: {}", m.ts);
     assert_eq!((m.from_me, m.sender.as_str()), (true, ME));
 }
 

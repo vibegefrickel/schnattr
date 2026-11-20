@@ -103,11 +103,19 @@ pub async fn wait_for_login(
             Some(Command::Login { reply }) => break Some(reply),
             Some(Command::Shutdown) | None => break None,
             Some(cmd) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the drain task ends only after `tx` drops, so a send or the join fails only after a panic of that task, and the commands then stay unanswered"
+                )]
                 let _ = tx.send(cmd).await;
             }
         }
     };
     drop(tx);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the drain task ends only after `tx` drops, so a send or the join fails only after a panic of that task, and the commands then stay unanswered"
+    )]
     let _ = unavailable.await;
     login
 }
@@ -130,12 +138,22 @@ pub async fn unavailable_until(
         tokio::select! {
             cmd = cmds.recv() => match cmd {
                 Some(Command::Shutdown) | None => break false,
-                Some(cmd) => { let _ = tx.send(cmd).await; }
+                Some(cmd) => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the drain task ends only after `tx` drops, so a send or the join fails only after a panic of that task, and the commands then stay unanswered"
+                    )]
+                    let _ = tx.send(cmd).await;
+                }
             },
             () = tokio::time::sleep(every) => if ready() { break true },
         }
     };
     drop(tx);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the drain task ends only after `tx` drops, so a send or the join fails only after a panic of that task, and the commands then stay unanswered"
+    )]
     let _ = unavailable.await;
     ready
 }

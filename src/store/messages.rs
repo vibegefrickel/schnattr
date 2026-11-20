@@ -114,7 +114,7 @@ impl Store {
         )
         .bind(conv.to_string())
         .bind(before_ts.unwrap_or(i64::MAX))
-        .bind(limit as i64)
+        .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
         let mut out = parse_messages(&rows)?;
@@ -172,7 +172,7 @@ impl Store {
         )
         .bind(conv.to_string())
         .bind(after_ts)
-        .bind(limit as i64)
+        .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
         let mut out = parse_messages(&rows)?;
@@ -227,7 +227,7 @@ impl Store {
         if let Some(value) = scope_value {
             q = q.bind(value);
         }
-        let rows = q.bind(limit as i64).fetch_all(&self.pool).await?;
+        let rows = q.bind(row_limit(limit)).fetch_all(&self.pool).await?;
         parse_messages(&rows)
     }
 
@@ -248,7 +248,7 @@ impl Store {
         .bind(conv.to_string())
         .bind(after_ts)
         .bind(upto_ts)
-        .bind(limit as i64)
+        .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
         let mut receipts: Vec<Receipt> = parse_messages(&rows)?
@@ -349,6 +349,11 @@ pub(super) async fn write_message<'e>(
 
 fn parse_messages(rows: &[sqlx::sqlite::SqliteRow]) -> Result<Vec<Message>> {
     rows.iter().map(parse_message).collect()
+}
+
+/// A page size as the `LIMIT` of SQLite. A size above `i64::MAX` asks for all rows.
+fn row_limit(limit: usize) -> i64 {
+    i64::try_from(limit).unwrap_or(i64::MAX)
 }
 
 /// The message stored as JSON in a row's `data` column.

@@ -1399,7 +1399,7 @@ fn list_style(app: &mut App, needle: &str) -> ratatui::style::Style {
     (0..buf.area.height)
         .flat_map(|y| (0..40).map(move |x| (x, y)))
         .find(|&(x, y)| {
-            let text: String = (x..x + needle.chars().count() as u16)
+            let text: String = (x..x + tuilibr::cells::to_u16(needle.chars().count()))
                 .map(|x| buf[(x, y)].symbol())
                 .collect();
             buf[(x, y)].symbol() == first && text == needle

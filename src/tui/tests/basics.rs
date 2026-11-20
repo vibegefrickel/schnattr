@@ -384,7 +384,7 @@ fn loaded_messages_stay_bounded() {
     for i in 0..(MAX_LOADED_MESSAGES + 10) {
         app.timeline.upsert_message(Message {
             id: format!("bulk{i}"),
-            ts: 1_700_000_000_000 + i as i64,
+            ts: 1_700_000_000_000 + index_ts(i),
             ..template.clone()
         });
     }
@@ -409,7 +409,7 @@ fn a_trim_keeps_messages_of_one_timestamp_together() {
         app.timeline.messages = (0..MAX + 10)
             .map(|i| Message {
                 id: format!("m{i}"),
-                ts: (if run.contains(&i) { *run.start() } else { i }) as i64,
+                ts: index_ts(if run.contains(&i) { *run.start() } else { i }),
                 ..template.clone()
             })
             .collect();
@@ -525,7 +525,7 @@ fn a_full_window_drops_the_newest_rows_when_reading_old_history() {
     app.timeline.messages = (0..MAX_LOADED_MESSAGES)
         .map(|i| Message {
             id: format!("b{i}"),
-            ts: 10 + i as i64,
+            ts: 10 + index_ts(i),
             ..template.clone()
         })
         .collect();

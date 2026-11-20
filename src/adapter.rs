@@ -419,6 +419,10 @@ pub fn conversations(events: &[Event]) -> Vec<&Conversation> {
 
 impl AdapterContext {
     pub async fn emit(&self, event: Event) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the event channel closes only when the daemon stops, and then nobody needs the event"
+        )]
         let _ = self
             .events
             .send(AdapterEvent {

@@ -33,7 +33,7 @@ pub(super) fn delivery_tuple(r: &SqliteRow) -> DeliveryState {
 }
 
 /// After a row is read or fails, nothing more can happen to it.
-pub(super) fn delivery_final(s: &DeliveryState) -> bool {
+pub(super) const fn delivery_final(s: &DeliveryState) -> bool {
     s.2 > 0 || s.3 != 0
 }
 

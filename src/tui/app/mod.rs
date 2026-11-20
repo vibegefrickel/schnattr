@@ -68,7 +68,7 @@ pub enum Mode {
 
 impl Mode {
     /// The name in the long block.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Normal => "NORMAL",
             Self::Insert => "INSERT",
@@ -93,7 +93,7 @@ impl Mode {
     }
 
     /// The composer text is what the user types.
-    pub fn types_in_composer(self) -> bool {
+    pub const fn types_in_composer(self) -> bool {
         matches!(
             self,
             Self::Insert | Self::Edit | Self::React | Self::Vote | Self::Attach
@@ -390,7 +390,7 @@ impl App {
     }
 
     /// A recording runs or finishes its file: only enter and esc act, and only while it runs.
-    pub fn records(&self) -> bool {
+    pub const fn records(&self) -> bool {
         matches!(self.composer.mode, ComposerMode::Record { .. })
     }
 
@@ -423,7 +423,7 @@ impl App {
 
 impl TimelineView {
     /// The index of the newest loaded message (0 when none is loaded).
-    pub fn last_index(&self) -> usize {
+    pub const fn last_index(&self) -> usize {
         self.messages.len().saturating_sub(1)
     }
 

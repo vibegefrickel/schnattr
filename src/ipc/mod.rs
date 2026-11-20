@@ -224,7 +224,7 @@ pub enum Request {
 
 impl Request {
     /// The variant name without the payload, for logs that must not hold message text or ids.
-    fn kind(&self) -> &'static str {
+    const fn kind(&self) -> &'static str {
         match self {
             Self::Hello => "Hello",
             Self::Accounts => "Accounts",

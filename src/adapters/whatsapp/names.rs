@@ -455,6 +455,10 @@ impl State {
         }
         // The change is announced first, so the stored path never names a missing file.
         if let Some(old) = old {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "an old picture that stays only takes space in the media cache, and the cap of the cache limits that space"
+            )]
             let _ = tokio::fs::remove_file(picture_path(&self.ctx.media_dir, chat, &old)).await;
         }
     }

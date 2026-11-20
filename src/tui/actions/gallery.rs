@@ -89,6 +89,7 @@ pub fn show(app: &App, conv: ConvId, opened: MediaItem, cmd: String) {
                         Ok(link) => Msg::Status(launch(&cmd, &[link])),
                         Err(e) => tasks::failed("gallery", &e.into()),
                     };
+                    #[expect(clippy::let_underscore_must_use, reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message")]
                     let _ = tx.send(msg);
                 });
                 None
@@ -144,6 +145,10 @@ fn write_folder(
     });
     let dir = folder(root, conv);
     if let Err(e) = written.and_then(|()| replace(&fresh, &dir)) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the caller reports the error, and the prune of the daemon deletes a gallery folder after a day"
+        )]
         let _ = std::fs::remove_dir_all(&fresh);
         return Err(e);
     }
@@ -167,6 +172,10 @@ fn replace(fresh: &Path, dir: &Path) -> io::Result<()> {
         _ => {}
     }
     std::fs::rename(fresh, dir)?;
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the new folder is in place, and the prune of the daemon deletes a gallery folder after a day"
+    )]
     let _ = std::fs::remove_dir_all(&old);
     Ok(())
 }

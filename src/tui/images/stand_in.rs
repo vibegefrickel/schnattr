@@ -88,7 +88,7 @@ pub(super) fn picture(group: bool, title: &str) -> DynamicImage {
 
 /// The background color of a title: stable across runs and builds, unlike the std hasher.
 fn color_of(title: &str) -> [u8; 3] {
-    PALETTE[(fnv1a(title.as_bytes()) % PALETTE.len() as u64) as usize]
+    PALETTE[usize::try_from(fnv1a(title.as_bytes()) % PALETTE.len() as u64).unwrap_or(0)]
 }
 
 /// One opaque pixel: the figures painted back to front over the background.
@@ -105,8 +105,18 @@ fn pixel(background: [u8; 3], figures: &[Figure], column: u32, row: u32) -> Rgba
             coverage(distance),
         );
     }
-    let [red, green, blue] = rgb.map(|c| c.round() as u8);
+    let [red, green, blue] = rgb.map(channel);
     Rgba([red, green, blue, 255])
+}
+
+/// A mixed color channel as a byte, rounded.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the mix of two channels stays in 0 to 255, and the float cast saturates"
+)]
+const fn channel(value: f32) -> u8 {
+    value.round() as u8
 }
 
 /// The middle of pixel `i` in units.

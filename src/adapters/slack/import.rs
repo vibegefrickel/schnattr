@@ -102,7 +102,7 @@ pub(super) fn people<'a>(
 }
 
 /// Import order of a kind: DMs, group DMs, private channels, public channels.
-pub(super) fn rank(ch: &ChannelJson) -> u8 {
+pub(super) const fn rank(ch: &ChannelJson) -> u8 {
     if ch.is_im {
         0
     } else if ch.is_mpim {
@@ -129,7 +129,7 @@ pub(super) struct Coverage {
 
 impl Coverage {
     /// The connection now up, to hand to [`Coverage::covered`] once a page is fetched.
-    pub(super) fn link(&self) -> Option<u64> {
+    pub(super) const fn link(&self) -> Option<u64> {
         self.link
     }
 
@@ -157,7 +157,7 @@ impl Coverage {
     }
 
     /// The connection is gone: pages fetched from now on can miss what follows them.
-    pub(super) fn disconnected(&mut self) {
+    pub(super) const fn disconnected(&mut self) {
         self.link = None;
     }
 

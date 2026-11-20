@@ -72,6 +72,7 @@ pub fn send_recording(app: &mut App) {
     let spawned = std::thread::Builder::new()
         .name("stop the recording".to_owned())
         .spawn(move || {
+            #[expect(clippy::let_underscore_must_use, reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message")]
             let _ = tx.send(Msg::RecordingStopped(recording.finish()));
         });
     if let Err(e) = spawned {

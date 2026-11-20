@@ -80,7 +80,7 @@ async fn a_search_asks_the_daemon_for_its_scope() {
 fn alice_page(prefix: &str, from: i64, n: usize) -> Vec<Message> {
     (0..n)
         .map(|i| {
-            let ts = from + i as i64 * 10;
+            let ts = from + index_ts(i) * 10;
             fixtures::message(&format!("{prefix}{i}"), "signal:alice", ts, false, "x")
         })
         .collect()

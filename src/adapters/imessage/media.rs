@@ -164,7 +164,7 @@ fn attachment_of(row: &SqliteRow, message_id: &str, index: usize) -> (Attachment
     let mut att = Attachment::new(common::attachment_id(message_id, index), mime);
     att.size = row
         .get::<Option<i64>, _>("total_bytes")
-        .map(|b| b.max(0) as u64);
+        .map(|b| u64::try_from(b).unwrap_or(0));
     att.filename = name;
     (att, row.get("filename"))
 }

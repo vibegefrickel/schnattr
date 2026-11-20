@@ -471,7 +471,12 @@ impl State {
         self.ensure_users(others.iter().cloned().collect(), Priority::User)
             .await;
         let names: Vec<String> = others.iter().map(|m| self.names.user_name(m)).collect();
-        (!names.is_empty()).then(|| (names.join(", "), members.members.len() as u32))
+        (!names.is_empty()).then(|| {
+            (
+                names.join(", "),
+                u32::try_from(members.members.len()).unwrap_or(u32::MAX),
+            )
+        })
     }
 
     /// Where the cache holds the current picture of the user. The file name of the URL changes

@@ -22,7 +22,7 @@ pub(super) enum Payload {
 
 impl Payload {
     /// How long Messages.app can take with this payload.
-    pub(super) fn limit(&self) -> Duration {
+    pub(super) const fn limit(&self) -> Duration {
         match self {
             Self::Text(_) => TEXT_TIMEOUT,
             Self::File(_) => FILE_TIMEOUT,

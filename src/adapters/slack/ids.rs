@@ -130,6 +130,9 @@ pub fn remote_ref(file_id: &str, url: &str) -> String {
 /// The file id and the URL of a `remote_ref`. When Slack listed no URL, the URL is empty (Slack
 /// Connect files need `files.info` first).
 pub fn parse_remote_ref(remote: &str) -> Option<(&str, &str)> {
-    let (id, url) = remote.trim().split_once(' ').unwrap_or((remote.trim(), ""));
+    let (id, url) = remote
+        .trim()
+        .split_once(' ')
+        .unwrap_or_else(|| (remote.trim(), ""));
     (!id.is_empty()).then_some((id, url.trim()))
 }

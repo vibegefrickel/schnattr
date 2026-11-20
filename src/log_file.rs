@@ -120,7 +120,10 @@ impl Write for &CappedLog {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let _writing = Writing::enter();
         let mut file = self.lock();
-        // A failed move only means that the log grows on. The log must not fail for it.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failed move only lets the log grow, and the log must not fail for it"
+        )]
         let _ = self.keep_under_cap(&mut file);
         file.write(buf)
     }

@@ -43,7 +43,10 @@ fn is_yes(answer: &str) -> bool {
 /// Print `hint`, then `payload` as a terminal QR code. When the terminal cannot draw one, the
 /// payload follows as plain text, so that the user can still type or copy it.
 pub fn show_qr(hint: &str, payload: &str) {
-    // A stdout that refuses writes cannot show the code in any form.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a stdout that refuses writes cannot show the code in any form"
+    )]
     let _ = show_qr_to(&mut io::stdout(), hint, payload);
 }
 
@@ -92,7 +95,15 @@ impl RawMode {
 
 impl Drop for RawMode {
     fn drop(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a drop cannot report a failure, and the process has no other way to restore the terminal"
+        )]
         let _ = crossterm::execute!(io::stdout(), crossterm::event::DisableBracketedPaste);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a drop cannot report a failure, and the process has no other way to restore the terminal"
+        )]
         let _ = crossterm::terminal::disable_raw_mode();
     }
 }

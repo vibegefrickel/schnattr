@@ -87,6 +87,7 @@ impl Adapter for SignalAdapter {
         let spawned = std::thread::Builder::new()
             .name("signal".into())
             .spawn(move || {
+                #[expect(clippy::let_underscore_must_use, reason = "the supervisor drops the receiver when it abandons a stuck adapter, and then nobody waits for the result")]
                 let _ = tx.send(run_on_this_thread(*self, ctx, cmds));
             });
         if let Err(e) = spawned {
@@ -301,6 +302,7 @@ impl<M: Transport + Clone + 'static> Handler<M> {
         while self.transfers.try_join_next().is_some() {}
         let (tx, rx) = oneshot::channel();
         self.transfers.spawn_local(async move {
+            #[expect(clippy::let_underscore_must_use, reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it")]
             let _ = tx.send(transfer.await);
         });
         Reply::Later(rx)

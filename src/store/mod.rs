@@ -276,7 +276,7 @@ pub enum Backups {
 impl Backups {
     /// Whether no older copy stayed behind.
     #[must_use]
-    pub fn complete(&self) -> bool {
+    pub const fn complete(&self) -> bool {
         matches!(self, Self::Replaced { .. })
     }
 }
@@ -352,6 +352,10 @@ async fn migrate(pool: &SqlitePool, path: &Path, version: i64) -> Result<()> {
 /// gets the final name, so an interrupted copy never looks like a backup.
 async fn vacuum_into(pool: &SqlitePool, path: &Path) -> Result<()> {
     let partial = path.with_extension("partial");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the part file of an earlier copy is usually absent, and `VACUUM INTO` reports a file that stays"
+    )]
     let _ = tokio::fs::remove_file(&partial).await;
     sqlx::query("VACUUM INTO ?")
         .bind(partial.to_string_lossy().into_owned())

@@ -74,7 +74,13 @@ where
         .paths
         .cache_dir
         .join(format!("attach-{}.txt", std::process::id()));
-    let _ = std::fs::create_dir_all(&app.paths.cache_dir);
+    if let Err(e) = std::fs::create_dir_all(&app.paths.cache_dir) {
+        tracing::debug!("attach: cache directory: {e}");
+    }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the file is usually absent, and its name has the process id, so only this TUI reads it"
+    )]
     let _ = std::fs::remove_file(&out);
     let dir = app
         .composer
@@ -89,6 +95,10 @@ where
     match picked {
         Ok(()) => {
             let files = std::fs::read_to_string(&out).map_or_default(|s| chosen(&s));
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the file names are read already, and the next pick deletes the file first"
+            )]
             let _ = std::fs::remove_file(&out);
             send_files(app, &conv, files);
         }

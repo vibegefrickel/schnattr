@@ -442,6 +442,10 @@ async fn drop_other_versions(media_dir: &Path, stem: &str, keep: Option<&Path>) 
             && Path::new(&name).extension().is_some_and(|e| e == "img");
         let path = entry.path();
         if ours && keep != Some(path.as_path()) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "an old picture that stays only takes space in the media cache, and the cap of the cache limits that space"
+            )]
             let _ = tokio::fs::remove_file(&path).await;
         }
     }

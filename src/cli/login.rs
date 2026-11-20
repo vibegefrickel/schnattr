@@ -259,9 +259,17 @@ mod tests {
         let pushing = async {
             loop {
                 // A resync is for the TUI and must not end or confuse the pairing.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the pushes only stress the pairing, and a push without a listener is fine"
+                )]
                 let _ = bcast.send(ipc::Pushed::Resync);
                 for push in &pushes {
                     for account in ["telegram", "whatsapp"] {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the pushes only stress the pairing, and a push without a listener is fine"
+                        )]
                         let _ = bcast.send(ipc::Pushed::Account(ipc::AccountPush {
                             account: account.into(),
                             push: push.clone(),

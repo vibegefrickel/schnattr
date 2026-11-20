@@ -116,6 +116,10 @@ fn media_files(dir: &Path) -> Vec<MediaFile> {
                     .and_then(|t| t.elapsed().ok())
                     .is_some_and(|age| age > STALE_PART);
                 if stale {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "a stale part file that stays goes in the next prune"
+                    )]
                     let _ = std::fs::remove_file(e.path());
                 }
                 return None;

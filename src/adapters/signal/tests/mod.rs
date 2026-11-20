@@ -47,7 +47,7 @@ use super::{
         reaction_or_tombstone,
     },
     failures_after, identity,
-    ids::{message_id, parse_remote, thread_remote},
+    ids::{message_id, now_ts, parse_remote, stored_ts, thread_remote},
     import::{conversations, import},
     is_linked, load_manager,
     media::{
@@ -76,7 +76,7 @@ use crate::{
     adapters::common::{self, Commands as _, Reply, VoiceInfo, is_placeholder, short_id},
     model::{
         Attachment, ConnState, ConvId, ConvKind, Conversation, Delivery, ME, Message, MsgKind,
-        Network, Poll, fixtures::receipt, now_ms,
+        Network, Poll, fixtures::receipt,
     },
 };
 

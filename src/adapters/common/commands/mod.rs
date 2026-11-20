@@ -27,6 +27,10 @@ fn spawn_adapter(
     tokio::spawn(async move {
         let res = fut.await;
         report_stopped(&ctx, &res).await;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the supervisor drops the receiver when it abandons a stuck adapter, and then nobody waits for the result"
+        )]
         let _ = tx.send(res);
     });
     rx
@@ -165,6 +169,10 @@ impl<T: Send + 'static> Reply<T> {
     pub fn spawn(task: impl Future<Output = Result<T>> + Send + 'static) -> Self {
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = tx.send(task.await);
         });
         Self::Later(rx)
@@ -174,11 +182,19 @@ impl<T: Send + 'static> Reply<T> {
     fn answer(self, reply: oneshot::Sender<Result<T>>) {
         match self {
             Self::Now(res) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+                )]
                 let _ = reply.send(res);
             }
             Self::Later(rx) => {
                 tokio::spawn(async move {
                     if let Ok(res) = rx.await {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+                        )]
                         let _ = reply.send(res);
                     }
                 });
@@ -232,17 +248,33 @@ pub async fn run_commands(
 async fn dispatch(handler: &mut impl Commands, cmd: Command) {
     match cmd {
         Command::SendText(text, reply) => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.send_text(text).await);
         }
         Command::SendFile(file, reply) => handler.send_file(file).await.answer(reply),
         Command::Download { attachment, reply } => handler.download(attachment).await.answer(reply),
         Command::MarkRead(read, reply) => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.mark_read(read).await);
         }
         Command::React(reaction, reply) => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.react(reaction).await);
         }
         Command::Vote(vote, reply) => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.vote(vote).await);
         }
         Command::Edit {
@@ -251,6 +283,10 @@ async fn dispatch(handler: &mut impl Commands, cmd: Command) {
             body,
             reply,
         } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.edit(conv, message_id, body).await);
         }
         Command::Delete {
@@ -258,6 +294,10 @@ async fn dispatch(handler: &mut impl Commands, cmd: Command) {
             message_id,
             reply,
         } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.delete(conv, message_id).await);
         }
         Command::Block {
@@ -265,9 +305,17 @@ async fn dispatch(handler: &mut impl Commands, cmd: Command) {
             messages,
             reply,
         } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.block(conv, *messages).await);
         }
         Command::Unblock { conv, reply } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.unblock(conv).await);
         }
         Command::DeleteConversation {
@@ -275,15 +323,31 @@ async fn dispatch(handler: &mut impl Commands, cmd: Command) {
             newest,
             reply,
         } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.delete_conversation(conv, newest).await);
         }
         Command::SetMuted { conv, muted, reply } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.set_muted(conv, muted).await);
         }
         Command::Login { reply } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.login().await);
         }
         Command::Logout { reply } => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
+            )]
             let _ = reply.send(handler.logout().await);
         }
         // `run_commands` stops before.

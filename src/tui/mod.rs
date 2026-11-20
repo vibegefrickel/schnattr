@@ -119,7 +119,9 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
         |work| lend_terminal(&mut session, work),
     ));
     // The event loop deleted the pictures at its end, so the terminal can go back.
-    let _ = session.restore();
+    if let Err(e) = session.restore() {
+        tracing::debug!("terminal restore: {e:#}");
+    }
     result
 }
 
@@ -235,7 +237,7 @@ impl Link {
     }
 
     /// Whether pushes can come: a client exists and its pushes did not end.
-    fn receives(&self) -> bool {
+    const fn receives(&self) -> bool {
         self.client.is_some() && !self.disconnected
     }
 
@@ -461,9 +463,13 @@ fn lend_terminal(
     work: &mut dyn FnMut() -> Result<String>,
 ) -> Result<String> {
     pause_reader();
-    let _ = session.suspend();
+    if let Err(e) = session.suspend() {
+        tracing::debug!("terminal suspend: {e:#}");
+    }
     let result = work();
-    let _ = session.resume();
+    if let Err(e) = session.resume() {
+        tracing::debug!("terminal resume: {e:#}");
+    }
     resume_reader();
     result
 }
@@ -606,6 +612,7 @@ where
                     let paths = app.paths.clone();
                     let tx = reconnect_tx.clone();
                     tokio::spawn(async move {
+                        #[expect(clippy::let_underscore_must_use, reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message")]
                         let _ = tx.send(reconnect(&paths).await);
                     });
                 }

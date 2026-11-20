@@ -55,11 +55,11 @@ pub struct Config {
     pub gallery: Option<String>,
 }
 
-fn default_media_cache_mb() -> u64 {
+const fn default_media_cache_mb() -> u64 {
     2048
 }
 
-fn default_true() -> bool {
+const fn default_true() -> bool {
     true
 }
 
@@ -266,7 +266,7 @@ fn account_config(
 }
 
 impl AccountConfig {
-    pub fn network(&self) -> Network {
+    pub const fn network(&self) -> Network {
         match self {
             Self::Signal { .. } => Network::Signal,
             Self::Imessage { .. } => Network::Imessage,
@@ -289,7 +289,7 @@ impl AccountConfig {
 
 /// The Keychain items that `schnattr login --reset` and `schnattr logout` forget for an account on
 /// this network.
-pub fn secret_names(network: Network) -> &'static [&'static str] {
+pub const fn secret_names(network: Network) -> &'static [&'static str] {
     match network {
         Network::Telegram => &["api_id", "api_hash"],
         Network::Slack => &[SLACK_USER_TOKEN, SLACK_APP_TOKEN],

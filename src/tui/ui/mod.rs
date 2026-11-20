@@ -133,7 +133,7 @@ fn chat_dimmed(app: &App) -> bool {
     list_active(app)
 }
 
-pub fn network_color(n: Network) -> Color {
+pub const fn network_color(n: Network) -> Color {
     match n {
         Network::Signal => Color::Blue,
         Network::Imessage => Color::Green,
@@ -152,7 +152,7 @@ fn network_label(icons: Icons, n: Network) -> String {
 }
 
 /// Connection state as a colour: the tabs show it on the network glyph.
-fn state_color(state: &ConnState) -> Color {
+const fn state_color(state: &ConnState) -> Color {
     match state {
         ConnState::Connected => Color::Green,
         ConnState::Connecting => Color::Yellow,
@@ -162,7 +162,7 @@ fn state_color(state: &ConnState) -> Color {
 }
 
 /// Marker in front of group conversations.
-fn group_marker(icons: Icons) -> &'static str {
+const fn group_marker(icons: Icons) -> &'static str {
     match icons {
         Icons::Nerd => "\u{F000E} ", // md-account_multiple
         Icons::Text => "# ",
@@ -170,7 +170,7 @@ fn group_marker(icons: Icons) -> &'static str {
 }
 
 /// Marker after the title of muted conversations.
-fn muted_marker(icons: Icons) -> &'static str {
+const fn muted_marker(icons: Icons) -> &'static str {
     match icons {
         Icons::Nerd => " \u{F0581}", // md-volume_off
         Icons::Text => " (muted)",
@@ -178,7 +178,7 @@ fn muted_marker(icons: Icons) -> &'static str {
 }
 
 /// Marker right after the title of conversations with a draft, before the pinned one.
-fn draft_marker(icons: Icons) -> &'static str {
+const fn draft_marker(icons: Icons) -> &'static str {
     match icons {
         Icons::Nerd => " \u{F03EB}", // md-pencil
         Icons::Text => " (draft)",
@@ -186,7 +186,7 @@ fn draft_marker(icons: Icons) -> &'static str {
 }
 
 /// Marker after all others, for conversations that the network no longer lists.
-fn unlisted_marker(icons: Icons) -> &'static str {
+const fn unlisted_marker(icons: Icons) -> &'static str {
     match icons {
         Icons::Nerd => " \u{F0164}", // md-cloud_off_outline
         Icons::Text => " (gone)",
@@ -194,7 +194,7 @@ fn unlisted_marker(icons: Icons) -> &'static str {
 }
 
 /// Marker after the title of pinned conversations, before the muted one.
-fn pinned_marker(icons: Icons) -> &'static str {
+const fn pinned_marker(icons: Icons) -> &'static str {
     match icons {
         Icons::Nerd => " \u{F0403}", // md-pin
         Icons::Text => " (pinned)",

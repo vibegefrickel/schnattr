@@ -635,6 +635,10 @@ async fn two_fetches_of_one_file_each_write_their_own_part() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         for socket in &mut sockets {
             socket.write_all(rest.as_bytes()).await.unwrap();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the client can close the connection first, and the test checks the client side only"
+            )]
             let _ = socket.shutdown().await;
         }
     }));

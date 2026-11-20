@@ -32,7 +32,7 @@ fn warn_if_failed<T>(what: &str, res: Result<T>) {
     }
 }
 
-fn backoff_ms(attempts: i64) -> i64 {
+const fn backoff_ms(attempts: i64) -> i64 {
     match attempts {
         0 | 1 => 10_000,
         2 => 30_000,

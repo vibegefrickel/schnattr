@@ -116,6 +116,10 @@ impl Daemon {
     /// Push to every connected client. A push without a listener is fine.
     pub(super) fn broadcast(&self, account: impl Into<String>, push: Push) {
         let account = account.into();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a broadcast fails without a connected client, and a push without a listener is fine"
+        )]
         let _ = self
             .bcast
             .send(Pushed::Account(AccountPush { account, push }));
@@ -123,6 +127,10 @@ impl Daemon {
 
     /// Tell every connected client to reload everything.
     pub(super) fn broadcast_resync(&self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a broadcast fails without a connected client, and a push without a listener is fine"
+        )]
         let _ = self.bcast.send(Pushed::Resync);
     }
 

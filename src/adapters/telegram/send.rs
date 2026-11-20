@@ -341,7 +341,7 @@ pub(super) fn sent_message(updates: tl::enums::Updates, random_id: i64) -> Sent 
 }
 
 /// The id of a raw message of any kind.
-fn raw_id(raw: &tl::enums::Message) -> i32 {
+const fn raw_id(raw: &tl::enums::Message) -> i32 {
     match raw {
         tl::enums::Message::Empty(m) => m.id,
         tl::enums::Message::Message(m) => m.id,

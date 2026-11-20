@@ -21,7 +21,7 @@ use presage::{
 };
 
 use super::{
-    ids::parse_remote,
+    ids::{self, parse_remote},
     send::{
         Transport, deletion_of, edit_echo, edit_of, group_context, quote_of, reaction_of, sent_at,
         sent_echo, stored_author, text_message, vote_of, with_duration,
@@ -145,7 +145,7 @@ pub(super) async fn message_request(
         content: Some(sync_message::Content::MessageRequestResponse(response)),
         ..Default::default()
     };
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     manager
         .to_contact(
             ServiceId::Aci(me.into()),
@@ -184,7 +184,7 @@ pub(super) async fn delete_for_me(
         })),
         ..Default::default()
     };
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     manager
         .to_contact(
             ServiceId::Aci(me.into()),
@@ -262,11 +262,15 @@ pub(super) async fn react(
     let target = target_timestamp(&message_id)?;
     let author = stored_author(manager.contents(), &thread, target, Some(&sender_id), me).await?;
     let group_v2 = group_context(manager.contents(), &thread).await;
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     let dm = reaction_of(target, &author, &emoji, remove, group_v2);
     send_body(manager, &thread, dm, now).await?;
     ctx.emit(Event::own_reaction(
-        conv, message_id, emoji, remove, now as i64,
+        conv,
+        message_id,
+        emoji,
+        remove,
+        ids::stored_ts(now),
     ))
     .await;
     Ok(())
@@ -290,11 +294,15 @@ pub(super) async fn vote(
     let target = target_timestamp(&message_id)?;
     let author = stored_author(manager.contents(), &thread, target, Some(&sender_id), me).await?;
     let group_v2 = group_context(manager.contents(), &thread).await;
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     let dm = vote_of(target, &author, options.clone(), count, group_v2);
     send_body(manager, &thread, dm, now).await?;
     ctx.emit(Event::own_vote(
-        conv, message_id, options, count, now as i64,
+        conv,
+        message_id,
+        options,
+        count,
+        ids::stored_ts(now),
     ))
     .await;
     Ok(())
@@ -312,7 +320,7 @@ pub(super) async fn edit(
     let thread = thread_of(&conv)?;
     let target = target_timestamp(&message_id)?;
     let group_v2 = group_context(manager.contents(), &thread).await;
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     let edit = edit_of(target, &body, now, group_v2);
     send_body(manager, &thread, edit.clone(), now).await?;
     for event in edit_echo(ctx, me, &conv, target, now, &edit) {
@@ -331,9 +339,13 @@ pub(super) async fn delete(
     let thread = thread_of(&conv)?;
     let target = target_timestamp(&message_id)?;
     let group_v2 = group_context(manager.contents(), &thread).await;
-    let now = crate::model::now_ms() as u64;
+    let now = ids::now_ts();
     send_body(manager, &thread, deletion_of(target, group_v2), now).await?;
-    ctx.emit(Event::own_tombstone(conv, message_id, target as i64))
-        .await;
+    ctx.emit(Event::own_tombstone(
+        conv,
+        message_id,
+        ids::stored_ts(target),
+    ))
+    .await;
     Ok(())
 }

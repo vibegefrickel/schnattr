@@ -26,6 +26,10 @@ async fn outbox_marks_permanent_failures_and_replaces_optimistic_copies() {
     let answerer = tokio::spawn(async move {
         while let Some(cmd) = h.commands.recv().await {
             if let Command::SendText(_, reply) = cmd {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the outbox can stop waiting for the answer, and the test checks the stored state"
+                )]
                 let _ = reply.send(outcomes.pop().unwrap());
             }
             if outcomes.is_empty() {

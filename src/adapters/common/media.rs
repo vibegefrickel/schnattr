@@ -111,7 +111,7 @@ pub fn check_explicit(att: &Attachment) -> Result<()> {
 
 /// The size that an automatic fetch can have: the live cap, or the cap of the adapter for
 /// imports.
-pub fn fetch_limit(live: bool, import_limit: u64) -> u64 {
+pub const fn fetch_limit(live: bool, import_limit: u64) -> u64 {
     if live {
         LIVE_ATTACHMENT_LIMIT
     } else {
@@ -388,6 +388,10 @@ pub fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<Pat
         let tmp = temporary_path(&path);
         std::fs::write(&tmp, bytes).ok()?;
         if std::fs::rename(&tmp, &path).is_err() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the write failed already, and the sweep of a later run deletes a temporary file that stays"
+            )]
             let _ = std::fs::remove_file(&tmp);
             return None;
         }
@@ -426,6 +430,10 @@ impl PartFile {
             tokio::fs::create_dir_all(dir).await?;
             if first_in_run(dir) {
                 let dir = dir.to_owned();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a failed sweep only leaves old temporary files, and the new file does not depend on it"
+                )]
                 let _ = tokio::task::spawn_blocking(move || sweep(&dir)).await;
             }
         }
@@ -478,6 +486,10 @@ impl PartFile {
 impl Drop for PartFile {
     fn drop(&mut self) {
         if !self.finished {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a drop cannot report a failure, and the sweep of a later run deletes a temporary file that stays"
+            )]
             let _ = std::fs::remove_file(&self.temporary);
         }
     }

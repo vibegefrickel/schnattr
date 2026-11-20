@@ -212,7 +212,7 @@ struct Ids {
 
 impl Ids {
     /// A new id below the loop ids. The id 0 has no picture in the protocol.
-    fn next(&mut self) -> u32 {
+    const fn next(&mut self) -> u32 {
         self.last = if self.last.saturating_add(1) >= LOOP_IDS_START {
             1
         } else {
@@ -418,13 +418,13 @@ impl ImageCache {
     /// Whether the terminal can show pictures. The engine speaks only the Kitty graphics
     /// protocol. In another terminal, the cache gives no sizes, and the list and the header
     /// draw no picture box (`frame::Pictures::shows_pictures`).
-    pub fn shows_pictures(&self) -> bool {
+    pub const fn shows_pictures(&self) -> bool {
         self.terminal.kitty
     }
 
     /// The notice for a terminal without pictures, once per run. `None` after the first call
     /// and in a terminal that shows pictures.
-    pub fn take_notice(&mut self) -> Option<&'static str> {
+    pub const fn take_notice(&mut self) -> Option<&'static str> {
         if self.shows_pictures() || self.notice_given {
             return None;
         }
@@ -576,7 +576,7 @@ impl ImageCache {
     }
 
     /// The pixels of one terminal cell, so the list can make its picture box square.
-    pub fn font_size(&self) -> CellSize {
+    pub const fn font_size(&self) -> CellSize {
         self.terminal.cell
     }
 
@@ -664,8 +664,8 @@ impl ImageCache {
             kind_of(key) == Kind::Chat,
         );
         (
-            w.clamp(1, u32::from(max_cols)) as u16,
-            h.clamp(1, u32::from(max_rows)) as u16,
+            u16::try_from(w.clamp(1, u32::from(max_cols))).unwrap_or(max_cols),
+            u16::try_from(h.clamp(1, u32::from(max_rows))).unwrap_or(max_rows),
         )
     }
 
@@ -1094,7 +1094,7 @@ impl ImageCache {
     }
 
     /// The number of the next decode.
-    fn next_number(&mut self) -> u64 {
+    const fn next_number(&mut self) -> u64 {
         self.decodes += 1;
         self.decodes
     }
@@ -1173,6 +1173,10 @@ impl ImageCache {
                 Route::Lottie => sticker_still(&path),
                 Route::Picture => decoder(&path),
             });
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"
+            )]
             let _ = tx.send(Msg::ImageReady {
                 key,
                 decode: number,
@@ -1208,7 +1212,7 @@ impl ImageCache {
 
     /// The cache with the transfer medium of `backend`, for the tests of the output.
     #[cfg(test)]
-    pub fn set_backend(&mut self, backend: KittyBackend) {
+    pub const fn set_backend(&mut self, backend: KittyBackend) {
         self.backend = backend;
     }
 
@@ -1222,7 +1226,7 @@ impl ImageCache {
 
     /// The number of decodes that the cache started, for the render tests.
     #[cfg(test)]
-    pub fn decodes_started(&self) -> u64 {
+    pub const fn decodes_started(&self) -> u64 {
         self.decodes
     }
 
@@ -1317,8 +1321,15 @@ fn fit_cells(
     let ratio = (f64::from(max_w) / f64::from(width)).min(f64::from(max_h) / f64::from(height));
     let w = (f64::from(width) * ratio).round().max(1.0);
     let h = (f64::from(height) * ratio).round().max(1.0);
-    (
-        (w / f64::from(font.0.max(1))).ceil() as u32,
-        (h / f64::from(font.1.max(1))).ceil() as u32,
-    )
+    (cells_up(w, font.0), cells_up(h, font.1))
+}
+
+/// A length of `pixels` in cells of `cell` pixels, rounded up.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the length is at least one pixel, and the float cast saturates"
+)]
+fn cells_up(pixels: f64, cell: u32) -> u32 {
+    (pixels / f64::from(cell.max(1))).ceil() as u32
 }

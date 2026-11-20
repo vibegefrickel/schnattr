@@ -68,6 +68,10 @@ impl Supervised {
             let started = tokio::time::Instant::now();
             let stopped = adapter.start(self.ctx.clone(), inner_rx);
             if let Some(ack) = resumed.take() {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
+                )]
                 let _ = ack.send(());
             }
             let ended = self
@@ -89,6 +93,10 @@ impl Supervised {
                 }
                 Ended::Paused { ack, stuck } => {
                     tracing::info!("{} adapter paused", self.account);
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
+                    )]
                     let _ = ack.send(());
                     restarts = 0;
                     self.hold(&mut cmds, &mut control, None, stuck).await
@@ -140,7 +148,13 @@ impl Supervised {
                         let stuck = (!self.stop(&inner_tx, &mut stopped).await).then_some(stopped);
                         return Ended::Paused { ack, stuck };
                     }
-                    Control::Resume(ack) => { let _ = ack.send(()); }
+                    Control::Resume(ack) => {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
+                        )]
+                        let _ = ack.send(());
+                    }
                 },
                 res = &mut stopped => {
                     return if matches!(res, Ok(Ok(()))) { Ended::Shutdown } else { Ended::Died };
@@ -154,6 +168,10 @@ impl Supervised {
     async fn stop(&self, inner_tx: &mpsc::Sender<Command>, stopped: &mut Stopped) -> bool {
         // A full queue (an adapter busy with its import) must not block the stop. The
         // timeout below abandons an adapter that never reads it.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the timeout below covers a full queue and an adapter that stopped already"
+        )]
         let _ = inner_tx.try_send(Command::Shutdown);
         let in_time = tokio::time::timeout(Duration::from_secs(4), stopped)
             .await
@@ -187,6 +205,10 @@ impl Supervised {
                     Control::Pause(ack) => {
                         until = None;
                         postponed = None;
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
+                        )]
                         let _ = ack.send(());
                     }
                     Control::Resume(ack) if stuck.is_some() => {
@@ -244,6 +266,10 @@ fn answer_refused(cmd: Command, why: &str) -> &'static str {
 
 /// Answer `reply` with `why`. Pass `kind` through, so each arm of the match stays one line.
 fn fail<T>(reply: oneshot::Sender<Result<T>>, why: &str, kind: &'static str) -> &'static str {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the caller can stop waiting for the answer, and then nobody reads the refusal"
+    )]
     let _ = reply.send(Err(anyhow!("{why}")));
     kind
 }
@@ -260,13 +286,17 @@ async fn sleep_until(at: Option<tokio::time::Instant>) {
 async fn gone(stuck: Option<&mut Stopped>) {
     match stuck {
         Some(rx) => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "only the stop counts here, because the supervisor abandoned this adapter"
+            )]
             let _ = rx.await;
         }
         None => std::future::pending().await,
     }
 }
 
-pub(super) fn restart_backoff(restarts: u32) -> Duration {
+pub(super) const fn restart_backoff(restarts: u32) -> Duration {
     Duration::from_secs(match restarts {
         1 => 5,
         2 => 15,

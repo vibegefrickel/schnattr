@@ -45,10 +45,11 @@ impl State {
                 Some(TelegramMedia::Document {
                     name: d.name().filter(|n| !n.is_empty()).map(str::to_owned),
                     mime: d.mime_type().map(str::to_owned),
-                    size: d.size().map(|s| s as u64),
+                    // A negative size stays too large to load, as the old wrap made it.
+                    size: d.size().map(|s| u64::try_from(s).unwrap_or(u64::MAX)),
                     width,
                     height,
-                    duration_ms: d.duration().map(|s| (s * 1000.0) as u32),
+                    duration_ms: d.duration().map(duration_ms),
                     animated: d.is_animated(),
                 })
             }
@@ -367,9 +368,22 @@ pub(super) fn outbox_read(seen: &mut BTreeMap<i32, Seen>, max_id: i32) -> Vec<i3
     ids
 }
 
+/// A length in seconds as milliseconds.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the float cast saturates: a negative length gives 0, a length above 49 days the maximum"
+)]
+fn duration_ms(seconds: f64) -> u32 {
+    (seconds * 1000.0) as u32
+}
+
 /// A document's pixel size, so the timeline can reserve the picture's room before it loads.
 fn resolution_of(d: &Document) -> (Option<u32>, Option<u32>) {
     d.resolution().map_or((None, None), |(w, h)| {
-        (Some(w.max(0) as u32), Some(h.max(0) as u32))
+        (
+            Some(u32::try_from(w).unwrap_or(0)),
+            Some(u32::try_from(h).unwrap_or(0)),
+        )
     })
 }

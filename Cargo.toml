@@ -122,15 +122,18 @@ unnecessary_self_imports = "warn"
 pub_without_shorthand = "warn"
 redundant_type_annotations = "warn"
 unused_async = "warn"
+# Nursery lints that the measure found useful (2026-11-19).
+too_long_first_doc_paragraph = "warn"
+or_fun_call = "warn"
+missing_const_for_fn = "warn"
+# A result that `let _ =` drops names why the failure does not matter.
+let_underscore_must_use = "warn"
 
 # Pedantic lints that do not fit this codebase.
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
 similar_names = "allow"
-cast_possible_truncation = "allow"
-cast_sign_loss = "allow"
-cast_possible_wrap = "allow"
 cast_precision_loss = "allow"
 large_futures = "allow"
 assert_is_empty = "allow"

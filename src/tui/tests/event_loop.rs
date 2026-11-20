@@ -151,6 +151,10 @@ async fn a_daemon_of_this_build_is_used_and_loads_everything() {
         }
     };
     assert_eq!(answered, "answered");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = daemon.stop.send(true);
 }
 
@@ -204,6 +208,10 @@ fn connect_after(
     let paths = paths.clone();
     async move {
         let client = crate::tui::ensure_daemon(&paths).await?;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the test opens the gate or drops it, and both let the connect go on"
+        )]
         let _ = gate.await;
         crate::tui::subscribed(client).await
     }
@@ -255,6 +263,10 @@ async fn the_first_frame_draws_and_q_quits_before_the_daemon_answers_the_subscri
         !screen.contains("any key closes"),
         "no help while connecting: {screen}"
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = daemon.stop.send(true);
 }
 
@@ -319,6 +331,10 @@ async fn the_subscribe_answer_installs_the_client_and_starts_the_load() {
         daemon.seen()
     );
     assert!(!screen.contains("Connecting to the daemon"), "{screen}");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = daemon.stop.send(true);
 }
 
@@ -399,6 +415,10 @@ async fn keys_work_while_the_load_waits_for_the_daemon() {
         seen.lock().unwrap()
     );
     assert!(screen.contains("any key closes"), "{screen}");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = stop.send(true);
 }
 
@@ -414,6 +434,10 @@ async fn a_first_connect_that_fails_ends_the_loop_with_its_error() {
         "This schnattr is older than the daemon that runs. Start the newer schnattr, or stop the \
          daemon with `schnattr daemon stop`."
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = newer.stop.send(true);
 }
 
@@ -466,6 +490,10 @@ async fn a_daemon_of_another_build_is_asked_to_shut_down() {
         "a stranger is left alone: {:?}",
         stranger.seen()
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = stranger.stop.send(true);
 }
 
@@ -479,6 +507,10 @@ async fn the_event_loop_draws_handles_input_and_reconnects() {
     let connect = crate::tui::connect_first(paths.clone());
     let (result, second, screen) = run_event_loop_with(&paths, 80, connect, async move |keys| {
         first.asked_for_conversations().await;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the test checks the screen, not the send"
+        )]
         let _ = first.bcast.send(Pushed::Account(AccountPush {
             account: "signal".into(),
             push: Push::LoginRequired,
@@ -486,6 +518,10 @@ async fn the_event_loop_draws_handles_input_and_reconnects() {
         keys.send(Ok(CEvent::FocusLost)).unwrap();
         keys.send(Ok(CEvent::Key(key(KeyCode::Char('?'))))).unwrap();
         // The daemon goes away. A few ticks find nobody, then a new one takes the socket.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake daemon can end first, and then nothing needs the stop"
+        )]
         let _ = first.stop.send(true);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let second = Running::start(at);
@@ -503,6 +539,10 @@ async fn the_event_loop_draws_handles_input_and_reconnects() {
         second.seen()
     );
     assert!(screen.contains("Reconnected to the daemon"), "{screen}");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = second.stop.send(true);
 }
 
@@ -524,6 +564,10 @@ async fn reconnect_returns_the_accounts_and_chats_of_a_running_daemon() {
         &daemon.seen()[..],
         [Request::Hello, Request::Accounts, Request::Conversations]
     ));
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = daemon.stop.send(true);
 }
 
@@ -551,6 +595,10 @@ async fn the_event_loop_quits_with_an_error_of_the_terminal_reader() {
     .await;
     let err = format!("{:#}", result.unwrap_err());
     assert_eq!(err, "Reading the terminal failed: tty gone");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = daemon.stop.send(true);
 }
 
@@ -564,6 +612,10 @@ async fn a_newer_daemon_is_left_alone_and_the_reconnects_stop() {
     let (result, newer, screen) = run_event_loop(&paths, async move |keys| {
         first.asked_for_conversations().await;
         // `just install` in another tab: a newer TUI replaces our daemon with its own.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the fake daemon can end first, and then nothing needs the stop"
+        )]
         let _ = first.stop.send(true);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let newer = Running::start_build(at, Some(format!("1-{}", u64::MAX)));
@@ -580,6 +632,10 @@ async fn a_newer_daemon_is_left_alone_and_the_reconnects_stop() {
         newer.seen()
     );
     assert!(screen.contains("A newer schnattr runs."), "{screen}");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = newer.stop.send(true);
 }
 
@@ -624,6 +680,10 @@ async fn a_start_next_to_a_newer_daemon_names_the_way_out() {
         "not asked to shut down: {:?}",
         newer.seen()
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = newer.stop.send(true);
 }
 

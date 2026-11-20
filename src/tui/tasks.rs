@@ -238,10 +238,18 @@ fn deliver<I>(
 {
     let failed = res.is_err();
     for msg in then(res) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"
+        )]
         let _ = tx.send(msg);
     }
     // Esc can remove the alert. Without it, nothing says why the requests fail.
     if failed && newer_daemon.load(Ordering::SeqCst) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"
+        )]
         let _ = tx.send(Msg::Error(NewerDaemon.to_string()));
     }
 }

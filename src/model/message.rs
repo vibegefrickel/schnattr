@@ -205,7 +205,7 @@ impl Author {
         }
     }
 
-    pub fn is_me(&self) -> bool {
+    pub const fn is_me(&self) -> bool {
         matches!(self, Self::Me)
     }
 
@@ -220,7 +220,7 @@ impl Author {
 
 impl Poll {
     /// A poll as its author created it: no votes yet, open.
-    pub fn new(options: Vec<String>, allow_multiple: bool) -> Self {
+    pub const fn new(options: Vec<String>, allow_multiple: bool) -> Self {
         Self {
             options,
             allow_multiple,

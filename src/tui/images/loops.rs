@@ -265,6 +265,10 @@ impl Loops {
         spawn_job(ThumbPhase::Sharp, move || {
             let outcome = decode_caught(|| Some(loop_job(decoder, &motion, &ask, &cancel)))
                 .unwrap_or(LoopOutcome::Failed);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"
+            )]
             let _ = tx.send(Msg::LoopReady(LoopResult {
                 key: ask.key,
                 number,

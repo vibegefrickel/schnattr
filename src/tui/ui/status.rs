@@ -148,7 +148,7 @@ fn status_style(app: &App) -> Style {
 /// for NORMAL, ok for INSERT, the selection blue for the modes that look through the chats,
 /// the command yellow, the hint cyan for the other inputs and the error red for a question and
 /// a recording. Only the normal palette, so the theme of the terminal picks the shades.
-fn mode_color(mode: Mode) -> Color {
+const fn mode_color(mode: Mode) -> Color {
     match mode {
         Mode::Normal => Color::Red,
         Mode::Insert => Color::LightGreen,
@@ -273,7 +273,7 @@ fn reply_title(app: &App, reply: &str) -> String {
 }
 
 /// ffmpeg finishes the file of a recording, and no key acts.
-fn stopping(app: &App) -> bool {
+const fn stopping(app: &App) -> bool {
     matches!(
         app.composer.mode,
         ComposerMode::Record { stopping: true, .. }

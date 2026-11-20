@@ -52,7 +52,7 @@ pub(super) fn is_local_id(message_id: &str, account: &str) -> bool {
 }
 
 /// The reply to a request that has nothing to report, shaped for `Result::map`.
-fn ok((): ()) -> Response {
+const fn ok((): ()) -> Response {
     Response::Ok
 }
 

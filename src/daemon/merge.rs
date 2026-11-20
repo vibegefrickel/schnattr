@@ -316,7 +316,7 @@ pub(super) fn replace_reactions(
 
 /// Delivery only moves forward. `Failed` outranks `Pending` alone. A later real receipt (or a
 /// retry) must be able to replace it.
-pub(super) fn delivery_rank(d: &Delivery) -> u8 {
+pub(super) const fn delivery_rank(d: &Delivery) -> u8 {
     match d {
         Delivery::Pending => 0,
         Delivery::Sent | Delivery::Failed(_) => 1,

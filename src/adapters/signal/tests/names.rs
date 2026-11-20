@@ -302,7 +302,7 @@ async fn import_announces_named_contacts_and_groups_with_their_history() {
         .save_group(GROUP_KEY, group("Climbing", "", &[UUID]))
         .await
         .unwrap();
-    let recent = now_ms() as u64 - 60_000;
+    let recent = now_ts() - 60_000;
     let alice = Thread::Contact(aci(UUID));
     store
         .save_message(&alice, data(UUID, recent, text("recent")))

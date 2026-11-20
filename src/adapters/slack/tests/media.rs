@@ -181,7 +181,15 @@ async fn raw_once(reply: Vec<u8>) -> String {
     tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         read_request(&mut socket).await;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the client can close the connection first, and the test checks the client side only"
+        )]
         let _ = socket.write_all(&reply).await;
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the client can close the connection first, and the test checks the client side only"
+        )]
         let _ = socket.shutdown().await;
     });
     base
@@ -453,13 +461,29 @@ async fn a_live_fetch_in_flight_stops_with_the_session() {
             tokio::spawn(async move {
                 let request = read_request(&mut socket).await;
                 let reply = if request.starts_with("get /files/") {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the test can stop waiting for the arrival, and then nobody reads it"
+                    )]
                     let _ = arrived.send(());
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the test drops the release sender at its end, and then the fake server answers at once"
+                    )]
                     let _ = release.wait_for(|go| *go).await;
                     typed(200, "application/pdf", "pdf")
                 } else {
                     answer(200, &[], r#"{"ok":false,"error":"no_canned_answer"}"#)
                 };
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the client can close the connection first, and the test checks the client side only"
+                )]
                 let _ = socket.write_all(reply.as_bytes()).await;
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the client can close the connection first, and the test checks the client side only"
+                )]
                 let _ = socket.shutdown().await;
             });
         }

@@ -69,7 +69,7 @@ fn the_first_unread_message_is_counted_from_the_newest_incoming_one() {
 fn mixed_page(conv: &str, prefix: &str, n: usize) -> Vec<Message> {
     (0..n)
         .map(|i| {
-            let ts = 1_000 + i as i64 * 10;
+            let ts = 1_000 + index_ts(i) * 10;
             fixtures::message(&format!("{prefix}{i}"), conv, ts, i % 2 == 1, "x")
         })
         .collect()
@@ -204,7 +204,7 @@ fn titled(titles: &[&str]) -> Vec<Conversation> {
         .iter()
         .enumerate()
         .map(|(i, title)| Conversation {
-            last_activity: i as i64,
+            last_activity: index_ts(i),
             ..Conversation::new(
                 format!("signal:c{i}").parse().unwrap(),
                 Network::Signal,

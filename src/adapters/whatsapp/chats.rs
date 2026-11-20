@@ -141,7 +141,7 @@ async fn cut_off(client: &Client, jid: &Jid) -> Result<bool> {
 
 /// The server can refuse a leave because we are no longer a member (403, whatsmeow's
 /// `ErrNotInGroup`) or because the group is gone (404). Then nothing is left to do.
-pub(super) fn already_left(err: &GroupError) -> bool {
+pub(super) const fn already_left(err: &GroupError) -> bool {
     matches!(
         err,
         GroupError::Iq(IqError::ServerError {

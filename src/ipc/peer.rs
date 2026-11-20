@@ -64,7 +64,7 @@ impl Peer {
 /// The requests with effects that another program of the user must not trigger. A logout
 /// revokes the device and deletes the store. A shutdown stops the daemon. A file send reads
 /// any file.
-fn needs_schnattr(req: &Request) -> bool {
+const fn needs_schnattr(req: &Request) -> bool {
     matches!(
         req,
         Request::Logout { .. } | Request::Shutdown | Request::SendFile { .. }

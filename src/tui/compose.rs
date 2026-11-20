@@ -67,7 +67,7 @@ pub fn right(app: &mut App) {
     app.composer.field.move_right();
 }
 
-pub fn home(app: &mut App) {
+pub const fn home(app: &mut App) {
     app.composer.field.move_start();
 }
 

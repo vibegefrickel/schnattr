@@ -352,25 +352,45 @@ impl Adapter for FakeAdapter {
         mut cmds: mpsc::Receiver<Command>,
     ) -> oneshot::Receiver<anyhow::Result<()>> {
         let (done, stopped) = oneshot::channel();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the test can stop reading the log and the stop of the fake adapter, and the fake adapter goes on without them"
+        )]
         let _ = self.log.send(("start", Instant::now()));
         tokio::spawn(async move {
             match self.behaviour {
                 Behaviour::Fail(after) => {
                     tokio::time::sleep(after).await;
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the test can stop reading the log and the stop of the fake adapter, and the fake adapter goes on without them"
+                    )]
                     let _ = done.send(Err(anyhow::anyhow!("connection lost")));
                 }
                 Behaviour::Stop => {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the test can stop reading the log and the stop of the fake adapter, and the fake adapter goes on without them"
+                    )]
                     let _ = done.send(Ok(()));
                 }
                 Behaviour::Serve => {
                     while let Some(cmd) = cmds.recv().await {
                         let shutdown = matches!(cmd, Command::Shutdown);
                         let name = if shutdown { "shutdown" } else { "command" };
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the test can stop reading the log and the stop of the fake adapter, and the fake adapter goes on without them"
+                        )]
                         let _ = self.log.send((name, Instant::now()));
                         if shutdown {
                             break;
                         }
                     }
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the test can stop reading the log and the stop of the fake adapter, and the fake adapter goes on without them"
+                    )]
                     let _ = done.send(Ok(()));
                 }
                 Behaviour::Hang => {
@@ -380,6 +400,10 @@ impl Adapter for FakeAdapter {
                 Behaviour::HangFor(after) => {
                     let _keep = cmds;
                     tokio::time::sleep(after).await;
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the test can stop reading the log and the stop of the fake adapter, and the fake adapter goes on without them"
+                    )]
                     let _ = done.send(Ok(()));
                 }
             }

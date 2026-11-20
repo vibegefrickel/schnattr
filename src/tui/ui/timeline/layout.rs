@@ -135,7 +135,7 @@ pub(super) fn scroll(app: &mut App, measured: &Measured, view_h: usize) -> (Vec<
     let wanted = app
         .timeline
         .top_line
-        .unwrap_or(total.saturating_sub(view_h));
+        .unwrap_or_else(|| total.saturating_sub(view_h));
     let span = starts
         .get(cursor_from)
         .zip(starts.get(cursor_item))

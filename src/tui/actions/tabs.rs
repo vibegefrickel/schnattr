@@ -68,7 +68,7 @@ pub fn toggle_list(app: &mut App) {
 }
 
 /// `B`: the other layout for this run. The config file keeps its own value.
-pub fn toggle_layout(app: &mut App) {
+pub const fn toggle_layout(app: &mut App) {
     app.cfg.layout = app.cfg.layout.toggled();
 }
 

@@ -436,7 +436,7 @@ pub enum Unlisted {
 
 impl Unlisted {
     /// A chat that stays after a miss: it belongs to the user, or it is only marked.
-    fn marked_or_kept(kept: bool) -> Self {
+    const fn marked_or_kept(kept: bool) -> Self {
         if kept { Self::Kept } else { Self::Marked }
     }
 }
@@ -474,12 +474,10 @@ fn conversation_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Conversation> {
         title: r.get("title"),
         participants: serde_json::from_str(&participants)?,
         last_activity: r.get("last_activity"),
-        unread: r.get::<i64, _>("unread").max(0) as u32,
+        unread: count_of(r.get("unread")),
         muted: r.get::<i64, _>("muted") != 0,
         can_send: r.get::<i64, _>("can_send") != 0,
-        participants_count: r
-            .get::<Option<i64>, _>("participants_count")
-            .map(|n| n.max(0) as u32),
+        participants_count: r.get::<Option<i64>, _>("participants_count").map(count_of),
         avatar: r
             .get::<Option<String>, _>("avatar")
             .map(std::path::PathBuf::from),
@@ -492,4 +490,10 @@ fn conversation_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Conversation> {
         network_muted: None,
         avatar_removed: false,
     })
+}
+
+/// A count of the store as the `u32` of a row. A negative count becomes 0, a count above
+/// `u32::MAX` saturates.
+fn count_of(n: i64) -> u32 {
+    u32::try_from(n.max(0)).unwrap_or(u32::MAX)
 }

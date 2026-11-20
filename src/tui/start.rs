@@ -474,6 +474,10 @@ mod tests {
             let (shutdown, linger) = (Arc::clone(&self.shutdown), self.linger);
             tokio::spawn(async move {
                 tokio::time::sleep(linger).await;
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server can end first and drop its receiver"
+                )]
                 let _ = shutdown.send(true);
             });
             Response::Ok
@@ -555,6 +559,10 @@ mod tests {
         let stop = Arc::clone(&shutdown);
         tokio::task::spawn_blocking(move || {
             child.wait().unwrap();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the fake server can end first and drop its receiver"
+            )]
             let _ = stop.send(true);
         });
         serve_stale(

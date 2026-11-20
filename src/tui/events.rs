@@ -341,7 +341,7 @@ fn on_message(app: &mut App, m: &Message) {
 }
 
 /// Only a recent (last minute), unmuted message of someone else that the user did not see yet.
-pub(super) fn should_notify(m: &Message, now: i64, muted: bool, unseen: bool) -> bool {
+pub(super) const fn should_notify(m: &Message, now: i64, muted: bool, unseen: bool) -> bool {
     let fresh = m.ts > now - NOTIFY_WINDOW_MS;
     !m.from_me && fresh && !muted && unseen
 }

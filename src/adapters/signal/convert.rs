@@ -15,7 +15,7 @@ use presage::{
 
 use super::{
     Mgr,
-    ids::{message_id, thread_remote},
+    ids::{self, message_id, thread_remote},
     media::{attachment, long_text, long_text_pointer, sticker_pointer},
     names::{Names, describe_thread},
     send::stored_author,
@@ -64,7 +64,7 @@ impl Incoming<'_> {
 }
 
 /// The `DataMessage` carried by an incoming body or a sync transcript of our own send.
-fn data_message_of(body: &ContentBody) -> Option<&DataMessage> {
+const fn data_message_of(body: &ContentBody) -> Option<&DataMessage> {
     match body {
         ContentBody::DataMessage(dm) => Some(dm),
         ContentBody::SynchronizeMessage(SyncMessage {
@@ -330,7 +330,14 @@ async fn data_message(
         reply_to: quote_id(ctx, remote, dm),
         attachments,
         poll: poll_of(dm),
-        ..Message::new(id, conv.clone(), ts as i64, author, kind_of(dm), body)
+        ..Message::new(
+            id,
+            conv.clone(),
+            ids::stored_ts(ts),
+            author,
+            kind_of(dm),
+            body,
+        )
     })]
 }
 
@@ -367,7 +374,7 @@ pub(super) fn reaction_or_tombstone(
             reaction: Reaction::new(
                 reaction.emoji.clone().unwrap_or_default(),
                 incoming.author(),
-                incoming.ts as i64,
+                ids::stored_ts(incoming.ts),
             ),
             removed: reaction.remove.unwrap_or(false),
         }]);
@@ -379,14 +386,14 @@ pub(super) fn reaction_or_tombstone(
     Some(vec![Event::Message(Message::tombstone(
         message_id(&ctx.account, incoming.remote, target),
         incoming.conv.clone(),
-        target as i64,
+        ids::stored_ts(target),
         incoming.author(),
     ))])
 }
 
 /// The target of a delete or a poll close: both apply only from the author of the target. A
 /// reaction comes first, as `reaction_or_tombstone` takes it first.
-fn authored_target(dm: &DataMessage) -> Option<u64> {
+const fn authored_target(dm: &DataMessage) -> Option<u64> {
     if dm.reaction.is_some() {
         return None;
     }
@@ -417,7 +424,7 @@ fn poll_update(
                 incoming.author(),
                 vote.option_indexes.clone(),
                 vote.vote_count.unwrap_or(0),
-                incoming.ts as i64,
+                ids::stored_ts(incoming.ts),
             ),
         }]);
     }
@@ -483,11 +490,11 @@ pub(super) fn edit_message(
     let id = message_id(&ctx.account, incoming.remote, target);
     let author = incoming.author();
     vec![Event::Message(Message {
-        edited_at: Some(dm.timestamp.unwrap_or(0) as i64),
+        edited_at: Some(ids::stored_ts(dm.timestamp.unwrap_or(0))),
         ..Message::new(
             id,
             incoming.conv.clone(),
-            target as i64,
+            ids::stored_ts(target),
             author,
             MsgKind::Text,
             body,

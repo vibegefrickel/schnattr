@@ -31,7 +31,7 @@ pub enum Ask {
 }
 
 impl Question {
-    pub fn new(ask: Ask) -> Self {
+    pub const fn new(ask: Ask) -> Self {
         Self {
             ask,
             shown: String::new(),
@@ -57,7 +57,7 @@ impl Question {
     }
 
     /// The one answer key and its label, drawn after the text by `frame::draw_question`.
-    pub fn answers(&self) -> [(char, &'static str); 1] {
+    pub const fn answers(&self) -> [(char, &'static str); 1] {
         let label = match self.ask {
             Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete",
             Ask::Block(_) => "block",
@@ -67,7 +67,7 @@ impl Question {
     }
 
     /// The focus that `y` must be pressed in: the part that the question is about.
-    pub fn focus(&self) -> Focus {
+    pub const fn focus(&self) -> Focus {
         match self.ask {
             Ask::DeleteMessage(_) => Focus::Timeline,
             Ask::Block(_) | Ask::DeleteConversation(_) => Focus::Sidebar,
@@ -76,7 +76,7 @@ impl Question {
     }
 
     /// The status line once anything else answered it.
-    pub fn cancelled(&self) -> &'static str {
+    pub const fn cancelled(&self) -> &'static str {
         match self.ask {
             Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete cancelled",
             Ask::Block(_) => "block cancelled",

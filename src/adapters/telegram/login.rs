@@ -30,6 +30,10 @@ pub async fn login(session_path: PathBuf, api_id: i32, api_hash: String) -> Resu
     session.touch();
     session.flush()?;
     handle.thin.quit();
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the pool task ends after `quit`, and its outcome adds nothing to the result of the sign-in"
+    )]
     let _ = pool_task.await;
     result?;
     println!("session saved to {}", session_path.display());

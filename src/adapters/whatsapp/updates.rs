@@ -171,7 +171,7 @@ pub(super) fn mute_holds(muted: Option<bool>, end: Option<i64>, now_ms: i64) -> 
 /// Whether a mute that ends at `end` still holds at `now_ms`. A negative end is forever. App
 /// state gives milliseconds. The size tells the unit of the history sync (seconds stay below
 /// 10^11, milliseconds of any date after 1973 do not).
-pub(super) fn mute_ahead(end: i64, now_ms: i64) -> bool {
+pub(super) const fn mute_ahead(end: i64, now_ms: i64) -> bool {
     match end {
         ..0 => true,
         0 => false,
@@ -182,7 +182,7 @@ pub(super) fn mute_ahead(end: i64, now_ms: i64) -> bool {
 
 /// What a receipt says about our message. `None` for retries, errors, server bookkeeping and
 /// our own reads (see [`read_on_another_device`]).
-pub(super) fn receipt_delivery(receipt: &ReceiptType) -> Option<Delivery> {
+pub(super) const fn receipt_delivery(receipt: &ReceiptType) -> Option<Delivery> {
     match receipt {
         ReceiptType::Read | ReceiptType::Played => Some(Delivery::Read),
         ReceiptType::Delivered => Some(Delivery::Delivered),
@@ -192,7 +192,7 @@ pub(super) fn receipt_delivery(receipt: &ReceiptType) -> Option<Delivery> {
 
 /// A `-self` receipt: we read (or played) the listed messages on another device, usually the
 /// phone, at the receipt's time. It moves our read marker. It says nothing about delivery.
-pub(super) fn read_on_another_device(receipt: &ReceiptType) -> bool {
+pub(super) const fn read_on_another_device(receipt: &ReceiptType) -> bool {
     matches!(receipt, ReceiptType::ReadSelf | ReceiptType::PlayedSelf)
 }
 

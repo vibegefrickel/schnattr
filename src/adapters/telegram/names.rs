@@ -51,7 +51,7 @@ fn photo_id(p: &Peer) -> Option<i64> {
 }
 
 fn to_count(n: i32) -> u32 {
-    n.max(0) as u32
+    u32::try_from(n).unwrap_or(0)
 }
 
 /// The member count that the peer object itself carries. Megagroups and channels often omit it.
@@ -68,7 +68,7 @@ fn own_count(p: &Peer) -> Option<u32> {
 }
 
 /// The id of a small group, which answers `messages.getFullChat` with its member list.
-fn small_group_id(p: &Peer) -> Option<i64> {
+const fn small_group_id(p: &Peer) -> Option<i64> {
     match p {
         Peer::Group(g) => match &g.raw {
             tl::enums::Chat::Chat(c) => Some(c.id),

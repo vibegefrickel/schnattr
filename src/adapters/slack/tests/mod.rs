@@ -90,7 +90,7 @@ fn answer(status: u16, headers: &[(&str, &str)], body: &str) -> String {
         body.len()
     );
     for (name, value) in headers {
-        let _ = write!(text, "{name}: {value}\r\n");
+        write!(text, "{name}: {value}\r\n").unwrap();
     }
     text.push_str("\r\n");
     text.push_str(body);
@@ -108,6 +108,10 @@ async fn serve(answers: Vec<String>) -> (String, mpsc::UnboundedReceiver<String>
             let (mut socket, _) = listener.accept().await.unwrap();
             tx.send(read_request(&mut socket).await).unwrap();
             socket.write_all(answer.as_bytes()).await.unwrap();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the client can close the connection first, and the test checks the client side only"
+            )]
             let _ = socket.shutdown().await;
         }
     });
@@ -197,6 +201,10 @@ impl Routes {
                 });
                 seen.lock().unwrap().push(request);
                 socket.write_all(reply.as_bytes()).await.unwrap();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the client can close the connection first, and the test checks the client side only"
+                )]
                 let _ = socket.shutdown().await;
             }
         });

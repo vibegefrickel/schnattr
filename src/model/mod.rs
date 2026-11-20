@@ -43,7 +43,7 @@ impl Network {
     ];
 
     /// The network as its makers write it.
-    pub fn title(self) -> &'static str {
+    pub const fn title(self) -> &'static str {
         match self {
             Self::Signal => "Signal",
             Self::Imessage => "iMessage",
@@ -55,7 +55,7 @@ impl Network {
 
     /// The lowercase name. It is also the account id and the `[accounts.<name>]` section in the
     /// config.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Signal => "signal",
             Self::Imessage => "imessage",
@@ -67,7 +67,7 @@ impl Network {
 
     /// The Nerd Fonts glyph (Ghostty ships the symbol set as a built-in fallback).
     /// Signal and iMessage have no brand glyph: a chat bubble and the Apple logo stand in.
-    pub fn icon(self) -> &'static str {
+    pub const fn icon(self) -> &'static str {
         match self {
             Self::Signal => "\u{F0B79}",  // md-chat
             Self::Imessage => "\u{F179}", // fa-apple
@@ -81,20 +81,20 @@ impl Network {
     /// several per sender, so the key of its reactions is the sender and the emoji. Telegram
     /// premium allows several too, but its adapter sets ours as the only one. The others arrive
     /// as the complete list of a message (`Event::Reactions`), which replaces the stored one.
-    pub fn one_reaction_per_sender(self) -> bool {
+    pub const fn one_reaction_per_sender(self) -> bool {
         !matches!(self, Self::Slack)
     }
 
     /// Whether the network can delete a chat for us. `iMessage` (a read-only `chat.db`, no delete
     /// in `AppleScript`) and Slack (no delete of a channel or a DM for one user) cannot. A
     /// delete in schnattr alone differs from the network.
-    pub fn can_delete_chats(self) -> bool {
+    pub const fn can_delete_chats(self) -> bool {
         !matches!(self, Self::Imessage | Self::Slack)
     }
 
     /// Where the user removes this device or app by hand, for a network where `schnattr logout`
     /// cannot revoke it. `None` where there is nothing to remove.
-    pub fn unlink_hint(self) -> Option<&'static str> {
+    pub const fn unlink_hint(self) -> Option<&'static str> {
         match self {
             Self::Signal => Some("remove the device under Signal > Settings > Linked devices"),
             Self::Whatsapp => Some("remove the device under WhatsApp > Linked devices"),
@@ -176,7 +176,7 @@ pub struct Account {
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 pub fn human_size(bytes: u64) -> String {

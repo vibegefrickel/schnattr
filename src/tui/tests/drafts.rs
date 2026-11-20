@@ -338,6 +338,10 @@ async fn the_event_loop_saves_the_draft_on_quit() {
         "{:?}",
         daemon.seen()
     );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
     let _ = daemon.stop.send(true);
 }
 
