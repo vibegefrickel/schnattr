@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::{Context as _, Result, bail};
 
-use crate::macos;
+use crate::{config, macos, model::Network};
 
 const SECURITY: &str = "/usr/bin/security";
 const SERVICE: &str = "schnattr";
@@ -78,6 +78,64 @@ fn add_command(key: &str, value: &str) -> Result<String> {
 /// denied), an error, so that the caller can say that the secret is still there.
 pub fn delete(key: &str) -> Result<bool> {
     delete_with(SECURITY, key)
+}
+
+/// What a logout did to the Keychain items of an account.
+#[derive(Debug, Default)]
+pub struct Forgotten {
+    /// The keys of the items that went.
+    pub removed: Vec<String>,
+    /// The keys of the items that the Keychain kept, each with the reason.
+    pub stayed: Vec<(String, String)>,
+}
+
+impl Forgotten {
+    /// One line that names each item that stayed, and why. Without such an item, `None`.
+    pub fn stayed_line(&self) -> Option<String> {
+        let (first, _) = self.stayed.first()?;
+        let mut reasons: Vec<&str> = Vec::new();
+        for (_, reason) in &self.stayed {
+            if !reasons.contains(&reason.as_str()) {
+                reasons.push(reason);
+            }
+        }
+        let reasons = reasons.join(", ");
+        Some(if self.stayed.len() == 1 {
+            format!("Keychain item schnattr/{first} stays ({reasons})")
+        } else {
+            let keys: Vec<String> = self
+                .stayed
+                .iter()
+                .map(|(key, _)| format!("schnattr/{key}"))
+                .collect();
+            format!("Keychain items {} stay ({reasons})", keys.join(", "))
+        })
+    }
+}
+
+/// Delete every Keychain item of `account` (none on most networks), for `schnattr logout` and
+/// `:logout`.
+pub fn forget(account: &str, network: Network) -> Forgotten {
+    forget_with(account, network, delete)
+}
+
+/// [`forget`] through `delete`, so that a test can stand in for a locked Keychain.
+pub fn forget_with(
+    account: &str,
+    network: Network,
+    delete: impl Fn(&str) -> Result<bool>,
+) -> Forgotten {
+    // A locked Keychain refuses each item, so the loop tries every item and names each one.
+    let mut forgotten = Forgotten::default();
+    for name in config::secret_names(network) {
+        let key = key(account, name);
+        match delete(&key) {
+            Ok(true) => forgotten.removed.push(key),
+            Ok(false) => {}
+            Err(e) => forgotten.stayed.push((key, format!("{e:#}"))),
+        }
+    }
+    forgotten
 }
 
 /// [`delete`] through `program`, so that a test runs a stand-in instead of the Keychain.

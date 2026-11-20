@@ -124,7 +124,7 @@ async fn every_file_of_a_picker_batch_answers_the_reply_target() {
         "the batch took the reply target"
     );
     assert_eq!(fake.settle(&mut app).await, 2);
-    let mut sent: Vec<_> = fake
+    let sent: Vec<_> = fake
         .requests()
         .into_iter()
         .filter_map(|r| match r {
@@ -132,11 +132,60 @@ async fn every_file_of_a_picker_batch_answers_the_reply_target() {
             _ => None,
         })
         .collect();
-    sent.sort();
     assert_eq!(
         sent,
         files.map(|file| (file, Some("m1".to_owned()))),
-        "both files go as replies"
+        "both files go as replies, in the picked order"
+    );
+}
+
+#[tokio::test]
+async fn the_files_of_a_picker_batch_reach_the_daemon_in_their_order() {
+    // The fake records a request when it answers, and it answers the first file late. The
+    // second file is refused, and the third file goes all the same.
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&sent);
+    let responder: Responder = Arc::new(move |req| {
+        let log = Arc::clone(&log);
+        Box::pin(async move {
+            let Request::SendFile { path, .. } = req else {
+                return Ok(Response::Ok);
+            };
+            if path.ends_with("one.jpg") {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let refused = path.ends_with("two.jpg");
+            log.lock().unwrap().push(path);
+            if refused {
+                anyhow::bail!("too large");
+            }
+            Ok(Response::Ok)
+        })
+    });
+    let (tasks, rx) = Tasks::new(responder);
+    let (dir, mut app) = fixture_with(tasks);
+    let mut fake = Fake {
+        sent: Arc::default(),
+        rx,
+    };
+    let files = ["one.jpg", "two.jpg", "three.jpg"].map(|name| dir.path().join(name));
+    for file in &files {
+        std::fs::write(file, b"jpg").unwrap();
+    }
+    crate::tui::attach::send_files(&mut app, &conv("signal:alice"), files.to_vec());
+    let mut answers = 0;
+    for _ in 0..10 {
+        answers += fake.settle(&mut app).await;
+        if answers == 3 {
+            break;
+        }
+    }
+    assert_eq!(answers, 3, "one answer per file");
+    assert_eq!(*sent.lock().unwrap(), files, "the picked order");
+    assert_eq!(
+        app.status.alerts,
+        ["Send failed: too large"],
+        "the refused file has its own status line"
     );
 }
 

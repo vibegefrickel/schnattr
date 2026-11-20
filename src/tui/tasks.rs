@@ -180,15 +180,27 @@ impl Tasks {
         let fut = responder(req);
         let tx = self.tx.clone();
         let newer_daemon = Arc::clone(&self.newer_daemon);
+        tokio::spawn(async move { deliver(&tx, &newer_daemon, fut.await, then) });
+    }
+
+    /// `request` for a batch whose order counts: each request goes out after the answer to the
+    /// one before. Separate requests can reach the store in any order. A refused request does not
+    /// stop the requests after it, and each answer goes through its own `then`.
+    pub fn request_in_order<F, I>(&self, requests: Vec<(Request, F)>)
+    where
+        F: FnOnce(Result<Response>) -> I + Send + 'static,
+        I: IntoIterator<Item = Msg>,
+    {
+        let Some(responder) = self.responder.clone() else {
+            tracing::debug!("No daemon client is installed. The requests are dropped.");
+
+            return;
+        };
+        let tx = self.tx.clone();
+        let newer_daemon = Arc::clone(&self.newer_daemon);
         tokio::spawn(async move {
-            let res = fut.await;
-            let failed = res.is_err();
-            for msg in then(res) {
-                let _ = tx.send(msg);
-            }
-            // Esc can remove the alert. Without it, nothing says why the requests fail.
-            if failed && newer_daemon.load(Ordering::SeqCst) {
-                let _ = tx.send(Msg::Error(NewerDaemon.to_string()));
+            for (req, then) in requests {
+                deliver(&tx, &newer_daemon, responder(req).await, then);
             }
         });
     }
@@ -212,6 +224,25 @@ impl Tasks {
             Ok(resp) => then(resp),
             Err(e) => Some(failed(what, &e)),
         });
+    }
+}
+
+/// The messages of `then` for one answer go to the UI.
+fn deliver<I>(
+    tx: &mpsc::UnboundedSender<Msg>,
+    newer_daemon: &AtomicBool,
+    res: Result<Response>,
+    then: impl FnOnce(Result<Response>) -> I,
+) where
+    I: IntoIterator<Item = Msg>,
+{
+    let failed = res.is_err();
+    for msg in then(res) {
+        let _ = tx.send(msg);
+    }
+    // Esc can remove the alert. Without it, nothing says why the requests fail.
+    if failed && newer_daemon.load(Ordering::SeqCst) {
+        let _ = tx.send(Msg::Error(NewerDaemon.to_string()));
     }
 }
 

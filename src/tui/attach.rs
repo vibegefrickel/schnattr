@@ -130,11 +130,12 @@ pub fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
     }
     // Every file of the batch answers the message that the composer replied to.
     let reply_to = app.composer.reply_to.take();
-    for path in &found {
-        actions::send_file(app, conv.clone(), path.clone(), reply_to.clone());
+    let sending = found.len();
+    if sending > 0 {
+        actions::send_files(app, conv, found, reply_to.as_deref());
     }
 
-    match (found.len(), missing.first()) {
+    match (sending, missing.first()) {
         (_, Some(gone)) => app.status.alert(format!(
             "not a file, skipped: {}{}",
             gone.display(),

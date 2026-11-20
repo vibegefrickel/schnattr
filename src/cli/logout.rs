@@ -5,7 +5,7 @@
 
 #![expect(clippy::print_stdout, reason = "command-line output")]
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 
 use super::daemon_request;
 use crate::{config, daemon, ipc, model::Network, paths::Paths, prompt, secrets, store};
@@ -61,16 +61,19 @@ fn forget_secrets_with(
     network: Network,
     delete: impl Fn(&str) -> Result<bool>,
 ) -> Result<()> {
-    for name in config::secret_names(network) {
-        let key = secrets::key(account, name);
-        let removed = delete(&key).with_context(|| {
-            format!("Keychain item schnattr/{key} is still there, delete it in Keychain Access")
-        })?;
-        if removed {
-            println!("removed Keychain item schnattr/{key}");
-        }
+    let forgotten = secrets::forget_with(account, network, delete);
+    for key in &forgotten.removed {
+        println!("removed Keychain item schnattr/{key}");
     }
-    Ok(())
+    let Some(line) = forgotten.stayed_line() else {
+        return Ok(());
+    };
+    let them = if forgotten.stayed.len() == 1 {
+        "it"
+    } else {
+        "them"
+    };
+    bail!("{line}, delete {them} in Keychain Access")
 }
 
 /// What the logout did on the network side.
@@ -318,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_keychain_names_the_item_that_stays() {
+    fn a_locked_keychain_names_every_item_that_stays() {
         let asked = std::sync::Mutex::new(Vec::new());
         let locked = |key: &str| {
             asked.lock().unwrap().push(key.to_owned());
@@ -327,10 +330,24 @@ mod tests {
         let err = forget_secrets_with("telegram", Network::Telegram, locked).unwrap_err();
         assert_eq!(
             format!("{err:#}"),
-            "Keychain item schnattr/telegram.api_id is still there, delete it in Keychain \
-             Access: keychain delete failed (exit code 36): locked"
+            "Keychain items schnattr/telegram.api_id, schnattr/telegram.api_hash stay (keychain \
+             delete failed (exit code 36): locked), delete them in Keychain Access"
         );
-        assert_eq!(*asked.lock().unwrap(), ["telegram.api_id"]);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            ["telegram.api_id", "telegram.api_hash"],
+            "the first refusal does not stop the second item"
+        );
+        // One refused item of two: the other goes, and the message names the one that stays.
+        let half = |key: &str| {
+            anyhow::ensure!(!key.ends_with("api_id"), "locked");
+            Ok(true)
+        };
+        let err = forget_secrets_with("telegram", Network::Telegram, half).unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            "Keychain item schnattr/telegram.api_id stays (locked), delete it in Keychain Access"
+        );
         // A missing item is no failure: the logout of a half-set-up account goes through.
         forget_secrets_with("slack.acme", Network::Slack, |_| Ok(false)).unwrap();
     }

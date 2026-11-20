@@ -2,7 +2,6 @@
 //! `:delete`, `:block` and `:logout` questions and the chat toggles.
 
 use crate::{
-    config,
     ipc::{NetworkDelete, Request, Response},
     model::{ConvId, Conversation, MsgKind, Network},
     secrets,
@@ -180,8 +179,8 @@ fn confirm_logout(app: &App, account: String) {
             Response::LoggedOut { network: revoked } => {
                 // The `security` tool blocks, so it runs off the async workers.
                 tokio::task::spawn_blocking(move || {
-                    let keychain = network.map_or(Ok(()), |n| forget_secrets(&account, n));
-                    let _ = tx.send(logged_out(&account, network, &revoked, keychain));
+                    let stayed = network.and_then(|n| secrets::forget(&account, n).stayed_line());
+                    let _ = tx.send(logged_out(&account, network, &revoked, stayed));
                 });
                 None
             }
@@ -189,24 +188,17 @@ fn confirm_logout(app: &App, account: String) {
         });
 }
 
-/// Delete the Keychain items of `account` (none on most networks).
-fn forget_secrets(account: &str, network: Network) -> Result<(), String> {
-    for name in config::secret_names(network) {
-        secrets::delete(&secrets::key(account, name)).map_err(|e| format!("{e:#}"))?;
-    }
-    Ok(())
-}
-
 /// The status line after a logout: what the network did, and what is left to do by hand.
+/// `stayed` names the Keychain items that stay (`secrets::Forgotten::stayed_line`).
 fn logged_out(
     account: &str,
     network: Option<Network>,
     revoked: &Result<String, String>,
-    keychain: Result<(), String>,
+    stayed: Option<String>,
 ) -> Msg {
     let config = format!("Delete [accounts.{account}] from the config or log in again.");
-    match (revoked, keychain) {
-        (Ok(line), Ok(())) => Msg::Status(format!("Logged out of {account}: {line}. {config}")),
+    match (revoked, stayed) {
+        (Ok(line), None) => Msg::Status(format!("Logged out of {account}: {line}. {config}")),
         (Err(e), _) => {
             let hint = network
                 .and_then(Network::unlink_hint)
@@ -215,9 +207,8 @@ fn logged_out(
                 "Logged out of {account} here. The network did not revoke it ({e}). {hint}"
             ))
         }
-        (Ok(_), Err(e)) => Msg::Error(format!(
-            "Logged out of {account}. Its Keychain items stay ({e}). \
-             Run `schnattr logout {account}`."
+        (Ok(_), Some(stayed)) => Msg::Error(format!(
+            "Logged out of {account}. {stayed}. Run `schnattr logout {account}`."
         )),
     }
 }
@@ -374,17 +365,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_logout_that_keeps_the_keychain_items_names_the_way_out() {
+    fn a_logout_that_keeps_the_keychain_items_names_each_one_and_the_way_out() {
+        let locked = |_: &str| anyhow::bail!("locked");
+        let stayed = secrets::forget_with("telegram", Network::Telegram, locked).stayed_line();
         let msg = logged_out(
-            "signal",
-            Some(Network::Signal),
-            &Ok("unlinked".into()),
-            Err("denied".into()),
+            "telegram",
+            Some(Network::Telegram),
+            &Ok("signed out".into()),
+            stayed,
         );
-        assert!(matches!(
-            msg,
-            Msg::Error(text) if text.contains("Keychain items stay (denied)")
-                && text.contains("`schnattr logout signal`")
-        ));
+        let Msg::Error(text) = msg else {
+            panic!("a kept Keychain item is an alert")
+        };
+        assert_eq!(
+            text,
+            "Logged out of telegram. Keychain items schnattr/telegram.api_id, \
+             schnattr/telegram.api_hash stay (locked). Run `schnattr logout telegram`."
+        );
     }
 }

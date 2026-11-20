@@ -113,26 +113,34 @@ fn send_attachment(app: &mut App) {
     app.composer.reply_to = None;
     app.status.text = "Sending…".into();
     app.composer.last_attach_dir = path.parent().map(std::path::Path::to_path_buf);
-    send_file(app, conv, path, reply_to);
+    send_files(app, &conv, vec![path], reply_to.as_deref());
 }
 
-/// One file to the outbox, without a caption. It answers `reply_to` where the network can.
-pub fn send_file(app: &mut App, conv: ConvId, path: PathBuf, reply_to: Option<String>) {
-    // A file takes no text: only the reply target can go back.
-    let unsent = Unsent {
-        conv: conv.clone(),
-        left: app.composer.field.text().to_owned(),
-        body: app.composer.field.text().to_owned(),
-        reply_to: reply_to.clone(),
-    };
-    let req = Request::SendFile {
-        conv,
-        path,
-        caption: None,
-        reply_to,
-        voice: false,
-    };
-    app.tasks.request(req, sent(unsent));
+/// Each file to the outbox in its order, without a caption. Each one answers `reply_to` where
+/// the network can. Each refusal gets its own status line.
+pub fn send_files(app: &mut App, conv: &ConvId, paths: Vec<PathBuf>, reply_to: Option<&str>) {
+    let requests = paths
+        .into_iter()
+        .map(|path| {
+            // A file takes no text: only the reply target can go back.
+            let unsent = Unsent {
+                conv: conv.clone(),
+                left: app.composer.field.text().to_owned(),
+                body: app.composer.field.text().to_owned(),
+                reply_to: reply_to.map(str::to_owned),
+            };
+            let req = Request::SendFile {
+                conv: conv.clone(),
+                path,
+                caption: None,
+                reply_to: reply_to.map(str::to_owned),
+                voice: false,
+            };
+            (req, sent(unsent))
+        })
+        .collect();
+    // The daemon keys the outbox by the enqueue time, so separate requests can swap two files.
+    app.tasks.request_in_order(requests);
     show_newest_after_send(app);
 }
 

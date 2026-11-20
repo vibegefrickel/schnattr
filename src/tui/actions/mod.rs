@@ -28,7 +28,7 @@ pub use record::{
     cancel_recording, recording_stopped, send_recording, start_recording, tick_recording,
 };
 pub use search::{close_search, edit_search_query, jump_to_result, run_search, start_search};
-pub use send::{restore_unsent, retry_send, send_file, send_reaction, submit_composer};
+pub use send::{restore_unsent, retry_send, send_files, send_reaction, submit_composer};
 pub use tabs::{
     click_conversation, cycle_tab, open_next_unread, select_conv_anywhere, select_tab,
     toggle_layout, toggle_list,
