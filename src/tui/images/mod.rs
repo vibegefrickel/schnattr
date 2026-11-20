@@ -482,6 +482,8 @@ impl ImageCache {
     /// Without programs, a video stays a card. Without a folder, nothing loops.
     pub(crate) fn set_motion(&mut self, motion: Option<Motion>) {
         self.loops.motion = motion;
+        // The results of the jobs on the old programs go away.
+        self.loops.player.clear();
     }
 
     /// Whether the cache has ffmpeg and ffprobe for the stills of the videos.
@@ -828,7 +830,21 @@ impl ImageCache {
     /// Whether pictures of the last flush wait for a later pass, or a loop on screen waits for
     /// its first frame or its next one. The TUI then draws again.
     pub(crate) fn pictures_wait(&self) -> bool {
-        !self.screen.waiting().is_empty() || self.loops.waiting(Instant::now())
+        let now = Instant::now();
+        !self.screen.waiting().is_empty()
+            || self.loops.player.needs_send()
+            || self.loops.player.due(now)
+    }
+
+    /// The time from `now` to the next draw that a loop on screen needs, so a loop plays at its
+    /// own pace. `None` when no loop plays or while stills of the last pass wait.
+    pub(crate) fn loop_wake(&self, now: Instant) -> Option<Duration> {
+        // While stills of the last pass wait, the player holds every loop back. The tick and
+        // `pictures_wait` then keep the pace of the drain, not a wake at once.
+        if !self.screen.waiting().is_empty() {
+            return None;
+        }
+        self.loops.player.next_wake(now)
     }
 
     /// An overlay covers the screen: this frame shows no picture.
@@ -843,7 +859,7 @@ impl ImageCache {
     pub(crate) fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
         // The layout asks of this frame start now, behind its draw asks.
         self.pump();
-        self.loops.drop_hidden();
+        self.loops.player.drop_hidden();
         self.loops.start_jobs(&self.tx, self.jobs.is_idle());
         let mut retired = std::mem::take(&mut self.ids.retired);
         let kept = self.bytes_on_screen();
@@ -856,10 +872,11 @@ impl ImageCache {
             ..
         } = self;
         let mut update = Update::new(out);
-        loops.send_frames(&mut update, (screen, *backend), placements, kept)?;
-        retired.extend(loops.take_stale());
+        let player = &mut loops.player;
+        player.send_frames(&mut update, screen, *backend, placements, kept)?;
+        retired.extend(player.take_stale());
         screen.write_frame(&mut update, *backend, placements, &retired, |id| {
-            pixels_of(entries, id).or_else(|| loops.pixels_of(id))
+            pixels_of(entries, id).or_else(|| player.pixels_of(id))
         })?;
         update.finish()
     }
@@ -883,19 +900,21 @@ impl ImageCache {
 
     /// The frames of a loop job, kept while the job still runs and its box is on screen.
     pub(crate) fn loop_ready(&mut self, result: LoopResult) {
-        self.loops.ready(result);
+        self.loops.player.ready(result, self.backend.loops());
     }
 
     /// The TUI cleared the screen, and the clear deleted every picture. The next flush sends
     /// every picture again.
     pub(crate) fn screen_cleared(&mut self) {
         self.screen.cleared();
+        self.loops.player.forget_placements();
     }
 
     /// The terminal has the focus again and can have dropped pictures. The next flush sends the
     /// pixels of every picture that it places again.
     pub(crate) fn focus_gained(&mut self) {
         self.screen.focus_gained();
+        self.loops.player.focus_gained(&mut self.screen);
     }
 
     /// The terminal keeps a picture until a delete. When the TUI quits, it deletes all of them.

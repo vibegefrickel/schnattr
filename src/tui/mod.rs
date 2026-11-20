@@ -62,6 +62,9 @@ use tasks::Tasks;
 
 /// The loop wakes this often to expire status lines and flush a debounced sidebar open.
 const TICK: Duration = Duration::from_millis(100);
+/// The shortest wait for a loop frame. A loop that waits for its transfer asks for a draw at
+/// once, and this floor keeps those draws from spinning the event loop.
+const LOOP_WAKE_MIN: Duration = Duration::from_millis(10);
 /// The kitty keyboard protocol, so that shift+enter differs from enter. A terminal without the
 /// protocol ignores the request.
 const KEYBOARD_FLAGS: crossterm::event::KeyboardEnhancementFlags =
@@ -556,6 +559,8 @@ where
             clock = MinuteClock::drawn_at(now);
         }
         redraw = true;
+        // The next frame of a loop on screen: a 12 fps loop draws at 12 fps, not on the tick.
+        let loop_wake = app.images.loop_wake(Instant::now());
         tokio::select! {
             Some(ev) = key_rx.recv() => match ev {
                 Ok(ev) if link.client.is_none() => on_terminal_event_while_connecting(&mut app, &ev),
@@ -589,6 +594,7 @@ where
                 app.status.text = "The daemon connection is lost. Reconnecting…".into();
             },
             Some(msg) = msg_rx.recv() => events::handle_msg(&mut app, msg),
+            () = tokio::time::sleep(loop_wake.unwrap_or_default().max(LOOP_WAKE_MIN)), if loop_wake.is_some() => {}
             Some(result) = reconnect_rx.recv() => {
                 reconnecting = false;
                 match result {

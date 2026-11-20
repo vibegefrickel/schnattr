@@ -147,7 +147,7 @@ fn stills(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>, atts: &
 /// The draw of one frame at `tick`: each attachment in its box, as a message picture.
 pub(super) fn draw(cache: &mut ImageCache, boxes: &[(&Attachment, Rect)], tick: u64, dimmed: bool) {
     cache.begin_frame(SCREEN);
-    cache.loops.tick = tick;
+    cache.loops.pin_tick(tick);
     for (att, area) in boxes {
         assert!(cache.place(att, *area, false, dimmed), "the still is ready");
     }
@@ -295,7 +295,8 @@ fn a_loop_starts_after_the_still_and_plays_on_the_ticks() {
         "the still waits for the loop"
     );
     flushed(&mut cache);
-    assert_eq!(cache.loops.decoding(), ["m:clip.mp4"]);
+    assert_eq!(cache.loops.started(), ["m:clip.mp4"]);
+    assert!(cache.loops.player.pending());
     next_result(&mut cache, &mut rx);
     assert_eq!(cache.loops.held(), ["m:clip.mp4"]);
     assert!(
@@ -374,10 +375,11 @@ fn a_job_stops_when_its_box_leaves() {
     stills(&mut cache, &mut rx, &[&clip]);
     draw(&mut cache, &[(&clip, BOX)], 0, false);
     flushed(&mut cache);
-    assert_eq!(cache.loops.decoding(), ["m:clip.mp4"]);
+    assert_eq!(cache.loops.started(), ["m:clip.mp4"]);
+    assert!(cache.loops.player.pending());
     draw(&mut cache, &[], 0, false);
     flushed(&mut cache);
-    assert!(cache.loops.decoding().is_empty());
+    assert!(!cache.loops.player.pending());
     next_result(&mut cache, &mut rx);
     assert!(cache.loops.held().is_empty(), "a late loop does not land");
 }
@@ -400,7 +402,7 @@ fn at_most_four_loops_play_or_decode() {
     flushed(&mut cache);
     assert_eq!(MAX_LOOPS, 4);
     assert_eq!(
-        cache.loops.decoding(),
+        cache.loops.started(),
         ["m:clip0.mp4", "m:clip1.mp4", "m:clip2.mp4", "m:clip3.mp4"],
         "the first boxes in the order of the screen"
     );
@@ -410,7 +412,8 @@ fn at_most_four_loops_play_or_decode() {
     draw(&mut cache, &boxes, 0, false);
     flushed(&mut cache);
     assert_eq!(cache.loops.held().len(), MAX_LOOPS);
-    assert!(cache.loops.decoding().is_empty(), "no fifth job");
+    assert!(!cache.loops.player.pending(), "no fifth job");
+    assert_eq!(cache.loops.started().len(), MAX_LOOPS);
 }
 
 #[test]
@@ -484,7 +487,8 @@ fn a_live_photo_shows_its_still_first_and_then_loops_its_motion() {
     draw(&mut cache, &[(&photo, BOX)], 0, false);
     assert_eq!(still_keys(&cache), ["m:live.png"], "the still shows first");
     flushed(&mut cache);
-    assert_eq!(cache.loops.decoding(), ["m:live.png"]);
+    assert_eq!(cache.loops.started(), ["m:live.png"]);
+    assert!(cache.loops.player.pending());
     next_result(&mut cache, &mut rx);
     draw(&mut cache, &[(&photo, BOX)], 0, false);
     flushed(&mut cache);
@@ -528,4 +532,195 @@ fn a_live_photo_without_its_motion_file_stays_a_still() {
     assert!(cache.loops.held().is_empty(), "the still has no animation");
     assert!(cache.loops.playing().is_empty());
     assert_eq!(still_keys(&cache), ["m:live.png"]);
+}
+
+#[test]
+fn a_new_motion_drops_the_jobs_of_the_old_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let clip = video(dir.path(), "clip.mp4");
+    stills(&mut cache, &mut rx, &[&clip]);
+    draw(&mut cache, &[(&clip, BOX)], 0, false);
+    flushed(&mut cache);
+    assert!(cache.loops.player.pending());
+
+    cache.set_motion(Some(motion(dir.path())));
+    assert!(!cache.loops.player.pending());
+    next_result(&mut cache, &mut rx);
+    assert!(
+        cache.loops.held().is_empty(),
+        "the result of the old job goes away"
+    );
+    draw(&mut cache, &[(&clip, BOX)], 0, false);
+    flushed(&mut cache);
+    assert_eq!(
+        cache.loops.started(),
+        ["m:clip.mp4", "m:clip.mp4"],
+        "the box starts a new job"
+    );
+}
+
+#[test]
+fn a_loop_wakes_the_event_loop_at_its_next_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let clip = video(dir.path(), "clip.mp4");
+    stills(&mut cache, &mut rx, &[&clip]);
+    let start = cache.loops.clock.instant_of(0);
+    draw(&mut cache, &[(&clip, BOX)], 0, false);
+    assert_eq!(cache.loop_wake(start), None, "no loop yet");
+    flushed(&mut cache);
+    next_result(&mut cache, &mut rx);
+    draw(&mut cache, &[(&clip, BOX)], 0, false);
+    assert_eq!(
+        cache.loop_wake(start),
+        Some(Duration::ZERO),
+        "the frames wait for their transfer"
+    );
+    flushed(&mut cache);
+
+    draw(&mut cache, &[(&clip, BOX)], 0, false);
+    assert_eq!(cache.loops.playing(), ["m:clip.mp4"]);
+    let wake = cache.loop_wake(start).unwrap();
+    assert!(
+        !wake.is_zero() && wake < Duration::from_secs(1),
+        "the next frame change, not the tick: {wake:?}"
+    );
+    draw(&mut cache, &[(&clip, BOX)], 0, true);
+    assert_eq!(cache.loop_wake(start), None, "a dimmed pane needs no wake");
+}
+
+/// A cache on a terminal that plays the Kitty animations itself, with the loop of `clip` sent
+/// and placed.
+fn animated_loop(dir: &Path, clip: &Attachment) -> (ImageCache, mpsc::UnboundedReceiver<Msg>) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut start = Start::for_kitty(CELL);
+    start.backend = start
+        .backend
+        .with_loops(tuilibr::pictures::kitty::Loops::Animation);
+    let mut cache = ImageCache::new(start, tx);
+    cache.use_fake_motion(dir);
+    stills(&mut cache, &mut rx, &[clip]);
+    draw(&mut cache, &[(clip, BOX)], 0, false);
+    flushed(&mut cache);
+    next_result(&mut cache, &mut rx);
+    draw(&mut cache, &[(clip, BOX)], 0, false);
+    flushed(&mut cache);
+    draw(&mut cache, &[(clip, BOX)], 0, false);
+    (cache, rx)
+}
+
+#[test]
+fn a_terminal_with_kitty_animations_plays_each_loop_under_one_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = video(dir.path(), "clip.mp4");
+    let (cache, _rx) = animated_loop(dir.path(), &clip);
+    let ids = cache.loops.ids_of("m:clip.mp4");
+    assert_eq!(ids.len(), 1, "one id for every frame");
+    assert_eq!(cache.loops.playing(), ["m:clip.mp4"]);
+    assert_eq!(cache.placements.cells(), [(ids[0], BOX)]);
+    assert_eq!(
+        cache.loop_wake(Instant::now()),
+        None,
+        "the terminal plays the frames"
+    );
+}
+
+#[test]
+fn a_focus_gain_sends_an_animation_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = video(dir.path(), "clip.mp4");
+    let (mut cache, _rx) = animated_loop(dir.path(), &clip);
+    let id = cache.loops.ids_of("m:clip.mp4")[0];
+    assert!(!flushed(&mut cache).contains("a=a"), "the animation runs");
+
+    cache.focus_gained();
+    let mut out = String::new();
+    for _ in 0..2 {
+        draw(&mut cache, &[(&clip, BOX)], 0, false);
+        out.push_str(&flushed(&mut cache));
+    }
+    assert!(
+        out.contains(&format!("a=a,q=2,i={id},")),
+        "the animation goes out whole"
+    );
+}
+
+#[test]
+fn a_loop_behind_waiting_stills_wakes_on_the_tick() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    let clip = video(dir.path(), "clip.mp4");
+    let big: Vec<Attachment> = (0..4)
+        .map(|n| {
+            let name = format!("big{n}.png");
+            let mut att = Attachment::new(format!("m:{name}"), "image/png");
+            att.local_path = Some(tests::png(dir.path(), &name, 1600, 1000));
+            att
+        })
+        .collect();
+    let mut atts = vec![&clip];
+    atts.extend(&big);
+    stills(&mut cache, &mut rx, &atts);
+    let mut boxes = vec![(&clip, BOX)];
+    boxes.extend(big.iter().map(|att| (att, SCREEN)));
+
+    // The stills fill more than the byte cap of one pass, and the loop lands after it.
+    draw(&mut cache, &boxes, 0, false);
+    flushed(&mut cache);
+    assert!(!cache.screen.waiting().is_empty(), "stills wait");
+    // A PNG can be an APNG, so each big still has a loop job too, and each fails.
+    while cache.loops.player.pending() {
+        next_result(&mut cache, &mut rx);
+    }
+    assert_eq!(cache.loops.held(), ["m:clip.mp4"]);
+    draw(&mut cache, &boxes, 0, false);
+    assert!(cache.loops.player.needs_send());
+    assert_eq!(
+        cache.loop_wake(Instant::now()),
+        None,
+        "the tick keeps the pace of the drain"
+    );
+    assert!(cache.pictures_wait(), "the tick draws again");
+
+    for _ in 0..10 {
+        flushed(&mut cache);
+        if cache.screen.waiting().is_empty() {
+            break;
+        }
+        draw(&mut cache, &boxes, 0, false);
+    }
+    draw(&mut cache, &boxes, 0, false);
+    assert!(cache.loops.player.needs_send());
+    assert_eq!(
+        cache.loop_wake(Instant::now()),
+        Some(Duration::ZERO),
+        "after the drain, the loop goes out at once"
+    );
+}
+
+#[test]
+fn a_failed_loop_starts_no_second_job_while_its_box_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache(dir.path());
+    // A Live Photo without its motion file: the still has no animation, so the job fails.
+    let photo = live_photo(dir.path());
+    std::fs::remove_file(dir.path().join("live.mov")).unwrap();
+    stills(&mut cache, &mut rx, &[&photo]);
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    flushed(&mut cache);
+    next_result(&mut cache, &mut rx);
+    for tick in 1..4 {
+        draw(&mut cache, &[(&photo, BOX)], tick, false);
+        flushed(&mut cache);
+    }
+    assert_eq!(cache.loops.started(), ["m:live.png"], "one job");
+    assert!(!cache.loops.player.pending());
+
+    // The failure lasts one visit: the box leaves, comes back and tries once more.
+    draw(&mut cache, &[], 0, false);
+    flushed(&mut cache);
+    draw(&mut cache, &[(&photo, BOX)], 0, false);
+    flushed(&mut cache);
+    assert_eq!(cache.loops.started(), ["m:live.png", "m:live.png"]);
 }

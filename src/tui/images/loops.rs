@@ -1,22 +1,13 @@
-//! The loops of the videos, the animations and the TGS stickers in the timeline: the jobs on the
-//! decode pool, the frames for each box on screen, the clock of the ticks and the Kitty ids of
-//! the frames.
+//! The loops of the videos, the animations and the TGS stickers in the timeline: the boxes on
+//! screen for the shared loop player of tuilibr, and the jobs on the decode pool.
 //!
-//! A loop plays only in a message picture or a tile on screen, and at most `MAX_LOOPS` play or
-//! decode at a time. The still shows until the terminal holds every frame of the loop. A loop
-//! leaves with its box: the next flush deletes its frames. The 100 ms tick of the event loop
-//! draws the next frame (`Loops::Ticks`), and the shared clock puts all loops on the same ticks.
+//! The player (`tuilibr::pictures::kitty::loops::player`) keeps the frames, the caps, the Kitty
+//! ids and the clock. A loop plays only in a message picture or a tile on screen, and at most
+//! `MAX_LOOPS` play or decode at a time. The still shows until the terminal holds every frame of
+//! the loop. A loop leaves with its box: the next flush deletes its frames. The event loop wakes
+//! at the next frame change of a loop (`ImageCache::loop_wake`).
 
-use std::{
-    collections::{HashMap, HashSet},
-    io,
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, io, path::Path, path::PathBuf, sync::atomic::AtomicBool};
 
 use image::{DynamicImage, RgbaImage};
 use ratatui::layout::Rect;
@@ -27,22 +18,20 @@ use tuilibr::pictures::{
         thumbnail_cache::GridPicture,
     },
     kitty::{
-        EMIT_PASS_BYTES, KittyBackend, Pixels,
-        loops::{place_loop_frame, transmit_loop_to},
-        screen::{Placements, Screen, Update},
+        loops::player::{self, LoopLimits, LoopOutcome, LoopPlayer, LoopTicket, run_caught},
+        screen::{Placements, Screen},
     },
     motion::{
         animation::is_animated,
-        clock::{CellLoop, LoopClock},
-        loop_file::{try_load_loop, try_save_loop},
+        clock::LoopClock,
+        loop_file::load_or_decode,
         loop_frames::{LoopFrames, loop_of},
-        loop_ids::LoopIds,
     },
     shape::copies::{self, Kind},
 };
 
 use super::{
-    MAX_DECODE_PX, decode_caught,
+    MAX_DECODE_PX,
     motion::{Motion, Source, sticker_loop},
 };
 use crate::tui::tasks::Msg;
@@ -75,7 +64,7 @@ fn decode_loop(motion: &Motion, path: &Path, cancel: &AtomicBool) -> io::Result<
 /// One loop: the attachment and the pixel box of its still copy. Another box of the same
 /// attachment is another loop.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct LoopKey {
+pub(crate) struct LoopKey {
     key: String,
     size: (u32, u32),
     kind: Kind,
@@ -88,36 +77,16 @@ impl LoopKey {
 }
 
 /// The result of a loop job, for `ImageCache::loop_ready`.
-pub(crate) struct LoopResult {
-    key: LoopKey,
-    number: u64,
-    outcome: LoopOutcome,
-}
+pub(crate) type LoopResult = player::LoopResult<LoopKey>;
 
-enum LoopOutcome {
-    Frames(Vec<GridPicture>, Vec<Duration>),
-    /// No animation, a broken file, fewer than two frames or a panic. The box keeps its still.
-    Failed,
-    /// The box left the screen. A later ask starts a new job.
-    Cancelled,
-}
-
-/// A box of this frame that can loop.
+/// What the job of a box needs and the key does not hold.
 #[derive(Clone)]
 struct LoopAsk {
-    key: LoopKey,
     path: PathBuf,
     /// The kind of the file. An image file loops only after its header shows an animation.
     source: Source,
+    /// The cells of the box, for the cells of each frame.
     cells: Rect,
-    /// False in a dimmed pane: the box keeps its loop and shows the still.
-    play: bool,
-}
-
-/// A running loop job and the flag that stops its ffmpeg run.
-struct Job {
-    number: u64,
-    cancel: Arc<AtomicBool>,
 }
 
 pub(super) struct Loops {
@@ -126,46 +95,41 @@ pub(super) struct Loops {
     pub(super) motion: Option<Motion>,
     /// `decode_loop`, and in tests a fake decoder.
     pub(super) decoder: LoopDecoder,
-    clock: LoopClock,
-    /// The tick of the frame that the TUI draws now.
-    pub(super) tick: u64,
-    ids: LoopIds,
-    cells: HashMap<LoopKey, CellLoop>,
-    running: HashMap<LoopKey, Job>,
-    /// The attachments without a loop in this run.
-    failed: HashSet<String>,
-    /// The boxes above the budget of the terminal, until they leave the screen.
-    over_budget: HashSet<LoopKey>,
-    /// The boxes of this frame that can loop, in the order of the screen.
-    asks: Vec<LoopAsk>,
-    /// The frame ids of the loops that left. The next flush deletes them.
-    stale: Vec<u32>,
-    /// Numbers the jobs, so a result lands only for the job that still runs.
-    jobs: u64,
+    /// The frames, the jobs, the caps, the Kitty ids and the clock of the loops.
+    pub(super) player: LoopPlayer<LoopKey>,
+    /// The clock of the player, so a test can pin the tick of a frame.
+    #[cfg(test)]
+    pub(super) clock: LoopClock,
+    /// The file of each box of this frame that can loop.
+    asks: HashMap<LoopKey, LoopAsk>,
+    /// The boxes whose job started, in their order, for the tests.
+    #[cfg(test)]
+    started: Vec<LoopKey>,
 }
 
 impl Loops {
     pub(super) fn new() -> Self {
+        let clock = LoopClock::starting_at(std::time::Instant::now());
+        let limits = LoopLimits {
+            max_jobs: MAX_LOOPS,
+            max_loops: Some(MAX_LOOPS),
+        };
         Self {
             motion: None,
             decoder: decode_loop,
-            clock: LoopClock::starting_at(Instant::now()),
-            tick: 0,
-            ids: LoopIds::new(LOOP_IDS_START..u32::MAX),
-            cells: HashMap::new(),
-            running: HashMap::new(),
-            failed: HashSet::new(),
-            over_budget: HashSet::new(),
-            asks: Vec::new(),
-            stale: Vec::new(),
-            jobs: 0,
+            player: LoopPlayer::new(LOOP_IDS_START..u32::MAX, limits).with_clock(clock),
+            #[cfg(test)]
+            clock,
+            asks: HashMap::new(),
+            #[cfg(test)]
+            started: Vec::new(),
         }
     }
 
-    /// Start a frame at `now`: the boxes of the last frame stay until the flush of this one.
-    pub(super) fn begin_frame(&mut self, now: Instant) {
+    /// Start a frame at `now`: the boxes of the last frame go.
+    pub(super) fn begin_frame(&mut self, now: std::time::Instant) {
         self.asks.clear();
-        self.tick = self.clock.tick_at(now);
+        self.player.begin_frame(now);
     }
 
     /// The box `cells` of this frame can loop the frames of the file `path`. Returns true when
@@ -184,280 +148,116 @@ impl Loops {
         if source != Source::Lottie && motion.tools.is_none() {
             return false;
         }
-        if !self.asks.iter().any(|ask| ask.key == key) {
-            self.asks.push(LoopAsk {
-                key: key.clone(),
-                path,
-                source,
-                cells,
-                play,
-            });
-        }
-        let Some(cell) = self.cells.get_mut(&key) else {
-            return false;
-        };
-        place_loop_frame(cell, screen, placements, play, self.tick, |_| cells).is_some()
+        self.asks.entry(key.clone()).or_insert(LoopAsk {
+            path,
+            source,
+            cells,
+        });
+        self.player.show(key.clone(), play);
+        self.player
+            .place(&key, screen, placements, |_| cells)
+            .is_some()
     }
 
-    /// The loops and the jobs of the boxes that left the screen go. Their frames leave the
-    /// terminal at this flush.
-    pub(super) fn drop_hidden(&mut self) {
-        let asked: HashSet<&LoopKey> = self.asks.iter().map(|ask| &ask.key).collect();
-        let stale = &mut self.stale;
-        self.cells.retain(|key, cell| {
-            let keep = asked.contains(key);
-            if !keep {
-                stale.extend_from_slice(&cell.ids);
-            }
-            keep
-        });
-        self.running.retain(|key, job| {
-            let keep = asked.contains(key);
-            if !keep {
-                job.cancel.store(true, Ordering::Relaxed);
-            }
-            keep
-        });
-        self.over_budget.retain(|key| asked.contains(key));
-    }
-
-    /// Start the jobs of the boxes on screen in their order, while fewer than `MAX_LOOPS` loops
-    /// play or decode. A box in a dimmed pane starts no job. The jobs wait until no still decodes (`stills_idle`), so a loop never
-    /// takes a worker from a still.
+    /// Start the jobs of the boxes on screen in their order, within `MAX_LOOPS`. A box in a
+    /// dimmed pane starts no job. The jobs wait until no still decodes (`stills_idle`), so a
+    /// loop never takes a worker from a still.
     pub(super) fn start_jobs(&mut self, tx: &mpsc::UnboundedSender<Msg>, stills_idle: bool) {
-        let Some(motion) = self.motion.clone() else {
+        let Self {
+            motion: Some(motion),
+            decoder,
+            player,
+            asks,
+            ..
+        } = self
+        else {
             return;
         };
         if !stills_idle {
             return;
         }
-        for ask in self.asks.clone() {
-            if self.cells.len() + self.running.len() >= MAX_LOOPS {
-                return;
-            }
-            if ask.play && self.wants_job(&ask.key) {
-                self.spawn(ask, &motion, tx.clone());
-            }
-        }
-    }
-
-    /// True for a box without a loop, a job or an earlier failure.
-    fn wants_job(&self, key: &LoopKey) -> bool {
-        !self.cells.contains_key(key)
-            && !self.running.contains_key(key)
-            && !self.failed.contains(&key.key)
-            && !self.over_budget.contains(key)
-    }
-
-    /// Run the loop job of `ask` on the decode pool. The frames arrive as a `Msg`.
-    fn spawn(&mut self, ask: LoopAsk, motion: &Motion, tx: mpsc::UnboundedSender<Msg>) {
-        self.jobs += 1;
-        let number = self.jobs;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.running.insert(
-            ask.key.clone(),
-            Job {
-                number,
-                cancel: Arc::clone(&cancel),
-            },
-        );
-        let (decoder, motion) = (self.decoder, motion.clone());
-        spawn_job(ThumbPhase::Sharp, move || {
-            let outcome = decode_caught(|| Some(loop_job(decoder, &motion, &ask, &cancel)))
-                .unwrap_or(LoopOutcome::Failed);
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"
-            )]
-            let _ = tx.send(Msg::LoopReady(LoopResult {
-                key: ask.key,
-                number,
-                outcome,
-            }));
-        });
-    }
-
-    /// Keep the frames of a job that still runs, while its box is on screen.
-    pub(super) fn ready(&mut self, result: LoopResult) {
-        let LoopResult {
-            key,
-            number,
-            outcome,
-        } = result;
-        if self
-            .running
-            .get(&key)
-            .is_none_or(|job| job.number != number)
-        {
-            return;
-        }
-        self.running.remove(&key);
-        match outcome {
-            LoopOutcome::Frames(frames, delays) if frames.len() >= 2 => {
-                if self.asks.iter().any(|ask| ask.key == key) {
-                    self.insert(key, frames, &delays);
-                }
-            }
-            LoopOutcome::Frames(..) | LoopOutcome::Failed => {
-                self.failed.insert(key.key);
-            }
-            LoopOutcome::Cancelled => {}
-        }
-    }
-
-    /// A loop of `frames` under a free run of ids. The ids skip the loops that play and the
-    /// ones that wait for their delete.
-    fn insert(&mut self, key: LoopKey, frames: Vec<GridPicture>, delays: &[Duration]) {
-        let count = u32::try_from(CellLoop::id_count(false, frames.len())).unwrap_or(u32::MAX);
-        let (cells, stale) = (&self.cells, &self.stale);
-        let first_id = self.ids.allocate(count, |run| {
-            cells
-                .values()
-                .flat_map(|cell| &cell.ids)
-                .chain(stale)
-                .any(|id| run.contains(id))
-        });
-        let cell = CellLoop::new(frames, delays, first_id, false);
-        if let Some(old) = self.cells.insert(key, cell) {
-            self.stale.extend(old.ids);
-        }
-    }
-
-    /// Sends the frames of the loops on screen that the terminal does not store, in the order of
-    /// the screen, within the byte cap of the pass. `kept` is the bytes of the stills on screen.
-    /// A loop above the budget of the terminal goes, and its box keeps the still. The stills
-    /// that the last pass held back go first. A dimmed pane sends no frames.
-    pub(super) fn send_frames<W: io::Write + ?Sized>(
-        &mut self,
-        update: &mut Update<'_, W>,
-        (screen, backend): (&mut Screen, KittyBackend),
-        placements: &mut Placements,
-        mut kept: usize,
-    ) -> io::Result<()> {
-        let stills_wait = !screen.waiting().is_empty();
-        for ask in &self.asks {
-            let Some(cell) = self.cells.get(&ask.key) else {
-                continue;
+        #[cfg(test)]
+        let started = &mut self.started;
+        player.start_jobs(|ticket| {
+            let Some(ask) = asks.get(&ticket.key) else {
+                return false;
             };
-            for &id in &cell.ids {
-                placements.keep(id);
-            }
-            if cell.ids.iter().all(|&id| screen.stores(id)) {
-                kept = kept.saturating_add(cell.bytes());
-                continue;
-            }
-            if !ask.play || stills_wait || update.pixel_bytes() >= EMIT_PASS_BYTES {
-                continue;
-            }
-            let bytes = cell.bytes();
-            if kept.saturating_add(bytes) > screen.budget() {
-                self.over_budget.insert(ask.key.clone());
-                continue;
-            }
-            transmit_loop_to(backend, screen, update, cell)?;
-            update.add_pixel_bytes(bytes);
-            kept = kept.saturating_add(bytes);
-        }
-        let over: Vec<LoopKey> = self.over_budget.iter().cloned().collect();
-        for key in over {
-            if let Some(cell) = self.cells.remove(&key) {
-                self.stale.extend(cell.ids);
-            }
-        }
-        Ok(())
-    }
-
-    /// The frame ids that the next flush deletes.
-    pub(super) fn take_stale(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.stale)
-    }
-
-    /// The pixels of the loop frame `id`, for a new transfer after a focus gain.
-    pub(super) fn pixels_of(&self, id: u32) -> Option<Pixels<'_>> {
-        self.cells.values().find_map(|cell| {
-            let index = cell.ids.iter().position(|&frame| frame == id)?;
-            cell.frames.get(index).map(|frame| (&frame.image).into())
-        })
-    }
-
-    /// Whether a loop on screen needs a draw at `now`: its first frame waits, or its next frame
-    /// is due.
-    pub(super) fn waiting(&self, now: Instant) -> bool {
-        let tick = self.clock.tick_at(now);
-        self.asks
-            .iter()
-            .filter(|ask| ask.play)
-            .filter_map(|ask| self.cells.get(&ask.key))
-            .any(|cell| cell.placed != Some(cell.id_at(tick)))
+            #[cfg(test)]
+            started.push(ticket.key.clone());
+            spawn(ticket, ask.clone(), (*decoder, motion.clone()), tx.clone());
+            true
+        });
     }
 
     /// The file of `key` changed: its loops go, and it can loop again.
     pub(super) fn forget(&mut self, key: &str) {
-        self.failed.remove(key);
-        let stale = &mut self.stale;
-        self.cells.retain(|loop_key, cell| {
-            let keep = loop_key.key != key;
-            if !keep {
-                stale.extend_from_slice(&cell.ids);
-            }
-            keep
-        });
-        self.running.retain(|loop_key, job| {
-            let keep = loop_key.key != key;
-            if !keep {
-                job.cancel.store(true, Ordering::Relaxed);
-            }
-            keep
-        });
+        self.player.forget_where(|loop_key| loop_key.key == key);
+    }
+
+    /// Start the frame of the tests at `tick`, after `begin_frame`.
+    #[cfg(test)]
+    pub(super) fn pin_tick(&mut self, tick: u64) {
+        self.player.begin_frame(self.clock.instant_of(tick));
+    }
+
+    /// The keys of the boxes whose job started, in their order, for the tests.
+    #[cfg(test)]
+    pub(super) fn started(&self) -> Vec<&str> {
+        self.started.iter().map(|key| key.key.as_str()).collect()
     }
 
     /// The keys of the loops that show a frame now, for the tests.
     #[cfg(test)]
     pub(super) fn playing(&self) -> Vec<&str> {
-        let mut keys: Vec<&str> = self
-            .cells
-            .iter()
-            .filter(|(_, cell)| cell.placed.is_some())
-            .map(|(key, _)| key.key.as_str())
-            .collect();
-        keys.sort_unstable();
-        keys
+        self.keys_where(|key| self.player.is_playing(key))
     }
 
-    /// The keys of the loops that the cache holds, for the tests.
+    /// The keys of the loops that the player holds, for the tests.
     #[cfg(test)]
     pub(super) fn held(&self) -> Vec<&str> {
-        let mut keys: Vec<&str> = self.cells.keys().map(|key| key.key.as_str()).collect();
-        keys.sort_unstable();
-        keys
-    }
-
-    /// The keys of the loop jobs that run, for the tests.
-    #[cfg(test)]
-    pub(super) fn decoding(&self) -> Vec<&str> {
-        let mut keys: Vec<&str> = self.running.keys().map(|key| key.key.as_str()).collect();
-        keys.sort_unstable();
-        keys
+        self.keys_where(|key| !self.player.ids_of(key).is_empty())
     }
 
     /// The frame ids of the loop of `key`, for the tests.
     #[cfg(test)]
     pub(super) fn ids_of(&self, key: &str) -> Vec<u32> {
-        self.cells
-            .iter()
-            .filter(|(loop_key, _)| loop_key.key == key)
-            .flat_map(|(_, cell)| cell.ids.clone())
+        let mut keys: Vec<&LoopKey> = self.started.iter().filter(|k| k.key == key).collect();
+        keys.dedup();
+        keys.into_iter()
+            .flat_map(|key| self.player.ids_of(key).iter().copied())
             .collect()
+    }
+
+    /// The sorted keys of the started boxes where `keep` holds. Every loop had a job.
+    #[cfg(test)]
+    fn keys_where(&self, keep: impl Fn(&LoopKey) -> bool) -> Vec<&str> {
+        let mut keys: Vec<&str> = self
+            .started
+            .iter()
+            .filter(|key| keep(key))
+            .map(|key| key.key.as_str())
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys
     }
 }
 
-/// A quit during a loop decode ends the ffmpeg runs within their poll time.
-impl Drop for Loops {
-    fn drop(&mut self) {
-        self.running
-            .values()
-            .for_each(|job| job.cancel.store(true, Ordering::Relaxed));
-    }
+/// Run the loop job of `ticket` on the decode pool. The frames arrive as a `Msg`.
+fn spawn(
+    ticket: LoopTicket<LoopKey>,
+    ask: LoopAsk,
+    (decoder, motion): (LoopDecoder, Motion),
+    tx: mpsc::UnboundedSender<Msg>,
+) {
+    spawn_job(ThumbPhase::Sharp, move || {
+        let outcome = run_caught(|| loop_job(decoder, &motion, &ticket, &ask));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the event loop drops the receiver only when the TUI quits, and then nobody reads the message"
+        )]
+        let _ = tx.send(Msg::LoopReady(ticket.finish(outcome)));
+    });
 }
 
 /// The frames of `ask` in the shape of its box: from the loop file, or from a decode that
@@ -465,46 +265,31 @@ impl Drop for Loops {
 fn loop_job(
     decoder: LoopDecoder,
     motion: &Motion,
+    ticket: &LoopTicket<LoopKey>,
     ask: &LoopAsk,
-    cancel: &AtomicBool,
 ) -> LoopOutcome {
     if ask.source == Source::Animation && !is_animated(&ask.path) {
         return LoopOutcome::Failed;
     }
+    let cancel = ticket.cancel();
     let decode = || match ask.source {
         Source::Lottie => sticker_loop(&ask.path, LOOP_TARGET, cancel),
         Source::Video | Source::Animation => decoder(motion, &ask.path, cancel),
     };
-    let frames = match loop_frames(motion, &ask.path, decode) {
-        Ok(frames) => frames,
-        Err(error) if error.kind() == io::ErrorKind::Interrupted => return LoopOutcome::Cancelled,
-        Err(error) => {
-            tracing::debug!(%error, "A loop decode failed. The box keeps its still.");
-            return LoopOutcome::Failed;
-        }
-    };
-    let pictures = frames
-        .frames
-        .into_iter()
-        .map(|frame| shaped(frame, &ask.key, ask.cells))
-        .collect();
-    LoopOutcome::Frames(pictures, frames.delays)
-}
-
-/// The loop of `path` from the loop file, else from `decode`, which fills the loop file.
-fn loop_frames(
-    motion: &Motion,
-    path: &Path,
-    decode: impl FnOnce() -> io::Result<LoopFrames>,
-) -> io::Result<LoopFrames> {
-    if let Some(frames) = try_load_loop(&motion.cache_dir, path, LOOP_TARGET) {
-        return Ok(frames);
+    let frames = load_or_decode(&motion.cache_dir, &ask.path, LOOP_TARGET, decode).map(
+        |(frames, saved)| {
+            if let Err(error) = saved {
+                tracing::debug!(%error, "A loop file was not written. The next visit decodes again.");
+            }
+            frames
+        },
+    );
+    if let Err(error) = &frames
+        && error.kind() != io::ErrorKind::Interrupted
+    {
+        tracing::debug!(%error, "A loop decode failed. The box keeps its still.");
     }
-    let frames = decode()?;
-    if let Err(error) = try_save_loop(&motion.cache_dir, path, LOOP_TARGET, &frames) {
-        tracing::debug!(%error, "A loop file was not written. The next visit decodes again.");
-    }
-    Ok(frames)
+    LoopOutcome::of(frames, |frame, _| shaped(frame, &ticket.key, ask.cells))
 }
 
 /// A loop frame in the shape of the still copy of its box. A tile keeps the size of its box, so

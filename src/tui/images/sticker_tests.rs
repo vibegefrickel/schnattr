@@ -134,7 +134,8 @@ fn a_tgs_sticker_loops_on_screen_and_plays_on_the_ticks() {
         "the still waits for the loop"
     );
     flushed(&mut cache);
-    assert_eq!(cache.loops.decoding(), ["m:square.tgs"]);
+    assert_eq!(cache.loops.started(), ["m:square.tgs"]);
+    assert!(cache.loops.player.pending());
     next_result(&mut cache, &mut rx);
     assert_eq!(cache.loops.held(), ["m:square.tgs"]);
     assert!(
@@ -200,7 +201,7 @@ fn a_broken_sticker_stays_a_card() {
     cache.begin_frame(SCREEN);
     assert!(!cache.place(&att, BOX, false, false), "no still to place");
     flushed(&mut cache);
-    assert!(cache.loops.decoding().is_empty(), "nothing loops");
+    assert!(cache.loops.started().is_empty(), "nothing loops");
 }
 
 #[test]
@@ -212,12 +213,40 @@ fn a_sticker_of_one_frame_keeps_its_still() {
     assert!(cache.is_picture(&att), "plain Lottie JSON shows too");
     draw(&mut cache, &[(&att, BOX)], 0, false);
     flushed(&mut cache);
-    assert_eq!(cache.loops.decoding(), ["m:still.json"]);
+    assert_eq!(cache.loops.started(), ["m:still.json"]);
     next_result(&mut cache, &mut rx);
     assert!(cache.loops.held().is_empty(), "one frame is no loop");
 
     draw(&mut cache, &[(&att, BOX)], 4, false);
     assert_eq!(still_keys(&cache), ["m:still.json"]);
     flushed(&mut cache);
-    assert!(cache.loops.decoding().is_empty(), "no second loop job");
+    assert_eq!(
+        cache.loops.started(),
+        ["m:still.json"],
+        "no second loop job"
+    );
+    assert!(!cache.loops.player.pending());
+}
+
+#[test]
+fn a_failed_loop_tries_once_in_another_box_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, mut rx) = cache_without_ffmpeg(dir.path());
+    let att = sticker(dir.path(), "still.json", TGS, moving_square(1).as_bytes());
+    still(&mut cache, &mut rx, &att);
+    draw(&mut cache, &[(&att, BOX)], 0, false);
+    flushed(&mut cache);
+    next_result(&mut cache, &mut rx);
+
+    // The failure marks the one box, so the other size of the sticker tries once.
+    let small = Rect::new(0, 0, 16, 6);
+    for _ in 0..2 {
+        draw(&mut cache, &[(&att, BOX), (&att, small)], 0, false);
+        flushed(&mut cache);
+        if cache.loops.player.pending() {
+            next_result(&mut cache, &mut rx);
+        }
+    }
+    assert_eq!(cache.loops.started(), ["m:still.json", "m:still.json"]);
+    assert!(cache.loops.held().is_empty());
 }
