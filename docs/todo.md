@@ -5,29 +5,23 @@
 ## Handoff
 
 - Date: 2026-11-20
-- Commit: c7f3bc1
+- Commit: c9ea646
 - Done: everything shared comes from `../tuilibr`: the frame, the dialogs, the question row, the
-  omnibox, the pictures with the shared loop player, the terminal setup, the text fields, the
-  layout and the time code. Videos, GIFs, TGS stickers and Live Photos loop on screen.
-- Done (2026-11-20): the one-line inputs on `TextField`, normal mode after a notification or the
-  finder, tests for the open live checks, the picker batch keeps its order, logout names every
-  Keychain item, the full lint match with tuilibr (only `unsafe_code` stays at `warn`), batch A,
-  the loop player (`ad11ee7`).
-- Open (agent): batch B is a worker that stopped in its fix round (`batch-b`, worktree
-  `~/.herdr/worktrees/schnattr/batch-b`, the brief in `/tmp/schnattr-brief-batch-b.md`): the
-  maintainer interrupted it on 2026-11-20 before the machine went off. Its round 1 passed
-  `just check`; the fix round keeps the Ctrl+G text after a failed take-back, keeps the media
-  cache off `sync_all`, and names the reader poll bound as a crate gap. Run `status.sh`, ask the
-  worker to finish the round and write its report, then `review.sh --auto batch-b` and merge. Then batch C, the XDG folder move, as its
-  own worker. The maintainer chose "move, with safeguards" on 2026-11-20: stop a running daemon
-  through the old socket, back up the store, move `~/Library/Application Support/schnattr` to
-  `~/.local/share/schnattr` and `~/Library/Caches/schnattr` to `~/.cache/schnattr` once, rewrite
-  `local_path`, `motion` and `thumbnail` in one store transaction, keep the old folder until the
-  copy and the rewrite succeed, tests for each case. tuilibr adds no move hook.
-- Open (user): look at a video, a GIF and a TGS sticker loop after a focus loss and gain. Send
-  one iPhone Live Photo over iMessage. Try Ctrl+G. Open live checks: three account checks, then
-  Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes with 1 433 tests (1 skipped), audit included.
+  omnibox, the pictures with the shared loop player, the terminal setup and reader, the text
+  fields, the layout, the time code, the log, the file and program helpers, the folders.
+- Done (2026-11-20): normal mode after a notification or the finder, the one-line inputs on
+  `TextField`, tests for the open live checks, the picker batch order, the Keychain message, the
+  full lint match (only `unsafe_code` stays at `warn`), batches A and B (`9954a9c`), the loop
+  player (`ad11ee7`), and the XDG folders with a one-time safe move (`c9ea646`).
+- Open (agent): a small worker adopts the gap fixes of tuilibr `7a30b15` (drop the `waiting()`
+  guard and `LOOP_WAKE_MIN`, `is_decoding`, `run_caught_with`, `lend_keeping` for the picker,
+  `write_atomic_unsynced`, `remove_stale_temps_of`, no own repaint after the editor). No worker
+  may start the TUI from a worktree based on a commit before `c9ea646`.
+- Open (user): quit the old TUI, `just install`, start `schnattr`: the move prints each step.
+  Delete `~/.local/share/schnattr/backups/before-xdg-move.db` when all runs well. Look at a video,
+  a GIF and a TGS sticker loop. Send one iPhone Live Photo over iMessage. Try Ctrl+G. Open live
+  checks: three account checks, then Telegram, Signal, WhatsApp and "Every network".
+- Health: `just check` passes with 1 444 tests or more, audit included.
 
 ## Open work
 
@@ -226,7 +220,7 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
 Signal uses the keep-alive of upstream libsignal-service. After one day, run these commands.
 
 ```sh
-L="$HOME/Library/Application Support/schnattr/daemon.log"
+L="$HOME/.local/share/schnattr/daemon.log"
 perl -ne 's/\e\[[0-9;]*m//g; print "$1 $2\n" if /^(\d{4}-\d\d-\d\d).*websocket closed code=(\d+)/' "$L.1" "$L" 2>/dev/null | sort | uniq -c
 perl -ne 's/\e\[[0-9;]*m//g; print "$1\n" if /^(\d{4}-\d\d-\d\d).*signal receive loop failed/' "$L.1" "$L" 2>/dev/null | sort | uniq -c
 grep -c "response code for keep-alive not successful" "$L"
@@ -316,8 +310,8 @@ delete or reply.
 - [ ] Chat pictures arrive a few minutes after the daemon starts, also for groups. A changed
       picture updates. A group picture fills the header box. Until the build of 2026-11-07,
       the adapter fetched the 96 px preview. To get the full pictures at once, stop the
-      daemon. Then delete `~/Library/Caches/schnattr/media/whatsapp/avatars/` and
-      `~/Library/Application Support/schnattr/accounts/whatsapp/pictures.json`.
+      daemon. Then delete `~/.cache/schnattr/media/whatsapp/avatars/` and
+      `~/.local/share/schnattr/accounts/whatsapp/pictures.json`.
 - [ ] Use `:delete`. The chat also goes away on the phone.
 - [ ] Use `:block` on a contact. The phone shows the block. Use `:block` on a group. We leave
       the group.

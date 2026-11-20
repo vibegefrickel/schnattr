@@ -49,13 +49,20 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
 `just fix` and read the rest. The lint set is in `Cargo.toml` (`[lints]`) and `clippy.toml`
 (`docs/plan.md` 3.1).
 
-- Log at run time: `~/Library/Application Support/schnattr/daemon.log`, mode 0600, for the daemon
+- Log at run time: `~/.local/share/schnattr/daemon.log`, mode 0600, for the daemon
   and each TUI. At 10 MB, it moves to `daemon.log.1` (`tuilibr::log_file::CappedLog`). Without
   `RUST_LOG`, the filter is `cli::DEFAULT_FILTER`. A TUI does not pass its `RUST_LOG` to a daemon
   that it starts. When the TUI cannot open the log, it runs without one and says so.
-- Config: `~/.config/schnattr/config.toml`. Data: `~/Library/Application Support/schnattr/` (store,
-  socket, `accounts/<account>/`). Media: `~/Library/Caches/schnattr/media/<account>/`.
-  Loops: `~/Library/Caches/schnattr/loops/` (loop files and tone map cubes), under
+- **The folders follow XDG** (`tuilibr::dirs::AppDirs`, `paths.rs`). The first start of a build
+  after 2026-11-20 moves the old macOS folders once (`cli::folder_move`): it stops a daemon that
+  serves in the old data folder, backs up the store (`backups/before-xdg-move.db`), moves the data
+  and the cache as a pair (a rename, or a copy, a compare and a delete), and rewrites the stored
+  cache paths in one transaction. A link at the old cache path keeps the old paths in reach until
+  the rewrite succeeded. When both old and new folders exist, nothing moves and a `warn` names
+  them. The new cache folder carries the Time Machine exclusion mark.
+- Config: `~/.config/schnattr/config.toml`. Data: `~/.local/share/schnattr/` (store,
+  socket, `accounts/<account>/`). Media: `~/.cache/schnattr/media/<account>/`.
+  Loops: `~/.cache/schnattr/loops/` (loop files and tone map cubes), under
   `media_cache_mb` with the media (`prune::cache_dirs`); a logout removes the folder.
 
 ## Rules

@@ -189,7 +189,7 @@ Process model:
 
 IPC (same Mac only):
 
-- The transport is an `interprocess` local socket at `~/Library/Application Support/schnattr/sock`.
+- The transport is an `interprocess` local socket at `~/.local/share/schnattr/sock`.
   Frames are postcard with a u32 length prefix. All files are owner-only. The daemon refuses a
   logout, a shutdown and a file send from a peer that is not the schnattr binary (`ipc::peer`).
   Every other request is open to each process of the user.
@@ -239,7 +239,7 @@ Delete a chat (`:delete`, `Request::DeleteConversation`, `daemon/deleted.rs`) is
 4. A merge (`MergeConversation`) gives `into` the later marker of the two chats
    (`merge_conversation`, `Daemon::carry_delete`). `from` keeps its own marker.
 
-Store (`~/Library/Application Support/schnattr/schnattr.db`, sqlx and SQLite in WAL mode):
+Store (`~/.local/share/schnattr/schnattr.db`, sqlx and SQLite in WAL mode):
 
 - The tables are `conversations`, `messages` (with the FTS5 table `messages_fts`), `read_markers`,
   `outbox`, `drafts`, `blocked`, `deleted_chats`, `own_ids`.
@@ -265,14 +265,14 @@ Sends and read receipts:
 
 Files:
 
-- The media cache is `~/Library/Caches/schnattr/media/<account>/`. `common::media_path` names
+- The media cache is `~/.cache/schnattr/media/<account>/`. `common::media_path` names
   attachments. `common::avatar_path` names pictures under `avatars/`.
 - The housekeeping holds the cache to `media_cache_mb` and removes the oldest files first. An
   attachment that lost its file becomes pointer-only, and the TUI downloads it again.
 - iMessage attachments stay under `~/Library/Messages/Attachments`. schnattr opens a copy in the
   media cache, never the original.
 - The adapter state of each account is under
-  `~/Library/Application Support/schnattr/accounts/<account>/`. It holds the presage store, the
+  `~/.local/share/schnattr/accounts/<account>/`. It holds the presage store, the
   WhatsApp store, the Telegram session file and `slack.json`.
 
 Secrets go to the macOS Keychain through `/usr/bin/security` (`secrets.rs`). The service is
@@ -635,7 +635,7 @@ minute, also while the app is idle.
   frames over a clip, or the frames of the animation at most 12 fps. The still shows until the
   terminal holds every frame. Only the boxes on screen loop, at most 4 at a time. A loop stops
   when its box leaves the screen or its pane loses the focus. The 100 ms tick moves the frames.
-  The loop files stay in `~/Library/Caches/schnattr/loops`, under the cap of the media cache, so
+  The loop files stay in `~/.cache/schnattr/loops`, under the cap of the media cache, so
   a second visit starts the loop without ffmpeg. The motion of an iMessage Live Photo loops in
   place of its still. A TGS sticker (Lottie in gzip) is a picture after its first frame
   decoded, and it loops under the same rules, through the pure Rust renderer of tuilibr, also

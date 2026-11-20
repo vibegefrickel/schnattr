@@ -246,7 +246,7 @@ An empty section enables the account. The network tabs follow the order of the s
 - A picture or a video opens the gallery of the whole chat, with that item selected. The
   gallery holds every picture and video of the chat that is in the cache now. Set `gallery` at
   the top of the file to the command of your gallery viewer. The command gets one file in
-  `~/Library/Caches/schnattr/gallery/<chat>/`, a folder of links in the order of the chat.
+  `~/.cache/schnattr/gallery/<chat>/`, a folder of links in the order of the chat.
 - Without `gallery`, pictures open in Quick Look (esc closes it), and videos play in
   `mpv --force-window`. Without mpv, `open` gives a video to the default app of macOS.
 - Every other attachment opens in Quick Look too: PDFs, voice messages, archives and documents.
@@ -277,11 +277,11 @@ user can read these items without a prompt.
 | Path | Content |
 |------|---------|
 | `~/.config/schnattr/config.toml` | the config file |
-| `~/Library/Application Support/schnattr/schnattr.db` | the message store |
-| `~/Library/Application Support/schnattr/daemon.log` | the daemon log, moved to `daemon.log.1` at 10 MB |
-| `~/Library/Application Support/schnattr/accounts/<account>/` | the session data of each account |
-| `~/Library/Application Support/schnattr/backups/` | one copy of the store per day, the last three stay |
-| `~/Library/Caches/schnattr/` | attachments (limited by `media_cache_mb`) and decoded pictures |
+| `~/.local/share/schnattr/schnattr.db` | the message store |
+| `~/.local/share/schnattr/daemon.log` | the daemon log, moved to `daemon.log.1` at 10 MB |
+| `~/.local/share/schnattr/accounts/<account>/` | the session data of each account |
+| `~/.local/share/schnattr/backups/` | one copy of the store per day, the last three stay |
+| `~/.cache/schnattr/` | attachments (limited by `media_cache_mb`) and decoded pictures |
 
 Only you can read these files. To restore a backup, stop the daemon. Then put the copy in place of
 `schnattr.db`.
@@ -317,8 +317,8 @@ start with an empty store, stop the daemon. Then delete `schnattr.db`.
    Keychain items.
 2. Run `schnattr daemon stop`.
 3. Run `just uninstall` in the source directory, or delete `~/.local/bin/schnattr`.
-4. Delete `~/.config/schnattr`, `~/Library/Application Support/schnattr` and
-   `~/Library/Caches/schnattr`.
+4. Delete `~/.config/schnattr`, `~/.local/share/schnattr` and
+   `~/.cache/schnattr`.
 5. Remove the Slack app from each workspace.
 
 If you skip step 1, unlink the devices on each phone by hand. To delete the Keychain items, run
@@ -463,7 +463,7 @@ the person shares through iMessage.
 
 Open an issue at <https://codeberg.org/webgefrickel/schnattr/issues>. Include the output of
 `schnattr --version` and `schnattr doctor`, and the last lines of
-`~/Library/Application Support/schnattr/daemon.log`.
+`~/.local/share/schnattr/daemon.log`.
 
 The log contains no message text at the default level. With `RUST_LOG=debug`, the log can
 contain message text. Read the log before you attach it.

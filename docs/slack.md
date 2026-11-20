@@ -56,7 +56,7 @@ user ids to DM channels (`ims`). The first message to a person opens the channel
 
 Files:
 
-- The account file is `~/Library/Application Support/schnattr/accounts/slack.acme/slack.json`
+- The account file is `~/.local/share/schnattr/accounts/slack.acme/slack.json`
   (`AccountFile` in `session.rs`).
 - The media directory is `paths.media_dir("slack.acme")`.
 
