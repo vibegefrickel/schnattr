@@ -12,7 +12,7 @@ use tuilibr::cells::to_u16;
 use crate::tui::{
     app::HelpPage,
     command::COMMANDS,
-    frame::{self, COLUMN_GAP, DIALOG_FRAME_COLUMNS, DIALOG_FRAME_ROWS, HelpView, Section},
+    frame::{self, DIALOG_FRAME_COLUMNS, DIALOG_FRAME_ROWS, HelpView, Section},
 };
 
 /// Two columns of sections, each at most 20 rows: the whole help fits an 80x26 terminal.
@@ -82,7 +82,7 @@ const KEY_WIDTH: u16 = 11;
 const TEXT_WIDTH: u16 = 23;
 // Both columns, the gap, the padding and the border fit the room that the box margin leaves at
 // 80 columns.
-const _: () = assert!(2 * (KEY_WIDTH + TEXT_WIDTH) + COLUMN_GAP + DIALOG_FRAME_COLUMNS <= 80 - 4);
+const _: () = assert!(frame::help_width(KEY_WIDTH, TEXT_WIDTH) <= 80 - 4);
 
 /// The column of the explanations on the commands page.
 pub(crate) const COMMAND_TEXT_WIDTH: usize = 58;
@@ -133,36 +133,30 @@ fn draw_commands(f: &mut Frame<'_>, area: Rect) {
 
 /// `?`: the keys in two columns of sections.
 fn draw_keys(f: &mut Frame<'_>, area: Rect) {
-    let view = HelpView {
+    frame::draw_help(f, area, &keys_view());
+}
+
+/// The help box with the keys, for the draw and for the test of its size.
+const fn keys_view() -> HelpView<'static> {
+    HelpView {
         title: "schnattr keys",
         columns: COLUMNS,
         key_width: KEY_WIDTH,
         text_width: TEXT_WIDTH,
-    };
-    frame::draw_help(f, area, &view);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use unicode_width::UnicodeWidthStr as _;
+    use ratatui::layout::Rect;
 
-    use super::{COLUMNS, KEY_WIDTH, TEXT_WIDTH};
-    use crate::tui::frame::column_rows;
+    use super::keys_view;
 
     /// The widths are fixed, so the code cuts a longer key or description without a sign.
     #[test]
     fn every_entry_fits_its_column_and_the_box_fits_80x26() {
-        for (title, keys) in COLUMNS.iter().flat_map(|c| c.iter()) {
-            assert!(
-                title.width() <= usize::from(KEY_WIDTH + TEXT_WIDTH),
-                "{title}"
-            );
-            for (key, text) in *keys {
-                assert!(key.width() < usize::from(KEY_WIDTH), "{key}");
-                assert!(text.width() <= usize::from(TEXT_WIDTH), "{text}");
-            }
-        }
-        // The margin, the border and the padding take 2 rows each.
-        assert!(COLUMNS.iter().all(|c| column_rows(c) <= 26 - 6));
+        let view = keys_view();
+        assert_eq!(view.first_misfit(), None);
+        assert!(view.fits(Rect::new(0, 0, 80, 26)));
     }
 }

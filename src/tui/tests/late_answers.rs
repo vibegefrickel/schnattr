@@ -1,15 +1,17 @@
 //! Terminal answers that come after the start query: the reader of schnattr drops them before
-//! the keys. The filter itself has its tests in the crate.
+//! the keys. The tests pass each read through the filter and `forward_events`, as the reader
+//! thread does. The filter, the poll and the pause have their tests in the crate.
 
 use std::io;
 
 use crossterm::event::Event as CEvent;
+use tokio::sync::mpsc;
 
 use super::*;
-use crate::tui::{READER_POLL, read_once};
+use crate::tui::forward_events;
 use tuilibr::{
     pictures::kitty::{answers::ANSWER_WAIT, query},
-    terminal::answers::LateAnswerFilter,
+    terminal::answers::{Filtered, LateAnswerFilter},
 };
 
 /// The answer of the Kitty probe of the start.
@@ -56,35 +58,32 @@ fn the_reader_drops_a_late_answer_and_keeps_its_errors() {
         kitty: 1,
         foreground: false,
     });
-    let mut passed = Vec::new();
+    let (key_tx, mut key_rx) = mpsc::unbounded_channel();
+    let mut forward = forward_events(key_tx);
     for event in answer_keys(KITTY) {
-        let reads = read_once(&mut answers, |_| Ok(Some(event)));
-        passed.extend(reads.into_iter().map(Result::unwrap));
+        assert!(forward(Ok(answers.read(event, Instant::now()))));
     }
-    passed.extend(
-        read_once(&mut answers, |_| Ok(None))
-            .into_iter()
-            .map(Result::unwrap),
-    );
-    assert_eq!(passed, Vec::new());
+    assert!(forward(Ok(answers.release_stale(Instant::now()))));
+    assert!(key_rx.try_recv().is_err(), "no key of the answer passed");
 
-    let reads = read_once(&mut answers, |_| Err(io::Error::other("closed")));
-    assert!(matches!(reads.as_slice(), [Err(_)]));
+    assert!(forward(Err(io::Error::other("closed"))));
+    assert!(matches!(key_rx.try_recv(), Ok(Err(_))));
+    drop(key_rx);
+    let events = Filtered {
+        events: vec![alt('x')],
+        answers: Vec::new(),
+    };
+    assert!(!forward(Ok(events)), "the reader ends after the loop");
 }
 
 #[test]
-fn the_reader_waits_no_longer_than_a_held_event() {
+fn a_held_event_reaches_the_keys_after_the_answer_wait() {
     let mut answers = LateAnswerFilter::new(owed(false));
-    let reads = read_once(&mut answers, |timeout| {
-        assert_eq!(timeout, READER_POLL);
-        Ok(Some(alt('_')))
-    });
-    assert!(reads.is_empty());
-    let reads = read_once(&mut answers, |timeout| {
-        assert!(timeout <= ANSWER_WAIT);
-        std::thread::sleep(timeout);
-        Ok(None)
-    });
-    let events: Vec<CEvent> = reads.into_iter().map(Result::unwrap).collect();
-    assert_eq!(events, vec![alt('_')]);
+    let (key_tx, mut key_rx) = mpsc::unbounded_channel();
+    let mut forward = forward_events(key_tx);
+    let start = Instant::now();
+    assert!(forward(Ok(answers.read(alt('_'), start))));
+    assert!(key_rx.try_recv().is_err(), "held: it can start an answer");
+    assert!(forward(Ok(answers.release_stale(start + 2 * ANSWER_WAIT))));
+    assert_eq!(key_rx.try_recv().unwrap().unwrap(), alt('_'));
 }

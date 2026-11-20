@@ -99,7 +99,7 @@ pub(crate) fn microphone_hint() -> String {
 
 /// The ffmpeg that records voice messages, from the PATH of this process.
 pub(crate) fn ffmpeg() -> Option<std::path::PathBuf> {
-    binary_on_path("ffmpeg", std::env::var("PATH").ok())
+    binary_on_path("ffmpeg", std::env::var_os("PATH").as_deref())
 }
 
 /// Who macOS holds the privacy grants of schnattr against: the terminal app that started it,
@@ -111,7 +111,11 @@ pub(crate) fn responsible() -> String {
         var("TERM_PROGRAM").as_deref(),
     );
     match multiplexer(var) {
-        Some(mux) => with_multiplexer(&terminal, mux, binary_on_path(mux, var("PATH")).as_deref()),
+        Some(mux) => with_multiplexer(
+            &terminal,
+            mux,
+            binary_on_path(mux, std::env::var_os("PATH").as_deref()).as_deref(),
+        ),
         None => terminal,
     }
 }
@@ -133,13 +137,13 @@ pub(crate) fn multiplexer(var: impl Fn(&str) -> Option<String>) -> Option<&'stat
     }
 }
 
-/// The real file of `name` on `path` (symlinks resolved). System Settings needs the actual
-/// binary, which Homebrew keeps under a versioned Cellar path.
-pub(crate) fn binary_on_path(name: &str, path: Option<String>) -> Option<std::path::PathBuf> {
-    std::env::split_paths(&path?)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-        .and_then(|found| std::fs::canonicalize(found).ok())
+/// The real file of the program `name` on `path` (symlinks resolved). System Settings needs the
+/// actual binary, which Homebrew keeps under a versioned Cellar path.
+pub(crate) fn binary_on_path(
+    name: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
+    tuilibr::programs::find_on_path(name, path).and_then(|found| std::fs::canonicalize(found).ok())
 }
 
 /// "Ghostty and herdr (/opt/homebrew/Cellar/herdr/0.9.3/bin/herdr)": both need the grant.
@@ -326,14 +330,13 @@ mod tests {
         let cellar = dir.path().join("Cellar/herdr/0.9.3/bin");
         std::fs::create_dir_all(&cellar).unwrap();
         std::fs::write(cellar.join("herdr"), b"").unwrap();
+        let executable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(cellar.join("herdr"), executable).unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink(cellar.join("herdr"), bin.join("herdr")).unwrap();
-        let path = std::env::join_paths([dir.path().join("empty"), bin])
-            .unwrap()
-            .into_string()
-            .unwrap();
-        let found = binary_on_path("herdr", Some(path)).unwrap();
+        let path = std::env::join_paths([dir.path().join("empty"), bin]).unwrap();
+        let found = binary_on_path("herdr", Some(&path)).unwrap();
         assert_eq!(found, std::fs::canonicalize(cellar.join("herdr")).unwrap());
         assert!(binary_on_path("herdr", None).is_none());
 

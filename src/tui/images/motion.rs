@@ -57,7 +57,7 @@ fn tools_beside(ffmpeg: PathBuf) -> Option<Tools> {
     let ffprobe = if beside.is_file() {
         beside
     } else {
-        crate::macos::binary_on_path("ffprobe", std::env::var("PATH").ok())?
+        crate::macos::binary_on_path("ffprobe", std::env::var_os("PATH").as_deref())?
     };
     Some(Tools { ffmpeg, ffprobe })
 }

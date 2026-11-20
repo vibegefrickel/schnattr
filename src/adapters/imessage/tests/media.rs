@@ -69,11 +69,7 @@ fn parts(library: &Library) -> Vec<String> {
     std::fs::read_dir(&library.media)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| {
-            Path::new(name)
-                .extension()
-                .is_some_and(|e| e == "schnattr-part")
-        })
+        .filter(|name| Path::new(name).extension().is_some_and(|e| e == "tmp"))
         .collect()
 }
 

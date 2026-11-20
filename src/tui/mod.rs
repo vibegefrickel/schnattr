@@ -26,7 +26,6 @@ mod voice;
 
 use std::{
     sync::Arc,
-    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -41,15 +40,13 @@ use crate::{
     paths::Paths,
 };
 use tuilibr::{
-    pictures::kitty::{
-        Loops, protocol,
-        query::LateAnswers,
-        screen::{BEGIN_SYNC, END_SYNC},
-    },
+    pictures::kitty::{Loops, protocol, query::LateAnswers},
     terminal::{
-        Modes, Session,
-        answers::LateAnswerFilter,
+        Modes, ReaderPause, Session,
+        answers::Filtered,
+        spawn_filtered_reader,
         start::{Start, StartOptions, query as query_terminal},
+        synchronized,
     },
     time::MinuteClock,
 };
@@ -99,11 +96,12 @@ pub(crate) fn run(paths: Paths, cfg: Config) -> Result<()> {
 
     let connect = connect_first(paths.clone());
     let picker = attach::picker_command(&cfg.attach_picker, |name| {
-        crate::macos::binary_on_path(name, std::env::var("PATH").ok())
+        crate::macos::binary_on_path(name, std::env::var_os("PATH").as_deref())
     });
     let mut app = App::new(paths, cfg, zone, images, tasks);
     app.composer.picker = picker;
-    app.notifier = crate::macos::binary_on_path("terminal-notifier", std::env::var("PATH").ok());
+    app.notifier =
+        crate::macos::binary_on_path("terminal-notifier", std::env::var_os("PATH").as_deref());
     app.focus_on_open = true;
     app.voice.ffmpeg = crate::macos::ffmpeg();
     let motion = Motion::find(app.voice.ffmpeg.clone(), app.paths.loops_dir());
@@ -113,13 +111,16 @@ pub(crate) fn run(paths: Paths, cfg: Config) -> Result<()> {
         );
     }
     app.images.set_motion(Some(motion));
+    // The picker and the editor hold the reader while they own the terminal.
+    let pause = Arc::new(ReaderPause::default());
+    let reader_pause = Arc::clone(&pause);
     let result = rt.block_on(event_loop(
         &mut terminal,
         connect,
         msg_rx,
         app,
-        move || read_terminal_events(owed_answers),
-        |work| lend_terminal(&mut session, work),
+        move || read_terminal_events(owed_answers, reader_pause),
+        |terminal, work| session.lend(terminal, Some(&pause), work)?,
     ));
     // The event loop deleted the pictures at its end, so the terminal can go back.
     if let Err(e) = session.restore() {
@@ -365,133 +366,58 @@ fn on_tick(app: &mut App, now: Instant) -> bool {
     redraw
 }
 
-/// The longest wait of the reader for one terminal event. A pause of the reader takes effect
-/// after it.
-const READER_POLL: Duration = Duration::from_millis(50);
-
-/// Terminal events, read on a thread of their own: the `read` of crossterm blocks. A read error
-/// ends the thread, and the loop quits with it: without the reader, no key can quit.
+/// Terminal events, read on a thread of their own (`spawn_filtered_reader`): the `read` of
+/// crossterm blocks. A read error ends the thread, and the loop quits with it: without the
+/// reader, no key can quit.
 ///
-/// Every event passes `LateAnswerFilter` here, so an answer of the terminal that comes after the
-/// start queries never reaches the keys. `owed_answers` names such answers.
+/// Every event passes `LateAnswerFilter` on that thread, so an answer of the terminal that comes
+/// after the start queries never reaches the keys. `owed_answers` names such answers. While a
+/// picker or the editor owns the terminal, `pause` holds the reader.
 fn read_terminal_events(
     owed_answers: LateAnswers,
+    pause: Arc<ReaderPause>,
 ) -> mpsc::UnboundedReceiver<std::io::Result<CEvent>> {
     let (key_tx, key_rx) = mpsc::unbounded_channel();
-    std::thread::spawn(move || {
-        let mut answers = LateAnswerFilter::new(owed_answers);
-        loop {
-            // While a picker owns the terminal, its keystrokes must not land here.
-            let reads = if READER_PAUSED.load(Ordering::SeqCst) {
-                let held = answers.release().events;
-                if held.is_empty() {
-                    READER_IDLE.store(true, Ordering::SeqCst);
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                held.into_iter().map(Ok).collect()
-            } else {
-                read_once(&mut answers, poll_terminal)
-            };
-            let mut failed = false;
-            for read in reads {
-                failed |= read.is_err();
-                if key_tx.send(read).is_err() {
-                    return;
-                }
-            }
-            if failed {
-                break;
-            }
-        }
-    });
+    let failed = key_tx.clone();
+    if let Err(e) = spawn_filtered_reader(owed_answers, Some(pause), forward_events(key_tx)) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the event loop holds the receiver, which this function returns"
+        )]
+        let _ = failed.send(Err(e));
+    }
     key_rx
 }
 
-/// Waits at most `timeout` for one event of crossterm. `None` when no event came.
-fn poll_terminal(timeout: Duration) -> std::io::Result<Option<CEvent>> {
-    if crossterm::event::poll(timeout)? {
-        crossterm::event::read().map(Some)
-    } else {
-        Ok(None)
+/// Gives the events of one pass of the reader to the event loop, and a read error too. `false`
+/// when the event loop is gone, so that the reader ends. schnattr runs no self check of the
+/// placements, so the Kitty answers of a pass go unused.
+fn forward_events(
+    key_tx: mpsc::UnboundedSender<std::io::Result<CEvent>>,
+) -> impl FnMut(std::io::Result<Filtered>) -> bool + Send + 'static {
+    move |pass| match pass {
+        Ok(filtered) => filtered
+            .events
+            .into_iter()
+            .all(|event| key_tx.send(Ok(event)).is_ok()),
+        Err(e) => key_tx.send(Err(e)).is_ok(),
     }
-}
-
-/// One pass of the reader: the events of one `poll` for the keys, after `answers` dropped the
-/// late answers. The poll waits no longer than a held event may wait, so the held event comes
-/// back in time when the input goes quiet.
-fn read_once(
-    answers: &mut LateAnswerFilter,
-    poll: impl FnOnce(Duration) -> std::io::Result<Option<CEvent>>,
-) -> Vec<std::io::Result<CEvent>> {
-    let timeout = answers
-        .wait(Instant::now())
-        .map_or(READER_POLL, |wait| wait.min(READER_POLL));
-    // schnattr runs no self check of the placements, so the Kitty answers of a read go unused.
-    let events = match poll(timeout) {
-        Ok(Some(event)) => answers.read(event, Instant::now()).events,
-        Ok(None) => answers.release_stale(Instant::now()).events,
-        Err(e) => return vec![Err(e)],
-    };
-    events.into_iter().map(Ok).collect()
-}
-
-/// The terminal reader stops reading (`read_terminal_events`).
-static READER_PAUSED: AtomicBool = AtomicBool::new(false);
-/// The paused reader says that it stopped. Then nothing that it already polled is in flight at
-/// the start of a picker.
-static READER_IDLE: AtomicBool = AtomicBool::new(false);
-
-/// Hold the terminal reader. It gives up the wait after half a second.
-fn pause_reader() {
-    READER_IDLE.store(false, Ordering::SeqCst);
-    READER_PAUSED.store(true, Ordering::SeqCst);
-    for _ in 0..50 {
-        if READER_IDLE.load(Ordering::SeqCst) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-fn resume_reader() {
-    READER_PAUSED.store(false, Ordering::SeqCst);
-}
-
-/// Lends the terminal to a child process: the file picker or the editor of the user. The TUI
-/// lets go of the terminal (no raw mode, normal screen, no mouse, paste or focus reports, the
-/// reader paused), `work` runs, and everything comes back, whatever the child did. The caller
-/// redraws in full.
-fn lend_terminal(
-    session: &mut Session,
-    work: &mut dyn FnMut() -> Result<String>,
-) -> Result<String> {
-    pause_reader();
-    if let Err(e) = session.suspend() {
-        tracing::debug!("terminal suspend: {e:#}");
-    }
-    let result = work();
-    if let Err(e) = session.resume() {
-        tracing::debug!("terminal resume: {e:#}");
-    }
-    resume_reader();
-    result
 }
 
 /// One frame: ratatui writes the cells, then the picture engine writes its placements through
 /// the same writer, never between the cells. One synchronized update holds both, so the
-/// terminal (or a multiplexer) never shows new text under the old placements.
+/// terminal (or a multiplexer) never shows new text under the old placements. The update ends
+/// also after a failed draw or a panic, so the terminal does not wait for it.
 fn draw<B>(terminal: &mut ratatui::Terminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend + PictureOutput,
     B::Error: Send + Sync + 'static,
 {
-    terminal.backend_mut().write_pictures(BEGIN_SYNC)?;
-    let drawn = draw_cells_and_pictures(terminal, app);
-    // The update ends also after a failed draw, so the terminal does not wait for it.
-    let ended = terminal.backend_mut().write_pictures(END_SYNC);
-    drawn?;
-    ended?;
-    Ok(())
+    synchronized(
+        terminal,
+        |terminal, bytes| terminal.backend_mut().write_pictures(bytes),
+        |terminal| draw_cells_and_pictures(terminal, app),
+    )
 }
 
 /// The cells of the frame, then the bytes of the picture engine.
@@ -532,7 +458,10 @@ async fn event_loop<B>(
     mut msg_rx: mpsc::UnboundedReceiver<tasks::Msg>,
     mut app: App,
     keys: impl FnOnce() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>>,
-    mut lend: impl FnMut(&mut dyn FnMut() -> Result<String>) -> Result<String>,
+    mut lend: impl FnMut(
+        &mut ratatui::Terminal<B>,
+        &mut dyn FnMut() -> Result<String>,
+    ) -> Result<String>,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend + PictureOutput,
@@ -626,9 +555,11 @@ where
         }
         // The picker and the editor each borrow the terminal through `lend`. An empty picker
         // command fails before the TUI lets go of the terminal.
-        let mut pick = |args: &[String]| -> Result<()> {
+        let mut pick = |terminal: &mut ratatui::Terminal<B>, args: &[String]| -> Result<()> {
             attach::picker_program(args)?;
-            lend(&mut || attach::run_command(args).map(|()| String::new()))?;
+            lend(terminal, &mut || {
+                attach::run_command(args).map(|()| String::new())
+            })?;
             Ok(())
         };
         attach::run_pending(&mut app, terminal, &mut pick)?;

@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::{Context as _, Result, anyhow};
 
-use super::{lock, remove_stale_temporaries, temporary_path};
+use super::{lock, remove_stale_temporaries};
 use crate::hash::fnv1a;
 use crate::{adapter::permanent, model::Attachment};
 
@@ -103,7 +103,7 @@ pub(crate) fn check_explicit(att: &Attachment) -> Result<()> {
         Some(size) if size > EXPLICIT_DOWNLOAD_LIMIT => Err(permanent(anyhow!(
             "{} is {} and too large to fetch here",
             att.display_name(),
-            crate::model::human_size(size)
+            tuilibr::frame::byte_size(size)
         ))),
         _ => Ok(()),
     }
@@ -373,10 +373,11 @@ pub(crate) fn avatar_path(media_dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Cache a picture once under `<media>/avatars/<prefix>-<hash of the bytes>.img` and return its
-/// path. The write goes to a [`temporary_path`] and then a rename. A crash then cannot leave a
-/// truncated picture, and two writers of the same picture cannot clash. The hash is a fixed one,
-/// so a toolchain update does not orphan the cache. This does one small plain write for each
-/// new picture, so async callers accept the short block.
+/// path. The write goes to a temp file (`tuilibr::files::temp_path`) and then a rename. A crash
+/// then cannot leave a truncated picture, and two writers of the same picture cannot clash. The
+/// hash is a fixed one, so a toolchain update does not orphan the cache. This does one small
+/// plain write for each new picture, without `fsync`, so async callers accept the short block.
+/// A picture that a crash loses comes again with the next import.
 pub(crate) fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Option<PathBuf> {
     let path = avatar_path(media_dir, &format!("{prefix}-{:016x}.img", fnv1a(bytes)));
     if !path.exists() {
@@ -385,7 +386,7 @@ pub(crate) fn cache_picture(media_dir: &Path, prefix: &str, bytes: &[u8]) -> Opt
         if first_in_run(dir) {
             sweep_in_background(dir.to_owned());
         }
-        let tmp = temporary_path(&path);
+        let tmp = tuilibr::files::temp_path(&path).ok()?;
         std::fs::write(&tmp, bytes).ok()?;
         if std::fs::rename(&tmp, &path).is_err() {
             #[expect(
@@ -412,10 +413,10 @@ pub(crate) async fn write_media(path: &Path, bytes: &[u8]) -> Result<()> {
         .with_context(|| format!("write {}", path.display()))
 }
 
-/// A download under a [`temporary_path`] beside its place in the media cache. Two fetches of
-/// one file never write into each other, and each one renames a whole file into place. If this
-/// guard drops before `finish`, the temporary file goes: after an error, and also after an
-/// abort of the task of the fetch.
+/// A download under a temp name (`tuilibr::files::temp_path`) beside its place in the media
+/// cache. Two fetches of one file never write into each other, and each one renames a whole file
+/// into place. If this guard drops before `finish`, the temporary file goes: after an error, and
+/// also after an abort of the task of the fetch.
 pub(crate) struct PartFile {
     path: PathBuf,
     temporary: PathBuf,
@@ -434,12 +435,12 @@ impl PartFile {
                     clippy::let_underscore_must_use,
                     reason = "a failed sweep only leaves old temporary files, and the new file does not depend on it"
                 )]
-                let _ = tokio::task::spawn_blocking(move || sweep(&dir)).await;
+                let _ = tokio::task::spawn_blocking(move || remove_stale_temporaries(&dir)).await;
             }
         }
         Ok(Self {
             path: path.to_owned(),
-            temporary: temporary_path(path),
+            temporary: tuilibr::files::temp_path(path)?,
             finished: false,
         })
     }
@@ -503,17 +504,12 @@ fn first_in_run(dir: &Path) -> bool {
     lock(&SWEPT).insert(dir.to_owned())
 }
 
-/// Remove the stale temporary files in `dir`.
-fn sweep(dir: &Path) {
-    remove_stale_temporaries(dir, |_| true);
-}
-
 /// Sweep `dir` on the blocking pool, so that a sync caller on the runtime does not wait for the
 /// scan. Outside a runtime, the sweep runs at once.
 fn sweep_in_background(dir: PathBuf) {
     match tokio::runtime::Handle::try_current() {
-        Ok(runtime) => drop(runtime.spawn_blocking(move || sweep(&dir))),
-        Err(_) => sweep(&dir),
+        Ok(runtime) => drop(runtime.spawn_blocking(move || remove_stale_temporaries(&dir))),
+        Err(_) => remove_stale_temporaries(&dir),
     }
 }
 
@@ -600,8 +596,9 @@ mod tests {
                 .unwrap();
             path
         };
-        let stale = file(".1-0000-0-a.pdf.123.0.schnattr-part", 120);
-        let busy = file(".2-0000-0-b.pdf.456.0.schnattr-part", 1);
+        let stale = file(".1-0000-0-a.pdf.123.0.tmp", 120);
+        let busy = file(".2-0000-0-b.pdf.456.0.tmp", 1);
+        let old = file(".8-0000-0-g.pdf.123.0.schnattr-part", 120);
         let cached = file("3-0000-0-c.pdf", 120);
         let dotted = file("7-0000-0-report.2024.11.tmp", 120);
         write_media(&dir.path().join("4-0000-0-d.pdf"), b"%PDF")
@@ -609,12 +606,13 @@ mod tests {
             .unwrap();
         assert!(!stale.exists(), "a crash left it");
         assert!(busy.exists(), "another writer is at work");
+        assert!(!old.exists(), "a crash of an older build left it");
         assert!(cached.exists(), "a cached file stays");
         assert!(
             dotted.exists(),
             "a cached file with digits in its name stays"
         );
-        let later = file(".5-0000-0-e.pdf.123.0.schnattr-part", 120);
+        let later = file(".5-0000-0-e.pdf.123.0.tmp", 120);
         write_media(&dir.path().join("6-0000-0-f.pdf"), b"%PDF")
             .await
             .unwrap();

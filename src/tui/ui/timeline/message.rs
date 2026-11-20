@@ -18,7 +18,7 @@ use crate::{
     model::{Attachment, Delivery, Message, MsgKind},
     tui::{
         format::{emoji_style, fmt_when, one_line},
-        frame::{dim, display_width, selection, truncate_width},
+        frame::{alert, byte_size, dim, display_width, selection, truncate_width},
         images::ImageCache,
     },
 };
@@ -361,7 +361,7 @@ fn attachment_card(att: &Attachment, from_me: bool, voice_dir: &Path) -> Paragra
 
 /// The text of a card: the name, the size, and a note when the file is not on disk.
 fn card_text(name: &str, att: &Attachment) -> String {
-    let size = att.size.map_or_default(crate::model::human_size);
+    let size = att.size.map_or_default(byte_size);
     let state = if att.local_path.is_some() {
         ""
     } else {
@@ -431,7 +431,7 @@ fn header_line(m: &Message, zone: &TimeZone, selected: bool) -> Line<'static> {
             Delivery::Sent => ("✓", dim()),
             Delivery::Delivered => ("✓✓", dim()),
             Delivery::Read => ("✓✓", Style::default().fg(Color::Blue)),
-            Delivery::Failed(_) => ("✗ failed", Style::default().fg(Color::Red)),
+            Delivery::Failed(_) => ("✗ failed", alert()),
         };
         if m.edited_at.is_some() {
             header.push(Span::styled("(edited)  ", dim()));
@@ -465,20 +465,14 @@ fn header_line(m: &Message, zone: &TimeZone, selected: bool) -> Line<'static> {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::{Terminal, backend::TestBackend};
-
     use super::*;
 
     /// The rows of a more tile of `width`×`height` cells with `count` pictures behind it.
     fn more_tile(count: usize, width: u16, height: u16) -> Vec<String> {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal
-            .draw(|f| draw_more_count(f, count, Rect::new(0, 0, width, height)))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
-        (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
-            .collect()
+        let buffer = crate::tui::frame::buffer::drawn(width, height, |f| {
+            draw_more_count(f, count, Rect::new(0, 0, width, height));
+        });
+        crate::tui::frame::buffer::rows(&buffer)
     }
 
     #[test]

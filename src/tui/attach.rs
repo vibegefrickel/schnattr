@@ -58,7 +58,7 @@ pub(super) fn chosen(contents: &str) -> Vec<PathBuf> {
 pub(super) fn run_pending<B>(
     app: &mut App,
     terminal: &mut ratatui::Terminal<B>,
-    pick: &mut impl FnMut(&[String]) -> Result<()>,
+    pick: &mut impl FnMut(&mut ratatui::Terminal<B>, &[String]) -> Result<()>,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend,
@@ -88,7 +88,7 @@ where
         .clone()
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
-    let picked = pick(&fill(&command, &out, &dir));
+    let picked = pick(terminal, &fill(&command, &out, &dir));
     terminal.clear()?;
     // The clear deleted every picture, so the next frame sends them again.
     app.images.screen_cleared();

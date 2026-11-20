@@ -2,6 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
+use tuilibr::text_field::line_edit_for_key;
 
 use std::time::Instant;
 
@@ -17,8 +18,7 @@ use super::{
         toggle_layout, toggle_list, yank,
     },
     app::{CANCEL, ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
-    compose::{self, apply_line_edit, line_edit},
-    find,
+    compose, find,
     frame::{Choice, QuestionView, question_answer},
 };
 
@@ -384,9 +384,9 @@ fn handle_command_key(app: &mut App, key: KeyEvent) {
             app.command = None;
         }
         _ => {
-            if let Some(edit) = line_edit(&key)
+            if let Some(edit) = line_edit_for_key(&key)
                 && let Some(line) = app.command.as_mut()
-                && apply_line_edit(&mut line.field, edit)
+                && line.field.edit_text(edit)
             {
                 line.candidates.clear();
             }
@@ -408,8 +408,8 @@ fn handle_find_key(app: &mut App, key: KeyEvent, ctrl: bool) {
         KeyCode::Char('p') if ctrl => app.step_selection(false),
         KeyCode::Char('n') if ctrl => app.step_selection(true),
         _ => {
-            if let Some(edit) = line_edit(&key) {
-                find::edit(app, |query| apply_line_edit(query, edit));
+            if let Some(edit) = line_edit_for_key(&key) {
+                find::edit(app, |query| query.edit_text(edit));
             }
         }
     }
@@ -434,8 +434,8 @@ fn handle_search_key(app: &mut App, key: KeyEvent) {
                 run_search(app, query, SEARCH_LIMIT);
             }
             _ => {
-                if let Some(edit) = line_edit(&key) {
-                    edit_search_query(app, |query| apply_line_edit(query, edit));
+                if let Some(edit) = line_edit_for_key(&key) {
+                    edit_search_query(app, |query| query.edit_text(edit));
                 }
             }
         }

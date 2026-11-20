@@ -326,7 +326,7 @@ async fn the_event_loop_saves_the_draft_on_quit() {
             msg_rx,
             app,
             move || key_rx,
-            |_| Ok(String::new())
+            |_, _| Ok(String::new())
         ),
         driver
     );
@@ -417,5 +417,47 @@ fn clearing_a_draft_keeps_the_selection_on_a_shown_row() {
     assert!(
         app.selected_conv().is_some(),
         "the selection is on a row that is shown"
+    );
+}
+
+/// The Ctrl+G editor with a fake loan of the terminal: `run` says whether the child runs, and
+/// the loan then fails with `error`.
+fn edit_with_loan(app: &mut App, run: bool, error: &str) {
+    app.composer.pending_editor = true;
+    let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+    let mut lend = |_: &mut Terminal<TestBackend>, work: &mut dyn FnMut() -> Result<String>| {
+        if run {
+            work()?;
+        }
+        Err(anyhow::anyhow!("{error}"))
+    };
+    crate::tui::editor::run_pending_with(app, &mut terminal, &mut lend, |text, _| {
+        Ok(format!("{text} edited"))
+    });
+}
+
+#[test]
+fn a_failed_take_back_of_the_terminal_keeps_the_edited_draft_and_says_so() {
+    let (_dir, mut app) = fixture();
+    app.composer.field.set_text("draft".to_owned());
+    edit_with_loan(&mut app, true, "no raw mode");
+    assert_eq!(app.composer.field.text(), "draft edited");
+    assert!(
+        app.status.alert_line().contains("no raw mode"),
+        "{}",
+        app.status.alert_line()
+    );
+}
+
+#[test]
+fn a_failed_release_of_the_terminal_starts_no_editor_and_keeps_the_draft() {
+    let (_dir, mut app) = fixture();
+    app.composer.field.set_text("draft".to_owned());
+    edit_with_loan(&mut app, false, "no cooked mode");
+    assert_eq!(app.composer.field.text(), "draft");
+    assert!(
+        app.status.alert_line().contains("no cooked mode"),
+        "{}",
+        app.status.alert_line()
     );
 }

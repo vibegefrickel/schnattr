@@ -83,19 +83,6 @@ fn network_names_match_serde_and_are_unique() {
 }
 
 #[test]
-fn human_size_switches_units_at_powers_of_1024() {
-    assert_eq!(human_size(0), "0 B");
-    assert_eq!(human_size(1023), "1023 B");
-    assert_eq!(human_size(1024), "1.0 KB");
-    assert_eq!(human_size(1536), "1.5 KB");
-    assert_eq!(human_size(1024 * 1024 - 1), "1024.0 KB");
-    assert_eq!(human_size(5 * 1024 * 1024), "5.0 MB");
-    assert_eq!(human_size(1 << 30), "1.0 GB");
-    assert_eq!(human_size(1 << 40), "1.0 TB");
-    assert_eq!(human_size(1 << 50), "1024.0 TB", "TB is the largest unit");
-}
-
-#[test]
 fn attachments_are_images_unless_svg() {
     assert!(Attachment::new("a".into(), "image/heic").is_image());
     assert!(Attachment::new("a".into(), "image/png").is_image());

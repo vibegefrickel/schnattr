@@ -11,6 +11,8 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+use tuilibr::cells::clamp_to_u16;
+
 use crate::tui::frame::dim;
 use crate::{
     model::Message,
@@ -93,10 +95,7 @@ const fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
 fn text_width_for(m: &Message, width: u16) -> u16 {
     if m.from_me {
         // In u32: `width * 75` overflows u16 on very wide terminals.
-        // The share is at most `width`, so the fallback never applies.
-        u16::try_from(u32::from(width) * u32::from(OWN_WIDTH_PERCENT) / 100)
-            .unwrap_or(width)
-            .max(8)
+        clamp_to_u16(u32::from(width) * u32::from(OWN_WIDTH_PERCENT) / 100).max(8)
     } else {
         width
     }
@@ -108,9 +107,9 @@ fn signed_rows(rows: usize) -> i64 {
 }
 
 /// A row of the scroll math as a cell. The callers clip the row to the screen first, so the
-/// fallbacks (0 below, `u16::MAX` above) never apply.
+/// clamp (0 below, `u16::MAX` above) never applies.
 fn to_cell(row: i64) -> u16 {
-    u16::try_from(row.max(0)).unwrap_or(u16::MAX)
+    clamp_to_u16(row)
 }
 
 /// The items of the timeline in order, with the place of the cursor message among them.

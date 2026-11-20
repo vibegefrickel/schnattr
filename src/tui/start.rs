@@ -219,7 +219,7 @@ fn spawn_daemon(paths: &Paths) -> Result<()> {
         anyhow::bail!("no daemon is started from tests");
     }
     let exe = std::env::current_exe()?;
-    let log = crate::log_file::open_append(&paths.log_file())?;
+    let log = tuilibr::log_file::open_append(&paths.log_file())?;
     let mut command = std::process::Command::new(exe);
     command
         .arg("daemon")
@@ -251,7 +251,7 @@ fn detach(command: &mut std::process::Command) {
 }
 
 /// Wait for `child` on a thread of its own, so that it does not stay a zombie after it exits.
-pub(super) fn reap(mut child: std::process::Child, what: &str) -> Option<JoinHandle<()>> {
+fn reap(mut child: std::process::Child, what: &str) -> Option<JoinHandle<()>> {
     let name = what.to_owned();
     std::thread::Builder::new()
         .name(format!("wait for {what}"))

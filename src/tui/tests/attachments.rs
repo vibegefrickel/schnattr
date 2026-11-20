@@ -171,11 +171,15 @@ async fn the_picker_sends_every_chosen_file_in_order() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     let mut seen = Vec::new();
     let chosen = format!("{}\n{}\n{}\n", one.display(), gone.display(), two.display());
-    crate::tui::attach::run_pending(&mut app, &mut terminal, &mut |args: &[String]| {
-        seen = args.to_vec();
-        std::fs::write(&args[1], &chosen)?;
-        Ok(())
-    })
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>, args: &[String]| {
+            seen = args.to_vec();
+            std::fs::write(&args[1], &chosen)?;
+            Ok(())
+        },
+    )
     .unwrap();
     assert_eq!(seen[0], "fake");
     assert!(seen[2].len() > 1, "a start directory: {seen:?}");
@@ -209,14 +213,21 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
 
     press(&mut app, "a");
-    crate::tui::attach::run_pending(&mut app, &mut terminal, &mut |_: &[String]| Ok(())).unwrap();
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>, _: &[String]| Ok(()),
+    )
+    .unwrap();
     assert_eq!(app.status.text, "Nothing attached");
     assert_eq!(app.composer.mode, ComposerMode::Write);
 
     press(&mut app, "a");
-    crate::tui::attach::run_pending(&mut app, &mut terminal, &mut |_: &[String]| {
-        anyhow::bail!("yazi exited with 1")
-    })
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>, _: &[String]| anyhow::bail!("yazi exited with 1"),
+    )
     .unwrap();
     assert!(
         app.status

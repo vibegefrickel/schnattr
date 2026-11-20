@@ -34,7 +34,7 @@ use crate::{
 };
 use tuilibr::{pictures::kitty::KittyBackend, terminal::start::Start};
 
-use super::frame::CellSize;
+use super::frame::{self, CellSize};
 
 /// The cell of the Kitty terminal of the tests: 10 x 20 px.
 const TEST_CELL: CellSize = CellSize {
@@ -126,7 +126,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
     // `events::on_message` records the notification in `Notified::shown` instead.
     // The minimal layout keeps the snapshots short. `layout.rs` tests the maximal one.
     let cfg = Config {
-        layout: tuilibr::frame::Layout::Minimal,
+        layout: frame::Layout::Minimal,
         ..Config::default()
     };
     let mut app = App::new(paths, cfg, TimeZone::UTC, images, tasks);
@@ -232,18 +232,10 @@ fn timestamp(text: &str) -> jiff::Timestamp {
     text.parse().unwrap()
 }
 
+/// The text of one frame of `w` x `h` cells, one line per row.
 fn render(app: &mut App, w: u16, h: u16) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-    terminal.draw(|f| ui::draw(f, app)).unwrap();
-    let buf = terminal.backend().buffer().clone();
-    let mut out = String::new();
-    for y in 0..buf.area.height {
-        for x in 0..buf.area.width {
-            out.push_str(buf[(x, y)].symbol());
-        }
-        out.push('\n');
-    }
-    out
+    let buffer = frame::buffer::drawn(w, h, |f| ui::draw(f, app));
+    frame::buffer::text(&buffer)
 }
 
 /// A chat with a message: the list hides Signal contacts without any (`is_empty_contact`).

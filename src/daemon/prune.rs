@@ -17,7 +17,7 @@ use super::Daemon;
 use crate::{
     adapters::common,
     ipc::Push,
-    model::{Network, human_size},
+    model::Network,
     paths::Paths,
     store::{Backups, Store},
 };
@@ -54,7 +54,7 @@ impl std::fmt::Display for CacheSummary {
             "media cache: {} files evicted for the cap, {} attachments detached, {} cached",
             self.evicted_files,
             self.detached_attachments,
-            human_size(self.cached_bytes)
+            tuilibr::frame::byte_size(self.cached_bytes)
         )
     }
 }
@@ -363,7 +363,7 @@ mod tests {
         );
         let fresh = file(
             dir.path(),
-            ".7-0000-2-c.png.123.5.schnattr-part",
+            ".7-0000-2-c.png.123.5.tmp",
             40,
             now,
             Duration::from_secs(60),

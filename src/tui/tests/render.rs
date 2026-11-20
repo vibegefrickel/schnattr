@@ -183,7 +183,7 @@ fn the_test_cell_is_1_to_2_and_gives_the_list_picture_4_columns() {
     let (_dir, app) = fixture();
     let font = app.images.font_size();
     assert_eq!((font.width, font.height), (10, 20));
-    assert_eq!(crate::tui::frame::square_columns(font, 2), 4);
+    assert_eq!(frame::square_columns(font, 2), 4);
 }
 
 /// `app` in a terminal without the Kitty graphics protocol.
@@ -767,12 +767,12 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     let style = list_style(&mut app, "yesterday");
     assert!(!style.add_modifier.contains(Modifier::DIM), "{style:?}");
     assert_ne!(style.fg, Some(Color::DarkGray), "{style:?}");
-    assert_eq!(style.bg, Some(tuilibr::frame::accent()), "{style:?}");
+    assert_eq!(style.bg, Some(frame::accent()), "{style:?}");
     // The network glyph has no color there: on the accent, a color makes a colored block. The
     // ground is the accent, as herdr draws its active tab.
     let glyph = Network::Signal.icon();
     let style = list_style(&mut app, glyph);
-    assert_eq!(style.bg, Some(tuilibr::frame::accent()), "{style:?}");
+    assert_eq!(style.bg, Some(frame::accent()), "{style:?}");
     assert!(
         !style.add_modifier.contains(Modifier::REVERSED),
         "{style:?}"
@@ -1455,7 +1455,7 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
 #[test]
 fn the_selected_message_header_is_dark_text_on_the_accent() {
     use ratatui::style::Color;
-    let accent = tuilibr::frame::accent();
+    let accent = frame::accent();
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
     let buf = render_buffer(&mut app, 100, 30);

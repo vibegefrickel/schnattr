@@ -9,11 +9,7 @@ mod reactions;
 mod unavailable;
 mod voice;
 
-use std::{
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 use anyhow::{Context as _, Result};
 
@@ -122,94 +118,56 @@ pub(crate) const fn reconnect_backoff(failures: u32) -> Duration {
     })
 }
 
-/// Replace `path` atomically (temporary file, fsync, rename) with an owner-only file: session
-/// and account files hold keys or tokens from the first byte on. Each write has a temporary
-/// name of its own ([`temporary_path`]), so two writers of one path cannot clash. The function
-/// first removes stale temporary files next to `path`.
+/// Replace `path` atomically with an owner-only file: session and account files hold keys or
+/// tokens from the first byte on. The function first removes the stale temp files beside `path`.
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _};
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-        let name = path.file_name().map(|n| n.to_string_lossy());
-        remove_stale_temporaries(parent, |of| Some(of) == name.as_deref());
+    if let Some(parent) = path.parent().filter(|parent| parent.is_dir()) {
+        remove_stale_temporaries(parent);
     }
-    let tmp = temporary_path(path);
-    let written = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the caller gets the error of the write, and the sweep of stale temporary files deletes a file that stays"
-        )]
-        let _ = std::fs::remove_file(&tmp);
-    }
-    Ok(written?)
+    Ok(tuilibr::files::write_atomic(path, bytes, Some(0o600))?)
 }
 
-/// The suffix of every temporary file. A cached file cannot end with it, because an extension
-/// of the media cache is plain ASCII letters and digits.
-const TEMPORARY_SUFFIX: &str = ".schnattr-part";
+/// The suffix of the temp files of the builds before the shared `.tmp` names. No writer makes
+/// such a file now, so each one is a leftover of a crash.
+const OLD_TEMPORARY_SUFFIX: &str = ".schnattr-part";
 
-/// A name of its own beside `path` (`.<name>.<pid>.<counter>.schnattr-part`). Two writers of
-/// one path then never write into each other, and each one renames a whole file into place. The
-/// leading dot and the fixed suffix keep the name apart from every cached or state file.
-fn temporary_path(path: &Path) -> PathBuf {
-    static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
-    let mut name = std::ffi::OsString::from(".");
-    name.push(path.file_name().unwrap_or_default());
-    name.push(format!(
-        ".{}.{}{TEMPORARY_SUFFIX}",
-        std::process::id(),
-        TEMPORARIES.fetch_add(1, Ordering::Relaxed)
-    ));
-    path.with_file_name(name)
-}
-
-/// The final name of a [`temporary_path`] file name: exactly
-/// `.<name>.<pid>.<counter>.schnattr-part`, so `.state.json.old.1.0.schnattr-part` belongs to
-/// `state.json.old` and not to `state.json`.
-fn temporary_of(file_name: &str) -> Option<&str> {
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let rest = file_name
-        .strip_prefix('.')?
-        .strip_suffix(TEMPORARY_SUFFIX)?;
-    let (rest, counter) = rest.rsplit_once('.')?;
-    let (name, pid) = rest.rsplit_once('.')?;
-    (!name.is_empty() && digits(pid) && digits(counter)).then_some(name)
-}
-
-/// Whether `file_name` is a [`temporary_path`] name, so a cache scan never counts or keeps it.
+/// Whether `file_name` is a temp file name, so a cache scan never counts or keeps it.
 pub(crate) fn is_temporary_name(file_name: &str) -> bool {
-    temporary_of(file_name).is_some()
+    tuilibr::files::temp_target(file_name).is_some() || is_old_temporary(file_name)
 }
 
-/// Remove the temporary files in `dir` whose final name `of` accepts and that are older than a
-/// minute. A crash between create and rename left them. A younger one belongs to a writer that
-/// is still at work.
-fn remove_stale_temporaries(dir: &Path, of: impl Fn(&str) -> bool) {
+/// Whether `file_name` is a temp file name of the builds before the shared `.tmp` names.
+fn is_old_temporary(file_name: &str) -> bool {
+    file_name.starts_with('.') && file_name.ends_with(OLD_TEMPORARY_SUFFIX)
+}
+
+/// Remove the temp files in `dir` that are older than a minute. A crash between create and
+/// rename left them. A younger one belongs to a writer that is still at work.
+fn remove_stale_temporaries(dir: &Path) {
     const STALE: Duration = Duration::from_secs(60);
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a folder that the sweep cannot list keeps its stale files for the next sweep"
+    )]
+    let _ = tuilibr::files::remove_stale_temps(dir, STALE);
+    remove_old_temporaries(dir, STALE);
+}
+
+/// Remove the stale `.schnattr-part` files in `dir`, the old temp names that
+/// `remove_stale_temps` does not know.
+fn remove_old_temporaries(dir: &Path, stale_after: Duration) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let ours = temporary_of(&file_name.to_string_lossy()).is_some_and(&of);
+        let old = entry.file_name().to_str().is_some_and(is_old_temporary);
         let stale = || {
             entry
                 .metadata()
                 .and_then(|m| m.modified())
-                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE))
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > stale_after))
         };
-        if ours && stale() {
+        if old && stale() {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "a stale file that stays goes in the next sweep"
@@ -289,17 +247,17 @@ mod tests {
             f.set_modified(at).unwrap();
             path
         };
-        let stale = file(".state.json.123.0.schnattr-part", 120);
-        let busy = file(".state.json.456.0.schnattr-part", 1);
-        let other = file(".other.json.123.0.schnattr-part", 120);
-        let longer = file(".state.json.old.123.0.schnattr-part", 120);
-        let odd = file(".state.json.x.0.schnattr-part", 120);
+        let stale = file(".state.json.123.0.tmp", 120);
+        let busy = file(".state.json.456.0.tmp", 1);
+        let odd = file(".state.json.x.0.tmp", 120);
+        let old = file(".state.json.123.0.schnattr-part", 120);
+        let old_busy = file(".state.json.456.0.schnattr-part", 1);
         write_private(&dir.path().join("state.json"), b"{}").unwrap();
         assert!(!stale.exists(), "a crash left it");
         assert!(busy.exists(), "another writer is at work");
-        assert!(other.exists(), "another file");
-        assert!(longer.exists(), "a file with a longer name");
         assert!(odd.exists(), "not a pid and a counter");
+        assert!(!old.exists(), "a crash of an older build left it");
+        assert!(old_busy.exists(), "an older build is at work");
     }
 
     #[test]

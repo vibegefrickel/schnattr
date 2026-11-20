@@ -7,7 +7,6 @@ mod config;
 mod daemon;
 mod hash;
 mod ipc;
-mod log_file;
 mod macos;
 mod model;
 mod paths;

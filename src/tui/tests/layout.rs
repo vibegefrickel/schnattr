@@ -74,7 +74,7 @@ fn snapshot_maximal_without_the_list() {
 
 #[test]
 fn the_box_with_the_focus_takes_the_accent_and_the_other_is_dark_gray() {
-    let accent = tuilibr::frame::accent;
+    let accent = frame::accent;
     let (_dir, mut app, _fake) = maximal();
     let (width, height) = (100, 30);
     // The boxes and their titles, for each focus: the list, then the chat.

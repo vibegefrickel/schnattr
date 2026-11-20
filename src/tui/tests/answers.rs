@@ -565,32 +565,9 @@ async fn a_draft_for_a_chat_that_left_the_list_is_still_sent() {
     assert_eq!(rows, after, "no row to mirror it into");
 }
 
+/// The pause of the reader while the picker runs has its tests in the crate (`ReaderPause`).
 #[test]
-fn the_picker_needs_a_command_and_the_reader_pauses_until_it_says_it_is_idle() {
-    use std::sync::atomic::Ordering;
+fn the_picker_needs_a_command() {
     let err = crate::tui::attach::picker_program(&[]).unwrap_err();
     assert!(format!("{err:#}").contains("empty attach_picker command"));
-
-    // A reader that sees the pause says so: the wait ends at once, not after half a second.
-    let reader = std::thread::spawn(|| {
-        while !crate::tui::READER_PAUSED.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        crate::tui::READER_IDLE.store(true, Ordering::SeqCst);
-    });
-    let started = Instant::now();
-    crate::tui::pause_reader();
-    let answered = started.elapsed();
-    assert!(crate::tui::READER_PAUSED.load(Ordering::SeqCst));
-    reader.join().unwrap();
-
-    // Nobody answers: it gives up after half a second but stays paused.
-    let started = Instant::now();
-    crate::tui::pause_reader();
-    let gave_up = started.elapsed();
-    assert!(gave_up >= Duration::from_millis(400), "{gave_up:?}");
-    assert!(answered < gave_up, "{answered:?} against {gave_up:?}");
-    assert!(crate::tui::READER_PAUSED.load(Ordering::SeqCst));
-    crate::tui::resume_reader();
-    assert!(!crate::tui::READER_PAUSED.load(Ordering::SeqCst));
 }

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -133,17 +133,14 @@ fn padded(line: Line<'static>) -> Line<'static> {
 fn details(c: &Conversation) -> Vec<Span<'static>> {
     let mut details = Vec::new();
     if !c.can_send {
-        push_detail(
-            &mut details,
-            Span::styled("read-only", Style::default().fg(Color::Red)),
-        );
+        push_detail(&mut details, Span::styled("read-only", frame::alert()));
     }
     if c.unlisted {
         push_detail(
             &mut details,
             Span::styled(
                 format!("not on {} any more", c.network.title()),
-                Style::default().fg(Color::Red),
+                frame::alert(),
             ),
         );
     }

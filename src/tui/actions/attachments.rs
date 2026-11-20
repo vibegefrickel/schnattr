@@ -26,22 +26,8 @@ pub(crate) fn yank(app: &mut App) {
     };
     let body = m.body.clone();
     std::thread::spawn(move || {
-        use std::io::Write as _;
-        if let Ok(mut child) = std::process::Command::new("pbcopy")
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-        {
-            // The pipe closes at the end of the `if`, before the wait.
-            if let Some(mut stdin) = child.stdin.take()
-                && let Err(e) = stdin.write_all(body.as_bytes())
-            {
-                tracing::debug!("pbcopy: {e}");
-            }
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the wait only reaps the child"
-            )]
-            let _ = child.wait();
+        if let Err(e) = tuilibr::programs::copy("pbcopy", &body) {
+            tracing::debug!("pbcopy: {e}");
         }
     });
     app.status.text = "Yanked".into();
@@ -386,7 +372,6 @@ fn trim_punctuation(word: &str) -> &str {
 /// arguments. The child gets no part of the terminal, so a player cannot read the keys of the
 /// TUI or write over its screen.
 pub(in crate::tui) fn launch(cmd: &str, args: &[impl AsRef<std::ffi::OsStr>]) -> String {
-    use std::process::Stdio;
     let shown = args
         .iter()
         .map(|a| a.as_ref().to_string_lossy().into_owned())
@@ -394,18 +379,17 @@ pub(in crate::tui) fn launch(cmd: &str, args: &[impl AsRef<std::ffi::OsStr>]) ->
         .join(" ");
     let mut words = cmd.split_whitespace();
     let program = words.next().unwrap_or("open");
-    let spawned = std::process::Command::new(program)
-        .args(words)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    match spawned {
-        Ok(child) => {
-            crate::tui::start::reap(child, program);
-            format!("{cmd} {shown}")
-        }
+    let name = program.to_owned();
+    let all = words
+        .map(std::ffi::OsStr::new)
+        .chain(args.iter().map(AsRef::as_ref));
+    let launched = tuilibr::programs::launch(program, all, move |exit| match exit {
+        Ok(status) if !status.success() => tracing::debug!("{name} exited with {status}"),
+        Ok(_) => {}
+        Err(e) => tracing::debug!("waiting for {name} failed: {e}"),
+    });
+    match launched {
+        Ok(()) => format!("{cmd} {shown}"),
         Err(e) => format!("{cmd} {shown}: {e}"),
     }
 }
@@ -421,7 +405,7 @@ const MPV: &str = "mpv --force-window";
 /// The player of a video without an `[open]` entry and without a gallery: mpv when it is on
 /// PATH, else `open`, which hands the video to the default app of macOS.
 pub(in crate::tui) fn video_player() -> &'static str {
-    if crate::macos::binary_on_path("mpv", std::env::var("PATH").ok()).is_some() {
+    if crate::macos::binary_on_path("mpv", std::env::var_os("PATH").as_deref()).is_some() {
         MPV
     } else {
         "open"

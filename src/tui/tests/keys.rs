@@ -641,3 +641,22 @@ fn the_arrows_move_the_cursor_in_the_search_query() {
     assert_eq!(app.search.as_ref().unwrap().query.text(), "word");
     assert!(app.search.as_ref().unwrap().editing);
 }
+
+/// Alt and a letter type the letter in a one-line input, as the terminal of a keyboard with
+/// Option as Alt sends some letters. Alt-B and Alt-F stay the word moves.
+#[test]
+fn alt_and_a_letter_type_the_letter_in_the_command_line_the_finder_and_the_search() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Sidebar;
+    press(&mut app, ":");
+    handle_key(&mut app, alt(KeyCode::Char('x')));
+    assert_eq!(app.command.as_ref().unwrap().field.text(), "x");
+    handle_key(&mut app, key(KeyCode::Esc));
+    press(&mut app, "f");
+    handle_key(&mut app, alt(KeyCode::Char('x')));
+    assert_eq!(app.find.as_ref().unwrap().query.text(), "x");
+    handle_key(&mut app, key(KeyCode::Esc));
+    press(&mut app, "/");
+    handle_key(&mut app, alt(KeyCode::Char('x')));
+    assert_eq!(app.search.as_ref().unwrap().query.text(), "x");
+}

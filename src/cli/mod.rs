@@ -256,7 +256,8 @@ fn init_logging(paths: &Paths, stderr: bool) -> Result<()> {
     };
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
-    let file = crate::log_file::CappedLog::open(paths.log_file(), crate::log_file::LOG_CAP)?;
+    let file =
+        tuilibr::log_file::CappedLog::open(paths.log_file(), tuilibr::log_file::DEFAULT_CAP)?;
     let file_layer = fmt::layer()
         .with_ansi(false)
         .with_writer(std::sync::Arc::new(file));
@@ -277,7 +278,7 @@ fn init_logging(paths: &Paths, stderr: bool) -> Result<()> {
 fn log_panics() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if crate::log_file::writing() {
+        if tuilibr::log_file::writing() {
             previous(info);
             return;
         }
@@ -682,7 +683,7 @@ mod tests {
         // A panic inside the log writer does not log again. A second log locks the log twice.
         assert!(
             std::thread::spawn(|| {
-                let _writing = crate::log_file::Writing::enter();
+                let _writing = tuilibr::log_file::Writing::enter();
                 panic!("writer panic line")
             })
             .join()

@@ -432,11 +432,10 @@ async fn an_aborted_fetch_leaves_no_temporary_file() {
             .collect()
     };
     tokio::time::timeout(Duration::from_secs(5), async {
-        while !names().iter().any(|n| {
-            Path::new(n)
-                .extension()
-                .is_some_and(|e| e == "schnattr-part")
-        }) {
+        while !names()
+            .iter()
+            .any(|n| Path::new(n).extension().is_some_and(|e| e == "tmp"))
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
