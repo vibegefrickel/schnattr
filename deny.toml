@@ -99,3 +99,5 @@ unknown-registry = "deny"
 unknown-git = "deny"
 # presage and what it pins: Signal's own crates and whisperfish's service layer.
 allow-org = { github = ["whisperfish", "signalapp"] }
+# The TGS stickers of Telegram, through tuilibr: the Lottie renderer `tlottie`, pinned by rev.
+allow-git = ["https://github.com/dkaraush/tlottie"]

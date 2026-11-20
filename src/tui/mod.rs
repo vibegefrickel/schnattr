@@ -104,12 +104,12 @@ pub fn run(paths: Paths, cfg: Config) -> Result<()> {
     app.focus_on_open = true;
     app.voice.ffmpeg = crate::macos::ffmpeg();
     let motion = Motion::find(app.voice.ffmpeg.clone(), app.paths.loops_dir());
-    if motion.is_none() {
+    if motion.tools.is_none() {
         tracing::info!(
-            "No ffmpeg or ffprobe on the PATH, so videos show as cards and nothing loops."
+            "No ffmpeg or ffprobe on the PATH, so videos show as cards and only stickers loop."
         );
     }
-    app.images.set_motion(motion);
+    app.images.set_motion(Some(motion));
     let result = rt.block_on(event_loop(
         &mut terminal,
         connect,

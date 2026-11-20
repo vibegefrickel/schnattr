@@ -583,6 +583,46 @@ fn a_video_decodes_only_when_its_card_is_on_screen() {
     );
 }
 
+#[tokio::test]
+async fn a_tgs_sticker_shows_its_still_under_its_emoji_line_as_a_static_sticker() {
+    use crate::tui::images::sticker_tests::{gzip, moving_square, sticker};
+    let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let data = gzip(moving_square(3).as_bytes());
+    let mut m = fixtures::message("s", "signal:alice", 1_700_000_000_000, false, "👍");
+    m.kind = MsgKind::Sticker;
+    m.attachments.push(sticker(
+        dir.path(),
+        "square.tgs",
+        "application/x-tgsticker",
+        &data,
+    ));
+    let key = m.attachments[0].id.clone();
+    open_alone(&mut app, m);
+
+    let s = render(&mut app, 120, 30);
+    assert!(
+        app.images.is_pending(&key),
+        "the card on screen starts the still:\n{s}"
+    );
+    for _ in 0..100 {
+        fake.settle(&mut app).await;
+        if !app.images.is_pending(&key) {
+            break;
+        }
+    }
+    let s = render(&mut app, 120, 30);
+    let placed = tiles_placed(&app, &key);
+    assert_eq!(placed.len(), 1, "the still shows:\n{s}");
+    let emoji_row = s
+        .lines()
+        .position(|line| line.contains('👍'))
+        .expect("the emoji line stays");
+    assert!(
+        emoji_row < usize::from(placed[0].cells.y),
+        "the emoji line is above the picture, as for every sticker:\n{s}"
+    );
+}
+
 #[test]
 fn a_tile_without_its_picture_names_it_and_other_files_stay_cards() {
     let (dir, mut app) = fixture();

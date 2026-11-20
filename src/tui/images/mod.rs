@@ -2,8 +2,8 @@
 //! cells, and the placements of each frame. The picture module (`tuilibr::pictures`) decodes,
 //! shapes the copies, bounds the decode jobs and writes the Kitty output. A miss queues a decode
 //! job, and the picture shows up a frame later, after the TUI applies its `Msg::ImageReady`.
-//! After each draw, `flush` sends the changes to the terminal. A video shows its first frame,
-//! and a video or an animation loops in its box (`loops`).
+//! After each draw, `flush` sends the changes to the terminal. A video and a TGS sticker show
+//! their first frame, and a video, an animation or a sticker loops in its box (`loops`).
 
 #[cfg(test)]
 mod loop_tests;
@@ -11,13 +11,15 @@ mod loops;
 mod motion;
 mod stand_in;
 #[cfg(test)]
+pub(crate) mod sticker_tests;
+#[cfg(test)]
 mod tests;
 
 pub use loops::LoopResult;
 pub use motion::Motion;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
@@ -31,7 +33,7 @@ use tokio::sync::mpsc;
 
 use self::{
     loops::{LOOP_IDS_START, LoopKey, Loops},
-    motion::{Route, VideoDecoder, is_picture, loop_source, route_of, video_still},
+    motion::{Route, VideoDecoder, is_picture, loop_source, route_of, sticker_still, video_still},
 };
 use super::{frame::CellSize, tasks::Msg};
 use crate::{
@@ -182,9 +184,10 @@ pub struct ImageCache {
     decoder: Decoder,
     /// `video_still`, and in tests a fake decoder.
     video_decoder: VideoDecoder,
-    /// The keys whose still is the first frame of a video.
-    video_keys: HashSet<String>,
-    /// The loops of the videos and the animations on screen, and the programs of the stills.
+    /// The keys whose still is the first frame of a video or of a sticker, and their route.
+    still_routes: HashMap<String, Route>,
+    /// The loops of the videos, the animations and the stickers on screen, and the programs of
+    /// the stills.
     loops: Loops,
     /// The Kitty ids of the copies.
     ids: Ids,
@@ -242,8 +245,8 @@ const LAYOUT_RANKS: usize = usize::MAX / 2;
 struct Job {
     path: PathBuf,
     number: u64,
-    /// The still of a video is its first frame.
-    video: bool,
+    /// The still of a video or a sticker is its first frame.
+    route: Route,
 }
 
 /// One copy of a picture under its own Kitty id.
@@ -402,7 +405,7 @@ impl ImageCache {
             decodes: 0,
             decoder: decode,
             video_decoder: video_still,
-            video_keys: HashSet::new(),
+            still_routes: HashMap::new(),
             loops: Loops::new(),
             ids: Ids::default(),
             backend: terminal.backend,
@@ -431,39 +434,38 @@ impl ImageCache {
 
     /// Cells (cols, rows) for this attachment, fitted into `max_cols`×`max_rows` and never
     /// enlarged. `None` for an attachment that is no picture (`is_picture`), for files not on
-    /// disk, and until the decode ends. The layout ask never starts the decode of a video: only
-    /// its card on screen does (`ask_still`).
+    /// disk, and until the decode ends. The layout ask never starts the decode of a video or a
+    /// sticker: only its card on screen does (`ask_still`).
     pub fn size_for(
         &mut self,
         att: &Attachment,
         max_cols: u16,
         max_rows: u16,
     ) -> Option<(u16, u16)> {
-        if !is_picture(att, self.loops.motion.is_some()) {
+        if !is_picture(att, self.has_videos()) {
             return None;
         }
-        if route_of(att) == Some(Route::Video) && !self.sizes.contains_key(&att.id) {
+        if route_of(att).is_some_and(Route::waits_for_card) && !self.sizes.contains_key(&att.id) {
             return None;
         }
         let path = self.still_path(att)?;
         self.size_as(&att.id, &path, (max_cols, max_rows), Ask::Layout)
     }
 
-    /// Whether the timeline shows `att` as a picture or a tile: an image, and an SVG, a PDF or
-    /// a video (with ffmpeg) after its still decoded. Before that, and after a failed decode,
-    /// such a file stays a card. `size_for` starts the decode. `Attachment::is_image` stays the
-    /// test of the gallery.
+    /// Whether the timeline shows `att` as a picture or a tile: an image, and an SVG, a PDF, a
+    /// TGS sticker or a video (with ffmpeg) after its still decoded. Before that, and after a
+    /// failed decode, such a file stays a card. `size_for` or `ask_still` starts the decode.
+    /// `Attachment::is_image` stays the test of the gallery.
     pub fn is_picture(&self, att: &Attachment) -> bool {
-        is_picture(att, self.loops.motion.is_some())
-            && (att.is_image() || self.sizes.contains_key(&att.id))
+        is_picture(att, self.has_videos()) && (att.is_image() || self.sizes.contains_key(&att.id))
     }
 
-    /// The card of `att` is on screen in this frame. A video without its first frame starts the
-    /// decode now, so ffmpeg reads only a video that the user scrolls to. The box takes the
-    /// height of the still after the decode.
+    /// The card of `att` is on screen in this frame. A video or a sticker without its first
+    /// frame starts the decode now, so ffmpeg and the Lottie renderer read only a file that the
+    /// user scrolls to. The box takes the height of the still after the decode.
     pub fn ask_still(&mut self, att: &Attachment) {
-        if route_of(att) != Some(Route::Video)
-            || !is_picture(att, self.loops.motion.is_some())
+        if !route_of(att).is_some_and(Route::waits_for_card)
+            || !is_picture(att, self.has_videos())
             || self.sizes.contains_key(&att.id)
             || !self.shows_pictures()
         {
@@ -476,27 +478,38 @@ impl ImageCache {
         self.mark_drawn(&att.id);
     }
 
-    /// The programs of the video stills and of the loops. Without them, a video stays a card
-    /// and nothing loops.
+    /// The programs of the video stills and of the loops, and the folder of the loop files.
+    /// Without programs, a video stays a card. Without a folder, nothing loops.
     pub fn set_motion(&mut self, motion: Option<Motion>) {
         self.loops.motion = motion;
     }
 
-    /// The file of the still of `att`. A video marks its key, so the decode takes its first
-    /// frame.
+    /// Whether the cache has ffmpeg and ffprobe for the stills of the videos.
+    fn has_videos(&self) -> bool {
+        self.loops
+            .motion
+            .as_ref()
+            .is_some_and(|motion| motion.tools.is_some())
+    }
+
+    /// The file of the still of `att`. A video or a sticker marks its key, so the decode takes
+    /// its first frame.
     fn still_path(&mut self, att: &Attachment) -> Option<PathBuf> {
         let path = att.local_path.clone()?;
-        if route_of(att) == Some(Route::Video) {
-            self.loops.motion.as_ref()?;
-            self.video_keys.insert(att.id.clone());
+        match route_of(att) {
+            Some(Route::Video) if !self.has_videos() => return None,
+            Some(route @ (Route::Video | Route::Lottie)) => {
+                self.still_routes.insert(att.id.clone(), route);
+            }
+            _ => {}
         }
         Some(path)
     }
 
     /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
     /// box for an own message, as the `dimmed` copy for a chat pane without the focus. A video,
-    /// an animation or the motion of a Live Photo plays its loop there when its frames are
-    /// ready. Returns `false` while the picture has no bitmap: the caller then writes a
+    /// an animation, a sticker or the motion of a Live Photo plays its loop there when its
+    /// frames are ready. Returns `false` while the picture has no bitmap: the caller then writes a
     /// placeholder into the box.
     pub fn place(&mut self, att: &Attachment, area: Rect, right: bool, dimmed: bool) -> bool {
         let Some(path) = self.still_path(att) else {
@@ -550,12 +563,12 @@ impl ImageCache {
         if cells.is_empty() || !self.shows_pictures() {
             return false;
         }
-        let Some((source, video)) = loop_source(att) else {
+        let Some((path, source)) = loop_source(att) else {
             return false;
         };
         let key = LoopKey::new(att.id.clone(), self.copy_size(cells, kind), kind);
         self.loops.ask(
-            (key, source, video),
+            (key, path, source),
             (cells, !dimmed),
             &self.screen,
             &mut self.placements,
@@ -1102,7 +1115,11 @@ impl ImageCache {
             Job {
                 path: path.to_owned(),
                 number,
-                video: self.video_keys.contains(key),
+                route: self
+                    .still_routes
+                    .get(key)
+                    .copied()
+                    .unwrap_or(Route::Picture),
             },
         );
         if ask == Ask::Draw {
@@ -1146,17 +1163,15 @@ impl ImageCache {
         let Job {
             path,
             number,
-            video,
+            route,
         } = job;
-        let (tx, decoder) = (self.tx.clone(), self.decoder);
-        let video = video
-            .then(|| self.loops.motion.clone())
-            .flatten()
-            .map(|motion| (self.video_decoder, motion));
+        let (tx, decoder, video_decoder) = (self.tx.clone(), self.decoder, self.video_decoder);
+        let motion = self.loops.motion.clone();
         spawn_job(ThumbPhase::Sharp, move || {
-            let image = decode_caught(|| match &video {
-                Some((video_decoder, motion)) => video_decoder(motion, &path),
-                None => decoder(&path),
+            let image = decode_caught(|| match route {
+                Route::Video => video_decoder(motion.as_ref()?, &path),
+                Route::Lottie => sticker_still(&path),
+                Route::Picture => decoder(&path),
             });
             let _ = tx.send(Msg::ImageReady {
                 key,

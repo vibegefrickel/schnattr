@@ -214,8 +214,9 @@ pub(crate) fn measure_grid(
     width: u16,
     max_rows: u16,
 ) -> (Vec<Picture>, u16) {
-    // An SVG, a PDF and a video count as pictures after their first decode. The ask starts the
-    // decode of an SVG or a PDF. A video waits for its card on screen (`ImageCache::ask_still`).
+    // An SVG, a PDF, a TGS sticker and a video count as pictures after their first decode. The
+    // ask starts the decode of an SVG or a PDF. A video and a sticker wait for their card on
+    // screen (`ImageCache::ask_still`).
     for attachment in m.attachments.iter().filter(|a| !a.is_image()) {
         images.size_for(attachment, width, max_rows);
     }

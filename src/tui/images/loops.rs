@@ -1,5 +1,6 @@
-//! The loops of the videos and the animations in the timeline: the jobs on the decode pool, the
-//! frames for each box on screen, the clock of the ticks and the Kitty ids of the frames.
+//! The loops of the videos, the animations and the TGS stickers in the timeline: the jobs on the
+//! decode pool, the frames for each box on screen, the clock of the ticks and the Kitty ids of
+//! the frames.
 //!
 //! A loop plays only in a message picture or a tile on screen, and at most `MAX_LOOPS` play or
 //! decode at a time. The still shows until the terminal holds every frame of the loop. A loop
@@ -40,7 +41,10 @@ use tuilibr::pictures::{
     shape::copies::{self, Kind},
 };
 
-use super::{MAX_DECODE_PX, decode_caught, motion::Motion};
+use super::{
+    MAX_DECODE_PX, decode_caught,
+    motion::{Motion, Source, sticker_loop},
+};
 use crate::tui::tasks::Msg;
 
 /// The loops that play or decode at the same time: the number of loop jobs of phewr
@@ -59,7 +63,13 @@ pub(super) type LoopDecoder = fn(&Motion, &Path, &AtomicBool) -> io::Result<Loop
 
 /// The loop decode through the programs of `motion`, with the tone map cubes in its folder.
 fn decode_loop(motion: &Motion, path: &Path, cancel: &AtomicBool) -> io::Result<LoopFrames> {
-    loop_of(&motion.tools, path, LOOP_TARGET, &motion.cache_dir, cancel)
+    let Some(tools) = &motion.tools else {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no ffmpeg for the loop",
+        ));
+    };
+    loop_of(tools, path, LOOP_TARGET, &motion.cache_dir, cancel)
 }
 
 /// One loop: the attachment and the pixel box of its still copy. Another box of the same
@@ -96,9 +106,9 @@ enum LoopOutcome {
 #[derive(Clone)]
 struct LoopAsk {
     key: LoopKey,
-    source: PathBuf,
-    /// A video file. An image file loops only after its header shows an animation.
-    video: bool,
+    path: PathBuf,
+    /// The kind of the file. An image file loops only after its header shows an animation.
+    source: Source,
     cells: Rect,
     /// False in a dimmed pane: the box keeps its loop and shows the still.
     play: bool,
@@ -111,7 +121,8 @@ struct Job {
 }
 
 pub(super) struct Loops {
-    /// The programs and the folder. Without them, nothing loops.
+    /// The programs and the folder. Without a folder, nothing loops. Without the programs,
+    /// only the stickers loop.
     pub(super) motion: Option<Motion>,
     /// `decode_loop`, and in tests a fake decoder.
     pub(super) decoder: LoopDecoder,
@@ -157,24 +168,27 @@ impl Loops {
         self.tick = self.clock.tick_at(now);
     }
 
-    /// The box `cells` of this frame can loop the frames of `source`. Returns true when the loop
-    /// shows in place of the still. The loop shows only when `play` holds and the terminal
-    /// stores every frame.
+    /// The box `cells` of this frame can loop the frames of the file `path`. Returns true when
+    /// the loop shows in place of the still. The loop shows only when `play` holds and the
+    /// terminal stores every frame.
     pub(super) fn ask(
         &mut self,
-        (key, source, video): (LoopKey, PathBuf, bool),
+        (key, path, source): (LoopKey, PathBuf, Source),
         (cells, play): (Rect, bool),
         screen: &Screen,
         placements: &mut Placements,
     ) -> bool {
-        if self.motion.is_none() {
+        let Some(motion) = &self.motion else {
+            return false;
+        };
+        if source != Source::Lottie && motion.tools.is_none() {
             return false;
         }
         if !self.asks.iter().any(|ask| ask.key == key) {
             self.asks.push(LoopAsk {
                 key: key.clone(),
+                path,
                 source,
-                video,
                 cells,
                 play,
             });
@@ -443,17 +457,21 @@ impl Drop for Loops {
 }
 
 /// The frames of `ask` in the shape of its box: from the loop file, or from a decode that
-/// writes the loop file.
+/// writes the loop file. A sticker renders without ffmpeg.
 fn loop_job(
     decoder: LoopDecoder,
     motion: &Motion,
     ask: &LoopAsk,
     cancel: &AtomicBool,
 ) -> LoopOutcome {
-    if !ask.video && !is_animated(&ask.source) {
+    if ask.source == Source::Animation && !is_animated(&ask.path) {
         return LoopOutcome::Failed;
     }
-    let frames = match loop_frames(decoder, motion, &ask.source, cancel) {
+    let decode = || match ask.source {
+        Source::Lottie => sticker_loop(&ask.path, LOOP_TARGET, cancel),
+        Source::Video | Source::Animation => decoder(motion, &ask.path, cancel),
+    };
+    let frames = match loop_frames(motion, &ask.path, decode) {
         Ok(frames) => frames,
         Err(error) if error.kind() == io::ErrorKind::Interrupted => return LoopOutcome::Cancelled,
         Err(error) => {
@@ -469,17 +487,16 @@ fn loop_job(
     LoopOutcome::Frames(pictures, frames.delays)
 }
 
-/// The loop of `path` from the loop file, else from a decode that fills the loop file.
+/// The loop of `path` from the loop file, else from `decode`, which fills the loop file.
 fn loop_frames(
-    decoder: LoopDecoder,
     motion: &Motion,
     path: &Path,
-    cancel: &AtomicBool,
+    decode: impl FnOnce() -> io::Result<LoopFrames>,
 ) -> io::Result<LoopFrames> {
     if let Some(frames) = try_load_loop(&motion.cache_dir, path, LOOP_TARGET) {
         return Ok(frames);
     }
-    let frames = decoder(motion, path, cancel)?;
+    let frames = decode()?;
     if let Err(error) = try_save_loop(&motion.cache_dir, path, LOOP_TARGET, &frames) {
         tracing::debug!(%error, "A loop file was not written. The next visit decodes again.");
     }

@@ -169,7 +169,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # The shared screen frame and the picture module (../tuilibr, docs/frame-refactor.md,
 # docs/picture-refactor.md). The features turn on the decoders.
-tuilibr = { path = "../tuilibr", features = ["turbo", "heic", "jxl", "sips"] }
+tuilibr = { path = "../tuilibr", features = ["turbo", "heic", "jxl", "sips", "lottie"] }
 unicode-segmentation = "1"
 unicode-width = "0.2"
 
@@ -231,6 +231,8 @@ image = { version = "0.25.10", default-features = false, features = [
 lru = "0.19"
 
 [dev-dependencies]
+# The gzip of the TGS sticker fixtures. tuilibr already builds it.
+flate2 = "1.1"
 insta = "1.49.0"
 # The test helpers of the picture module (`write_heif`) and libheif for the HEIC test of the cache.
 libheif-rs = "3"

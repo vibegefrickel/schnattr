@@ -17,28 +17,29 @@ use tuilibr::pictures::{
 
 use super::{
     loops::{LOOP_TARGET, MAX_LOOPS},
+    motion::Source,
     *,
 };
 
 /// The cell of the tests: 10 x 20 pixels.
-const CELL: CellSize = CellSize {
+pub(super) const CELL: CellSize = CellSize {
     width: 10,
     height: 20,
 };
 
 /// The screen of the tests.
-const SCREEN: Rect = Rect::new(0, 0, 80, 24);
+pub(super) const SCREEN: Rect = Rect::new(0, 0, 80, 24);
 
 /// The box of a single message picture.
-const BOX: Rect = Rect::new(0, 0, 32, 12);
+pub(super) const BOX: Rect = Rect::new(0, 0, 32, 12);
 
 /// The programs that nobody starts, and the loop folder below `dir`.
 fn motion(dir: &Path) -> Motion {
     Motion {
-        tools: Tools {
+        tools: Some(Tools {
             ffmpeg: "/fake/ffmpeg".into(),
             ffprobe: "/fake/ffprobe".into(),
-        },
+        }),
         cache_dir: dir.join("loops"),
     }
 }
@@ -113,7 +114,7 @@ fn file(dir: &Path, name: &str, mime: &str) -> Attachment {
 }
 
 /// Hand the next result of a worker to the cache.
-fn next_result(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>) {
+pub(super) fn next_result(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>) {
     match rx.blocking_recv() {
         Some(Msg::ImageReady { key, decode, image }) => cache.ready(key, decode, image),
         Some(Msg::LoopReady(result)) => cache.loop_ready(result),
@@ -144,7 +145,7 @@ fn stills(cache: &mut ImageCache, rx: &mut mpsc::UnboundedReceiver<Msg>, atts: &
 }
 
 /// The draw of one frame at `tick`: each attachment in its box, as a message picture.
-fn draw(cache: &mut ImageCache, boxes: &[(&Attachment, Rect)], tick: u64, dimmed: bool) {
+pub(super) fn draw(cache: &mut ImageCache, boxes: &[(&Attachment, Rect)], tick: u64, dimmed: bool) {
     cache.begin_frame(SCREEN);
     cache.loops.tick = tick;
     for (att, area) in boxes {
@@ -153,14 +154,14 @@ fn draw(cache: &mut ImageCache, boxes: &[(&Attachment, Rect)], tick: u64, dimmed
 }
 
 /// The bytes of the flush after a draw.
-fn flushed(cache: &mut ImageCache) -> String {
+pub(super) fn flushed(cache: &mut ImageCache) -> String {
     let mut out = Vec::new();
     cache.flush(&mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 
 /// The keys of the stills of this frame.
-fn still_keys(cache: &ImageCache) -> Vec<&str> {
+pub(super) fn still_keys(cache: &ImageCache) -> Vec<&str> {
     cache.placed().iter().map(|placed| placed.key).collect()
 }
 
@@ -474,7 +475,7 @@ fn a_live_photo_shows_its_still_first_and_then_loops_its_motion() {
     let photo = live_photo(dir.path());
     assert_eq!(
         loop_source(&photo),
-        Some((dir.path().join("live.mov"), true)),
+        Some((dir.path().join("live.mov"), Source::Video)),
         "the motion loops as a video"
     );
     let (mut cache, mut rx) = cache(dir.path());
@@ -512,7 +513,10 @@ fn a_live_photo_without_its_motion_file_stays_a_still() {
     std::fs::remove_file(dir.path().join("live.mov")).unwrap();
     assert_eq!(
         loop_source(&photo),
-        photo.local_path.clone().map(|still| (still, false)),
+        photo
+            .local_path
+            .clone()
+            .map(|still| (still, Source::Animation)),
         "only the still is left, and it is no video"
     );
     let (mut cache, mut rx) = cache(dir.path());
