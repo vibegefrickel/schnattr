@@ -637,7 +637,9 @@ minute, also while the app is idle.
   when its box leaves the screen or its pane loses the focus. The 100 ms tick moves the frames.
   The loop files stay in `~/Library/Caches/schnattr/loops`, under the cap of the media cache, so
   a second visit starts the loop without ffmpeg. The motion of an iMessage Live Photo loops in
-  place of its still. `sips` follows no external reference in a received SVG (checked on
+  place of its still. A TGS sticker (Lottie in gzip) is a picture after its first frame
+  decoded, and it loops under the same rules, through the pure Rust renderer of tuilibr, also
+  without ffmpeg. Its emoji stays as the text line above the picture. `sips` follows no external reference in a received SVG (checked on
   2026-11-19 against a local HTTP server, macOS 26), so received SVG files keep their picture.
 
 ### 5.7 Video, audio, files, links

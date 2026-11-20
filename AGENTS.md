@@ -283,6 +283,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **TLS:** reqwest has no TLS provider of its own. `main` installs ring as the process default
   (`common::install_tls_provider`), and `slack::session::Api::new` calls it for tests. presage pulls
   reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
+- **TGS stickers** need the tuilibr feature `lottie`. Its renderer `tlottie` is a git source,
+  pinned by rev in tuilibr, so `deny.toml` allows that one git URL. Any Telegram contact can send
+  it data: the bounds are 1 MiB per file, the JSON cap of tuilibr, `decode_caught`, and the
+  decode only for a card on screen.
 - **plist** stays at `=1.10.0`: 1.10.1 and later pull `quick-xml 0.42` next to the 0.41 of
   `phonenumber` (through libsignal-service). **jiff:** schnattr uses jiff 1 for its own dates
   and times (`TimeZone::system()`, which follows daylight saving time; features `std`,
@@ -375,6 +379,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 
 ### WhatsApp
 
+- The TUI shows a TGS sticker as a picture after its still decoded, and it loops on screen
+  (`motion::Route::Lottie`, by the mime or the `tgs` extension).
 - WhatsApp sends the history once, to the first connection after the pairing. So the pairing runs in
   the adapter of the daemon (`Command::Login`, `Event::LoginCode`).
 - A chat picture is the full picture (`get_profile_picture(.., false)`), not the 96 px preview.
@@ -451,9 +457,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   ends the process. The module stops a `sips` run after 10 s (`SIPS_TIMEOUT`).
 - **Videos and animations loop in the timeline** (`images/loops.rs`, `docs/plan.md` 5.6). A
   video shows its first frame (`motion::first_frame_of`), an SVG and a PDF their `sips` still.
+  A TGS sticker of Telegram shows its first frame and loops through
+  `tuilibr::pictures::motion::lottie` (`motion::sticker_still`, `motion::sticker_loop`), without
+  ffmpeg.
   They count as pictures only after that still decoded (`ImageCache::is_picture`).
   `Attachment::is_image` stays the test of the gallery. The layout never starts a video decode:
-  only the card of a video on screen does (`ImageCache::ask_still`), so ffmpeg reads only a
+  only the card of a video or a sticker on screen does (`ImageCache::ask_still`,
+  `Route::waits_for_card`), so ffmpeg reads only a
   received video that the user scrolls to (the maintainer, 2026-11-19). A loop plays in the
   message picture and in each tile on screen, never in a dimmed pane, the header, the list or
   the more tile. At most `MAX_LOOPS` (4) play or decode, and a loop job starts only when no still
@@ -463,7 +473,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   picks the file of a loop. The motion of a Live Photo (`Attachment::motion`) loops in
   place of its still when its file exists. `sips` follows no external reference in a received
   SVG: no file, no URL, no external entity; it draws a red box in place of an external image
-  (`loop_tests::sips_draws_no_file_that_an_svg_names`, checked by hand on 2026-11-19). Without ffmpeg and ffprobe (`Motion::find`), a video stays a card.
+  (`loop_tests::sips_draws_no_file_that_an_svg_names`, checked by hand on 2026-11-19). Without ffmpeg and ffprobe (`Motion::tools` is `None`), a video stays a card, and only the
+  stickers loop.
 - **Only a panic on the UI thread restores the terminal** (`tuilibr::terminal::install_panic_hook_with`
   with `tui::MODES`). A panic of a worker goes to the log and prints nothing onto the screen. `terminal::Session` owns raw mode, the alternate screen and the modes. The
   picker gets the terminal through `Session::suspend` and `Session::resume`. The event loop
