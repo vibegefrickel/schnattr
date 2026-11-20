@@ -5,27 +5,23 @@
 ## Handoff
 
 - Date: 2026-11-20
-- Commit: ee5ff0c
+- Commit: 6118e53
 - Done: everything shared comes from `../tuilibr` (path dependency): the frame, the bar, the
   dialog box, the question row, the omnibox, the picture module with the loops, the terminal
   setup, the `TextField` with Ctrl+G, the layout (maximal by default) and the time code.
   `tuilibr/docs/plan.md` is the master of the plan, and this session orchestrates it.
-- Done (2026-11-19): phase 4 steps 3 to 5 and phase 4d in schnattr through auto-review workers:
-  the question row (`265f66e`), the maximal layout (`3e85ce2`), jiff 1 in place of `time`
-  (`540c0eb`), the omnibox (`355d5a3`), the moving media of the adapters (`12fc732`), stills and
-  loops in the timeline (`f7f66d1`), the shared time code (`7d71a32`), the Live Photo motion and
-  the SVG check (`c67eb7d`). A received video decodes only when its card is on screen.
-- Done: the stricter checks, a clean cargo deny and the shared audit recipe in `check`.
-- Open (agent): nothing of the plan is open for schnattr. Later: TGS stickers (tuilibr `## Later`,
-  until a folder of real stickers exists), the one-line inputs (`LineEdit`) on `TextField`. The
-  apps keep `path = "../tuilibr"`: the codeberg repository of tuilibr is a private backup, with
-  no phase 5. wettr is the fifth app of the crate.
-- Open (user): in Ghostty and in herdr, make sure that a video card turns into its still after a
-  scroll, that a video, a GIF and a tile grid loop, and that a scroll stops them. Send one iPhone
-  Live Photo over iMessage. Try Ctrl+G once. The lint union for schnattr stays off
-  (`unreachable_pub` 775 hits). Open live checks: three account checks, then Telegram, Signal,
-  WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-20 with 1 411 tests (1 skipped), audit included. No
+- Done: phase 4 and phase 4d through auto-review workers. Videos, GIFs, stickers (also TGS,
+  `4ad2048`) and Live Photos show a still and loop on screen. A received video decodes only when
+  its card is on screen. The dialog padding of tuilibr (`49ed9d5`).
+- Done: jiff 1 in place of `time`, the stricter checks, a clean cargo deny, the shared audit.
+- Open (agent): nothing of the plan is open for schnattr. Later: the one-line inputs (`LineEdit`)
+  on `TextField`. The apps keep `path = "../tuilibr"` (no phase 5). wettr is the fifth app.
+- Open (user): in Ghostty and in herdr, check a video card after a scroll, a video, a GIF, a TGS
+  sticker and a tile grid that loop, and a scroll that stops them. Send one iPhone Live Photo
+  over iMessage. Try Ctrl+G. The mouse row of the keys help reads "click picks, wheel too";
+  reword it within 23 cells if you like. Open live checks: three account checks, then Telegram,
+  Signal, WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-20 with 1 417 tests (1 skipped), audit included. No
   worker is live.
 
 ## Open work

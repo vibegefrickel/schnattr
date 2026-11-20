@@ -310,13 +310,13 @@ fn f_finds_across_tabs_and_enter_opens_the_chat_ready_to_write() {
     handle_key(&mut app, key(KeyCode::Enter));
     assert!(app.find.is_none());
     assert_eq!(app.open, Some(conv("signal:g:abcd")));
-    assert_eq!(app.focus, Focus::Composer);
+    assert_eq!(app.focus, Focus::Timeline, "normal mode");
     assert_eq!(app.tab, None, "the chat is on another network: All");
     assert_eq!(app.selected_conv().unwrap().title, LONG_GROUP);
     assert!(app.pending_open.is_none());
 
-    // In the composer f is text.
-    press(&mut app, "f");
+    // After `i`, f is text in the composer.
+    press(&mut app, "if");
     assert_eq!(app.composer.field.text(), "f");
     assert!(app.find.is_none());
 }
@@ -345,7 +345,7 @@ fn enter_in_the_finder_opens_a_signal_contact_that_the_list_hides() {
     handle_key(&mut app, key(KeyCode::Enter));
     assert!(app.find.is_none());
     assert_eq!(app.open, Some(conv("signal:quiet")));
-    assert_eq!(app.focus, Focus::Composer);
+    assert_eq!(app.focus, Focus::Timeline);
     assert_eq!(app.tab, None);
     assert_eq!(
         app.selected_conv().unwrap().title,
@@ -426,7 +426,7 @@ fn clicks_and_the_wheel_work_on_the_matches() {
     assert_eq!(app.open, Some(conv("imessage:chat1")));
     assert_eq!(
         (app.focus, app.tab),
-        (Focus::Composer, Some(Network::Imessage)),
+        (Focus::Timeline, Some(Network::Imessage)),
         "on the current tab: the tab stays"
     );
 

@@ -248,7 +248,11 @@ fn a_notification_click_opens_its_chat_over_the_finder_and_the_help() {
     );
     assert_eq!(app.open, Some(family));
     assert!(app.find.is_none() && !app.show_help);
-    assert_eq!(app.focus, Focus::Composer, "ready to write");
+    assert_eq!(
+        app.focus,
+        Focus::Timeline,
+        "normal mode: only the user enters insert mode"
+    );
 
     let gone: crate::model::ConvId = "signal:nobody".parse().unwrap();
     daemon_push(&mut app, "signal", Push::OpenChat { conv: gone });

@@ -729,7 +729,8 @@ minute, also while the app is idle.
   runs `schnattr open <id>` (`-execute`).
 - The daemon passes `Request::OpenChat` on to the TUIs as `Push::OpenChat` and stores nothing.
   `actions::open_chat` leaves the help, the finder, the search, the command line and a question.
-  Then it opens the chat with the focus on the composer.
+  Then it opens the chat in normal mode, with the focus on the timeline. Only the user enters
+  insert mode (the maintainer, 2026-11-20).
 - Inside herdr, the TUI also focuses its herdr workspace and tab (`notify::show_this_tui`:
   `herdr workspace focus` and `herdr tab focus`, with the ids from the environment of the TUI).
   Without herdr, the TUI selects no terminal tab.

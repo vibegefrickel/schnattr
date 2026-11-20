@@ -31,7 +31,7 @@ pub fn open_selected(app: &mut App) {
 }
 
 /// A click on the notification of `conv`. Leave whatever covers the chat (help, finder,
-/// search, command line, a question). Open the chat ready to write, as the finder does. If the
+/// search, command line, a question). Open the chat in normal mode, as the finder does. If the
 /// list has no such chat, it returns false.
 pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
     // A recording keeps its chat: only enter or esc ends it.
@@ -48,7 +48,7 @@ pub fn open_chat(app: &mut App, conv: &ConvId) -> bool {
     open_anywhere(app, conv)
 }
 
-/// Open `conv` ready to write, from any tab. The chat opens before the TUI asks the list for its
+/// Open `conv` in normal mode, from any tab. Only the user enters insert mode (`i`, `r`). The chat opens before the TUI asks the list for its
 /// row. The list hides a Signal contact without a message until it is the open chat
 /// (`app::list::is_empty_contact`). The finder shows such a chat. If the list has no such chat, it
 /// returns false.
@@ -67,7 +67,7 @@ pub fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
     // A chat that just opened has no messages yet (its history page marks it read on arrival).
     // This only marks a chat that was open already.
     mark_read(app);
-    app.focus = Focus::Composer;
+    app.focus = Focus::Timeline;
     true
 }
 

@@ -1,5 +1,5 @@
 //! The chat finder (`f`): a query typed in the omnibox ranks every chat of every
-//! network by how its title matches. Enter opens the best one ready to write.
+//! network by how its title matches. Enter opens the best one in normal mode.
 
 use std::cmp::Reverse;
 
@@ -195,7 +195,7 @@ pub fn close(app: &mut App) {
     }
 }
 
-/// Enter: open the selected match ready to write. A chat outside the current tab switches to
+/// Enter: open the selected match in normal mode. A chat outside the current tab switches to
 /// All, so the open chat is the one selected in the list.
 pub fn open(app: &mut App) {
     let Some(id) = app.selected_id() else {
