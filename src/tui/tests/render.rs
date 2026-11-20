@@ -253,7 +253,7 @@ fn a_narrow_screen_shows_the_keys_in_one_column() {
     let screen = render(&mut app, 60, 50);
     let rows: Vec<&str> = screen.lines().collect();
     let row_of = |text: &str| rows.iter().position(|row| row.contains(text));
-    let (Some(first), Some(last)) = (row_of("down / up / first / last"), row_of("new line")) else {
+    let (Some(first), Some(last)) = (row_of("down, up, first, last"), row_of("new line")) else {
         panic!("a key is cut:\n{screen}");
     };
     assert!(first < last, "the second column goes below the first");
@@ -263,7 +263,7 @@ fn a_narrow_screen_shows_the_keys_in_one_column() {
             .map(|(before, _)| before.chars().count())
     };
     assert_eq!(
-        column(rows[first], "down / up"),
+        column(rows[first], "down, up"),
         column(rows[last], "new line"),
         "one column"
     );

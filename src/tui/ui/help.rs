@@ -11,7 +11,7 @@ use ratatui::{
 use crate::tui::{
     app::HelpPage,
     command::COMMANDS,
-    frame::{self, COLUMN_GAP, HelpView, Section},
+    frame::{self, COLUMN_GAP, DIALOG_FRAME_COLUMNS, DIALOG_FRAME_ROWS, HelpView, Section},
 };
 
 /// Two columns of sections, each at most 20 rows: the whole help fits an 80x26 terminal.
@@ -20,13 +20,13 @@ const COLUMNS: [&[Section<'static>]; 2] = [
         (
             "Move",
             &[
-                ("j k g G", "down / up / first / last"),
+                ("j k g G", "down, up, first, last"),
                 ("ctrl+d u", "page down / up"),
                 ("tab ctrl+b", "switch / hide the list"),
                 ("H L", "previous / next tab"),
                 ("u", "next unread chat"),
                 ("esc", "back"),
-                ("mouse", "click picks, wheel moves"),
+                ("mouse", "click picks, wheel too"),
             ],
         ),
         (
@@ -35,7 +35,7 @@ const COLUMNS: [&[Section<'static>]; 2] = [
                 ("enter l", "open the chat"),
                 ("i", "open and write"),
                 (":", "command line"),
-                (":help", "delete, block, mute, pin"),
+                (":help", "delete block mute pin"),
                 ("q ctrl+c", "quit"),
             ],
         ),
@@ -61,7 +61,7 @@ const COLUMNS: [&[Section<'static>]; 2] = [
                 ("x", "react: 1–6 or an emoji"),
                 ("v", "vote on a poll"),
                 ("e", "edit own message"),
-                ("s", "re-send a failed message"),
+                ("s", "resend a failed message"),
             ],
         ),
         (
@@ -69,7 +69,7 @@ const COLUMNS: [&[Section<'static>]; 2] = [
             &[
                 ("enter", "send"),
                 ("⇧/⌥+enter", "new line"),
-                ("ctrl+u w", "clear line / delete word"),
+                ("ctrl+u w", "clear line, delete word"),
                 ("tab ctrl+g", "complete path / editor"),
             ],
         ),
@@ -78,9 +78,10 @@ const COLUMNS: [&[Section<'static>]; 2] = [
 ];
 /// Columns of the key, then of the description.
 const KEY_WIDTH: u16 = 11;
-const TEXT_WIDTH: u16 = 24;
-// Both columns, the gap, padding and border leave a column of margin on each side at 80 wide.
-const _: () = assert!(2 * (KEY_WIDTH + TEXT_WIDTH) + COLUMN_GAP + 4 <= 80 - 4);
+const TEXT_WIDTH: u16 = 23;
+// Both columns, the gap, the padding and the border fit the room that the box margin leaves at
+// 80 columns.
+const _: () = assert!(2 * (KEY_WIDTH + TEXT_WIDTH) + COLUMN_GAP + DIALOG_FRAME_COLUMNS <= 80 - 4);
 
 /// The column of the explanations on the commands page.
 pub const COMMAND_TEXT_WIDTH: usize = 58;
@@ -117,8 +118,12 @@ fn draw_commands(f: &mut Frame<'_>, area: Rect) {
         Line::raw("With ! (:delete!, :block!, :logout!), they run at once."),
         Line::raw("tab completes a name, esc closes the command line."),
     ]);
-    let width = u16::try_from(NAME_WIDTH + COMMAND_TEXT_WIDTH).unwrap_or(u16::MAX) + 4;
-    let height = u16::try_from(lines.len()).unwrap_or(u16::MAX) + 2;
+    let width = u16::try_from(NAME_WIDTH + COMMAND_TEXT_WIDTH)
+        .unwrap_or(u16::MAX)
+        .saturating_add(DIALOG_FRAME_COLUMNS);
+    let height = u16::try_from(lines.len())
+        .unwrap_or(u16::MAX)
+        .saturating_add(DIALOG_FRAME_ROWS);
     let inner = frame::dialog_box(
         f,
         area,

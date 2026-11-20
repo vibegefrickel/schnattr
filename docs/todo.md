@@ -4,25 +4,29 @@
 
 ## Handoff
 
-- Date: 2026-11-19
-- Commit: 0f9f152
-- Done: the frame, the picture module, the terminal setup and the composer field come from the
-  crate `../tuilibr` (path dependency). No copy and no sync recipe is left. `tuilibr/docs/plan.md`
-  is the master of the plan, and this session orchestrates it. Phases 0, 1, 3, 4a, 4b and 4c and
-  steps 1 and 2 of phase 4 are done in every app.
-- Done: one bar and one dialog box in every app, the white highlight of the palette, the composer
-  on `TextField` with Ctrl+G for the editor of the user (`tui/editor.rs`).
-- Done: the dependency round (grammers 0.12, `b3c175c`), Rust 1.100, the stricter checks
-  (`59e8865`), a clean cargo deny, and the shared audit recipe in `check` (`0f9f152`). The local
-  pre-commit hook is gone, the shared hooks of the dotfiles run.
-- Open (agent): phase 4 step 3 of the plan (the shared confirm body) with the tuilibr session.
-  The one-line inputs (`LineEdit`) on `TextField` is a candidate. Phase 5 (a git dependency with
-  a `rev`) comes when tuilibr is done and halfway stable.
-- Open (user): the lint union for schnattr (`unreachable_pub` 775 hits, `let_underscore_must_use`
-  126): the decision of 2026-11-11 against it stands until you decide again. Open live checks:
-  three account checks, then Telegram, Signal, WhatsApp and "Every network". Try Ctrl+G once.
-- Health: `just check` passes on 2026-11-19 with 1 387 tests (1 skipped) against tuilibr
-  `15bc6af` and later, audit included. No worker is live.
+- Date: 2026-11-20
+- Commit: ee5ff0c
+- Done: everything shared comes from `../tuilibr` (path dependency): the frame, the bar, the
+  dialog box, the question row, the omnibox, the picture module with the loops, the terminal
+  setup, the `TextField` with Ctrl+G, the layout (maximal by default) and the time code.
+  `tuilibr/docs/plan.md` is the master of the plan, and this session orchestrates it.
+- Done (2026-11-19): phase 4 steps 3 to 5 and phase 4d in schnattr through auto-review workers:
+  the question row (`265f66e`), the maximal layout (`3e85ce2`), jiff 1 in place of `time`
+  (`540c0eb`), the omnibox (`355d5a3`), the moving media of the adapters (`12fc732`), stills and
+  loops in the timeline (`f7f66d1`), the shared time code (`7d71a32`), the Live Photo motion and
+  the SVG check (`c67eb7d`). A received video decodes only when its card is on screen.
+- Done: the stricter checks, a clean cargo deny and the shared audit recipe in `check`.
+- Open (agent): nothing of the plan is open for schnattr. Later: TGS stickers (tuilibr `## Later`,
+  until a folder of real stickers exists), the one-line inputs (`LineEdit`) on `TextField`. The
+  apps keep `path = "../tuilibr"`: the codeberg repository of tuilibr is a private backup, with
+  no phase 5. wettr is the fifth app of the crate.
+- Open (user): in Ghostty and in herdr, make sure that a video card turns into its still after a
+  scroll, that a video, a GIF and a tile grid loop, and that a scroll stops them. Send one iPhone
+  Live Photo over iMessage. Try Ctrl+G once. The lint union for schnattr stays off
+  (`unreachable_pub` 775 hits). Open live checks: three account checks, then Telegram, Signal,
+  WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-20 with 1 411 tests (1 skipped), audit included. No
+  worker is live.
 
 ## Open work
 

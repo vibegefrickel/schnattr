@@ -5,24 +5,24 @@ expression: "render(&mut app, 80, 24)"
      Alice Example                3 │           Alice Example                   
      󰭹  yesterday                   │           󰭹  yesterday                    
      Family                         │                                           
-       yesterday                   │                                           
-    ╭─ schnattr commands ───────────────────────────────────────────────────╮───
-    │                                                                       │es 
-    │ :block     report the chat in the list as spam, block it, delete it   │   
-    │ :delete    delete the chat in the list, or your message in a chat     │   
-    │ :help      show this list                                             │   
-    │ :logout    log out of the chat's account and remove its data here     │   
-    │ :mute      mute or unmute the chat on its network                     │   
-    │ :notify    silence notifications until you quit, or bring them back   │   
-    │ :pin       pin the chat to the top of the list, or unpin it           │   
-    │ :read-all  mark every chat of the tab as read                         │   
-    │ :reload    load the chat list again                                   │   
-    │                                                                       │   
-    │ :delete, :block and :logout ask first. Press y to confirm.            │   
-    │ Any other key cancels.                                                │   
-    │                                                                       │   
-    ╰────────────────────────────────────────────────────── any key closes ─╯13 
-                                    │                           message deleted 
+   ╭─ schnattr commands ─────────────────────────────────────────────────────╮  
+   │                                                                         │──
+   │  :block     report the chat in the list as spam, block it, delete it    │s 
+   │  :delete    delete the chat in the list, or your message in a chat      │  
+   │  :help      show this list                                              │  
+   │  :logout    log out of the chat's account and remove its data here      │  
+   │  :mute      mute or unmute the chat on its network                      │  
+   │  :notify    silence notifications until you quit, or bring them back    │  
+   │  :pin       pin the chat to the top of the list, or unpin it            │  
+   │  :read-all  mark every chat of the tab as read                          │  
+   │  :reload    load the chat list again                                    │  
+   │                                                                         │  
+   │  :delete, :block and :logout ask first. Press y to confirm.             │  
+   │  Any other key cancels.                                                 │  
+   │  With ! (:delete!, :block!, :logout!), they run at once.                │  
+   │  tab completes a name, esc closes the command line.                     │  
+   │                                                                         │3 
+   ╰──────────────────────────────────────────────────────── any key closes ─╯d 
                                     │                                           
  NORMAL     󰭹        Signal: Alice Example  15 unread  Thu 16 Nov 22:13  󰂚  󰌘 
 ❯

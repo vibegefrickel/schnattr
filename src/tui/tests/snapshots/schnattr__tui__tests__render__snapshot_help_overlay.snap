@@ -7,26 +7,26 @@ expression: "render(&mut app, 100, 30)"
      Family                         │                                                               
        yest╭─ schnattr keys ──────────────────────────────────────────────────────────╮            
      Very lo│                                                                          │────────────
-     󰭹  yest│ Move                                 Messages                            │───────     
-            │ j k g G    down / up / first / last  i r        write / reply            │            
-            │ ctrl+d u   page down / up            a ctrl+a   attach a file            │ 2023 22:13 
-            │ tab ctrl+b switch / hide the list    m          record a voice message   │ather long… 
-            │ H L        previous / next tab       o l enter  open attachment or link  │ reply with 
-            │ u          next unread chat          S          save files to Downloads  │   multiple 
-            │ esc        back                      y          copy the text            │      lines 
-            │ mouse      click picks, wheel moves  x          react: 1–6 or an emoji   │            
+     󰭹  yest│  Move                                Messages                            │───────     
+            │  j k g G    down, up, first, last    i r        write / reply            │            
+            │  ctrl+d u   page down / up           a ctrl+a   attach a file            │ 2023 22:13 
+            │  tab ctrl+b switch / hide the list   m          record a voice message   │ather long… 
+            │  H L        previous / next tab      o l enter  open attachment or link  │ reply with 
+            │  u          next unread chat         S          save files to Downloads  │   multiple 
+            │  esc        back                     y          copy the text            │      lines 
+            │  mouse      click picks, wheel too   x          react: 1–6 or an emoji   │            
             │                                      v          vote on a poll           │            
-            │ Chats                                e          edit own message         │            
-            │ enter l    open the chat             s          re-send a failed message │            
-            │ i          open and write                                                │            
-            │ :          command line              Write                               │            
-            │ :help      delete, block, mute, pin  enter      send                     │            
-            │ q ctrl+c   quit                      ⇧/⌥+enter  new line                 │            
-            │                                      ctrl+u w   clear line / delete word │───────     
-            │ Search and find                      tab ctrl+g complete path / editor   │            
-            │ /          search this tab or chat                                       │            
-            │ f          find a chat by name       Layout                              │            
-            │ ↑ ↓ enter  pick and open             B          minimal / maximal boxes  │            
+            │  Chats                               e          edit own message         │            
+            │  enter l    open the chat            s          resend a failed message  │            
+            │  i          open and write                                               │            
+            │  :          command line             Write                               │            
+            │  :help      delete block mute pin    enter      send                     │            
+            │  q ctrl+c   quit                     ⇧/⌥+enter  new line                 │            
+            │                                      ctrl+u w   clear line, delete word  │───────     
+            │  Search and find                     tab ctrl+g complete path / editor   │            
+            │  /          search this tab or chat                                      │            
+            │  f          find a chat by name      Layout                              │            
+            │  ↑ ↓ enter  pick and open            B          minimal / maximal boxes  │            
             │                                                                          │ 2023 22:13 
             ╰───────────────────────────────────────────────────────── any key closes ─╯age deleted 
                                     │                                                               
