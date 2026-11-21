@@ -417,7 +417,7 @@ fn the_pane_without_the_focus_is_dimmed_and_the_divider_is_one_plain_line() {
         "the list starts on row 0"
     );
     // With the list hidden there is one pane, and nothing is dimmed.
-    app.show_list = false;
+    app.panes = frame::Panes::new(app.panes.layout(), false);
     let buf = render_buffer(&mut app, width, height);
     assert!(!buf[(2, 0)].modifier.contains(DIM));
 }
@@ -982,7 +982,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     );
     // Too narrow for picture and title (the chat area under 24 columns): no picture, because
     // Kitty cannot clip it. The list is hidden, so its pictures do not count.
-    app.show_list = false;
+    app.panes = frame::Panes::new(app.panes.layout(), false);
     let picture = |app: &mut App, w: u16| {
         render_buffer(app, w, 30);
         !app.images.placed().is_empty()
@@ -1026,7 +1026,7 @@ async fn the_header_shows_picture_members_and_read_only() {
             );
         }
     }
-    app.show_list = true;
+    app.panes.show_list();
     app.convs[1].participants = Vec::new();
     app.convs[1].participants_count = None;
     app.convs[1].can_send = true;
@@ -1089,7 +1089,7 @@ fn a_tab_or_a_newline_in_a_title_moves_nothing_in_the_list_and_the_header() {
         "the pill and the markers stay in place:\n{s}"
     );
     assert_eq!(header, plain_header, "the header stays in place:\n{s}");
-    app.show_list = false;
+    app.panes = frame::Panes::new(app.panes.layout(), false);
     let one_row = render(&mut app, 23, 20);
     assert!(
         one_row.starts_with(" Alice Example Two"),
@@ -1100,7 +1100,7 @@ fn a_tab_or_a_newline_in_a_title_moves_nothing_in_the_list_and_the_header() {
 #[test]
 fn the_one_row_header_keeps_the_name_before_the_details() {
     let (_dir, mut app) = fixture();
-    app.show_list = false;
+    app.panes = frame::Panes::new(app.panes.layout(), false);
     app.convs[0].unlisted = true;
     app.convs[0].pinned = true;
     let first_row = |app: &mut App, width: u16| {
@@ -1121,7 +1121,7 @@ fn the_one_row_header_keeps_the_name_before_the_details() {
         narrow.starts_with(" Alice Example"),
         "the name stays when nothing else fits: {narrow}"
     );
-    app.show_list = true;
+    app.panes.show_list();
     let s = render(&mut app, 120, 30);
     assert!(
         s.contains("not on Signal any more  \u{F0403} \u{F0164} "),

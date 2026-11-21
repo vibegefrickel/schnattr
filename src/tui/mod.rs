@@ -58,9 +58,36 @@ use start::ensure_daemon;
 pub(crate) use start::stop_for_move;
 use tasks::Tasks;
 
-/// What a loan of the terminal gives back. The result of the child stays also after a failed
-/// take-back of the terminal (`LendError::value`), so the edited text and the picked files stay.
+/// What a loan of the terminal to the picker gives back. The result of the picker stays also after
+/// a failed take-back of the terminal (`LendError::value`), so the picked files stay.
 type Lent = std::result::Result<Result<String>, LendError<Result<String>>>;
+
+/// A loan of the terminal to a child program: the picker or the editor. One method for each
+/// result type, so that the picker and the editor share one loan.
+trait Lend<B: ratatui::backend::Backend> {
+    /// Runs `run` while the child owns the terminal, and keeps its result after a failed take-back.
+    fn lend<T>(
+        &mut self,
+        terminal: &mut ratatui::Terminal<B>,
+        run: impl FnOnce() -> T,
+    ) -> std::result::Result<T, LendError<T>>;
+}
+
+/// The loan in the run: the session lets go of the terminal and the reader pauses.
+struct SessionLend<'a> {
+    session: &'a mut Session,
+    pause: &'a ReaderPause,
+}
+
+impl<B: ratatui::backend::Backend> Lend<B> for SessionLend<'_> {
+    fn lend<T>(
+        &mut self,
+        terminal: &mut ratatui::Terminal<B>,
+        run: impl FnOnce() -> T,
+    ) -> std::result::Result<T, LendError<T>> {
+        self.session.lend_keeping(terminal, Some(self.pause), run)
+    }
+}
 
 /// The loop wakes this often to expire status lines and flush a debounced sidebar open.
 const TICK: Duration = Duration::from_millis(100);
@@ -122,7 +149,10 @@ pub(crate) fn run(paths: Paths, cfg: Config) -> Result<()> {
         msg_rx,
         app,
         move || read_terminal_events(owed_answers, reader_pause),
-        |terminal, work| session.lend_keeping(terminal, Some(&pause), work),
+        SessionLend {
+            session: &mut session,
+            pause: &pause,
+        },
     ));
     // The event loop deleted the pictures at its end, so the terminal can go back.
     if let Err(e) = session.restore() {
@@ -460,7 +490,7 @@ async fn event_loop<B>(
     mut msg_rx: mpsc::UnboundedReceiver<tasks::Msg>,
     mut app: App,
     keys: impl FnOnce() -> mpsc::UnboundedReceiver<std::io::Result<CEvent>>,
-    mut lend: impl FnMut(&mut ratatui::Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Lent,
+    mut lend: impl Lend<B>,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend + PictureOutput,
@@ -558,7 +588,7 @@ where
             if let Err(e) = attach::picker_program(args) {
                 return Ok(Err(e));
             }
-            lend(terminal, &mut || {
+            lend.lend(terminal, || {
                 attach::run_command(args).map(|()| String::new())
             })
         };

@@ -365,7 +365,8 @@ shows the number of members and their names over two rows, the most recent write
 - `/` searches messages: in all networks from the All tab, in one network from a network tab, or
   in the open chat. Enter jumps to the message, also deep in the history. `G` goes back to the
   newest message.
-- `ctrl+b` hides the chat list, and `ctrl+b` again shows it.
+- `ctrl+b` hides the chat list and sets the minimal layout. `ctrl+b` again shows the list in the
+  layout from before.
 - `B` changes between the minimal and the maximal layout for this run. The config file keeps its
   value.
 - `:` opens the command line. Tab completes a command, and `:help` lists all commands.

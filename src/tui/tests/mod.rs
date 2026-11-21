@@ -85,6 +85,32 @@ impl Fake {
     }
 }
 
+/// A fake loan of the terminal: `run` says whether the child runs, and the loan then fails with
+/// `error`. The event loop tests start no child.
+struct FailedLoan {
+    run: bool,
+    error: &'static str,
+}
+
+/// The loan of the event loop tests: no picker and no editor runs.
+const NO_LOAN: FailedLoan = FailedLoan {
+    run: false,
+    error: "no terminal in tests",
+};
+
+impl<B: ratatui::backend::Backend> super::Lend<B> for FailedLoan {
+    fn lend<T>(
+        &mut self,
+        _: &mut Terminal<B>,
+        run: impl FnOnce() -> T,
+    ) -> std::result::Result<T, tuilibr::terminal::LendError<T>> {
+        Err(tuilibr::terminal::LendError {
+            error: std::io::Error::other(self.error),
+            value: self.run.then(run),
+        })
+    }
+}
+
 /// A `Tasks` whose daemon is `answer`, recording every request.
 fn fake_tasks(
     answer: impl Fn(&Request) -> Result<Response> + Send + Sync + 'static,

@@ -172,7 +172,7 @@ pub(super) fn start(app: &mut App) {
         order: (0..app.convs.len()).collect(),
     });
     app.focus = Focus::Sidebar;
-    app.show_list = true;
+    app.panes.show_list();
     app.sidebar_sel = 0;
 }
 

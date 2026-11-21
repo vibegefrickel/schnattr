@@ -13,7 +13,7 @@ use crate::tui::frame::Layout;
 /// The fixture in the maximal layout.
 fn maximal() -> (tempfile::TempDir, App, Fake) {
     let (dir, mut app, fake) = fixture_with_fake(|_| Ok(empty_page()));
-    app.cfg.layout = Layout::Maximal;
+    app.panes = frame::Panes::new(Layout::Maximal, app.panes.list_shown());
     (dir, app, fake)
 }
 
@@ -69,7 +69,17 @@ fn snapshot_maximal_without_the_list() {
     let (_dir, mut app, _fake) = maximal();
     app.focus = Focus::Timeline;
     handle_key(&mut app, ctrl('b'));
+    assert_eq!(app.panes.layout(), Layout::Minimal, "ctrl+b sets minimal");
+    assert!(!render(&mut app, 100, 30).contains('╭'));
+    press(&mut app, "B");
     insta::assert_snapshot!(render(&mut app, 100, 30));
+    handle_key(&mut app, ctrl('b'));
+    assert!(app.panes.list_shown());
+    assert_eq!(
+        app.panes.layout(),
+        Layout::Maximal,
+        "the layout from before ctrl+b, after the B in between"
+    );
 }
 
 #[test]
@@ -230,17 +240,17 @@ async fn a_click_on_a_list_row_opens_that_chat_inside_the_box() {
 #[test]
 fn shift_b_switches_the_layout_for_this_run() {
     let (_dir, mut app, _fake) = fixture_with_fake(|_| Ok(empty_page()));
-    assert_eq!(app.cfg.layout, Layout::Minimal, "the fixture");
+    assert_eq!(app.panes.layout(), Layout::Minimal, "the fixture");
     app.focus = Focus::Sidebar;
     press(&mut app, "B");
-    assert_eq!(app.cfg.layout, Layout::Maximal, "from the list");
+    assert_eq!(app.panes.layout(), Layout::Maximal, "from the list");
     assert!(render(&mut app, 100, 30).starts_with("╭─ Contacts ─"));
     app.focus = Focus::Timeline;
     press(&mut app, "B");
-    assert_eq!(app.cfg.layout, Layout::Minimal, "from the chat");
+    assert_eq!(app.panes.layout(), Layout::Minimal, "from the chat");
     assert!(!render(&mut app, 100, 30).contains('╭'));
     // In the composer, `B` is a letter.
     app.focus = Focus::Composer;
     press(&mut app, "B");
-    assert_eq!(app.cfg.layout, Layout::Minimal, "the composer types it");
+    assert_eq!(app.panes.layout(), Layout::Minimal, "the composer types it");
 }

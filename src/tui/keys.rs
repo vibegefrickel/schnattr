@@ -19,7 +19,7 @@ use super::{
     },
     app::{CANCEL, ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
     compose, find,
-    frame::{Choice, QuestionView, question_answer},
+    frame::{self, Choice, QuestionView, question_answer},
 };
 
 pub(super) fn handle_key(app: &mut App, key: KeyEvent) {
@@ -30,8 +30,8 @@ pub(super) fn handle_key(app: &mut App, key: KeyEvent) {
 /// A hidden list that a key focused (esc or tab from the chat, the finder) is shown again:
 /// nothing works on a list that is not on screen.
 fn reveal_focused_list(app: &mut App) {
-    if !app.show_list && app.focus == Focus::Sidebar {
-        app.show_list = true;
+    if !app.panes.list_shown() && app.focus == Focus::Sidebar {
+        app.panes.show_list();
     }
 }
 
@@ -94,7 +94,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
         compose::newline(app);
         return;
     }
-    if ctrl && key.code == KeyCode::Char('b') {
+    if frame::is_list_key(&key) {
         toggle_list(app);
         return;
     }

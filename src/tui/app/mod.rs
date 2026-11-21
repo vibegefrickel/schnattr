@@ -23,6 +23,7 @@ use crate::{
 use super::{
     drafts::Drafts,
     find::{self, Find},
+    frame,
     images::ImageCache,
     tasks::Tasks,
 };
@@ -283,9 +284,10 @@ pub(crate) struct App {
     pub show_help: bool,
     /// Which overlay `show_help` shows: the keys (`?`) or the commands (`:help`).
     pub help: HelpPage,
-    /// `ctrl+b` hides the chat list. The chat and the composer then take the whole width. Each
-    /// start shows it.
-    pub show_list: bool,
+    /// The layout of this run and the chat list: the config value at the start, then `B` and
+    /// `ctrl+b`. `ctrl+b` hides the list in the minimal layout, and the chat and the composer
+    /// take the whole width. Each start shows the list.
+    pub panes: frame::Panes,
     /// terminal-notifier, when `tui::run` found it on PATH: notifications go through it.
     pub notifier: Option<std::path::PathBuf>,
     /// A `Push::OpenChat` also shows this TUI in herdr (`notify::show_this_tui`). Only `tui::run`
@@ -321,6 +323,7 @@ impl App {
         tasks: Tasks,
     ) -> Self {
         Self {
+            panes: frame::Panes::new(cfg.layout, true),
             notifications: cfg.notifications,
             daemon_linked: false,
             paths,
@@ -345,7 +348,6 @@ impl App {
             voice: super::voice::Voice::default(),
             show_help: false,
             help: HelpPage::Keys,
-            show_list: true,
             notifier: None,
             focus_on_open: false,
             notified: super::notify::Notified::default(),

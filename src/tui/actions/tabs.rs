@@ -55,21 +55,22 @@ pub(crate) fn select_conv_anywhere(app: &mut App, conv: &ConvId) -> bool {
     true
 }
 
-/// `ctrl+b`: hide or show the chat list. Hiding needs an open chat to look at. The focus leaves
-/// the hidden list for that chat. A key that focuses the list again shows it (`keys::handle_key`).
+/// `ctrl+b`: hide the chat list in the minimal layout, or show it in the layout from before.
+/// Hiding needs an open chat to look at. The focus leaves the hidden list for that chat. A key
+/// that focuses the list again shows it (`keys::handle_key`).
 pub(crate) fn toggle_list(app: &mut App) {
-    if app.show_list && app.open.is_none() {
+    if app.panes.list_shown() && app.open.is_none() {
         return;
     }
-    app.show_list = !app.show_list;
-    if !app.show_list && app.focus == Focus::Sidebar {
+    app.panes.toggle_list();
+    if !app.panes.list_shown() && app.focus == Focus::Sidebar {
         app.focus = Focus::Timeline;
     }
 }
 
 /// `B`: the other layout for this run. The config file keeps its own value.
 pub(crate) const fn toggle_layout(app: &mut App) {
-    app.cfg.layout = app.cfg.layout.toggled();
+    app.panes.toggle_layout();
 }
 
 /// `H` / `L`: the previous or next tab, with a wrap-around.

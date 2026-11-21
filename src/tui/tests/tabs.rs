@@ -457,7 +457,7 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Sidebar;
     handle_key(&mut app, ctrl('b'));
-    assert!(!app.show_list);
+    assert!(!app.panes.list_shown());
     assert_eq!(
         app.focus,
         Focus::Timeline,
@@ -489,23 +489,23 @@ fn ctrl_b_hides_the_list_and_the_chat_takes_the_width() {
 
     // Esc goes back to the list, so the list comes back.
     handle_key(&mut app, key(KeyCode::Esc));
-    assert!(app.show_list && app.focus == Focus::Sidebar);
+    assert!(app.panes.list_shown() && app.focus == Focus::Sidebar);
     assert!(render(&mut app, 100, 30).contains("Family"));
 
     // In the composer too, and the finder shows the list again.
     app.focus = Focus::Composer;
     handle_key(&mut app, ctrl('b'));
-    assert!(!app.show_list && app.focus == Focus::Composer);
+    assert!(!app.panes.list_shown() && app.focus == Focus::Composer);
     handle_key(&mut app, key(KeyCode::Esc));
     press(&mut app, "f");
-    assert!(app.show_list && app.find.is_some());
+    assert!(app.panes.list_shown() && app.find.is_some());
     handle_key(&mut app, key(KeyCode::Esc));
 
     // Without an open chat there is nothing to look at: the list stays.
     app.open = None;
     app.focus = Focus::Sidebar;
     handle_key(&mut app, ctrl('b'));
-    assert!(app.show_list);
+    assert!(app.panes.list_shown());
 }
 
 #[test]

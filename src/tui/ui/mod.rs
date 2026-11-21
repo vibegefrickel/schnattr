@@ -64,7 +64,7 @@ pub(super) fn draw(f: &mut Frame<'_>, app: &mut App) {
     // The cells cannot dim a picture. So each pane draws the dimmed form of its pictures itself
     // while it is dimmed (`list_dimmed`, `chat_dimmed`).
     let inactive = if list_dimmed(app) { list } else { main };
-    frame::dim_pane(f.buffer_mut(), app.show_list.then_some(inactive));
+    frame::dim_pane(f.buffer_mut(), app.panes.list_shown().then_some(inactive));
     // After the dimming: the joined rule is part of the box, so it keeps the color of the border.
     if let Some(below) = below_header {
         join_header_rule(f, app, middle, below.y.saturating_sub(1));
@@ -80,19 +80,19 @@ pub(super) fn draw(f: &mut Frame<'_>, app: &mut App) {
 /// of the maximal layout drawn around them. In the maximal layout, the panes are the areas
 /// inside the boxes, so the text, the pictures and the click areas stay inside.
 fn panes(f: &mut Frame<'_>, app: &App, middle: Rect) -> (Rect, Rect) {
-    if app.cfg.layout == frame::Layout::Minimal {
-        let (list, split, main) = frame::split(middle, app.show_list);
+    if app.panes.layout() == frame::Layout::Minimal {
+        let (list, split, main) = frame::split(middle, app.panes.list_shown());
         frame::divider(f.buffer_mut(), split);
         return (list, main);
     }
-    let (list_box, main_box) = frame::split_boxed(middle, app.show_list);
+    let (list_box, main_box) = frame::split_boxed(middle, app.panes.list_shown());
     let main_title = if app.search.is_some() {
         "Search"
     } else {
         "Chat"
     };
     let main = frame::pane_box(f.buffer_mut(), main_box, main_title, !list_active(app));
-    if !app.show_list {
+    if !app.panes.list_shown() {
         return (list_box, main);
     }
     let list = frame::pane_box(f.buffer_mut(), list_box, "Contacts", list_active(app));
@@ -102,29 +102,29 @@ fn panes(f: &mut Frame<'_>, app: &App, middle: Rect) -> (Rect, Rect) {
 /// In the maximal layout, the rule under the chat header at row `y` meets the sides of the chat
 /// box. The minimal layout has no box to join.
 fn join_header_rule(f: &mut Frame<'_>, app: &App, middle: Rect, y: u16) {
-    if app.cfg.layout == frame::Layout::Minimal {
+    if app.panes.layout() == frame::Layout::Minimal {
         return;
     }
-    let (_, main_box) = frame::split_boxed(middle, app.show_list);
+    let (_, main_box) = frame::split_boxed(middle, app.panes.list_shown());
     frame::join_rule(f.buffer_mut(), main_box, y, !list_active(app));
 }
 
 /// The empty rows at the bottom of the list and the timeline. The minimal layout keeps one over
 /// the status bar. In the maximal layout, the bottom border of the box does that work.
 fn spare_rows(app: &App) -> u16 {
-    u16::from(app.cfg.layout == frame::Layout::Minimal)
+    u16::from(app.panes.layout() == frame::Layout::Minimal)
 }
 
 /// Whether the list box is the box with the focus (the accent). Else the chat box is, also while
 /// the composer has the focus.
 fn list_active(app: &App) -> bool {
-    app.show_list && app.focus == Focus::Sidebar
+    app.panes.list_shown() && app.focus == Focus::Sidebar
 }
 
 /// Whether `frame::dim_pane` dims the list: the list is on screen, and the chat or the composer
 /// has the focus. The list then draws the dimmed form of its pictures.
 fn list_dimmed(app: &App) -> bool {
-    app.show_list && app.focus != Focus::Sidebar
+    app.panes.list_shown() && app.focus != Focus::Sidebar
 }
 
 /// Whether `frame::dim_pane` dims the chat: the list is on screen and has the focus. The header

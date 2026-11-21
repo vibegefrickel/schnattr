@@ -842,8 +842,8 @@ fn the_chat_pictures_dim_with_the_chat_pane_in_both_layouts() {
         forms
     };
     for layout in [Layout::Minimal, Layout::Maximal] {
-        app.cfg.layout = layout;
-        app.show_list = true;
+        app.panes = frame::Panes::new(layout, app.panes.list_shown());
+        app.panes.show_list();
         app.focus = Focus::Sidebar;
         render(&mut app, 120, 50);
         assert_eq!(
@@ -866,7 +866,7 @@ fn the_chat_pictures_dim_with_the_chat_pane_in_both_layouts() {
             "{layout:?}: the composer"
         );
         // Without the list, nothing is dimmed.
-        app.show_list = false;
+        app.panes = frame::Panes::new(app.panes.layout(), false);
         app.focus = Focus::Sidebar;
         render(&mut app, 120, 50);
         assert_eq!(chat_forms(&app, &avatar), all(false), "{layout:?}: no list");

@@ -176,14 +176,7 @@ async fn run_event_loop_with<F: Future>(
     let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
     let (result, driven) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::join!(
-            crate::tui::event_loop(
-                &mut terminal,
-                connect,
-                msg_rx,
-                app,
-                move || key_rx,
-                |_, _| Ok(Ok(String::new()))
-            ),
+            crate::tui::event_loop(&mut terminal, connect, msg_rx, app, move || key_rx, NO_LOAN),
             drive(key_tx)
         )
     })

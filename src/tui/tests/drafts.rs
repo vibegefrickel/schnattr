@@ -326,7 +326,7 @@ async fn the_event_loop_saves_the_draft_on_quit() {
             msg_rx,
             app,
             move || key_rx,
-            |_, _| Ok(Ok(String::new()))
+            NO_LOAN
         ),
         driver
     );
@@ -422,15 +422,10 @@ fn clearing_a_draft_keeps_the_selection_on_a_shown_row() {
 
 /// The Ctrl+G editor with a fake loan of the terminal: `run` says whether the child runs, and
 /// the loan then fails with `error`.
-fn edit_with_loan(app: &mut App, run: bool, error: &str) {
+fn edit_with_loan(app: &mut App, run: bool, error: &'static str) {
     app.composer.pending_editor = true;
     let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
-    let mut lend = |_: &mut Terminal<TestBackend>, work: &mut dyn FnMut() -> Result<String>| {
-        Err(tuilibr::terminal::LendError {
-            error: std::io::Error::other(error.to_owned()),
-            value: run.then(work),
-        })
-    };
+    let mut lend = FailedLoan { run, error };
     crate::tui::editor::run_pending_with(app, &mut terminal, &mut lend, |text, _| {
         Ok(format!("{text} edited"))
     });

@@ -2,11 +2,10 @@
 //! `nvim`), as in Claude Code. The TUI lends the editor the terminal and takes the result as the
 //! new draft. A failed editor keeps the draft and says so on the status row.
 
-use anyhow::Result;
 use ratatui::{Terminal, backend::Backend};
-use tuilibr::{terminal::LendError, text_field::editor::edit_text};
+use tuilibr::text_field::editor::{Edited, edit_field, edit_text};
 
-use super::{App, Lent, app::ComposerMode};
+use super::{App, Lend, app::ComposerMode};
 
 /// After Ctrl+G: `lend` gives the terminal to the editor with the text of the composer, and the
 /// next frame paints every cell. The editor drew over the screen, so the next frame also sends
@@ -14,41 +13,32 @@ use super::{App, Lent, app::ComposerMode};
 pub(super) fn run_pending<B: Backend>(
     app: &mut App,
     terminal: &mut Terminal<B>,
-    lend: &mut impl FnMut(&mut Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Lent,
+    lend: &mut impl Lend<B>,
 ) {
-    run_pending_with(app, terminal, lend, |text, multi_line| {
-        Ok(edit_text(text, multi_line)?)
-    });
+    run_pending_with(app, terminal, lend, edit_text);
 }
 
 /// `run_pending` with the editor as an argument, so that a test starts no real editor.
 pub(super) fn run_pending_with<B: Backend>(
     app: &mut App,
     terminal: &mut Terminal<B>,
-    lend: &mut impl FnMut(&mut Terminal<B>, &mut dyn FnMut() -> Result<String>) -> Lent,
-    mut edit: impl FnMut(&str, bool) -> Result<String>,
+    lend: &mut impl Lend<B>,
+    edit: impl FnMut(&str, bool) -> Edited,
 ) {
     if !std::mem::take(&mut app.composer.pending_editor) {
         return;
     }
-    let text = app.composer.field.text().to_owned();
     // A path has one line. A draft has many.
     let multi_line = app.composer.mode != ComposerMode::Attach;
-    // A failed take-back of the terminal keeps the edited text in its error.
-    let (edited, lent) = match lend(terminal, &mut || edit(&text, multi_line)) {
-        Ok(edited) => (Some(edited), Ok(())),
-        Err(LendError { error, value }) => (value, Err(error)),
-    };
+    let edited = edit_field(
+        terminal,
+        |terminal, run| lend.lend(terminal, run),
+        edit,
+        &mut app.composer.field,
+        multi_line,
+    );
     app.images.screen_cleared();
-    match edited {
-        Some(Ok(text)) => {
-            app.composer.field.set_text(text);
-        }
-        Some(Err(e)) => app.status.alert(format!("Editor failed: {e:#}")),
-        // The terminal did not let go, so the editor did not start.
-        None => {}
-    }
-    if let Err(e) = lent {
-        app.status.alert(format!("Editor failed: {e:#}"));
+    if let Some(error) = edited.error {
+        app.status.alert(error);
     }
 }
