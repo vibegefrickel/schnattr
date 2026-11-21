@@ -421,7 +421,7 @@ fn a_chat_picture_fills_its_box_and_the_list_and_the_header_share_one_decode() {
 }
 
 #[test]
-fn a_chat_without_a_picture_gets_a_generated_one_at_once() {
+fn a_chat_without_a_picture_gets_a_shared_icon_at_once() {
     let (mut cache, mut rx) = cache();
     let key = stand_in_key(true, "Family");
     assert_ne!(key, stand_in_key(false, "Family"), "the kind picks it");
@@ -437,7 +437,7 @@ fn a_chat_without_a_picture_gets_a_generated_one_at_once() {
     assert_eq!(
         cache.size_for_stand_in(&key, true, "Family", 8, 4),
         Some((square(4, 8), 4)),
-        "built on the first ask, square, as tall as the box"
+        "rendered on the first ask, square, as tall as the box"
     );
     assert_eq!(
         cache.size_for_stand_in(&key, true, "Family", 4, 2),
@@ -456,6 +456,55 @@ fn a_chat_without_a_picture_gets_a_generated_one_at_once() {
         "the copy has rounded corners"
     );
     assert_eq!(placed_alpha(&cache, 0, 20, 20), 255);
+}
+
+#[test]
+fn the_stand_in_slots_keep_the_order_of_agendr() {
+    assert_eq!(
+        STAND_IN_SLOTS,
+        [
+            Color::Blue,
+            Color::Magenta,
+            Color::Cyan,
+            Color::Yellow,
+            Color::LightBlue,
+            Color::LightMagenta,
+            Color::LightCyan,
+            Color::LightYellow,
+            Color::Green,
+            Color::LightGreen,
+            Color::Red,
+            Color::LightRed,
+        ]
+    );
+}
+
+#[test]
+fn stand_ins_are_the_shared_icons_in_the_colour_of_the_title() {
+    let (mut cache, _rx) = cache();
+    for (group, icon) in [(false, Icon::User), (true, Icon::Users)] {
+        let key = stand_in_key(group, "Family");
+        assert!(
+            cache
+                .size_for_stand_in(&key, group, "Family", 8, 4)
+                .is_some()
+        );
+        let expected = icons::render(
+            icon,
+            Look::badge(stand_in_color("Family")),
+            &cache.terminal.palette,
+            (STAND_IN_SIZE, STAND_IN_SIZE),
+        )
+        .unwrap();
+        let Some(Slot {
+            state: State::Ready(entry),
+            ..
+        }) = cache.entries.peek(&key)
+        else {
+            panic!("no rendered stand-in");
+        };
+        assert_eq!(entry.source.to_rgba8(), expected.to_rgba8());
+    }
 }
 
 #[test]

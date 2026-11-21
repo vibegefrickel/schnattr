@@ -192,9 +192,44 @@ fn without_kitty(app: &mut App) {
 }
 
 #[test]
-fn without_the_kitty_protocol_the_list_and_the_header_have_no_picture_box() {
+fn without_the_kitty_protocol_the_list_and_the_header_show_chat_glyphs() {
+    use crate::tui::images::stand_in_color;
+    use tuilibr::icons::Icon;
+
     let (_dir, mut app) = fixture();
     without_kitty(&mut app);
+    app.focus = Focus::Sidebar;
+    app.open = Some(conv("imessage:chat1"));
+    let s = render(&mut app, 100, 30);
+    let lines: Vec<&str> = s.lines().collect();
+    assert!(
+        lines[0].starts_with(Icon::User.glyph()),
+        "the direct chat glyph starts the entry:\n{s}"
+    );
+    assert!(
+        lines[1].contains(Icon::Users.glyph()),
+        "the group glyph on row two of the header:\n{s}"
+    );
+    assert!(
+        lines[2].starts_with(Icon::Users.glyph()),
+        "the group glyph starts the list entry:\n{s}"
+    );
+    assert!(
+        lines[4].contains("│───"),
+        "a header of four rows, the rule below it:\n{s}"
+    );
+    assert_eq!(
+        list_style(&mut app, &Icon::User.glyph().to_string()).fg,
+        Some(stand_in_color("Alice Example"))
+    );
+    assert!(app.images.placed().is_empty());
+}
+
+#[test]
+fn without_the_kitty_protocol_text_icons_keep_the_picture_boxes_empty() {
+    let (_dir, mut app) = fixture();
+    without_kitty(&mut app);
+    app.cfg.icons = crate::config::Icons::Text;
     app.focus = Focus::Sidebar;
     let s = render(&mut app, 100, 30);
     let lines: Vec<&str> = s.lines().collect();
@@ -913,8 +948,8 @@ async fn the_header_shows_picture_members_and_read_only() {
     app.convs[1].avatar = Some(png(dir.path(), "family.png", 40, 40));
     app.convs[1].participants_count = Some(5);
     app.open = Some(family);
-    // Four header rows from the start: the generated picture of a group where the picture
-    // goes, the name, the second row of the list with the details, and the members next to it.
+    // Four header rows from the start: the shared icon of a group where the picture goes, the
+    // name, the second row of the list with the details, and the members next to it.
     let s = render(&mut app, 120, 30);
     let lines: Vec<&str> = s.lines().collect();
     let divider = lines[1].chars().position(|c| c == '│').unwrap();
@@ -922,7 +957,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     let stand_in = picture_colors_after(&mut app, 120, 30, header_box);
     assert!(
         !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR) && lines[0].contains("Family"),
-        "the generated picture until the picture is decoded:\n{s}"
+        "the shared icon until the picture is decoded:\n{s}"
     );
     let rows = |lines: &[&str]| {
         lines[0].contains("Family")
@@ -943,7 +978,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     let decoded = picture_colors_after(&mut app, 120, 30, header_box);
     assert!(
         !decoded.is_empty() && decoded.iter().all(|c| *c == PNG_COLOR),
-        "the picture replaced the generated one:\n{s}"
+        "the picture replaced the shared icon:\n{s}"
     );
     // Too narrow for picture and title (the chat area under 24 columns): no picture, because
     // Kitty cannot clip it. The list is hidden, so its pictures do not count.
@@ -1165,10 +1200,7 @@ async fn a_removed_picture_leaves_the_header_and_the_cache() {
     cleared.avatar = None;
     daemon_push(&mut app, "imessage", Push::Conversation(cleared.clone()));
     assert!(!pictured(&mut app), "no picture once removed");
-    assert!(
-        !colors(&mut app).is_empty(),
-        "the generated picture is back"
-    );
+    assert!(!colors(&mut app).is_empty(), "the shared icon is back");
 
     // A new picture at the old path is decoded afresh, not taken from the cache.
     png(dir.path(), "family.png", 20, 40);

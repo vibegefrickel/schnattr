@@ -1251,7 +1251,7 @@ fn launched_paths(status: &str, opener: &str) -> Vec<String> {
 #[tokio::test]
 async fn more_pictures_on_screen_than_the_cache_holds_all_show_and_stay() {
     let (dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
-    // About seventy chats in the list, each with its generated picture.
+    // About seventy chats in the list, each with its shared icon.
     let base = app.convs[0].clone();
     let extra: Vec<Conversation> = (0..70)
         .map(|n| {

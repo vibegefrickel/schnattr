@@ -74,7 +74,12 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
     for (slot, (entry, picture)) in entries.into_iter().enumerate() {
         let y = list_area.y + to_u16(slot) * ENTRY_ROWS;
         let rows = Rect::new(list_area.x, y, list_area.width, ENTRY_ROWS).intersection(list_area);
-        frame::draw_entry(f, &mut picture.with(&mut app.images), entry, rows);
+        frame::draw_entry(
+            f,
+            &mut picture.with(&mut app.images, app.cfg.icons),
+            entry,
+            rows,
+        );
     }
     offset
 }

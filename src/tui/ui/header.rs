@@ -53,7 +53,7 @@ pub(super) fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<R
     };
     let mut placed = picture
         .as_ref()
-        .map(|picture| picture.with(&mut app.images));
+        .map(|picture| picture.with(&mut app.images, app.cfg.icons));
     // The picture needs all four rows above the rule and one row of the timeline: Kitty cannot
     // clip, so in a shorter header it draws over the rule and the timeline.
     let header = draw_header(

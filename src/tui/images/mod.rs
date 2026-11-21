@@ -9,7 +9,6 @@
 mod loop_tests;
 mod loops;
 mod motion;
-mod stand_in;
 #[cfg(test)]
 pub(crate) mod sticker_tests;
 #[cfg(test)]
@@ -28,7 +27,7 @@ use std::{
 
 use image::DynamicImage;
 use lru::LruCache;
-use ratatui::layout::Rect;
+use ratatui::{layout::Rect, style::Color};
 use tokio::sync::mpsc;
 
 use self::{
@@ -40,6 +39,7 @@ use crate::{
     hash::fnv1a,
     model::{Attachment, ConvId},
 };
+use tuilibr::icons::{self, Icon, Look};
 use tuilibr::pictures::{
     decode::{Decoded, EmbeddedThumbnail, decode_image},
     jobs::{
@@ -90,7 +90,7 @@ pub(super) fn avatar_key(conv: &ConvId) -> String {
 /// remember the stamp of the file (see `File`).
 const AVATAR_PREFIX: &str = "avatar:";
 
-/// The cache key of the generated picture of a chat without one, for the header and the list.
+/// The cache key of the shared icon of a chat without a picture, for the header and the list.
 /// The kind and the hash of the title pick the picture. So a rename gets a new key, and nothing
 /// has to forget the old one. Two chats with the same kind and title share the entry, and the
 /// engine places it twice.
@@ -99,7 +99,37 @@ pub(super) fn stand_in_key(group: bool, title: &str) -> String {
     format!("{STAND_IN_PREFIX}{kind}:{:016x}", fnv1a(title.as_bytes()))
 }
 
-/// Generated pictures have no file: the UI thread builds them at their first draw.
+/// The shared icon of the kind of chat.
+pub(super) const fn stand_in_icon(group: bool) -> Icon {
+    if group { Icon::Users } else { Icon::User }
+}
+
+/// The terminal colour of a title, stable across runs and builds.
+pub(super) fn stand_in_color(title: &str) -> Color {
+    let slot = usize::try_from(fnv1a(title.as_bytes()) % STAND_IN_SLOTS.len() as u64).unwrap_or(0);
+    STAND_IN_SLOTS[slot]
+}
+
+/// The edge of the source in pixels. One source serves the list and the header.
+const STAND_IN_SIZE: u32 = 128;
+
+/// The twelve chromatic slots in the order of agendr. Red and green come last.
+const STAND_IN_SLOTS: [Color; 12] = [
+    Color::Blue,
+    Color::Magenta,
+    Color::Cyan,
+    Color::Yellow,
+    Color::LightBlue,
+    Color::LightMagenta,
+    Color::LightCyan,
+    Color::LightYellow,
+    Color::Green,
+    Color::LightGreen,
+    Color::Red,
+    Color::LightRed,
+];
+
+/// Stand-in icons have no file: the UI thread renders them at their first draw.
 const STAND_IN_PREFIX: &str = "stand-in:";
 
 /// A chat picture and its stand-in fill their box, even from a file smaller than the box (a
@@ -289,7 +319,7 @@ enum State {
 struct Entry {
     width_px: u32,
     height_px: u32,
-    /// The decoded bitmap, without corners. The copies for the boxes come from it.
+    /// The decoded bitmap, or the rendered icon of a stand-in. The copies for the boxes come from it.
     source: DynamicImage,
     /// The copies for the boxes that show the picture, each under its own Kitty id.
     copies: Vec<BoxCopy>,
@@ -642,8 +672,8 @@ impl ImageCache {
         Some(self.cells(key, size?, max_cols, max_rows))
     }
 
-    /// Like `size_for_path`, for the generated picture of a chat without one. The first ask
-    /// builds it: it is small and needs no worker. `key` comes from `stand_in_key` with the
+    /// Like `size_for_path`, for the shared icon of a chat without a picture. The first ask
+    /// renders it: it is small and needs no worker. `key` comes from `stand_in_key` with the
     /// same `group` and `title`.
     pub(crate) fn size_for_stand_in(
         &mut self,
@@ -657,7 +687,17 @@ impl ImageCache {
             return None;
         }
         if !self.entries.contains(key) {
-            self.insert_decoded(key.to_owned(), Some(stand_in::picture(group, title)));
+            let picture = icons::render(
+                stand_in_icon(group),
+                Look::badge(stand_in_color(title)),
+                &self.terminal.palette,
+                (STAND_IN_SIZE, STAND_IN_SIZE),
+            )
+            .map(|bitmap| match bitmap {
+                Bitmap::Rgb(pixels) => DynamicImage::ImageRgb8(pixels),
+                Bitmap::Rgba(pixels) => DynamicImage::ImageRgba8(pixels),
+            });
+            self.insert_decoded(key.to_owned(), picture);
         }
         let slot = self.entries.get_mut(key)?;
         slot.last_used = Instant::now();
@@ -710,7 +750,7 @@ impl ImageCache {
         loaded && self.put_as(key, (cells, dimmed), kind, under)
     }
 
-    /// Puts the generated picture that `size_for_stand_in` built under `key` on `cells` in this
+    /// Puts the shared icon that `size_for_stand_in` rendered under `key` on `cells` in this
     /// frame.
     pub(crate) fn place_stand_in(&mut self, key: &str, cells: Rect, dimmed: bool) {
         self.mark_drawn(key);

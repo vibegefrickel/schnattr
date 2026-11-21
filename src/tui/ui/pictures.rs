@@ -1,4 +1,4 @@
-//! The picture of a chat for the frame: its avatar from the image cache, else its generated
+//! The picture of a chat for the frame: its avatar from the image cache, else its shared icon
 //! stand-in. The header and the list share one cache key, and `frame::Shade::Dimmed` asks for
 //! the dimmed copy.
 
@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use ratatui::layout::Rect;
 
 use crate::{
+    config::Icons,
     model::{ConvId, ConvKind, Conversation},
     tui::{
-        frame::{CellSize, Pictures, Shade},
-        images::{ImageCache, avatar_key, stand_in_key},
+        frame::{CellSize, Glyph, Pictures, Shade},
+        images::{ImageCache, avatar_key, stand_in_color, stand_in_icon, stand_in_key},
     },
 };
 
@@ -20,7 +21,7 @@ pub(super) struct ChatPicture {
     id: ConvId,
     avatar: Option<PathBuf>,
     group: bool,
-    /// The whole title, for the color of the generated picture.
+    /// The whole title, for the colour of the shared icon.
     title: String,
 }
 
@@ -35,11 +36,12 @@ impl ChatPicture {
         }
     }
 
-    /// The picture with the image cache that draws it.
-    pub(super) const fn with<'a>(&'a self, images: &'a mut ImageCache) -> Placed<'a> {
+    /// The picture with the image cache and the icon mode that draws it.
+    pub(super) const fn with<'a>(&'a self, images: &'a mut ImageCache, icons: Icons) -> Placed<'a> {
         Placed {
             picture: self,
             images,
+            icons,
         }
     }
 }
@@ -48,6 +50,7 @@ impl ChatPicture {
 pub(super) struct Placed<'a> {
     picture: &'a ChatPicture,
     images: &'a mut ImageCache,
+    icons: Icons,
 }
 
 impl Placed<'_> {
@@ -97,5 +100,15 @@ impl Pictures for Placed<'_> {
 
     fn shows_pictures(&self) -> bool {
         self.images.shows_pictures()
+    }
+
+    fn glyph(&mut self, _shade: Shade) -> Option<Glyph> {
+        if self.icons == Icons::Text {
+            return None;
+        }
+        Some(Glyph {
+            symbol: stand_in_icon(self.picture.group).glyph(),
+            color: stand_in_color(&self.picture.title),
+        })
     }
 }

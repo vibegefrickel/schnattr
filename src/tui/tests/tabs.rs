@@ -67,7 +67,7 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     assert_eq!(ids, ["signal:alice", "signal:g:abcd"]);
     let signal = render(&mut app, 100, 30);
     assert!(!signal.contains("Family"), "{signal}");
-    // Two rows per chat: the generated picture for the one that is not there (a person, two
+    // Two rows per chat: the shared icon for the one that is not there (a person, two for a
     // for a group), the name and the pill next to it, and below it the network and the age.
     let lines: Vec<&str> = signal.lines().collect();
     let next_to_the_picture = |line: &str| line.chars().skip(5).collect::<String>();
@@ -169,7 +169,7 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     let stand_in = pictured(&mut app);
     assert!(
         !stand_in.is_empty() && !stand_in.contains(&PNG_COLOR),
-        "the generated picture until the decode is done"
+        "the shared icon until the decode is done"
     );
     tokio::time::timeout(Duration::from_secs(5), async {
         while fake.settle(&mut app).await == 0 {}
@@ -178,7 +178,7 @@ async fn a_network_tab_shows_the_picture_of_a_chat_once_it_is_decoded() {
     .unwrap();
     assert!(
         pictured(&mut app).iter().all(|c| *c == PNG_COLOR),
-        "the picture replaced the generated one in the first two rows"
+        "the picture replaced the shared icon in the first two rows"
     );
     // The All tab shows the same two rows per chat with the picture.
     actions::select_tab(&mut app, None);
