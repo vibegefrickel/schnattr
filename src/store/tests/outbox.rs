@@ -256,3 +256,68 @@ async fn a_send_given_up_marks_its_message_failed_in_the_same_write() {
         "failed"
     );
 }
+
+/// Queue a text with its optimistic message. Returns the outbox id and the local id.
+async fn queue_with_message(store: &Store, conv: &ConvId, body: &str) -> (i64, String) {
+    let send = NewSend {
+        conv,
+        kind: OutboxKind::Text,
+        body,
+        path: None,
+        reply_to: None,
+    };
+    let (id, m) = store
+        .outbox_enqueue(send, |local| msg(local, &conv.to_string(), 10, true, body))
+        .await
+        .unwrap();
+    (id, m.id)
+}
+
+#[tokio::test]
+async fn a_cancelled_send_takes_its_message_along_unless_its_attempt_runs() {
+    let (_dir, store) = temp_store().await;
+    let conv_id: ConvId = "signal:alice".parse().unwrap();
+    store.put_conv("signal:alice").await;
+    let (runs, runs_local) = queue_with_message(&store, &conv_id, "runs").await;
+    let (failed, failed_local) = queue_with_message(&store, &conv_id, "failed").await;
+
+    assert!(store.outbox_claim(runs).await.unwrap());
+    assert_eq!(
+        store.outbox_cancel(&runs_local).await.unwrap(),
+        Cancel::Sending
+    );
+    assert!(store.outbox_item(runs).await.unwrap().is_some());
+    assert!(store.message(&runs_local).await.unwrap().is_some());
+    // The attempt fails, and the item waits for its next one: now the cancel removes it.
+    store.outbox_fail(runs, "offline", false, 0).await.unwrap();
+    assert_eq!(
+        store.outbox_cancel(&runs_local).await.unwrap(),
+        Cancel::Removed(conv_id.clone())
+    );
+    assert!(store.outbox_item(runs).await.unwrap().is_none());
+    assert!(store.message(&runs_local).await.unwrap().is_none());
+    assert!(
+        !store.outbox_claim(runs).await.unwrap(),
+        "a worker with an old due scan gets nothing"
+    );
+    assert_eq!(
+        store.outbox_cancel(&runs_local).await.unwrap(),
+        Cancel::NotQueued
+    );
+
+    // A send that the worker gave up on goes the same way.
+    store
+        .outbox_fail(failed, "read-only", true, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.outbox_cancel(&failed_local).await.unwrap(),
+        Cancel::Removed(conv_id)
+    );
+    assert!(store.message(&failed_local).await.unwrap().is_none());
+    assert_eq!(
+        store.outbox_cancel("signal:alice:2").await.unwrap(),
+        Cancel::NotQueued,
+        "a message on the network is not in the outbox"
+    );
+}

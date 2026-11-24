@@ -927,6 +927,12 @@ A send does not wait for the network. The design follows the phone apps: an outb
 - A send times out after 180 s. After 30 attempts, the worker gives up.
 - A permanent error (unknown chat, read-only group, adapter not linked) marks the message
   `Failed`. The `s` key (`Request::Retry`) sends it again.
+- `:delete` on a pending or failed message (`Ask::DeleteUnsent`, `Request::Delete` with the local
+  id) deletes the outbox row and the optimistic message in one write (`Store::outbox_cancel`).
+  The network never gets the send. The worker claims each item before its attempt
+  (`Store::outbox_claim`), so a delete after the due scan also stops the send. While an attempt
+  runs, the delete fails with "the send runs now". The later items of the chat go out with the
+  next pass.
 - The worker recovers interrupted sends at start.
 - The send key is the enqueue time of the row, the same on each retry. A network that lets the
   client name the message uses it, so a repeated send cannot arrive twice.

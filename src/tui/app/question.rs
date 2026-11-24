@@ -21,6 +21,8 @@ pub(crate) struct Question {
 pub(crate) enum Ask {
     /// This own message is deleted for everyone.
     DeleteMessage(String),
+    /// This send leaves the outbox before the network gets it.
+    DeleteUnsent(String),
     /// This conversation is reported, blocked and deleted.
     Block(ConvId),
     /// This conversation is deleted for us.
@@ -42,6 +44,7 @@ impl Question {
     pub(crate) fn prompt(&self, app: &App) -> String {
         let what = match &self.ask {
             Ask::DeleteMessage(_) => "delete for everyone".to_owned(),
+            Ask::DeleteUnsent(_) => "delete the unsent message".to_owned(),
             Ask::DeleteConversation(conv) => {
                 format!("delete {} for you", question_title(app, conv))
             }
@@ -59,7 +62,7 @@ impl Question {
     /// The one answer key and its label, drawn after the text by `frame::draw_question`.
     pub(crate) const fn answers(&self) -> [(char, &'static str); 1] {
         let label = match self.ask {
-            Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete",
+            Ask::DeleteMessage(_) | Ask::DeleteUnsent(_) | Ask::DeleteConversation(_) => "delete",
             Ask::Block(_) => "block",
             Ask::Logout { .. } => "log out",
         };
@@ -69,7 +72,7 @@ impl Question {
     /// The focus that `y` must be pressed in: the part that the question is about.
     pub(crate) const fn focus(&self) -> Focus {
         match self.ask {
-            Ask::DeleteMessage(_) => Focus::Timeline,
+            Ask::DeleteMessage(_) | Ask::DeleteUnsent(_) => Focus::Timeline,
             Ask::Block(_) | Ask::DeleteConversation(_) => Focus::Sidebar,
             Ask::Logout { asked_in, .. } => asked_in,
         }
@@ -78,7 +81,9 @@ impl Question {
     /// The status line once anything else answered it.
     pub(crate) const fn cancelled(&self) -> &'static str {
         match self.ask {
-            Ask::DeleteMessage(_) | Ask::DeleteConversation(_) => "delete cancelled",
+            Ask::DeleteMessage(_) | Ask::DeleteUnsent(_) | Ask::DeleteConversation(_) => {
+                "delete cancelled"
+            }
             Ask::Block(_) => "block cancelled",
             Ask::Logout { .. } => "logout cancelled",
         }

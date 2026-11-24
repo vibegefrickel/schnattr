@@ -183,6 +183,14 @@ pub(crate) struct Message {
 /// `sender` and `sender_id` of our own messages on every network.
 pub(crate) const ME: &str = "me";
 
+/// Optimistic outbox copies are `<account>:local:<n>`. They have no id on the network yet.
+pub(crate) fn is_local_id(message_id: &str, account: &str) -> bool {
+    message_id
+        .strip_prefix(account)
+        .and_then(|rest| rest.strip_prefix(":local:"))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Who wrote a message or reaction. Ours is `Me` on every network. So the send echo, the sync
 /// copy of the phone and a re-import agree on one sender, and the daemon keeps one of each.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -352,6 +360,11 @@ impl Message {
     /// What remains of a message that the network side deleted.
     pub(crate) fn tombstone(id: String, conv: ConvId, ts: i64, author: Author) -> Self {
         Self::new(id, conv, ts, author, MsgKind::Deleted, String::new())
+    }
+
+    /// The optimistic copy of a send in the outbox. A delete keeps it off the network.
+    pub(crate) fn is_unsent(&self) -> bool {
+        is_local_id(&self.id, &self.conv.account)
     }
 }
 

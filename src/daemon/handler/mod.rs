@@ -14,7 +14,7 @@ use super::Daemon;
 use crate::{
     adapter::{Command, Control},
     ipc::{self, Pushed, Request, Response, server::Handler},
-    model::{ConvId, Message},
+    model::{ConvId, Message, is_local_id},
     store::Store,
 };
 
@@ -41,14 +41,6 @@ pub(super) fn newest_on_network(
         .into_iter()
         .rev()
         .filter(|m| !is_local_id(&m.id, account))
-}
-
-/// Optimistic outbox copies are `<account>:local:<n>`. They have no id on the network yet.
-pub(super) fn is_local_id(message_id: &str, account: &str) -> bool {
-    message_id
-        .strip_prefix(account)
-        .and_then(|rest| rest.strip_prefix(":local:"))
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The reply to a request that has nothing to report, shaped for `Result::map`.

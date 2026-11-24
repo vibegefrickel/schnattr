@@ -39,6 +39,17 @@ impl OutboxKind {
     }
 }
 
+/// What the delete of an unsent message found in the outbox (`Store::outbox_cancel`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Cancel {
+    /// The row and its optimistic message of this chat are gone. The network never got the send.
+    Removed(ConvId),
+    /// The worker gives the send to the network now. A delete cannot stop it.
+    Sending,
+    /// No row has this local id. The send went out before the delete.
+    NotQueued,
+}
+
 /// A send to queue: the fields of one `outbox` row.
 pub(crate) struct NewSend<'a> {
     pub conv: &'a ConvId,
@@ -152,13 +163,41 @@ impl Store {
         self.fetch_one(query, outbox_from_row).await
     }
 
-    pub(crate) async fn outbox_mark(&self, id: i64, state: &str) -> Result<()> {
-        sqlx::query("UPDATE outbox SET state = ? WHERE id = ?")
-            .bind(state)
-            .bind(id)
-            .execute(&self.pool)
+    /// Take a pending item for one attempt. A delete can remove the row after the due scan.
+    /// Then the result is `false`, and nothing goes to the network.
+    pub(crate) async fn outbox_claim(&self, id: i64) -> Result<bool> {
+        let r =
+            sqlx::query("UPDATE outbox SET state = 'sending' WHERE id = ? AND state = 'pending'")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Delete a send that did not go out, with its optimistic message, in one write. A claimed
+    /// item stays, because its attempt runs.
+    pub(crate) async fn outbox_cancel(&self, local_id: &str) -> Result<Cancel> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query("SELECT conv, state FROM outbox WHERE local_id = ?")
+            .bind(local_id)
+            .fetch_optional(&mut *tx)
             .await?;
-        Ok(())
+        let Some(row) = row else {
+            return Ok(Cancel::NotQueued);
+        };
+        if row.get::<String, _>("state") == "sending" {
+            return Ok(Cancel::Sending);
+        }
+        let conv = row.get::<String, _>("conv");
+        let conv = conv.parse::<ConvId>().map_err(anyhow::Error::msg)?;
+        for delete in [
+            "DELETE FROM outbox WHERE local_id = ?",
+            "DELETE FROM messages WHERE id = ?",
+        ] {
+            sqlx::query(delete).bind(local_id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(Cancel::Removed(conv))
     }
 
     /// Record a failed attempt. `permanent` parks the item, else it becomes due at

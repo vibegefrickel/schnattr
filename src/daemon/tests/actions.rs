@@ -174,10 +174,11 @@ async fn edit_delete_and_react_refuse_foreign_unknown_and_queued_messages() {
             "still being sent",
         ),
         (
+            // A local copy without its outbox row: the send finished before the delete.
             Request::Delete {
                 message_id: "signal:local:7".into(),
             },
-            "still being sent",
+            "went out before the delete",
         ),
         (
             Request::React {

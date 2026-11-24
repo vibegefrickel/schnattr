@@ -149,7 +149,11 @@ async fn round_trip_history_unread_and_search() {
     let id = store.queue_text(&conv_id, "later", None).await;
     assert_eq!(store.outbox_due("signal", 0).await.unwrap().len(), 1);
     assert!(store.outbox_due("imessage", 0).await.unwrap().is_empty());
-    store.outbox_mark(id, "sending").await.unwrap();
+    assert!(store.outbox_claim(id).await.unwrap());
+    assert!(
+        !store.outbox_claim(id).await.unwrap(),
+        "one attempt at a time"
+    );
     assert!(
         store.outbox_due("signal", 0).await.unwrap().is_empty(),
         "sending items are not due"
@@ -186,7 +190,7 @@ async fn round_trip_history_unread_and_search() {
     );
     store.outbox_retry(id).await.unwrap();
     assert_eq!(store.outbox_due("signal", 0).await.unwrap()[0].attempts, 0);
-    store.outbox_mark(id, "sending").await.unwrap();
+    assert!(store.outbox_claim(id).await.unwrap());
     assert_eq!(store.outbox_recover().await.unwrap(), 1);
     assert!(
         !store.outbox_finish(id, "signal:local:1").await.unwrap(),

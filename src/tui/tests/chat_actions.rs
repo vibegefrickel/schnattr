@@ -681,6 +681,36 @@ async fn delete_asks_first_and_y_confirms() {
     );
 }
 
+#[tokio::test]
+async fn delete_of_an_unsent_message_asks_that_it_never_goes_out() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    app.focus = Focus::Timeline;
+    let mut queued = fixtures::message(
+        "signal:local:7",
+        "signal:alice",
+        1_700_300_000_000,
+        true,
+        "oops",
+    );
+    queued.delivery = Delivery::Pending;
+    app.timeline.messages.push(queued);
+    app.timeline.cursor = app.timeline.messages.len() - 1;
+    command(&mut app, "delete");
+    assert_eq!(
+        app.status.asks(),
+        Some(&Ask::DeleteUnsent("signal:local:7".into()))
+    );
+    assert_eq!(app.status.text, "delete the unsent message?");
+    press(&mut app, "y");
+    assert_eq!(fake.settle(&mut app).await, 1);
+    assert_eq!(app.status.text, "Deleted before the send");
+    let reqs = fake.requests();
+    assert!(
+        matches!(&reqs[..], [Request::Delete { message_id }] if message_id == "signal:local:7"),
+        "{reqs:?}"
+    );
+}
+
 #[test]
 fn a_question_replaced_on_the_status_line_is_no_longer_armed() {
     let (_dir, mut app) = fixture();

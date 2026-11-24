@@ -99,6 +99,9 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   most, `EARLY_RECEIPTS`), and `on_message` applies it before the merge.
 - **Send order:** `outbox_due` holds back each item of a chat while an older one waits for its
   backoff. `outbox_finish` deletes the outbox row and the optimistic message in one transaction.
+- **A delete of an unsent message keeps it off the network** (`Store::outbox_cancel`). The worker
+  claims each item before its attempt (`Store::outbox_claim`). Never send an item without the claim.
+  While an attempt runs, the delete fails, because nothing can stop the network call.
 - **An empty member list keeps the stored names** (`Store::write_conversation`). If an adapter did
   not read the members of a group in this run, it sends an empty list.
 
@@ -296,7 +299,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **libsqlite3-sys:** presage (sqlx 0.9), whatsapp-rust-sqlite-storage (diesel) and grammers must
   agree on one version. For this reason, the WhatsApp storage has its default features off, Telegram
   sessions are a JSON file, and schnattr does not use `imessage-database` (rusqlite).
-- **libsignal-service** comes unchanged through the presage pin (`72a0987` since presage `aeaedf9`).
+- **libsignal-service** comes unchanged through the presage pin (`7a75267` since presage `4b81740`).
   Its keep-alive is `GET /v1/keepalive`, answered with `200 OK`. If the log shows a burst of closes
   with `code=1000`, suspect the keep-alive first.
 - **TLS:** reqwest has no TLS provider of its own. `main` installs ring as the process default

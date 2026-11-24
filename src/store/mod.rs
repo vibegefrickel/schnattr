@@ -29,7 +29,7 @@ use sqlx::{
 
 pub(crate) use cache_paths::MovedPaths;
 pub(crate) use conversations::Unlisted;
-pub(crate) use outbox::{NewSend, OutboxItem, OutboxKind};
+pub(crate) use outbox::{Cancel, NewSend, OutboxItem, OutboxKind};
 pub(crate) use read_markers::OwedReceipts;
 
 /// How long a write waits for the lock of another one before it fails.

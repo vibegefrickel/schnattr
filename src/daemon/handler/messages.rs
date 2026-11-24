@@ -5,14 +5,22 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow};
 use tokio::sync::oneshot;
 
-use super::{ACTION_TIMEOUT, is_local_id, ok};
+use super::{ACTION_TIMEOUT, ok};
 use crate::{
     adapter::{Command, React, Vote},
     daemon::Daemon,
     ipc::{Push, Request, Response},
-    model::{ConvId, Delivery, Message},
-    store::OutboxKind,
+    model::{ConvId, Delivery, Message, is_local_id},
+    store::{Cancel, OutboxKind},
 };
+
+/// Whether `message_id` names an optimistic outbox copy. An account id has no colon, so the
+/// account is the part before the first one.
+fn is_outbox_copy(message_id: &str) -> bool {
+    message_id
+        .split_once(':')
+        .is_some_and(|(account, _)| is_local_id(message_id, account))
+}
 
 impl Daemon {
     /// Sends, retries, downloads and the changes of one message.
@@ -118,7 +126,12 @@ impl Daemon {
         .await
     }
 
+    /// A delete of a send that waits in the outbox keeps it off the network. The network
+    /// deletes any other own message for everyone.
     async fn delete_message(&self, message_id: String) -> Result<()> {
+        if is_outbox_copy(&message_id) {
+            return self.delete_unsent(message_id).await;
+        }
         let conv = self.target(&message_id, true).await?.conv;
         self.adapter_action(&conv.account, |reply| Command::Delete {
             conv: conv.clone(),
@@ -126,6 +139,21 @@ impl Daemon {
             reply,
         })
         .await
+    }
+
+    /// The outbox row and the optimistic copy go, and every client drops the copy.
+    async fn delete_unsent(&self, message_id: String) -> Result<()> {
+        match self.store.outbox_cancel(&message_id).await? {
+            Cancel::Removed(conv) => {
+                let account = conv.account.clone();
+                self.broadcast(account, Push::MessageRemoved { conv, message_id });
+                Ok(())
+            }
+            Cancel::Sending => Err(anyhow!("the send runs now. Try again in a moment")),
+            Cancel::NotQueued => Err(anyhow!(
+                "the message went out before the delete. Delete it again"
+            )),
+        }
     }
 
     /// A queued text is what the user wrote the draft for. The draft goes, and the row follows
@@ -139,9 +167,9 @@ impl Daemon {
         Ok(())
     }
 
-    /// The stored message that the user reacts to, edits or deletes. This function refuses
-    /// sends still in the outbox (they have no network id yet). With `own_only`, it also
-    /// refuses other people's messages.
+    /// The stored message that the user reacts to, edits or deletes on the network. This
+    /// function refuses sends still in the outbox (they have no network id yet). With
+    /// `own_only`, it also refuses other people's messages.
     async fn target(&self, message_id: &str, own_only: bool) -> Result<Message> {
         let Some(m) = self.store.message(message_id).await? else {
             return Err(anyhow!("unknown message {message_id}"));

@@ -122,14 +122,20 @@ pub(crate) fn start_edit(app: &mut App) {
     enter_mode(app, ComposerMode::Edit { message_id }, &body);
 }
 
-/// The selected message as a question. When the message is not ours to delete, a notice.
+/// The selected message as a question. When the message is not ours to delete, a notice. A
+/// send that waits in the outbox gets its own question, because the network never sees it.
 pub(super) fn delete_ask(app: &mut App) -> Option<Ask> {
     let m = app.timeline.selected_message()?;
     if !m.from_me || m.kind == MsgKind::Deleted {
         app.status.notice("Only your own messages can be deleted");
         return None;
     }
-    Some(Ask::DeleteMessage(m.id.clone()))
+    let id = m.id.clone();
+    Some(if m.is_unsent() {
+        Ask::DeleteUnsent(id)
+    } else {
+        Ask::DeleteMessage(id)
+    })
 }
 
 /// Put a question on the status line. The next key answers it.
@@ -142,7 +148,8 @@ pub(super) fn ask(app: &mut App, mut q: Question) {
 /// The `y`: do what the question asked.
 pub(crate) fn confirm(app: &App, q: Question) {
     match q.ask {
-        Ask::DeleteMessage(message_id) => confirm_delete(app, message_id),
+        Ask::DeleteMessage(message_id) => confirm_delete(app, message_id, "Deleted"),
+        Ask::DeleteUnsent(message_id) => confirm_delete(app, message_id, "Deleted before the send"),
         Ask::Block(conv) => confirm_block(app, conv),
         Ask::DeleteConversation(conv) => confirm_delete_conversation(app, conv),
         Ask::Logout { account, .. } => confirm_logout(app, account),
@@ -214,11 +221,11 @@ fn logged_out(
     }
 }
 
-/// `y` after `:delete` in a chat.
-fn confirm_delete(app: &App, message_id: String) {
+/// `y` after `:delete` in a chat. `done` is the status line after the answer.
+fn confirm_delete(app: &App, message_id: String, done: &'static str) {
     let req = Request::Delete { message_id };
     app.tasks
-        .request_or_report(req, "delete", |_| Some(Msg::Status("Deleted".into())));
+        .request_or_report(req, "delete", move |_| Some(Msg::Status(done.into())));
 }
 
 /// The selected conversation as a block question.

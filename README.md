@@ -403,6 +403,10 @@ schnattr sends offline-first. A new message shows at once as pending (○). When
 connected, the daemon sends it. After a failure, the daemon tries again with longer delays. A
 message that cannot go out shows ✗. `s` queues it again.
 
+`:delete` on a pending or failed message deletes it before it goes out. The network never gets
+it. If the daemon sends the message at that moment, the delete fails. Then try again a moment
+later.
+
 On Signal, a text with an https link gets a link preview, as in the official apps. The daemon
 loads the page from your Mac, so the site sees the address of your Mac once.
 

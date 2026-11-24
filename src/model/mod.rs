@@ -14,7 +14,7 @@ pub(crate) use self::{
     conversation::{ConvKind, Conversation, Draft},
     message::{
         Attachment, Author, Delivery, ME, MediaItem, Message, MsgKind, Poll, PollVote, Reaction,
-        Receipt, is_long_text_mime,
+        Receipt, is_local_id, is_long_text_mime,
     },
 };
 

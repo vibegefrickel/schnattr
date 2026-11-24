@@ -44,8 +44,10 @@
 3. On 2026-11-18 the tree has 1 766 tests (9 skipped), and `just check` passes. The last
    coverage run, on 2026-11-04, gave 94.9 % of the lines (see "Known limits"). Store version 10
    is in daily use from 2026-11-04, and the maintainer deleted its backup copy.
-4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). The next
-   presage update gets the same one-day watch.
+4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). On
+   2026-11-24 schnattr moved to presage `4b81740` (libsignal-service `7a75267`). Signal-Server
+   now refuses an attachment upload without its size, and `7a75267` sends it. That move gets the
+   same one-day watch.
 5. grammers 0.12 is out, and schnattr pins 0.11. Read its changelog before an update (see
    "Dependency updates").
 
@@ -239,6 +241,7 @@ grep -c "failed keepalives" "$L"
       2026-11-04 to 2026-11-06: `code=1000` 0 per day, `code=1001` at most 8 per day, the
       receive loop failed at most 24 times per day, `not successful` 0, one `failed
       keepalives` line (2026-11-05).
+- [ ] Run the three checks again one day after the move to presage `4b81740`.
 
 If `code=1000` comes back in a burst, libsignal-service needs its own keep-alive patch again,
 in `vendor/libsignal-service` with a `[patch]` entry. The old patch is not in the git history
@@ -274,6 +277,9 @@ delete or reply.
 
 #### Signal
 
+- [ ] Send a picture with presage `4b81740`. It arrives. With `aeaedf9`, Signal-Server refused
+      each upload: `query param uploadLength must be greater than 0` (2026-11-24).
+- [ ] Turn Wi-Fi off. Send a text, then `:delete` it. Turn Wi-Fi on. The text never arrives.
 - [x] Send a message over 2048 bytes from the phone. schnattr shows the full text and no file.
       An edit of that message shows the full new text.
 - [x] Stop the network for a long time while a send waits, for example with Wi-Fi off. When the

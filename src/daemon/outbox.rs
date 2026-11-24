@@ -24,14 +24,6 @@ const MAX_ATTEMPTS: i64 = 30;
 /// failure. So one stuck network call cannot block the account's outbox forever.
 const SEND_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Outbox bookkeeping must not abort the worker. The worker logs a broken store, and the next
-/// due scan picks the item up again.
-fn warn_if_failed<T>(what: &str, res: Result<T>) {
-    if let Err(e) = res {
-        tracing::warn!("outbox: {what}: {e:#}");
-    }
-}
-
 const fn backoff_ms(attempts: i64) -> i64 {
     match attempts {
         0 | 1 => 10_000,
@@ -154,12 +146,16 @@ impl Daemon {
     }
 
     /// Hand one due item to its adapter. The result is `false` for an item that goes back into
-    /// the queue.
+    /// the queue. An item that the user deleted after the due scan does not go out.
     pub(super) async fn try_send(&self, item: OutboxItem) -> bool {
-        warn_if_failed(
-            "mark sending",
-            self.store.outbox_mark(item.id, "sending").await,
-        );
+        match self.store.outbox_claim(item.id).await {
+            Ok(true) => {}
+            Ok(false) => return true,
+            Err(e) => {
+                tracing::warn!("outbox: claim: {e:#}");
+                return false;
+            }
+        }
         let res = tokio::time::timeout(SEND_TIMEOUT, self.send_item(&item))
             .await
             .unwrap_or_else(|_| Err(anyhow!("adapter did not answer within {SEND_TIMEOUT:?}")));

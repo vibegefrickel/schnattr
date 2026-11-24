@@ -129,7 +129,7 @@ async fn open_store_drops_empty_placeholders_and_requeues_interrupted_sends() {
         .await
         .unwrap()
         .0;
-    store.outbox_mark(id, "sending").await.unwrap();
+    assert!(store.outbox_claim(id).await.unwrap());
     store.close().await;
 
     let store = open_store(&paths).await.unwrap();

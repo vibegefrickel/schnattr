@@ -311,11 +311,7 @@ async fn a_retried_send_carries_the_key_of_its_first_attempt() {
         .unwrap();
     // A daemon that stopped during the send finds the row in `sending` at its next start.
     let due = h.daemon.store.outbox_due("signal", i64::MAX).await.unwrap();
-    h.daemon
-        .store
-        .outbox_mark(due[0].id, "sending")
-        .await
-        .unwrap();
+    assert!(h.daemon.store.outbox_claim(due[0].id).await.unwrap());
     assert_eq!(h.daemon.store.outbox_recover().await.unwrap(), 1);
     tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
     let (_, first) = answer_keyed_send(&mut h.commands, Err(anyhow::anyhow!("timeout"))).await;
@@ -362,4 +358,104 @@ async fn the_files_of_one_batch_answer_one_reply_target_in_their_order() {
         reply.send(Ok(())).unwrap();
     }
     assert!(keys[0] < keys[1], "each file has its own key: {keys:?}");
+}
+
+/// The answer of the daemon to a delete of `message_id`.
+async fn delete(h: &Harness, message_id: &str) -> Response {
+    h.daemon
+        .handle(Request::Delete {
+            message_id: message_id.into(),
+        })
+        .await
+}
+
+#[tokio::test]
+async fn a_deleted_send_never_reaches_the_network_and_the_next_one_goes() {
+    let mut h = harness().await;
+    let conv_id = seed_thread(&h).await;
+    let file = h.dir.path().join("kirby.png");
+    std::fs::write(&file, b"png").unwrap();
+    h.daemon
+        .enqueue(
+            conv_id.clone(),
+            OutboxKind::File,
+            String::new(),
+            Some(file.clone()),
+            None,
+        )
+        .await
+        .unwrap();
+    h.daemon
+        .enqueue(conv_id, OutboxKind::Text, "look".into(), None, None)
+        .await
+        .unwrap();
+    let r = delete(&h, "signal:local:1").await;
+    assert!(matches!(r, Response::Ok), "{r:?}");
+    expect_push(
+        &mut h.pushes,
+        |p| matches!(p, Push::MessageRemoved { message_id, .. } if message_id == "signal:local:1"),
+    );
+    let store = &h.daemon.store;
+    assert!(
+        store
+            .outbox_by_local_id("signal:local:1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(store.message("signal:local:1").await.unwrap().is_none());
+    assert!(file.exists(), "the file of the user stays");
+
+    tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
+    let sent = answer_send(&mut h.commands, Ok(())).await;
+    assert_eq!(sent, ("text", Some("look".into())));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    no_command(&mut h.commands);
+}
+
+#[tokio::test]
+async fn a_send_deleted_after_the_due_scan_stays_off_the_network() {
+    let mut h = harness().await;
+    let conv_id = seed_thread(&h).await;
+    h.daemon
+        .enqueue(conv_id, OutboxKind::Text, "oops".into(), None, None)
+        .await
+        .unwrap();
+    let due = h.daemon.store.outbox_due("signal", i64::MAX).await.unwrap();
+    let r = delete(&h, &due[0].local_id).await;
+    assert!(matches!(r, Response::Ok), "{r:?}");
+    assert!(
+        h.daemon.try_send(due[0].clone()).await,
+        "a deleted send holds back nothing"
+    );
+    no_command(&mut h.commands);
+}
+
+#[tokio::test]
+async fn a_send_that_runs_refuses_the_delete_until_it_ends() {
+    let mut h = harness().await;
+    let conv_id = seed_thread(&h).await;
+    h.daemon
+        .enqueue(conv_id, OutboxKind::Text, "hello".into(), None, None)
+        .await
+        .unwrap();
+    tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
+    let Some(Command::SendText(_, reply)) = h.commands.recv().await else {
+        panic!("not a send");
+    };
+    let e = error(delete(&h, "signal:local:1").await);
+    assert!(e.contains("the send runs now"), "{e}");
+    assert!(
+        h.daemon
+            .store
+            .message("signal:local:1")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    reply.send(Ok(())).unwrap();
+    wait_push(&mut h.pushes, |p| matches!(p, Push::MessageRemoved { .. })).await;
+    let e = error(delete(&h, "signal:local:1").await);
+    assert!(e.contains("went out before the delete"), "{e}");
+    no_command(&mut h.commands);
 }
