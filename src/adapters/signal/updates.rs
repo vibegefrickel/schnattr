@@ -112,7 +112,7 @@ pub(super) async fn handle(
             ctx.emit(Event::Log("initial sync done, receiving live".into()))
                 .await;
         }
-        Received::Contacts => contacts_synced(manager, ctx, names, me).await,
+        Received::Contacts { .. } => contacts_synced(manager, ctx, names, me).await,
         Received::DecryptionError(sid) => {
             ctx.emit(Event::Log(format!(
                 "signal: decryption error from {}",

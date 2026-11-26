@@ -115,7 +115,10 @@ async fn the_stream_reports_connected_handles_every_item_and_fails_when_it_ends(
         Received::QueueEmpty,
         Received::DecryptionError(aci(BOB)),
         Received::Content(Box::new(data(UUID, 1_700, text("hi")))),
-        Received::Contacts,
+        Received::Contacts {
+            complete: true,
+            saved: None,
+        },
     ];
     let err = handle_stream(&manager, &ctx, &names, own(), futures::stream::iter(items))
         .await

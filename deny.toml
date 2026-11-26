@@ -51,24 +51,21 @@ highlight = "all"
 # The older version of each duplicate pair, with the crate that pulls it. The newest version
 # stays unlisted. When a dependency update drops a pair, cargo deny warns on the stale entry.
 skip = [
-  { crate = "aead@0.5.2", reason = "aes-gcm-siv" },
-  { crate = "aes@0.8.4", reason = "aes-gcm-siv" },
   { crate = "base64@0.22.1", reason = "base64, buffa, libsignal-service, plist" },
   { crate = "block-buffer@0.10.4", reason = "digest" },
-  { crate = "cipher@0.4.4", reason = "aes, aes-gcm-siv, ctr" },
   { crate = "compact_str@0.9.1", reason = "ratatui-core" },
   { crate = "core-foundation@0.9.4", reason = "system-configuration" },
-  { crate = "cpufeatures@0.2.17", reason = "aes, polyval, sha1" },
+  { crate = "cpufeatures@0.2.17", reason = "sha1" },
   { crate = "crossterm@0.28.1", reason = "qr2term" },
-  { crate = "crypto-common@0.1.7", reason = "aead, cipher, digest, universal-hash" },
-  { crate = "ctr@0.9.2", reason = "aes-gcm-siv" },
+  { crate = "crypto-common@0.1.7", reason = "digest" },
   { crate = "digest@0.10.7", reason = "blake2, sha1" },
   { crate = "foldhash@0.1.5", reason = "buffa, foldhash, hashbrown" },
   { crate = "getrandom@0.2.17", reason = "rand_core, ring" },
   { crate = "getrandom@0.3.4", reason = "rand_core" },
   { crate = "hashbrown@0.15.5", reason = "buffa, hashbrown, petgraph" },
   { crate = "hashbrown@0.16.1", reason = "hashbrown, hashlink, sqlx-core" },
-  { crate = "inout@0.1.4", reason = "cipher" },
+  { crate = "hax-lib@0.3.7", reason = "libcrux-intrinsics, libcrux-ml-kem, libcrux-secrets, libcrux-sha3" },
+  { crate = "hax-lib-macros@0.3.7", reason = "hax-lib" },
   { crate = "itertools@0.14.0", reason = "ratatui-core, ratatui-widgets, unicode-truncate" },
   { crate = "jiff@0.2.46", reason = "grammers-client" },
   { crate = "jiff-core@0.1.8", reason = "jiff" },
@@ -78,7 +75,6 @@ skip = [
   { crate = "moxcms@0.8.1", reason = "image, jxl-oxide" },
   { crate = "parking_lot@0.12.5", reason = "crossterm, futures-intrusive, parking_lot, r2d2" },
   { crate = "parking_lot_core@0.9.12", reason = "parking_lot, parking_lot_core" },
-  { crate = "polyval@0.6.2", reason = "aes-gcm-siv" },
   { crate = "prettyplease@0.2.37", reason = "buffa-codegen" },
   { crate = "rand@0.9.5", reason = "libsignal-account-keys, libsignal-core, libsignal-protocol, libsignal-service" },
   { crate = "rand_core@0.6.4", reason = "crypto-common, password-hash" },
@@ -88,10 +84,10 @@ skip = [
   { crate = "sha1@0.10.7", reason = "tungstenite" },
   { crate = "strum@0.27.2", reason = "phonenumber" },
   { crate = "strum_macros@0.27.2", reason = "strum" },
+  { crate = "syn@1.0.109", reason = "data-encoding-macro-internal" },
   { crate = "syn@2.0.119", reason = "buffa-codegen, cssparser-macros, derive_more-impl, enumn" },
   { crate = "thiserror@1.0.69", reason = "protobuf, protobuf-codegen, protobuf-parse, protobuf-support" },
   { crate = "thiserror-impl@1.0.69", reason = "thiserror" },
-  { crate = "universal-hash@0.5.1", reason = "polyval" },
 ]
 
 [sources]

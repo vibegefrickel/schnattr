@@ -31,6 +31,7 @@ use presage::{
     Manager,
     libsignal_service::{prelude::Uuid, protocol::ServiceId, push_service::ServiceIds},
     manager::Registered,
+    store::Store as _,
 };
 use presage_store_sqlite::SqliteStore;
 use tokio::{
@@ -162,9 +163,16 @@ async fn run(
     // connections before the thread ends, not in detached workers at process exit.
     drop(receiving);
     handler.finish_transfers().await;
-    handler.manager.inner.store().close().await;
+    close_store(handler.manager.inner.store()).await;
     ctx.emit(Event::State(ConnState::Disconnected)).await;
     Ok(())
+}
+
+/// Closes the pool before the thread ends, so no `SQLCipher` connection races the exit.
+async fn close_store(store: &SqliteStore) {
+    if let Err(e) = store.close().await {
+        tracing::warn!("signal: store close failed: {e}");
+    }
 }
 
 /// Our ACI, and the PNI once the account has one, as presage writes sender ids.

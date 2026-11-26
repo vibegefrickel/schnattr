@@ -299,7 +299,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **libsqlite3-sys:** presage (sqlx 0.9), whatsapp-rust-sqlite-storage (diesel) and grammers must
   agree on one version. For this reason, the WhatsApp storage has its default features off, Telegram
   sessions are a JSON file, and schnattr does not use `imessage-database` (rusqlite).
-- **libsignal-service** comes unchanged through the presage pin (`7a75267` since presage `4b81740`).
+- **libsignal-service** comes unchanged through the presage pin (`bd40cb4` since presage `c16d00b`).
   Its keep-alive is `GET /v1/keepalive`, answered with `200 OK`. If the log shows a burst of closes
   with `code=1000`, suspect the keep-alive first.
 - **TLS:** reqwest has no TLS provider of its own. `main` installs ring as the process default

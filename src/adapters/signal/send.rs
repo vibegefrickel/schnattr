@@ -56,11 +56,15 @@ impl Transport for Mgr {
     }
 
     async fn to_contact(&mut self, sid: ServiceId, body: ContentBody, ts: u64) -> Result<()> {
-        self.send_message(sid, body, ts).await.map_err(refusal)
+        self.send_message(sid, body, ts)
+            .await
+            .map(drop)
+            .map_err(refusal)
     }
 
     async fn to_group(&mut self, key: &[u8; 32], body: ContentBody, ts: u64) -> Result<()> {
-        Ok(self.send_message_to_group(key, body, ts).await?)
+        self.send_message_to_group(key, body, ts).await?;
+        Ok(())
     }
 
     async fn upload(&mut self, path: &Path, voice: bool) -> Result<Vec<AttachmentPointer>> {

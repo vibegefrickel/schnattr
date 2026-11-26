@@ -20,6 +20,8 @@ grammers = "grammers"
 pn = "pn"
 # The account id of Signal (`AciBinary`).
 aci = "aci"
+# The hax crates of libcrux, through libsignal (`deny.toml`).
+hax = "hax"
 
 [files]
 extend-exclude = [

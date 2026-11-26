@@ -14,14 +14,16 @@
   Signal-Server refused each attachment upload of `aeaedf9`.
 - Done (2026-11-25): the docs name `App::panes` and the stand-in icons. The repository link points
   to GitHub (uncommitted).
+- Done (2026-11-26, uncommitted): presage moved to `c16d00b` (libsignal-service `bd40cb4`,
+  libsignal v0.108.2). Its store adds four prekey migrations, so the move is one-way.
 - Open (agent): nothing of the plan is open for schnattr.
-- Open (user): `just install` again, because the installed build is older than `c5f0314`. Then
-  send a Signal picture, and do the Wi-Fi-off `:delete` check. One day later, run the keep-alive
-  checks for `4b81740`. The XDG move ran. Delete `backups/before-xdg-move.db` when all runs well.
+- Open (user): back up `accounts/signal/signal.db`, then `just install` the `c16d00b` build. Send
+  a Signal text and a picture, and do the Wi-Fi-off `:delete` check. One day later, run the
+  keep-alive checks for `c16d00b`. The XDG move ran. Delete `backups/before-xdg-move.db` when all runs well.
 - Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
   Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
   Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-25 with 1 451 tests (1 skipped), audit included. No
+- Health: `just check` passes on 2026-11-26 with 1 451 tests (1 skipped), audit included. No
   worker is live.
 
 ## Open work
@@ -47,7 +49,8 @@
 4. The Signal keep-alive watch of presage `aeaedf9` passed on 2026-11-07 (see below). On
    2026-11-24 schnattr moved to presage `4b81740` (libsignal-service `7a75267`). Signal-Server
    now refuses an attachment upload without its size, and `7a75267` sends it. That move gets the
-   same one-day watch.
+   same one-day watch. On 2026-11-26 schnattr moved to presage `c16d00b` (libsignal-service
+   `bd40cb4`), before the `4b81740` watch ended. The watch of `c16d00b` replaces it.
 5. grammers 0.12 is out, and schnattr pins 0.11. Read its changelog before an update (see
    "Dependency updates").
 
@@ -241,7 +244,10 @@ grep -c "failed keepalives" "$L"
       2026-11-04 to 2026-11-06: `code=1000` 0 per day, `code=1001` at most 8 per day, the
       receive loop failed at most 24 times per day, `not successful` 0, one `failed
       keepalives` line (2026-11-05).
-- [ ] Run the three checks again one day after the move to presage `4b81740`.
+- [x] Run the three checks after the move to presage `4b81740`. 2026-11-24 to 2026-11-26:
+      `code=1000` 0, `code=1001` at most 6 per day, the receive loop failed at most 37 times per
+      day, `not successful` 0, `failed keepalives` 0. The log does not show which build ran.
+- [ ] Run the three checks again one day after the move to presage `c16d00b`.
 
 If `code=1000` comes back in a burst, libsignal-service needs its own keep-alive patch again,
 in `vendor/libsignal-service` with a `[patch]` entry. The old patch is not in the git history
@@ -277,7 +283,7 @@ delete or reply.
 
 #### Signal
 
-- [ ] Send a picture with presage `4b81740`. It arrives. With `aeaedf9`, Signal-Server refused
+- [ ] Send a picture with presage `c16d00b`. It arrives. With `aeaedf9`, Signal-Server refused
       each upload: `query param uploadLength must be greater than 0` (2026-11-24).
 - [ ] Turn Wi-Fi off. Send a text, then `:delete` it. Turn Wi-Fi on. The text never arrives.
 - [x] Send a message over 2048 bytes from the phone. schnattr shows the full text and no file.
