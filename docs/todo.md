@@ -4,24 +4,24 @@
 
 ## Handoff
 
-- Date: 2026-11-20
-- Commit: 48053ea
-- Done: everything shared comes from `../tuilibr`: the frame, the dialogs, the question row, the
-  omnibox, the pictures with the shared loop player, the terminal setup and reader, the text
-  fields, the layout, the time code, the log, the file and program helpers, the folders.
-- Done (2026-11-20): normal mode after a notification or the finder, the one-line inputs on
-  `TextField`, tests for the open live checks, the picker batch order, the Keychain message, the
-  full lint match (only `unsafe_code` stays at `warn`), batches A and B (`9954a9c`), the loop
-  player (`ad11ee7`), and the XDG folders with a one-time safe move (`c9ea646`).
-- Done: the gap fixes of tuilibr `7a30b15` (`f8a616d`): no own wake floor, the picker keeps its
-  files after a failed take-back, loop panics log at `warn`.
-- Open (agent): nothing of the plan is open for schnattr. No worker may start the TUI from a
-  worktree based on a commit before `c9ea646`.
-- Open (user): quit the old TUI, `just install`, start `schnattr`: the move prints each step.
-  Delete `~/.local/share/schnattr/backups/before-xdg-move.db` when all runs well. Look at a video,
-  a GIF and a TGS sticker loop. Send one iPhone Live Photo over iMessage. Try Ctrl+G. Open live
-  checks: three account checks, then Telegram, Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-20 with 1 449 tests (1 skipped), audit included. No
+- Date: 2026-11-25
+- Commit: c5f0314
+- Done (2026-11-20 to 2026-11-24): the folder move uses `tuilibr::dirs::move_once`, the chat
+  stand-ins are the Phosphor icons of tuilibr, `ctrl+b` and `B` use `frame::Panes`, and Ctrl+G
+  uses `edit_field` of tuilibr.
+- Done (2026-11-24): `:delete` on a pending or failed send keeps it off the network
+  (`Store::outbox_cancel`, `Store::outbox_claim`). presage moved to `4b81740`, because
+  Signal-Server refused each attachment upload of `aeaedf9`.
+- Done (2026-11-25): the docs name `App::panes` and the stand-in icons. The repository link points
+  to GitHub (uncommitted).
+- Open (agent): nothing of the plan is open for schnattr.
+- Open (user): `just install` again, because the installed build is older than `c5f0314`. Then
+  send a Signal picture, and do the Wi-Fi-off `:delete` check. One day later, run the keep-alive
+  checks for `4b81740`. The XDG move ran. Delete `backups/before-xdg-move.db` when all runs well.
+- Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
+  Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
+  Signal, WhatsApp and "Every network".
+- Health: `just check` passes on 2026-11-25 with 1 451 tests (1 skipped), audit included. No
   worker is live.
 
 ## Open work

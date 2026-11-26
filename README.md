@@ -44,7 +44,7 @@ libjpeg-turbo and libheif:
 
 ```sh
 brew install rustup just protobuf pkgconf jpeg-turbo libheif
-git clone https://codeberg.org/webgefrickel/schnattr.git
+git clone https://github.com/vibegefrickel/schnattr.git
 cd schnattr
 just install
 ```
@@ -466,7 +466,7 @@ the person shares through iMessage.
 
 ## Report a bug
 
-Open an issue at <https://codeberg.org/webgefrickel/schnattr/issues>. Include the output of
+Open an issue at <https://github.com/vibegefrickel/schnattr/issues>. Include the output of
 `schnattr --version` and `schnattr doctor`, and the last lines of
 `~/.local/share/schnattr/daemon.log`.
 

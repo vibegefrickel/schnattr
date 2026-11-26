@@ -11,7 +11,7 @@ but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU Affero General Public License for more details.
 
-The source code is available at <https://codeberg.org/webgefrickel/schnattr>.
+The source code is available at <https://github.com/vibegefrickel/schnattr>.
 
 schnattr links presage and libsignal-service-rs, which are licensed
 under AGPL-3.0-only too.

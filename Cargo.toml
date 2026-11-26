@@ -8,7 +8,7 @@ rust-version = "1.100"
 publish = false
 description = "Terminal chat client for Signal, iMessage, WhatsApp, Telegram and Slack on macOS"
 license = "AGPL-3.0-only"
-repository = "https://codeberg.org/webgefrickel/schnattr"
+repository = "https://github.com/vibegefrickel/schnattr"
 homepage = "https://schnattr.webgefrickel.de"
 
 [lints.rust]

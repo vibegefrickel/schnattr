@@ -275,8 +275,8 @@ src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.r
 src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, reader, draw), app/ (App, list, question, hits, unread),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
-                  timeline/), images/ (mod.rs: the cache, the box copies, the decode jobs;
-                  stand_in), and
+                  timeline/), images/ (mod.rs: the cache, the box copies, the decode jobs,
+                  the stand-in icons), and
                   one file each: keys, events, tasks, start, backend, editor,
                   command, find, drafts, voice, attach, notify, format, compose. tests/
 src/adapter.rs    Adapter trait, Command, Event, AdapterContext, permanent, test helpers

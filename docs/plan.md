@@ -41,7 +41,7 @@ Out of scope:
 
 - Calls, stories and status posts, bots, broadcast lists, channel administration.
 - Typing indicators, Note to self and Saved Messages.
-- Matrix, Discord, Beeper.
+- Matrix and Beeper. Discord, because it is tier D (see "Legal feasibility per network").
 - Access from other machines, hosted components of our own, CI.
 
 The target environment is macOS Tahoe 26.x and Ghostty with herdr as the multiplexer. The maintainer
@@ -63,6 +63,7 @@ Tiers:
 | WhatsApp  | D    | The "Legal and Acceptable Use" terms forbid access to the Services "through unauthorized or automated means". They also forbid reverse engineering and derivative clients. The FAQ says that linking unofficial apps "may result in a temporary or permanent account ban". whatsapp-rust and whatsmeow are unofficial clients. | The account can get a ban (a 2025 wave hit personal users with low volume). A civil action against a personal user has no precedent. Meta sued the makers of mods with malware, not users. Under German law, a breach of the terms is a contract matter, not an offence. | **In, behind an opt-in gate** |
 | Telegram  | A    | Third-party clients are welcome. The conditions are an own api_id and api_hash, no spam and no official branding. | If the conditions hold, there is none. Flood or spam leads to a permanent ban. | **In** |
 | Slack     | A    | schnattr uses an own Slack app with user-token scopes in each workspace and Socket Mode for events. The app is internal, so the normal rate limits apply. Guests cannot authorize apps. A workspace that needs app approval needs an admin. The browser-session token route (`xoxc` and cookie, as wee-slack, slackdump and mautrix-slack use) covers guest workspaces, but it breaks the wording of the Developer Policy. | The official route has none. schnattr does not use the session route. | **In, official app mode only** |
+| Discord   | D    | The Community Guidelines (2025-09-29, rule 14) forbid "self-bots or user-bots". The support article on self-bots says that an automated user account "can result in an account termination". No official route reads the DMs of the user: a bot sees only its own DMs, `dm_channels.read` and `rpc` are "only available to approved partners", and the Social SDK gives DMs only in a game context, with 72 hours of history. A full client needs a user token, the web client headers and a browser TLS fingerprint. | In 2025 and 2026, accounts got disabled in normal use of discordo, Dissent, Abaddon and concord, often after the first DM or an image upload. hCaptcha can stop the login and a first DM, and a TUI cannot solve it. | **Out** (2026-11-25) |
 
 EU angle: the EU Software Directive 2009/24/EC, Art. 6, permits decompilation for
 interoperability. That protects the work of the library authors, not your WhatsApp account. A
@@ -321,10 +322,11 @@ it acts.
 - Below 60 columns (`frame::NARROW_BELOW`, `frame::Split::Above`), the list sits above the
   chat. It takes a third of the height over the full width, and one dimmed horizontal line divides it from the
   chat. The keys stay the same.
-- `ctrl+b` hides the chat list (`App::show_list`, `actions::toggle_list`). Then the TUI shows no
-  list and no divider. The chat and the composer take the width, or the full height in the narrow
-  layout. A key that focuses the list shows it again (`keys::reveal_focused_list`), and so does `f`.
-  The TUI does not save the state.
+- `ctrl+b` hides the chat list and sets the minimal layout (`App::panes`, `frame::Panes`,
+  `actions::toggle_list`). Then the TUI shows no list and no divider. The chat and the composer
+  take the width, or the full height in the narrow layout. `ctrl+b` again shows the list in the
+  layout from before. A key that focuses the list shows it again (`keys::reveal_focused_list`),
+  and so does `f`. The TUI does not save the state.
 - The layout "maximal" (`layout = "maximal"`, `B` for this run, 2026-11-16) puts the list and
   the chat in rounded boxes, as lazygit does (`frame::split_boxed`, `frame::pane_box`). The
   title sits in the top border: "Contacts", and "Chat" or "Search" while search results show.
@@ -437,11 +439,13 @@ it acts.
   after the others (`ui::unlisted_marker`, ` (gone)` in text icons).
 - The list takes three tenths of the width (`frame::list_width`), at least 36 columns and never more
   than half, with no other cap. It scrolls so that the selected chat is the last one shown.
-- A chat without a picture, or with a picture that still decodes, shows a generated picture
-  (`images/stand_in.rs`). It is a rounded square in a muted color from the hash of the title. It
-  shows one bust for a direct chat and two for a group, with the shoulders down to the bottom edge.
-  It fills the box like a real picture. It is a 128x128 RGBA bitmap, without a file and without a
-  decode worker.
+- A chat without a picture, or with a picture that still decodes, shows a stand-in: the Phosphor
+  icon `User` for a direct chat or `Users` for a group, in black on a rounded square
+  (`tuilibr::icons::render`, `Look::badge`). The hash of the title picks the square color from 12
+  terminal colors (`images::stand_in_color`). The stand-in fills the box like a real picture. It
+  is a 128x128 bitmap, without a file and without a decode worker.
+- In a terminal without Kitty, the list and the header show the Nerd Font glyph of the same icon
+  in the same color (`ui::pictures`, `Pictures::glyph`). With `icons = "text"`, they show no glyph.
 - Every chat picture is a rounded square: the list picture, its dimmed copy, the header picture and
   the stand-in. The radius is 10 % of the shorter side. A picture of another shape is cut to the
   middle part with the shape of its box. Each chat picture keeps 1 transparent pixel on each side,
@@ -964,6 +968,7 @@ A send does not wait for the network. The design follows the phone apps: an outb
 - WhatsApp ToS: https://www.whatsapp.com/legal/terms-of-service · unofficial apps FAQ: https://faq.whatsapp.com/1217634902127718 · whatsapp-rust: https://github.com/oxidezap/whatsapp-rust · whatsmeow: https://github.com/tulir/whatsmeow
 - Telegram API terms: https://core.telegram.org/api/terms · api_id: https://core.telegram.org/api/obtaining_api_id · grammers: https://codeberg.org/Lonami/grammers · tdlib-rs: https://github.com/FedericoBruzzone/tdlib-rs
 - Slack: https://docs.slack.dev/apis/events-api/ · https://docs.slack.dev/apis/events-api/using-socket-mode/ · https://slack.com/help/articles/202518103-Understand-guest-roles-in-Slack · https://slack.com/help/articles/222386767-Manage-app-approval-for-your-workspace · https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps/ · https://docs.slack.dev/developer-policy/ · https://slack.com/terms-of-service/api · https://docs.mau.fi/bridges/go/slack/authentication.html
+- Discord (read on 2026-11-25): guidelines: https://discord.com/guidelines · self-bots: https://support.discord.com/hc/en-us/articles/115002192352 · OAuth2 scopes: https://docs.discord.com/developers/topics/oauth2 · Social SDK DMs: https://docs.discord.com/developers/discord-social-sdk/development-guides/sending-direct-messages · bans: https://github.com/ayn2op/discordo/issues/816 · https://github.com/diamondburned/dissent/issues/343 · https://github.com/uowuo/abaddon/issues/349 · user API: https://docs.discord.food · Rust reference client: https://github.com/chojs23/concord
 - EU Software Directive 2009/24/EC: https://eur-lex.europa.eu/eli/dir/2009/24/oj
 
 ## 10. Status
