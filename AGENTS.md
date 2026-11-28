@@ -112,6 +112,9 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   (`src/adapter.rs`). No other part of the crate imports a protocol crate.
 - **The supervisor answers a command that it cannot forward** with `supervisor::BUSY` or
   `supervisor::NOT_RUNNING`. Both are transient, so the outbox retries.
+- **An unlinked account refuses every chat action** (`common::Unavailable`): react, vote, edit,
+  delete, block, unblock, delete a chat and mute get the permanent "not linked" error. A default
+  `Ok(false)` makes the daemon delete a stored block that the network keeps.
 - **`start` returns a channel.** When the adapter stops, the channel resolves, and the daemon
   restarts the adapter with backoff. So an adapter returns `Err` to say "open me again", not an
   endless loop.
@@ -152,6 +155,9 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
 The shared code is in `src/adapters/common/`, re-exported as an explicit list (`common::x`). Items
 without a user outside `common/` stay private. Name a cached file only through `media_path`,
 `save_attachment` or `avatar_path` (`extension_for` turns `media::DENIED_EXTENSIONS` into `bin`).
+The list holds the types that `open` runs, mounts or follows: scripts, installers, the disk images
+of DiskImageMounter (`dmg`, `img`, `iso` and more), Terminal files (`terminal`, `term`) and the
+Finder location files (`webloc`, `afploc`, `atloc`, `nslloc` and more).
 Write into the media cache only through a temporary file and a rename (`PartFile`, no `fsync`:
 a lost file comes again). Temp files end with `.tmp` (`tuilibr::files`), and the sweep also
 removes the old `.schnattr-part` leftovers. Delete `OLD_TEMPORARY_SUFFIX` after one run on each
@@ -397,6 +403,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `text/x-signal-plain`, and `convert::body_of` makes it the body (`media::long_text`).
 - A sticker is `dm.sticker.data`, not an entry of `dm.attachments` (`media::sticker_pointer`).
   A pointer without a type gets `image/webp`. A GIF is `video/mp4` with the pointer flag `Gif`.
+- The import replays the whole presage store at each start, and presage keeps no attachment
+  files. So `media::attachment` and `media::long_text` take a file that exists at its
+  `media_path` and fetch nothing. A fetched long text goes into the cache too.
+- A send refuses a file above `media::MAX_UPLOAD` (100 MiB) for good, before the read.
 
 ### Telegram
 
@@ -446,6 +456,12 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (the Slackbot DM). The backfill and the catch-up skip it. A page or a live message clears it.
 - After a sleep of the Mac, the Socket Mode drop, the first connect failure and its retry log at
   `debug`. Later failures log at `warn`, so a real outage stays visible.
+- `session::readable` drops the items of a list that do not parse, with one `warn` per list. A
+  history page keeps the `ts` of every raw item (`HistoryPage::listed_ts`), so a page where no
+  message parses does not end the walk. Only `has_more == false` ends it. A message that does
+  not parse stays out of the store.
+- A channel listing where no item parses fails, and a member listing where no item parses is not
+  whole (`session::none_readable`). So the unlisted sweep never sees an empty list.
 
 ### TUI
 
