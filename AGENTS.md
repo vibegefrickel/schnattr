@@ -90,7 +90,10 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   (`merge::same_author`). A refused edit logs at `info` on WhatsApp (a LID and a phone number can
   name one person), else at `debug`. A message without an edit mark never undoes a stored edit, so
   the Signal import walks each thread oldest first. A re-emit keeps the stored attachments (except
-  `merge::is_demoted`) and their measurements (`merge::keep_measurements`).
+  `merge::is_demoted`) and their measurements (`merge::keep_measurements`). On Signal, a re-emit
+  from another author changes nothing, because the sender picks the sent timestamp that names the
+  message. An older edit never replaces a newer one (`edited_at`, as in
+  `store::merge::moved_is_new`). An edit of a caption keeps `MsgKind::Media`.
 - **One listing cannot delete history, and the network cannot delete what the user keeps**
   (`Store::delete_unlisted`, `docs/plan.md` 4.4). A first miss marks the chat (`Unlisted::Marked`).
   A miss after `SWEEP_CONFIRM` (24 hours) deletes it (`Unlisted::Removed`). A pinned chat or a chat
@@ -103,6 +106,7 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
 - **A delete of an unsent message keeps it off the network** (`Store::outbox_cancel`). The worker
   claims each item before its attempt (`Store::outbox_claim`). Never send an item without the claim.
   While an attempt runs, the delete fails, because nothing can stop the network call.
+  `Store::outbox_retry` resets only a `failed` item.
 - **An empty member list keeps the stored names** (`Store::write_conversation`). If an adapter did
   not read the members of a group in this run, it sends an empty list.
 
@@ -378,7 +382,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `messages_unread` (`conv, ts` where `from_me = 0`).
 - **A busy store gets retries** (`busy_timeout`, `dispatch_retrying`). A handler that commits a
   first step must push on the retry too (`on_muted`, `on_merge` with `Daemon::merges_due`,
-  `revive_parked`, `unpark`).
+  `revive_parked`, `unpark`). `events::retrying_busy` holds the attempts and the pause.
+  `dispatch_retrying` and the outbox worker (`outbox_finish`, `outbox_fail`) use it.
 - **Store schema.** A schema change increases `USER_VERSION` and adds one step to `schema::migrate`,
   behind `if version < N`. `Store::open` first copies the store to `backups/before-v<N>.db`. When
   the step is correct, delete that copy by hand. schnattr refuses a store below `OLDEST_MIGRATED`
