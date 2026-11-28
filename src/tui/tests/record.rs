@@ -222,6 +222,20 @@ async fn esc_kills_the_recorder_deletes_the_file_and_sends_nothing() {
 }
 
 #[tokio::test]
+async fn a_removed_chat_ends_its_recording() {
+    let (_dir, mut app, _fake, recorder) = recording_fixture();
+    press(&mut app, "m");
+    let path = recorded_path(&recorder);
+    let conv = app.open.clone().unwrap();
+    daemon_push(&mut app, "signal", Push::ConversationRemoved { conv });
+    assert!(app.voice.recording.is_none());
+    assert!(!path.exists(), "the drop deletes the recording");
+    assert_eq!(recorder.lock().unwrap().killed, 1);
+    assert!(!actions::tick_recording(&mut app, Instant::now()));
+    assert_eq!(app.mode(), Mode::Normal);
+}
+
+#[tokio::test]
 async fn the_limit_sends_by_itself() {
     let (_dir, mut app, mut fake, recorder) = recording_fixture();
     press(&mut app, "m");

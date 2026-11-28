@@ -316,6 +316,41 @@ fn a_notification_click_opens_its_chat_over_the_finder_and_the_help() {
 }
 
 #[test]
+fn a_notification_click_leaves_a_mode_that_the_timeline_focus_hides() {
+    let (_dir, mut app) = fixture();
+    let family: crate::model::ConvId = "imessage:chat1".parse().unwrap();
+    let open_family = |app: &mut App| {
+        daemon_push(
+            app,
+            "imessage",
+            Push::OpenChat {
+                conv: family.clone(),
+            },
+        );
+    };
+    open_family(&mut app);
+    app.composer.mode = ComposerMode::Edit {
+        message_id: "imessage:chat1:m1".into(),
+    };
+    app.composer.field.set_text("old text".into());
+    app.focus = Focus::Composer;
+    open_family(&mut app);
+    assert_eq!(app.composer.mode, ComposerMode::Write, "the same chat");
+    assert_eq!(app.composer.field.text(), "", "the draft comes back");
+
+    app.composer.mode = ComposerMode::Attach;
+    app.focus = Focus::Composer;
+    daemon_push(
+        &mut app,
+        "signal",
+        Push::OpenChat {
+            conv: "signal:alice".parse().unwrap(),
+        },
+    );
+    assert_eq!(app.composer.mode, ComposerMode::Write, "another chat");
+}
+
+#[test]
 fn connection_states_update_the_account_and_report_errors() {
     let (_dir, mut app) = fixture();
     daemon_push(&mut app, "imessage", Push::State(ConnState::Connected));

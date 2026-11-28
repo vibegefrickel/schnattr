@@ -1,6 +1,8 @@
 //! The edits of the composer: thin calls into the shared text field, which steps over graphemes
 //! (a flag or a family emoji is one step and one backspace).
 
+use std::path::Path;
+
 use super::{App, app::ComposerMode};
 
 /// Insert typed or pasted text at the cursor.
@@ -17,9 +19,35 @@ pub(super) fn newline(app: &mut App) {
 pub(super) fn paste(app: &mut App, text: &str) {
     if app.composer.mode == ComposerMode::Attach {
         clear(app);
-        insert(app, text.trim());
+        insert(app, &dropped_path(text.trim()));
     } else {
         insert(app, text);
+    }
+}
+
+/// A dropped file as a path: Ghostty escapes a space (`Screen\ Shot.png`), and kitty can quote
+/// the path. Only a file that exists after the unescape replaces the text as pasted.
+fn dropped_path(text: &str) -> String {
+    if Path::new(text).is_file() {
+        return text.to_owned();
+    }
+    let unquoted = ['\'', '"']
+        .iter()
+        .find_map(|q| text.strip_prefix(*q)?.strip_suffix(*q))
+        .unwrap_or(text);
+    let mut path = String::with_capacity(unquoted.len());
+    let mut chars = unquoted.chars();
+    while let Some(c) = chars.next() {
+        path.push(if c == '\\' {
+            chars.next().unwrap_or(c)
+        } else {
+            c
+        });
+    }
+    if Path::new(&path).is_file() {
+        path
+    } else {
+        text.to_owned()
     }
 }
 

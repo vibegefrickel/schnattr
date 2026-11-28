@@ -113,32 +113,13 @@ pub(super) fn complete(text: &str) -> (String, Vec<&'static str>) {
     match names[..] {
         [] => (text.to_owned(), Vec::new()),
         [one] => (one.to_owned(), Vec::new()),
-        _ => (shared_prefix(&names), names),
+        _ => (super::attach::common_prefix(&names), names),
     }
-}
-
-/// The longest start that every name shares.
-fn shared_prefix(names: &[&str]) -> String {
-    let Some(first) = names.first() else {
-        return String::new();
-    };
-    first
-        .chars()
-        .enumerate()
-        .take_while(|&(i, c)| names.iter().all(|n| n.chars().nth(i) == Some(c)))
-        .map(|(_, c)| c)
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{COMMANDS, Command, ParseError, Parsed, candidates, complete, parse};
-
-    #[test]
-    fn no_names_share_no_prefix() {
-        assert_eq!(super::shared_prefix(&[]), "");
-        assert_eq!(super::shared_prefix(&["reload", "read-all"]), "re");
-    }
 
     #[test]
     fn parses_every_name_and_trims_the_line() {

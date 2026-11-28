@@ -154,7 +154,10 @@ async fn a_second_lock_on_the_data_dir_is_refused_after_ten_seconds() {
     let _held = single_instance(&paths).await.unwrap();
     let started = Instant::now();
     let err = single_instance(&paths).await.unwrap_err().to_string();
-    assert!(err.contains("another daemon holds"), "{err}");
+    assert!(
+        err.contains("a daemon or a `schnattr login` holds"),
+        "{err}"
+    );
     assert_eq!(
         started.elapsed().as_secs(),
         10,
@@ -199,7 +202,11 @@ async fn a_lock_released_while_waiting_is_taken_over() {
     let taken = lock_within(&paths, Duration::from_secs(10)).await.unwrap();
     assert_eq!(started.elapsed().as_secs(), 2);
     let err = lock_within(&paths, Duration::ZERO).await.unwrap_err();
-    assert!(err.to_string().contains("another daemon holds"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("a daemon or a `schnattr login` holds"),
+        "{err}"
+    );
     drop(taken);
     lock_within(&paths, Duration::ZERO).await.unwrap();
 }

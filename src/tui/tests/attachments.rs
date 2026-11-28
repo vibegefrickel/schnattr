@@ -91,12 +91,9 @@ fn completions_split_filter_and_share_a_prefix() {
     );
     assert_eq!(completions("~/.", &entries), ["~/.hidden"]);
     assert!(completions("~/x", &entries).is_empty());
-    assert_eq!(
-        common_prefix(&["~/photo one.jpg".into(), "~/photos/".into()]),
-        "~/photo"
-    );
-    assert_eq!(common_prefix(&["ä1".into(), "ä2".into()]), "ä");
-    assert_eq!(common_prefix(&[]), "");
+    assert_eq!(common_prefix(&["~/photo one.jpg", "~/photos/"]), "~/photo");
+    assert_eq!(common_prefix(&["ä1", "ä2"]), "ä");
+    assert_eq!(common_prefix::<&str>(&[]), "");
 }
 
 #[test]
@@ -1452,4 +1449,68 @@ fn capital_s_without_an_attachment_says_so_and_download_names_stay_plain() {
     assert_eq!(free_name(dir.path(), "noext"), dir.path().join("noext 2"));
     std::fs::write(dir.path().join(".rc"), b"").unwrap();
     assert_eq!(free_name(dir.path(), ".rc"), dir.path().join(".rc 2"));
+}
+
+#[tokio::test]
+async fn o_downloads_a_file_that_the_cache_trim_removed() {
+    let (dir, mut app, _fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let gone = Some(dir.path().join("trimmed"));
+    let file = Attachment {
+        local_path: gone.clone(),
+        remote_ref: Some("r".into()),
+        ..Attachment::new("f:a0".into(), "application/zip")
+    };
+    let mut m = fixtures::message("f", "signal:alice", 0, false, "");
+    m.attachments = vec![file];
+    let missing = dir.path().join("no-such-opener").display().to_string();
+    app.cfg
+        .open
+        .insert("application/zip".into(), missing.clone());
+    app.cfg.open.insert("image/*".into(), missing);
+    app.cfg.gallery = None;
+    app.timeline.messages = vec![m];
+    app.timeline.cursor = 0;
+    app.focus = Focus::Timeline;
+    press(&mut app, "o");
+    assert!(
+        app.status.text.starts_with("Downloading "),
+        "{}",
+        app.status.text
+    );
+
+    app.timeline.messages[0].attachments = vec![Attachment {
+        local_path: gone,
+        remote_ref: Some("r".into()),
+        ..Attachment::new("f:a1".into(), "image/jpeg")
+    }];
+    press(&mut app, "o");
+    assert_eq!(app.status.text, "Downloading 1 of 1 pictures…");
+}
+
+#[tokio::test]
+async fn a_picker_choice_that_sends_nothing_keeps_the_reply_target() {
+    let (dir, mut app, _fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    app.composer.reply_to = Some("signal:alice:m1".into());
+    let conv: crate::model::ConvId = "signal:alice".parse().unwrap();
+    crate::tui::attach::send_files(&mut app, &conv, vec![dir.path().join("gone.png")]);
+    assert_eq!(app.composer.reply_to.as_deref(), Some("signal:alice:m1"));
+}
+
+#[test]
+fn a_dropped_path_with_an_escaped_space_or_quotes_is_the_file() {
+    let (dir, mut app) = fixture();
+    let file = dir.path().join("Screen Shot.png");
+    std::fs::write(&file, b"png").unwrap();
+    let path = file.display().to_string();
+    app.composer.mode = ComposerMode::Attach;
+    for dropped in [
+        path.replace(' ', "\\ "),
+        format!("'{path}' "),
+        format!("\"{path}\""),
+    ] {
+        compose::paste(&mut app, &dropped);
+        assert_eq!(app.composer.field.text(), path, "{dropped}");
+    }
+    compose::paste(&mut app, "'not a file'");
+    assert_eq!(app.composer.field.text(), "'not a file'", "stays as pasted");
 }

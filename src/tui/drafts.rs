@@ -157,6 +157,16 @@ pub(super) fn follow(app: &mut App, from: &ConvId, into: &ConvId) {
 
 /// The chat of the composer is gone, and the daemon dropped its draft with it: nothing to save.
 pub(super) fn forget(app: &mut App, conv: &ConvId) {
+    // The drop ends ffmpeg and deletes the file. Else the tick enters Record mode again.
+    if app
+        .voice
+        .recording
+        .as_ref()
+        .is_some_and(|r| &r.conv == conv)
+    {
+        app.voice.recording = None;
+        app.composer.mode = ComposerMode::Write;
+    }
     if app.drafts.conv.as_ref() == Some(conv) {
         app.drafts = Drafts::default();
         app.leave_mode();

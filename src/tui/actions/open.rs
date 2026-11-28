@@ -71,6 +71,7 @@ pub(crate) fn open_anywhere(app: &mut App, conv: &ConvId) -> bool {
     // This only marks a chat that was open already.
     mark_read(app);
     app.focus = Focus::Timeline;
+    app.leave_hidden_mode();
     true
 }
 

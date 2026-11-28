@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use tuilibr::terminal::LendError;
 
-use super::{App, Lent, actions, compose};
+use super::{App, Lent, actions};
 use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
 
 /// Completion candidates listed in the status line before "+N more".
@@ -167,10 +167,10 @@ pub(super) fn send_files(app: &mut App, conv: &ConvId, files: Vec<PathBuf>) {
     if let Some(last) = found.last() {
         app.composer.last_attach_dir = last.parent().map(Path::to_path_buf);
     }
-    // Every file of the batch answers the message that the composer replied to.
-    let reply_to = app.composer.reply_to.take();
     let sending = found.len();
     if sending > 0 {
+        // Every file of the batch answers the message that the composer replied to.
+        let reply_to = app.composer.reply_to.take();
         actions::send_files(app, conv, found, reply_to.as_deref());
     }
 
@@ -222,15 +222,15 @@ pub(super) fn completions(input: &str, entries: &[(String, bool)]) -> Vec<String
 }
 
 /// The longest prefix that every match shares, on character boundaries.
-pub(super) fn common_prefix(matches: &[String]) -> String {
+pub(super) fn common_prefix<S: AsRef<str>>(matches: &[S]) -> String {
     let Some((first, rest)) = matches.split_first() else {
         return String::new();
     };
-    let mut prefix: Vec<char> = first.chars().collect();
+    let mut prefix: Vec<char> = first.as_ref().chars().collect();
     for other in rest {
         let shared = prefix
             .iter()
-            .zip(other.chars())
+            .zip(other.as_ref().chars())
             .take_while(|(a, b)| **a == *b)
             .count();
         prefix.truncate(shared);
@@ -335,5 +335,4 @@ fn listing(matches: &[String]) -> String {
 /// Replace the composer text and put the cursor at the end.
 fn set_input(app: &mut App, text: &str) {
     app.composer.field.set_text(text.to_owned());
-    compose::end(app);
 }

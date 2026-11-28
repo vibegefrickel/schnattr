@@ -484,6 +484,8 @@ async fn open_attachment_downloads_then_opens_with_the_configured_command() {
         fake.requests()
     );
 
+    // Only a file on disk opens directly. A missing one downloads again.
+    std::fs::write(dir.path().join("does-not-exist.png"), b"png").unwrap();
     app.timeline.cursor = 3;
     handle_key(&mut app, key(KeyCode::Enter));
     assert!(

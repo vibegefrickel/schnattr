@@ -104,9 +104,12 @@ async fn wait_while_locked(paths: &Paths) -> Result<Option<Client>> {
 
 /// The daemon that holds the lock and does not answer yet, fifteen seconds at most. It can be on
 /// its way up (another TUI started it, the store migrates) or on its way out (`schnattr daemon
-/// stop`, its adapters stop). The first greeting or the free lock ends the wait.
+/// stop`, its adapters stop). A `schnattr login` without a daemon holds the lock too. The first
+/// greeting or the free lock ends the wait.
 async fn wait_for_lock_holder(paths: &Paths) -> Result<Holder> {
-    tracing::info!("A daemon holds the lock and does not answer yet. Waiting for it.");
+    tracing::info!(
+        "A daemon or a `schnattr login` holds the lock and does not answer yet. Waiting for it."
+    );
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -119,7 +122,7 @@ async fn wait_for_lock_holder(paths: &Paths) -> Result<Holder> {
     }
     let holder = locked_pid(paths).map_or_default(|pid| format!(" (pid {pid})"));
     anyhow::bail!(
-        "A daemon{holder} holds the lock but does not answer. See {}",
+        "A daemon or a `schnattr login`{holder} holds the lock but does not answer. See {}",
         paths.log_file().display()
     )
 }
@@ -298,7 +301,7 @@ pub(crate) async fn stop_for_move(paths: &Paths, wait: Duration) -> Result<()> {
         if tokio::time::Instant::now() >= deadline {
             let holder = locked_pid(paths).map_or_default(|pid| format!(" (pid {pid})"));
             anyhow::bail!(
-                "The daemon{holder} in {} does not stop",
+                "The daemon or the `schnattr login`{holder} in {} does not stop",
                 paths.data_dir.display()
             );
         }
@@ -701,7 +704,7 @@ mod tests {
         let err = start_error(ensure_daemon_with(&paths, |_| panic!("not started")).await);
         assert!(
             err.starts_with(&format!(
-                "A daemon (pid {pid}) holds the lock but does not answer. See "
+                "A daemon or a `schnattr login` (pid {pid}) holds the lock but does not answer. See "
             )),
             "{err}"
         );

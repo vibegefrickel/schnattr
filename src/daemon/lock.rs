@@ -39,7 +39,7 @@ pub(super) async fn lock_within(paths: &Paths, wait: Duration) -> Result<std::fs
         }
         anyhow::ensure!(
             tokio::time::Instant::now() < deadline,
-            "another daemon holds {} (a stale socket?)",
+            "a daemon or a `schnattr login` holds {} (a stale socket?)",
             paths.lock_file().display()
         );
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -214,7 +214,7 @@ fn stop_daemon(old: &Paths, wait: Duration, notes: &mut Notes) -> Result<()> {
         return Ok(());
     }
     notes.info(format!(
-        "A daemon runs in {}. Stopping it.",
+        "A daemon or a `schnattr login` holds the lock of {}. Stopping the daemon, or waiting for the login.",
         old.data_dir.display()
     ));
     tokio::runtime::Builder::new_current_thread()
@@ -222,7 +222,7 @@ fn stop_daemon(old: &Paths, wait: Duration, notes: &mut Notes) -> Result<()> {
         .build()?
         .block_on(crate::tui::stop_for_move(old, wait))
         .map_err(|e| anyhow!("{e:#}. {QUIT_ADVICE}"))?;
-    notes.info(format!("Stopped the daemon in {}.", old.data_dir.display()));
+    notes.info(format!("The lock of {} is free.", old.data_dir.display()));
     Ok(())
 }
 
@@ -238,7 +238,7 @@ fn hold_daemon_lock(old: &Paths) -> Result<fs::File> {
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(fs::TryLockError::WouldBlock) => Err(anyhow!(
-            "A daemon started in {}. {QUIT_ADVICE}",
+            "A daemon or a `schnattr login` took the lock of {}. {QUIT_ADVICE}",
             old.data_dir.display()
         )),
         Err(fs::TryLockError::Error(e)) => {

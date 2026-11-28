@@ -423,6 +423,14 @@ impl App {
         self.restore_draft();
     }
 
+    /// A react, vote, edit or attach mode must end with the composer focus. Otherwise `r` or `i`
+    /// returns to it, and enter sends the text in a mode that is not on screen.
+    pub(crate) fn leave_hidden_mode(&mut self) {
+        if self.focus != Focus::Composer && self.composer.mode != ComposerMode::Write {
+            self.leave_mode();
+        }
+    }
+
     /// The chat's saved draft into the composer, the cursor at its end.
     pub(crate) fn restore_draft(&mut self) {
         self.composer.field.set_text(self.drafts.saved.body.clone());

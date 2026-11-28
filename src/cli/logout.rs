@@ -129,9 +129,9 @@ async fn remove(paths: &Paths, account: &str) -> Result<(Revoke, Option<store::B
     // A daemon that does not answer still owns the store and the files of the adapter. The lock
     // that it holds says so. While we hold the lock ourselves, no daemon can start.
     paths.ensure_dirs()?;
-    let _lock = daemon::single_instance(paths)
-        .await
-        .map_err(|e| anyhow::anyhow!("{e}. Run `schnattr daemon stop` first."))?;
+    let _lock = daemon::single_instance(paths).await.map_err(|e| {
+        anyhow::anyhow!("{e}. Stop the daemon (`schnattr daemon stop`) or the login first.")
+    })?;
     let store = store::Store::open(&paths.store_db()).await?;
     let deleted = store.delete_account(account).await;
     let backups = match deleted {
@@ -359,8 +359,14 @@ mod tests {
         seed(&paths).await;
         let _held = daemon::single_instance(&paths).await.unwrap();
         let err = remove(&paths, "signal").await.unwrap_err().to_string();
-        assert!(err.contains("another daemon holds"), "{err}");
-        assert!(err.ends_with("Run `schnattr daemon stop` first."), "{err}");
+        assert!(
+            err.contains("a daemon or a `schnattr login` holds"),
+            "{err}"
+        );
+        assert!(
+            err.ends_with("Stop the daemon (`schnattr daemon stop`) or the login first."),
+            "{err}"
+        );
         assert_eq!(counts(&paths, "signal").await.unwrap(), (1, 1));
         assert!(paths.account_dir("signal").exists());
     }

@@ -135,16 +135,8 @@ pub(super) fn handle_mouse(app: &mut App, ev: MouseEvent) {
         None => click(app, at),
         Some(down) => wheel(app, at, down),
     }
-    leave_hidden_mode(app);
+    app.leave_hidden_mode();
     reveal_focused_list(app);
-}
-
-/// A react, edit or attach mode must end with the composer focus. Otherwise `r` or `i` returns
-/// to it, and enter sends the text in a mode that is not on screen.
-fn leave_hidden_mode(app: &mut App) {
-    if app.focus != Focus::Composer && app.composer.mode != ComposerMode::Write {
-        app.leave_mode();
-    }
 }
 
 /// A mouse action answers a pending question with "no", like any other key, and closes an

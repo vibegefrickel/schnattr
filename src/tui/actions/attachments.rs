@@ -97,7 +97,7 @@ pub(in crate::tui) fn opening(cfg: &Config, m: &Message) -> Option<Opening> {
 /// Attachment `index` of `m` in `cmd`, after a download when the file is missing.
 fn open_file(app: &mut App, m: &Message, index: usize, cmd: String) {
     let att = &m.attachments[index];
-    match att.local_path.clone() {
+    match on_disk(att) {
         Some(path) => app.status.text = launch(&cmd, &[path]),
         None if att.remote_ref.is_some() => {
             app.status.text = format!("Downloading {}…", att.display_name());
@@ -136,14 +136,11 @@ pub(super) fn on_disk(att: &Attachment) -> Option<PathBuf> {
 /// TUI downloads each missing picture. When the last path arrives, the whole set shows.
 fn open_pictures(app: &mut App, m: &Message, cmd: &str) {
     let pictures: Vec<&Attachment> = m.attachments.iter().filter(|a| a.is_image()).collect();
-    let ready: Vec<PathBuf> = pictures
-        .iter()
-        .filter_map(|a| a.local_path.clone())
-        .collect();
+    let ready: Vec<PathBuf> = pictures.iter().copied().filter_map(on_disk).collect();
     let missing: Vec<&Attachment> = pictures
         .iter()
         .copied()
-        .filter(|a| a.local_path.is_none() && a.remote_ref.is_some())
+        .filter(|a| on_disk(a).is_none() && a.remote_ref.is_some())
         .collect();
     if missing.is_empty() {
         if ready.is_empty() {
