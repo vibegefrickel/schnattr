@@ -59,7 +59,8 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   and the cache as a pair (a rename, or a copy, a compare and a delete), and rewrites the stored
   cache paths in one transaction. A link at the old cache path keeps the old paths in reach until
   the rewrite succeeded. When both old and new folders exist, nothing moves and a `warn` names
-  them. The new cache folder carries the Time Machine exclusion mark.
+  them. An old folder that resolves to the new folder (`old_present`, a link or an XDG variable)
+  counts as absent. The new cache folder carries the Time Machine exclusion mark.
 - Config: `~/.config/schnattr/config.toml`. Data: `~/.local/share/schnattr/` (store,
   socket, `accounts/<account>/`). Media: `~/.cache/schnattr/media/<account>/`.
   Loops: `~/.cache/schnattr/loops/` (loop files and tone map cubes), under
@@ -349,7 +350,16 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **The `Hello` keeps its bytes.** The build id is the only compatibility gate, and
   `PROTOCOL_VERSION` never changes. `Request::Hello` and `Response::Hello` stay variant 0 with the
   same fields, because postcard encodes a variant by its index
-  (`ipc::tests::hello_frames_keep_their_bytes`).
+  (`ipc::tests::hello_frames_keep_their_bytes`). `Request::Shutdown` stays variant 23 without
+  fields, because `schnattr daemon stop` and the TUI send it to any build.
+- **CLI requests check the build** (`cli::same_build`, `cli::OtherBuild`). `daemon_request` and
+  the WhatsApp pairing send `Hello` first and refuse a daemon of another build. A login stops on
+  that refusal. Only `stop` and the greeting of `schnattr doctor` reach any build
+  (`daemon_request_any_build`).
+- **`schnattr doctor` opens the store read-only** (`Store::open_read_only`). It does not create,
+  migrate or stamp the store. A missing store and a store due for a migration are report lines.
+- **A login without a running daemon holds `daemon.lock`** until the login ends, so no daemon
+  starts the account without its new session.
 - **Only the daemon binary can send `Logout`, `Shutdown` and `SendFile`** (`ipc::peer`). A schnattr
   at another path is foreign, so only the SIGTERM stops an old daemon there. A connection runs at
   most 16 requests at a time (`ipc::server::REQUESTS_IN_FLIGHT`).
@@ -458,7 +468,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `shape::copies::MESSAGE_MAX_PX` (1024 px) stay far under that limit.
 - **The copies come from `pictures::shape`.** A dimmed pane places a dimmed copy
   (`DIMMED_ALPHA`), because the cells cannot dim a picture: the list with `frame::Shade::Dimmed`,
-  the chat header with `frame::draw_dimmed_header`, and the timeline with `Shown::dimmed`
+  the chat header with `frame::draw_header(.., dimmed)`, and the timeline with `Shown::dimmed`
   (`ui::chat_dimmed`). Chat pictures have rounded corners
   (`chat_copy`, `CORNER_RADIUS`, `CHAT_INSET`). Two or more pictures make tiles (`tile_copy`,
   `layout::measure_tiles`, `layout::in_grid`).
