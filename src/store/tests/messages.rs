@@ -434,3 +434,64 @@ async fn the_animation_mark_and_the_motion_of_an_attachment_survive_the_store() 
         Some(Path::new("/cache/1-1.mov"))
     );
 }
+
+#[tokio::test]
+async fn a_network_id_finds_its_messages_in_every_chat_of_the_account() {
+    let (_dir, store) = temp_store().await;
+    for id in ["telegram:4711", "telegram:-4712", "telegram:-1000000000456"] {
+        store.put_conv(id).await;
+    }
+    store.put_conv("signal:alice").await;
+    store
+        .put_msg(&msg("telegram:4711:48211", "telegram:4711", 1, false, "a"))
+        .await;
+    store
+        .put_msg(&msg(
+            "telegram:-1000000000456:48211",
+            "telegram:-1000000000456",
+            2,
+            false,
+            "b",
+        ))
+        .await;
+    store
+        .put_msg(&msg(
+            "telegram:-4712:482110",
+            "telegram:-4712",
+            3,
+            false,
+            "c",
+        ))
+        .await;
+    store
+        .put_msg(&msg("signal:alice:48211", "signal:alice", 4, false, "d"))
+        .await;
+    let mut ids: Vec<String> = store
+        .messages_with_network_id("telegram", "48211")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    ids.sort();
+    assert_eq!(
+        ids,
+        ["telegram:-1000000000456:48211", "telegram:4711:48211"]
+    );
+    let plan: Vec<String> = sqlx::query(
+        "EXPLAIN QUERY PLAN SELECT m.data FROM conversations c
+         JOIN messages m ON m.id = c.id || ':' || ? WHERE c.account = ?",
+    )
+    .bind("1")
+    .bind("telegram")
+    .fetch_all(&store.pool)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get("detail"))
+    .collect();
+    assert!(
+        plan.iter().any(|step| step.contains("USING INDEX")),
+        "one index probe per chat: {plan:?}"
+    );
+}

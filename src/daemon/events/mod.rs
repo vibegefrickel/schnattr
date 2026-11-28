@@ -18,7 +18,7 @@ use crate::{
     adapter::{AdapterEvent, Event},
     adapters::common,
     ipc::Push,
-    model::{ConnState, ConvId, ConvKind, Conversation, Message, Network, redact},
+    model::{Author, ConnState, ConvId, ConvKind, Conversation, Message, MsgKind, Network, redact},
     store::is_busy,
 };
 
@@ -152,7 +152,14 @@ impl Daemon {
         let out = match event {
             Event::State(state) => Some(self.on_state(&account, state).await),
             Event::Conversation(c) => Some(self.on_conversation(c).await?),
-            Event::Message(m) => Some(self.on_message(&account, m).await?),
+            Event::Message(m) => self.on_message(&account, m).await?,
+            Event::DeletedSomewhere {
+                network_ids,
+                in_chat,
+            } => {
+                self.on_deleted_somewhere(&account, &network_ids, in_chat)
+                    .await?
+            }
             Event::Reaction { .. }
             | Event::Reactions { .. }
             | Event::PollVote { .. }
@@ -235,8 +242,18 @@ impl Daemon {
         ))
     }
 
-    async fn on_message(&self, account: &str, mut m: Message) -> Result<Push> {
+    /// Store a message. A tombstone of a message that the store does not hold has nothing to
+    /// delete, so it changes nothing. iMessage and Slack are the exceptions: there, a message
+    /// that its sender unsent before the import, or a deleted Slack thread parent, has only the
+    /// tombstone.
+    async fn on_message(&self, account: &str, mut m: Message) -> Result<Option<Push>> {
         let network = self.adapters.get(account).map(|a| a.network);
+        if m.kind == MsgKind::Deleted
+            && !matches!(network, Some(Network::Imessage | Network::Slack))
+            && !self.store.holds_message(&m.id).await?
+        {
+            return Ok(None);
+        }
         // A receipt that came first. The merge keeps the better of it and the stored state.
         let id = m.id.clone();
         let early = self.early_receipt(&id);
@@ -262,7 +279,66 @@ impl Daemon {
         // Unread count and ordering live in the store. The debounced push carries them, so the
         // TUI never has to guess (it cannot tell imports from live messages).
         self.touch(merged.conv.clone()).await;
-        Ok(Push::Message(merged))
+        Ok(Some(Push::Message(merged)))
+    }
+
+    /// Deletes that name no chat reach the stored messages that they can mean. The push of
+    /// each tombstone goes out here, because one event changes many rows.
+    async fn on_deleted_somewhere(
+        &self,
+        account: &str,
+        network_ids: &[String],
+        in_chat: fn(&str) -> bool,
+    ) -> Result<Option<Push>> {
+        let (rows, full) = self
+            .rows_deleted_somewhere(account, network_ids, in_chat)
+            .await?;
+        let (ids, found) = (network_ids.len(), rows.len());
+        tracing::debug!(
+            "[{account}] {ids} deletes without a chat: {found} found, {full} full lookups"
+        );
+        for m in rows {
+            // The merge keeps the stored author and time.
+            let author = Author::of(m.from_me, "", "");
+            let tombstone = Message::tombstone(m.id, m.conv, m.ts, author);
+            if let Some(push) = self.on_message(account, tombstone).await? {
+                self.broadcast(account.to_owned(), push);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The stored rows of a batch of deletes without a chat, and the number of lookups over
+    /// every chat. A batch mostly clears one chat, so each id looks in the chat of the last
+    /// hit first. The chats that `in_chat` accepts share one id space, so a hit there is the
+    /// only row. A lookup over every chat that finds two rows changes nothing.
+    pub(super) async fn rows_deleted_somewhere(
+        &self,
+        account: &str,
+        network_ids: &[String],
+        in_chat: fn(&str) -> bool,
+    ) -> Result<(Vec<Message>, usize)> {
+        let (mut rows, mut chat, mut full) = (Vec::new(), None::<ConvId>, 0);
+        for network_id in network_ids {
+            if let Some(c) = &chat
+                && let Some(m) = self.store.message(&format!("{c}:{network_id}")).await?
+            {
+                rows.push(m);
+                continue;
+            }
+            full += 1;
+            let mut found = self
+                .store
+                .messages_with_network_id(account, network_id)
+                .await?;
+            found.retain(|m| in_chat(&m.conv.remote));
+            if found.len() == 1 {
+                let m = found.remove(0);
+                chat = Some(m.conv.clone());
+                rows.push(m);
+            }
+        }
+        Ok((rows, full))
     }
 
     /// Queue a conversation for the next debounced push of its stored row.
@@ -358,7 +434,7 @@ mod tests {
     #[test]
     fn only_messages_and_reactions_are_content_that_a_busy_store_retries() {
         let conv: ConvId = "signal:+49".parse().unwrap();
-        let reaction = Reaction::new("👍", crate::model::Author::of(false, "Alice", "+49"), 20);
+        let reaction = Reaction::new("👍", Author::of(false, "Alice", "+49"), 20);
         let message = content_of(&Event::Message(crate::model::fixtures::message(
             "signal:+49:1",
             "signal:+49",

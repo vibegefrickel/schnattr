@@ -89,6 +89,33 @@ impl Store {
         row.as_ref().map(parse_message).transpose()
     }
 
+    /// Whether the store holds a row for `id`, also a row that this build cannot parse.
+    pub(crate) async fn holds_message(&self, id: &str) -> Result<bool> {
+        let row = sqlx::query("SELECT 1 FROM messages WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.is_some())
+    }
+
+    /// The messages of `account` with the network id `network_id`, in any chat. A delete that
+    /// names no chat (Telegram) finds its row with it. Each chat costs one probe of the id index.
+    pub(crate) async fn messages_with_network_id(
+        &self,
+        account: &str,
+        network_id: &str,
+    ) -> Result<Vec<Message>> {
+        let rows = sqlx::query(
+            "SELECT m.data FROM conversations c JOIN messages m ON m.id = c.id || ':' || ?
+             WHERE c.account = ?",
+        )
+        .bind(network_id)
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        parse_messages(&rows)
+    }
+
     /// Messages of `account` whose stored form contains `needle`. This is a coarse filter, and
     /// the callers match the fields. It uses plain text rather than a LIKE pattern, so ids with
     /// `_` or `%` match literally.

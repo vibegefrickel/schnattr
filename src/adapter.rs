@@ -201,6 +201,14 @@ pub(crate) enum Event {
     State(ConnState),
     Conversation(Conversation),
     Message(Message),
+    /// Deletes that name no chat: Telegram private chats and basic groups share one message id
+    /// space. For each of `network_ids`, the daemon turns the one stored message of the account
+    /// with that network id in a chat whose remote passes `in_chat` into a tombstone. No match
+    /// or two matches change nothing.
+    DeletedSomewhere {
+        network_ids: Vec<String>,
+        in_chat: fn(&str) -> bool,
+    },
     Reaction {
         conv: ConvId,
         message_id: String,

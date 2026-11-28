@@ -836,3 +836,133 @@ async fn a_failed_conversation_push_waits_two_seconds_before_the_next() {
         started.elapsed()
     );
 }
+
+#[tokio::test]
+async fn a_tombstone_of_a_message_that_the_store_does_not_hold_changes_nothing() {
+    let networks = [
+        ("imessage", Network::Imessage),
+        ("slack.work", Network::Slack),
+    ];
+    let h = harness_with(ReadReceipts::OnOpen, &networks).await;
+    let tomb = |id: &str, conv: &str| {
+        let author = Author::of(false, "Alice", "+49");
+        Event::Message(Message::tombstone(
+            id.into(),
+            conv.parse().unwrap(),
+            10,
+            author,
+        ))
+    };
+    h.daemon
+        .event("signal", tomb("signal:+49:1", "signal:+49"))
+        .await;
+    assert!(
+        h.daemon
+            .store
+            .message("signal:+49:1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let id: ConvId = "signal:+49".parse().unwrap();
+    assert!(
+        h.daemon.store.conversation(&id).await.unwrap().is_none(),
+        "no placeholder chat"
+    );
+    // A message that its sender unsent before the import has only the tombstone.
+    h.daemon
+        .event("imessage", tomb("imessage:+49:g1", "imessage:+49"))
+        .await;
+    let kept = h.daemon.stored_msg("imessage:+49:g1").await;
+    assert_eq!(kept.kind, MsgKind::Deleted);
+    // Slack history lists a deleted thread parent as a tombstone, the anchor of its replies.
+    let parent = "slack.work:C1:1700000000.000100";
+    h.daemon
+        .event("slack.work", tomb(parent, "slack.work:C1"))
+        .await;
+    assert_eq!(h.daemon.stored_msg(parent).await.kind, MsgKind::Deleted);
+}
+
+#[tokio::test]
+async fn a_delete_without_a_chat_reaches_the_one_message_that_it_can_mean() {
+    fn in_chat(remote: &str) -> bool {
+        !remote.starts_with("-100")
+    }
+    let h = harness_with(ReadReceipts::OnOpen, &[("telegram", Network::Telegram)]).await;
+    for (id, conv) in [
+        ("telegram:4711:5", "telegram:4711"),
+        ("telegram:-1000000000456:5", "telegram:-1000000000456"),
+        ("telegram:4711:6", "telegram:4711"),
+        ("telegram:-4712:6", "telegram:-4712"),
+    ] {
+        h.daemon.put_conv(conv).await;
+        h.daemon.put_msg(&incoming(id, conv, 10, "hi")).await;
+    }
+    let delete = |network_id: &str| Event::DeletedSomewhere {
+        network_ids: vec![network_id.into()],
+        in_chat,
+    };
+    h.daemon.event("telegram", delete("5")).await;
+    let gone = h.daemon.stored_msg("telegram:4711:5").await;
+    assert_eq!(gone.kind, MsgKind::Deleted);
+    assert_eq!(
+        (gone.ts, gone.sender_id.as_str()),
+        (10, "alice-uuid"),
+        "the author stays"
+    );
+    let channel = h.daemon.stored_msg("telegram:-1000000000456:5").await;
+    assert_eq!(channel.kind, MsgKind::Text, "a channel counts its own ids");
+    h.daemon.event("telegram", delete("6")).await;
+    for id in ["telegram:4711:6", "telegram:-4712:6"] {
+        let kept = h.daemon.stored_msg(id).await;
+        assert_eq!(kept.kind, MsgKind::Text, "two candidates change nothing");
+    }
+    h.daemon.event("telegram", delete("7")).await;
+    assert!(
+        h.daemon
+            .store
+            .message("telegram:4711:7")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_batch_of_deletes_without_a_chat_looks_over_every_chat_once_per_chat() {
+    fn in_chat(remote: &str) -> bool {
+        !remote.starts_with("-100")
+    }
+    let h = harness_with(ReadReceipts::OnOpen, &[("telegram", Network::Telegram)]).await;
+    for conv in ["telegram:4711", "telegram:-4712", "telegram:-1000000000456"] {
+        h.daemon.put_conv(conv).await;
+    }
+    let mut network_ids = Vec::new();
+    for (conv, ids) in [("telegram:4711", 1..=50), ("telegram:-4712", 51..=60)] {
+        for id in ids {
+            let id = format!("{conv}:{id}");
+            h.daemon.put_msg(&incoming(&id, conv, 10, "hi")).await;
+        }
+    }
+    network_ids.extend((1..=61).map(|id| id.to_string()));
+    let (rows, full) = h
+        .daemon
+        .rows_deleted_somewhere("telegram", &network_ids, in_chat)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 60);
+    // The first id of each chat and the id that no chat holds.
+    assert_eq!(full, 3, "one lookup over every chat per chat, not per id");
+    h.daemon
+        .event(
+            "telegram",
+            Event::DeletedSomewhere {
+                network_ids,
+                in_chat,
+            },
+        )
+        .await;
+    for id in ["telegram:4711:1", "telegram:4711:50", "telegram:-4712:60"] {
+        assert_eq!(h.daemon.stored_msg(id).await.kind, MsgKind::Deleted);
+    }
+}

@@ -226,23 +226,41 @@ impl State {
                     .channel_id()
                     .and_then(PeerId::channel)
                     .map(|p| self.chat_of(p));
+                // The daemon looks up the ids of one batch together: a clear of a long chat
+                // names thousands of them.
+                let mut unplaced = Vec::new();
                 for id in d.messages() {
-                    let hit = deleted_in(&lock(&self.seen), channel, *id);
-                    let Some((chat, s)) = hit else { continue };
-                    // Telegram names no sender for a deletion. The stored message keeps its own.
-                    self.ctx
-                        .emit(Event::Message(Message::tombstone(
-                            self.message_id(chat, *id),
-                            self.conv_id(chat),
-                            s.date_ms,
-                            Author::of(s.outgoing, "", ""),
-                        )))
-                        .await;
+                    match self.deleted(channel, *id) {
+                        Some(tombstone) => self.ctx.emit(tombstone).await,
+                        None => unplaced.push(id.to_string()),
+                    }
+                }
+                if !unplaced.is_empty() {
+                    let event = Event::DeletedSomewhere {
+                        network_ids: unplaced,
+                        in_chat: shares_message_ids,
+                    };
+                    self.ctx.emit(event).await;
                 }
             }
             Update::Raw(raw) => self.on_raw(raw.raw).await,
             _ => {}
         }
+    }
+
+    /// The tombstone of a deleted message. Telegram names no sender for a deletion, so the
+    /// daemon keeps the stored author. A delete without a channel names no chat either. Unless
+    /// we remember the message, this gives `None`, and the daemon finds its chat.
+    pub(super) fn deleted(&self, channel: Option<i64>, id: i32) -> Option<Event> {
+        let (chat, seen) = deleted_in(&lock(&self.seen), channel, id)?;
+        // Without a memory, a time after any chat delete: `past_delete` then asks the store.
+        let (ts, outgoing) = seen.map_or_else(|| (now_ms(), false), |s| (s.date_ms, s.outgoing));
+        Some(Event::Message(Message::tombstone(
+            self.message_id(chat, id),
+            self.conv_id(chat),
+            ts,
+            Author::of(outgoing, "", ""),
+        )))
     }
 
     pub(super) async fn on_raw(&self, raw: tl::enums::Update) {
@@ -327,22 +345,26 @@ impl State {
 /// The newest messages that we remember in each chat: the older ones drop out.
 const SEEN_PER_CHAT: usize = 2000;
 
-/// The chat and the remembered state of a deleted message. Private chats and small groups share
-/// one message id space, so without a channel only a remembered message outside the channels
-/// can name its chat. A message that we do not remember gets no tombstone. The adapter cannot tell its author, and
-/// the daemon cannot yet discard a tombstone for an id that it does not hold.
+/// The chat and the remembered state of a deleted message. A channel names its chat, and each
+/// channel counts its own ids. Private chats and small groups share one message id space, so
+/// without a channel only a remembered message outside the channels can name its chat.
 pub(super) fn deleted_in(
     seen: &HashMap<i64, BTreeMap<i32, Seen>>,
     channel: Option<i64>,
     id: i32,
-) -> Option<(i64, Seen)> {
+) -> Option<(i64, Option<Seen>)> {
     match channel {
-        Some(c) => seen.get(&c).and_then(|m| m.get(&id)).map(|s| (c, *s)),
+        Some(c) => Some((c, seen.get(&c).and_then(|m| m.get(&id)).copied())),
         None => seen
             .iter()
             .filter(|(c, _)| !is_channel(**c))
-            .find_map(|(c, m)| m.get(&id).map(|s| (*c, *s))),
+            .find_map(|(c, m)| m.get(&id).map(|s| (*c, Some(*s)))),
     }
+}
+
+/// A chat of the message id space that private chats and small groups share.
+pub(super) fn shares_message_ids(remote: &str) -> bool {
+    remote.parse().is_ok_and(|chat| !is_channel(chat))
 }
 
 /// A channel or a supergroup: each counts its own message ids.

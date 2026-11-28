@@ -353,7 +353,7 @@ async fn message_updates_emit_messages_and_tombstones() {
     own.chat = CHANNEL;
     st.remember(&own, false);
     let small = tl::types::UpdateDeleteMessages {
-        messages: vec![5, 99],
+        messages: vec![99, 5, 98],
         pts: 1,
         pts_count: 1,
     };
@@ -365,20 +365,26 @@ async fn message_updates_emit_messages_and_tombstones() {
         pts_count: 1,
     };
     st.on_update(&client, deletion(channel)).await;
-    let tombstones: Vec<_> = drain_events(&mut rx)
+    let deletes: Vec<_> = drain_events(&mut rx)
         .into_iter()
         .map(|e| match e {
-            Event::Message(m) => (m.id, m.sender, m.ts),
+            // A date of this century is the time of the event, not of the message.
+            Event::Message(m) => (m.id, m.sender, (m.ts < 1_000_000_000).then_some(m.ts)),
+            Event::DeletedSomewhere { network_ids, .. } => {
+                (network_ids.join(","), String::new(), None)
+            }
             other => panic!("{other:?}"),
         })
         .collect();
     assert_eq!(
-        tombstones,
+        deletes,
         [
-            ("telegram:4711:5".into(), String::new(), 1_000_000),
-            (format!("telegram:{CHANNEL}:7"), "me".into(), 1_007),
+            ("telegram:4711:5".into(), String::new(), Some(1_000_000)),
+            ("99,98".into(), String::new(), None),
+            (format!("telegram:{CHANNEL}:7"), "me".into(), Some(1_007)),
+            (format!("telegram:{CHANNEL}:5"), String::new(), None),
         ],
-        "unknown ids and ids of other chats are skipped"
+        "the unknown ids of one batch go to the daemon together"
     );
 
     let read = tl::types::UpdateReadHistoryInbox {
@@ -483,15 +489,41 @@ async fn reaction_updates_replace_a_messages_reactions() {
 }
 
 #[test]
-fn a_deleted_message_needs_a_remembered_chat_and_id() {
+fn a_deleted_message_without_a_channel_needs_a_remembered_id() {
     let (st, _rx, _dir) = state();
     st.remember(&msg(5, true), false);
     let seen = common::lock(&st.seen);
     let (chat, known) = deleted_in(&seen, Some(4711), 5).unwrap();
+    let known = known.unwrap();
     assert_eq!((chat, known.date_ms, known.outgoing), (4711, 1_005, true));
-    assert!(deleted_in(&seen, Some(-100_999), 5).is_none());
+    let (chat, known) = deleted_in(&seen, Some(-100_999), 5).unwrap();
+    assert!(
+        chat == -100_999 && known.is_none(),
+        "a channel names its chat"
+    );
     assert!(deleted_in(&seen, None, 5).is_some());
     assert!(deleted_in(&seen, None, 6).is_none(), "no chat to name");
+}
+
+#[test]
+fn a_delete_that_we_do_not_remember_still_reaches_the_daemon() {
+    let (st, _rx, _dir) = state();
+    let Some(Event::Message(m)) = st.deleted(Some(-1_000_000_000_456), 7) else {
+        panic!("a channel delete is a tombstone");
+    };
+    assert_eq!(m.id, "telegram:-1000000000456:7");
+    assert!(m.kind == MsgKind::Deleted && !m.from_me);
+    assert!(
+        st.deleted(None, 48_211).is_none(),
+        "the daemon finds the chat"
+    );
+    let in_chat = shares_message_ids;
+    assert!(
+        in_chat("4711") && in_chat("-4711"),
+        "private chats and basic groups"
+    );
+    assert!(!in_chat("-1000000000456"), "a channel counts its own ids");
+    assert!(!in_chat("self"));
 }
 
 #[test]
@@ -511,10 +543,10 @@ fn a_delete_without_a_channel_never_hits_a_channel_message() {
         deleted_in(&seen, None, 48_211).is_none(),
         "a channel counts its own ids"
     );
-    assert!(deleted_in(&seen, Some(-1_000_000_000_456), 48_211).is_some());
+    assert!(deleted_in(&seen, Some(-1_000_000_000_456), 48_211).is_some_and(|(_, s)| s.is_some()));
     seen.insert(4711, one(2));
     let (chat, known) = deleted_in(&seen, None, 48_211).unwrap();
-    assert_eq!((chat, known.date_ms), (4711, 2));
+    assert_eq!((chat, known.unwrap().date_ms), (4711, 2));
     assert!(!is_channel(-4711), "a basic group shares the id space");
 }
 
