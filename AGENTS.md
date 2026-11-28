@@ -89,7 +89,8 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   sender, sender id and `from_me`. A tombstone for a message that the store does not hold changes
   nothing (`on_message`). iMessage and Slack are the exceptions, because there the tombstone can
   be the only form of a message: an iMessage that its sender unsent before the import, or a
-  deleted Slack thread parent. An edit applies only from the same side and the same sender
+  deleted Slack thread parent. A tombstone is final: a later edit or re-emit of the same id
+  keeps it and takes only a better delivery. An edit applies only from the same side and the same sender
   (`merge::same_author`). A refused edit logs at `info` on WhatsApp (a LID and a phone number can
   name one person), else at `debug`. A message without an edit mark never undoes a stored edit, so
   the Signal import walks each thread oldest first. A re-emit keeps the stored attachments (except
@@ -124,6 +125,7 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
 - **An unlinked account refuses every chat action** (`common::Unavailable`): react, vote, edit,
   delete, block, unblock, delete a chat and mute get the permanent "not linked" error. A default
   `Ok(false)` makes the daemon delete a stored block that the network keeps.
+  `common::not_linked(ctx, cmds)` builds the one not-linked text from the context.
 - **`start` returns a channel.** When the adapter stops, the channel resolves, and the daemon
   restarts the adapter with backoff. So an adapter returns `Err` to say "open me again", not an
   endless loop.
@@ -151,6 +153,8 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   Signal and iMessage import first. An earlier `Connected` gives sends to a loop that cannot run.
 - **A send error is transient unless the adapter marks it.** Wrap errors that a retry cannot fix
   (bad input, unsupported, not linked) in `adapter::permanent(..)`. Do not match on error text.
+  A file send of WhatsApp and Slack ends within `SEND_FILE_BUDGET` (170 s), under the outbox
+  `SEND_TIMEOUT` (180 s).
 - **Our own content is `Author::Me`, on each network and each path.** Build messages and reactions
   from `Author::of(from_me, name, id)`. Each adapter also emits `Event::Identity { ids }` with its
   own network ids, and the daemon files content from them under `ME`. iMessage uses a flag only.
@@ -179,7 +183,9 @@ helpers in `src/adapter.rs` (`start_and_shutdown`).
 
 - **Block and unblock.** `Command::Block` reports, blocks and deletes where the network can (Signal:
   a message-request sync, no delete), and the daemon forgets the chat. `Command::Unblock` lifts the
-  block on the network, then the daemon removes the stored block (`schnattr unblock <id>`).
+  block on the network, then the daemon removes the stored block (`schnattr unblock <id>`). On a
+  network without `Network::can_block` (iMessage, Slack), the unblock removes the stored block
+  without the adapter, so it also works while the account is unavailable.
 - **Delete a chat** (`:delete`, `Request::DeleteConversation`, `daemon/deleted.rs`). Only a network
   with `Network::can_delete_chats` deletes. iMessage and Slack get `model::CANNOT_DELETE_CHATS`. A
   delete reports nothing. It is local first, under a marker in `deleted_chats` (`past_delete`,
@@ -429,9 +435,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   remember (`updates::deleted_in`). Each channel counts its own ids. A delete without a channel
   names no chat. Its ids that the adapter does not remember go to the daemon as one
   `Event::DeletedSomewhere` with `updates::shares_message_ids`. The daemon tombstones the one
-  stored row of each id outside channels and supergroups. It tries the chat of the last hit first
-  and looks over every chat only after a miss (`Daemon::rows_deleted_somewhere`,
-  `Store::messages_with_network_id`). A lookup over every chat that finds two rows changes nothing.
+  stored row of each id outside channels and supergroups. It finds the chat with the first id,
+  reads the other ids in that chat, and sends only the misses to one batch query over every chat
+  (`Daemon::rows_deleted_somewhere`, `Store::messages_with_network_ids`). An id with two rows
+  changes nothing, also when a row does not parse.
 - grammers drops the missed messages of a `channelDifferenceTooLong`. So the backfill fills gaps
   first (`Progress::gap` in `telegram-backfill.json`), and gap messages go into `seen`. The import
   records a gap when a full first page does not reach the `newest` of the earlier run. A new
@@ -448,6 +455,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   20 MB. Other documents load only live (`media::fetch_now`). A nameless document with a picture
   type has the live cap `LIVE_DOCUMENT_LIMIT`. Only a real `Media::Photo` loads live at any
   declared size. An explicit download checks `common::check_explicit`, as on Signal and WhatsApp.
+  A JPEG or PNG above `send::PHOTO_LIMIT` (10 MiB) goes out as a document. An upload error that
+  wraps an RPC error goes through `rpc_error` (`send::upload_error`).
 
 ### WhatsApp
 
@@ -460,6 +469,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `State::members`.
 - The history sync resolves a group participant through the LID store of the session
   (`canon_live`), so a synced row and a live row of one member have one form.
+- A send refuses a file above `send::MAX_UPLOAD` (2 GiB) for good, before the read. An audio file
+  with a caption goes out as a document, because WhatsApp audio has no caption.
 - A chat picture is the full picture (`get_profile_picture(.., false)`), not the 96 px preview.
 - Groups address most members by LID. A reaction key names the author of the target as the message
   arrived (`Origin::participant`), also from the stored `sender_id` after a restart.
@@ -489,6 +500,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (the Slackbot DM). The backfill and the catch-up skip it. A page or a live message clears it.
 - After a sleep of the Mac, the Socket Mode drop, the first connect failure and its retry log at
   `debug`. Later failures log at `warn`, so a real outage stays visible.
+- Socket Mode queues an event before its ack (`on_frame`), so a failed ack loses no event. A
+  reaction outside `EMOJI` keeps its tone as `:name::skin-tone-N:`.
 - `session::readable` drops the items of a list that do not parse, with one `warn` per list. A
   history page keeps the `ts` of every raw item (`HistoryPage::listed_ts`), so a page where no
   message parses does not end the walk. Only `has_more == false` ends it. A message that does
