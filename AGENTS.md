@@ -90,9 +90,11 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   (`merge::same_author`). A refused edit logs at `info` on WhatsApp (a LID and a phone number can
   name one person), else at `debug`. A message without an edit mark never undoes a stored edit, so
   the Signal import walks each thread oldest first. A re-emit keeps the stored attachments (except
-  `merge::is_demoted`) and their measurements (`merge::keep_measurements`). On Signal, a re-emit
-  from another author changes nothing, because the sender picks the sent timestamp that names the
-  message. An older edit never replaces a newer one (`edited_at`, as in
+  `merge::is_demoted`) and their measurements (`merge::keep_measurements`). A re-emit that is not
+  an edit keeps the stored row when it comes from another author, because the sender picks the id
+  (`merge::is_forged_re_emit`). On Signal, any other author counts. On WhatsApp, a changed
+  `from_me` or another id of the same form (two LIDs or two phone numbers) counts, because one
+  person has a LID and a phone number. An older edit never replaces a newer one (`edited_at`, as in
   `store::merge::moved_is_new`). An edit of a caption keeps `MsgKind::Media`.
 - **One listing cannot delete history, and the network cannot delete what the user keeps**
   (`Store::delete_unlisted`, `docs/plan.md` 4.4). A first miss marks the chat (`Unlisted::Marked`).
@@ -445,6 +447,11 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`motion::Route::Lottie`, by the mime or the `tgs` extension).
 - WhatsApp sends the history once, to the first connection after the pairing. So the pairing runs in
   the adapter of the daemon (`Command::Login`, `Event::LoginCode`).
+- After the first history sync chunk with a group, one `get_participating()` request per run
+  gives every group its members (`names::fill_group_members`). Later announces take them from
+  `State::members`.
+- The history sync resolves a group participant through the LID store of the session
+  (`canon_live`), so a synced row and a live row of one member have one form.
 - A chat picture is the full picture (`get_profile_picture(.., false)`), not the 96 px preview.
 - Groups address most members by LID. A reaction key names the author of the target as the message
   arrived (`Origin::participant`), also from the stored `sender_id` after a restart.
