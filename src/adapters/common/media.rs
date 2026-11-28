@@ -600,7 +600,6 @@ mod tests {
         };
         let stale = file(".1-0000-0-a.pdf.123.0.tmp", 120);
         let busy = file(".2-0000-0-b.pdf.456.0.tmp", 1);
-        let old = file(".8-0000-0-g.pdf.123.0.schnattr-part", 120);
         let cached = file("3-0000-0-c.pdf", 120);
         let dotted = file("7-0000-0-report.2024.11.tmp", 120);
         write_media(&dir.path().join("4-0000-0-d.pdf"), b"%PDF")
@@ -608,7 +607,6 @@ mod tests {
             .unwrap();
         assert!(!stale.exists(), "a crash left it");
         assert!(busy.exists(), "another writer is at work");
-        assert!(!old.exists(), "a crash of an older build left it");
         assert!(cached.exists(), "a cached file stays");
         assert!(
             dotted.exists(),

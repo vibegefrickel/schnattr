@@ -21,8 +21,8 @@ pub(super) use modes::{
 };
 pub(super) use open::{
     after_reload, close_open, flush_pending_open, follow_merge, load_newer, load_older, mark_read,
-    open_anywhere, open_chat, open_selected, reload, reload_accounts, reload_conversations, reopen,
-    scroll_tall_message, step_down, step_up, to_newest,
+    mark_read_when_due, open_anywhere, open_chat, open_selected, reload, reload_accounts,
+    reload_conversations, reopen, scroll_tall_message, step_down, step_up, to_newest,
 };
 pub(super) use record::{
     cancel_recording, recording_stopped, send_recording, start_recording, tick_recording,

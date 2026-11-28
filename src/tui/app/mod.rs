@@ -316,6 +316,9 @@ pub(crate) struct App {
     pub pending_open: Option<Instant>,
     /// A push batch showed new messages of this open chat: one read for the whole batch.
     pub read_after_pushes: Option<ConvId>,
+    /// The open chat and the time of its newest message, while that time is ahead of the clock.
+    /// The last read stopped at the clock, so the tick reads again when the clock passes it.
+    pub read_due: Option<(ConvId, i64)>,
     pub search: Option<Search>,
     /// The chat finder. While it is open, the list shows its matches from every network.
     pub find: Option<Find>,
@@ -369,6 +372,7 @@ impl App {
             reopen_after_reload: false,
             pending_open: None,
             read_after_pushes: None,
+            read_due: None,
             search: None,
             find: None,
             terminal_focused: true,

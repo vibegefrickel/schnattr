@@ -127,18 +127,9 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(tuilibr::files::write_atomic(path, bytes, Some(0o600))?)
 }
 
-/// The suffix of the temp files of the builds before the shared `.tmp` names. No writer makes
-/// such a file now, so each one is a leftover of a crash.
-const OLD_TEMPORARY_SUFFIX: &str = ".schnattr-part";
-
 /// Whether `file_name` is a temp file name, so a cache scan never counts or keeps it.
 pub(crate) fn is_temporary_name(file_name: &str) -> bool {
-    tuilibr::files::temp_target(file_name).is_some() || is_old_temporary(file_name)
-}
-
-/// Whether `file_name` is a temp file name of the builds before the shared `.tmp` names.
-fn is_old_temporary(file_name: &str) -> bool {
-    file_name.starts_with('.') && file_name.ends_with(OLD_TEMPORARY_SUFFIX)
+    tuilibr::files::temp_target(file_name).is_some()
 }
 
 /// Remove the temp files in `dir` that are older than a minute. A crash between create and
@@ -150,31 +141,6 @@ fn remove_stale_temporaries(dir: &Path) {
         reason = "a folder that the sweep cannot list keeps its stale files for the next sweep"
     )]
     let _ = tuilibr::files::remove_stale_temps(dir, STALE);
-    remove_old_temporaries(dir, STALE);
-}
-
-/// Remove the stale `.schnattr-part` files in `dir`, the old temp names that
-/// `remove_stale_temps` does not know.
-fn remove_old_temporaries(dir: &Path, stale_after: Duration) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let old = entry.file_name().to_str().is_some_and(is_old_temporary);
-        let stale = || {
-            entry
-                .metadata()
-                .and_then(|m| m.modified())
-                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > stale_after))
-        };
-        if old && stale() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a stale file that stays goes in the next sweep"
-            )]
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
 }
 
 /// The JSON state file at `path`. It is `None` while there is no file yet.
@@ -250,14 +216,10 @@ mod tests {
         let stale = file(".state.json.123.0.tmp", 120);
         let busy = file(".state.json.456.0.tmp", 1);
         let odd = file(".state.json.x.0.tmp", 120);
-        let old = file(".state.json.123.0.schnattr-part", 120);
-        let old_busy = file(".state.json.456.0.schnattr-part", 1);
         write_private(&dir.path().join("state.json"), b"{}").unwrap();
         assert!(!stale.exists(), "a crash left it");
         assert!(busy.exists(), "another writer is at work");
         assert!(odd.exists(), "not a pid and a counter");
-        assert!(!old.exists(), "a crash of an older build left it");
-        assert!(old_busy.exists(), "an older build is at work");
     }
 
     #[test]

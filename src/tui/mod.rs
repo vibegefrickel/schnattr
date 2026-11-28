@@ -397,6 +397,7 @@ fn on_tick(app: &mut App, now: Instant) -> bool {
     // A save mirrors the draft into the list: the pencil shows at once.
     redraw |= drafts::flush(app, now);
     redraw |= actions::expire_status(app, now);
+    actions::mark_read_when_due(app);
     redraw
 }
 

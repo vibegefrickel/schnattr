@@ -88,7 +88,7 @@ fn draw_pictured_list(f: &mut Frame<'_>, app: &mut App, list_area: Rect) -> usiz
 /// chat, the unread count for the pill, then the shared second row.
 fn entry(app: &App, c: &Conversation, at: usize, focused: bool) -> EntryView {
     let selected = at == app.sidebar_sel;
-    let secondary = secondary(selected, focused);
+    let secondary = secondary(selected);
     let on_selection = selected && focused;
     let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary, on_selection);
     EntryView {
@@ -152,7 +152,7 @@ fn draw_list(f: &mut Frame<'_>, app: &App, list_area: Rect) -> usize {
             let title = truncate_width(&one_line(&c.title), avail);
             // Unread rows: bold title and the count as a pill on the right edge, so they stand out.
             // A chat that the network no longer lists is dimmed: only the user keeps it.
-            let secondary = secondary(at == app.sidebar_sel, focused);
+            let secondary = secondary(at == app.sidebar_sel);
             let title_style = if c.unlisted {
                 secondary
             } else {

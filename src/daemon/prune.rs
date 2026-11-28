@@ -354,13 +354,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
         let kept = file(dir.path(), "7-0000-0-a.png", 40, now, 10 * DAY);
-        let stale = file(
-            dir.path(),
-            ".7-0000-1-b.png.123.4.schnattr-part",
-            40,
-            now,
-            2 * DAY,
-        );
+        let stale = file(dir.path(), ".7-0000-1-b.png.123.4.tmp", 40, now, 2 * DAY);
         let fresh = file(
             dir.path(),
             ".7-0000-2-c.png.123.5.tmp",

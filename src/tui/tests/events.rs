@@ -197,13 +197,50 @@ async fn the_read_marker_never_moves_past_now() {
     let now = (app.now)().as_millisecond();
     // A sender clock 20 hours ahead of ours.
     app.timeline.messages.last_mut().unwrap().ts = now + 20 * 3_600_000;
-    actions::mark_read(&app);
+    actions::mark_read(&mut app);
     fake.settle(&mut app).await;
     assert!(
         matches!(&fake.requests()[..], [Request::MarkRead { upto_ts, .. }] if *upto_ts == now),
         "{:?}",
         fake.requests()
     );
+}
+
+#[tokio::test]
+async fn the_tick_reads_the_open_chat_again_when_the_clock_passes_a_future_message() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let ahead = timestamp("2023-11-16T22:14:00Z").as_millisecond();
+    app.timeline.messages.last_mut().unwrap().ts = ahead;
+    actions::mark_read(&mut app);
+    crate::tui::on_tick(&mut app, Instant::now());
+    fake.settle(&mut app).await;
+    assert_eq!(fake.requests().len(), 1, "the clock did not pass it yet");
+    app.now = || timestamp("2023-11-16T22:14:00Z");
+    crate::tui::on_tick(&mut app, Instant::now());
+    crate::tui::on_tick(&mut app, Instant::now());
+    fake.settle(&mut app).await;
+    assert!(
+        matches!(&fake.requests()[1..], [Request::MarkRead { upto_ts, .. }] if *upto_ts == ahead),
+        "one read up to the message: {:?}",
+        fake.requests()
+    );
+    assert_eq!(app.read_due, None);
+}
+
+#[test]
+fn another_chat_drops_the_wait_for_a_future_message() {
+    let (_dir, mut app) = fixture();
+    let conv = app.open.clone().unwrap();
+    app.read_due = Some((conv.clone(), i64::MAX));
+    app.open = None;
+    actions::mark_read_when_due(&mut app);
+    assert_eq!(app.read_due, None);
+    // A read of an empty timeline has no future message to wait for.
+    app.open = Some(conv.clone());
+    app.timeline.messages.clear();
+    app.read_due = Some((conv, i64::MAX));
+    actions::mark_read(&mut app);
+    assert_eq!(app.read_due, None);
 }
 
 #[test]

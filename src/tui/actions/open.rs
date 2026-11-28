@@ -371,15 +371,31 @@ pub(crate) fn to_newest(app: &mut App) {
 /// Tell the daemon that the user read everything up to the newest loaded message. The daemon
 /// decides whether the network gets read receipts. The local marker always moves, but never
 /// past now: a sender clock ahead of ours must not mark its next messages read.
-pub(crate) fn mark_read(app: &App) {
+pub(crate) fn mark_read(app: &mut App) {
+    app.read_due = None;
     let (Some(conv), Some(last)) = (app.open.clone(), app.timeline.messages.last()) else {
         return;
     };
+    let now = (app.now)().as_millisecond();
+    app.read_due = (last.ts > now).then(|| (conv.clone(), last.ts));
     let req = Request::MarkRead {
         conv,
-        upto_ts: last.ts.min((app.now)().as_millisecond()),
+        upto_ts: last.ts.min(now),
     };
     app.tasks.request(req, |_| None);
+}
+
+/// A message from a sender clock ahead of ours stays unread until our clock passes it, so the
+/// tick reads the open chat again then. Another chat drops the wait.
+pub(crate) fn mark_read_when_due(app: &mut App) {
+    let Some((conv, ts)) = &app.read_due else {
+        return;
+    };
+    if app.open.as_ref() != Some(conv) {
+        app.read_due = None;
+    } else if (app.now)().as_millisecond() >= *ts && app.terminal_focused && app.search.is_none() {
+        mark_read(app);
+    }
 }
 
 /// `:reload`: fetch the conversation list again.

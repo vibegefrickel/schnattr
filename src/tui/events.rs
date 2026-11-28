@@ -167,7 +167,7 @@ fn append_newer_page(app: &mut App, messages: Vec<Message>, more: bool) {
 
 /// While the terminal has focus and no search is open, a page that shows is read. Else
 /// `FocusGained` catches up, as for live messages.
-fn mark_read_if_watching(app: &App) {
+fn mark_read_if_watching(app: &mut App) {
     if app.terminal_focused && app.search.is_none() {
         mark_read(app);
     }
