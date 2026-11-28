@@ -182,36 +182,6 @@ async fn pairing_events_report_the_outcome_and_end_failed_runs() {
     );
 }
 
-#[test]
-fn removing_a_store_reports_what_is_not_a_missing_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("whatsapp.db");
-    std::fs::create_dir(&db).unwrap();
-    let err = remove_store(&db).unwrap_err();
-    assert!(err.to_string().starts_with("remove "), "{err:#}");
-}
-
-#[test]
-fn removing_a_store_takes_its_sidecars_and_tolerates_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("whatsapp.db");
-    for f in [
-        "whatsapp.db",
-        "whatsapp.db-wal",
-        "whatsapp.db-shm",
-        "other.db",
-    ] {
-        std::fs::write(dir.path().join(f), b"x").unwrap();
-    }
-    remove_store(&db).unwrap();
-    let left: Vec<_> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(left, ["other.db"]);
-    remove_store(&db).unwrap();
-}
-
 #[tokio::test]
 async fn unusable_store_paths_are_errors() {
     use std::os::unix::ffi::OsStrExt as _;

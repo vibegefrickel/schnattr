@@ -169,6 +169,43 @@ async fn a_silent_connection_is_pinged_and_given_up_after_ninety_seconds() {
     drop(pong.await.unwrap());
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_event_whose_ack_failed_reaches_the_queue_once() {
+    let (queue, mut events) = mpsc::channel(8);
+    let link = FakeLink::default();
+    let mut inbox = Inbox::default();
+    let frame = envelope(
+        "e1",
+        "Ev1",
+        &message_event("C1", "U1", "hi", "1712345900.000100"),
+    );
+    let (socket, Remote { frames, sent }) = fake_socket();
+    frames.send(Ok(Frame::Text(frame.clone()))).unwrap();
+    drop(sent);
+    let end = serve_socket(&link, socket, &mut inbox, &queue).await;
+    assert!(
+        matches!(&end, SocketEnd::Lost { reason, .. } if reason.starts_with("ack:")),
+        "the ack failed"
+    );
+
+    // Slack sends the event again on the next connection. The kept copy goes to the queue, and
+    // the dedup drops the second one.
+    let (socket, remote) = fake_socket();
+    remote.push(&frame);
+    let served = tokio::time::timeout(
+        Duration::from_secs(1),
+        serve_socket(&link, socket, &mut inbox, &queue),
+    )
+    .await;
+    assert!(served.is_err(), "the connection lives on");
+    let Ok(EventJson::Message(m)) = events.try_recv() else {
+        panic!("the message")
+    };
+    assert_eq!(m.message.ts, "1712345900.000100");
+    assert!(events.try_recv().is_err(), "only once");
+    drop(frames);
+}
+
 #[tokio::test]
 async fn a_closed_connection_or_a_disabled_link_ends_it() {
     let (queue, _events) = mpsc::channel(8);

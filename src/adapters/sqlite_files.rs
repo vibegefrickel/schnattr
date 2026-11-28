@@ -87,4 +87,29 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn removing_a_file_takes_its_sidecars_and_tolerates_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("store.db");
+        for name in ["store.db", "store.db-wal", "store.db-shm", "other.db"] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        remove_with_sidecars(&db).unwrap();
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["other.db"]);
+        remove_with_sidecars(&db).unwrap();
+    }
+
+    #[test]
+    fn removing_a_file_reports_what_is_not_a_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("store.db");
+        std::fs::create_dir(&db).unwrap();
+        let err = remove_with_sidecars(&db).unwrap_err();
+        assert!(err.to_string().starts_with("remove "), "{err:#}");
+    }
 }

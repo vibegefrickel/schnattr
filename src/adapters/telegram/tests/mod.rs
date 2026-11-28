@@ -41,9 +41,9 @@ use super::{
     names::{MAX_FLOOD_WAITS, MEMBERS_PACE, members_wait, peer_title, through_floods},
     persist,
     send::{
-        Sent, VOICE_MIME, edited_message, file_media, file_payload, message_of, notify_settings,
-        random_id_of, rpc_error, send_media_request, send_result, sent_message, text_message,
-        voice_media,
+        PHOTO_LIMIT, Sent, VOICE_MIME, edited_message, file_media, file_payload, message_of,
+        notify_settings, random_id_of, rpc_error, send_media_request, send_result, sent_message,
+        text_message, upload_error, voice_media,
     },
     serve,
     session::*,

@@ -184,15 +184,17 @@ pub(crate) async fn unavailable_until(
     ready
 }
 
-/// Announce that the account needs `schnattr login` and answer commands until shutdown.
-pub(crate) async fn not_linked(
-    ctx: &AdapterContext,
-    cmds: mpsc::Receiver<Command>,
-    reason: &str,
-) -> Result<()> {
+/// Announce that the account needs `schnattr login` and answer commands until shutdown, with
+/// one text for every network.
+pub(crate) async fn not_linked(ctx: &AdapterContext, cmds: mpsc::Receiver<Command>) -> Result<()> {
     ctx.emit(Event::LoginRequired).await;
     ctx.emit(Event::State(ConnState::LoggedOut)).await;
-    drain(cmds, reason).await
+    let reason = format!(
+        "The {} account is not linked. Run `schnattr login {}`.",
+        ctx.network.title(),
+        ctx.account
+    );
+    drain(cmds, &reason).await
 }
 
 #[cfg(test)]
@@ -291,6 +293,8 @@ mod tests {
         assert!(!unavailable_until(&mut cmds, "no access", PROBE_EVERY, || false).await);
     }
 
+    const NOT_LINKED: &str = "The Signal account is not linked. Run `schnattr login signal`.";
+
     #[tokio::test]
     async fn not_linked_announces_login_and_refuses_sends_permanently() {
         let (ctx, mut rx, _dir) = test_context("signal", Network::Signal);
@@ -318,9 +322,7 @@ mod tests {
         .unwrap();
         tx.send(Command::Shutdown).await.unwrap();
 
-        not_linked(&ctx, cmds, "Signal account is not linked")
-            .await
-            .unwrap();
+        not_linked(&ctx, cmds).await.unwrap();
         let events = drain_events(&mut rx);
         assert!(
             matches!(
@@ -331,14 +333,14 @@ mod tests {
         );
         let text = text_rx.await.unwrap().unwrap_err();
         assert!(is_permanent(&text));
-        assert_eq!(text.to_string(), "Signal account is not linked");
+        assert_eq!(text.to_string(), NOT_LINKED);
         assert!(is_permanent(&file_rx.await.unwrap().unwrap_err()));
         let download = download_rx.await.unwrap().unwrap_err();
         assert!(
             !is_permanent(&download),
             "downloads are retried by the user, not the outbox"
         );
-        assert_eq!(download.to_string(), "Signal account is not linked");
+        assert_eq!(download.to_string(), NOT_LINKED);
     }
 
     #[tokio::test]

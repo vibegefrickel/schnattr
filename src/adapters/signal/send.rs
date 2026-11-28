@@ -24,14 +24,10 @@ use presage::{
 use presage_store_sqlite::SqliteStore;
 use tokio::sync::Mutex;
 
-use super::{
-    Mgr, convert,
-    ids::{self, message_id},
-    media,
-};
+use super::{Mgr, convert, ids, media};
 use crate::{
     adapter::{AdapterContext, Event, is_permanent, permanent},
-    adapters::common::{self, VoiceInfo},
+    adapters::common::{self, VoiceInfo, message_id},
     model::{Attachment, ConvId, ME, Message, Receipt, redact},
 };
 

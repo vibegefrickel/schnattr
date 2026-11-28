@@ -1,6 +1,6 @@
 //! The command methods of the Telegram adapter: sends, reads, reactions, edits, deletes, blocks
 //! and mutes. They build their requests with the helpers of `send.rs`.
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use grammers_client::{
     Client, InvocationError,
     message::{InputMessage, InputReactions, Message as GrammersMessage},
@@ -13,7 +13,7 @@ use super::{
     send::{
         Sent, edited_message, file_media, file_payload, message_of, notify_settings, random_id_of,
         reply_id, rpc_error, send_media_request, send_message_request, send_result, sent_message,
-        text_message, voice_media,
+        text_message, upload_error, voice_media,
     },
     updates::Seen,
 };
@@ -144,14 +144,15 @@ impl State {
         let uploaded = client
             .upload_file(&file.path)
             .await
-            .with_context(|| format!("upload {}", file.path.display()))?;
+            .map_err(|e| upload_error(&file.path, &e))?;
+        let size = tokio::fs::metadata(&file.path).await.map_or(0, |m| m.len());
         let random_id = random_id_of(&file.conv, file.key, &file_payload(&file));
         let reply_to = reply_id(file.reply_to.as_deref());
         let caption = file.caption.unwrap_or_default();
         let input = InputMessage::new().text(caption.clone()).reply_to(reply_to);
         let media = match &voice {
             Some(info) => voice_media(uploaded, info),
-            None => file_media(uploaded, &file.path),
+            None => file_media(uploaded, &file.path, size),
         };
         let request = send_media_request(peer, media, caption, reply_to, random_id);
         let Some(updates) = send_result(client.invoke(&request).await)? else {

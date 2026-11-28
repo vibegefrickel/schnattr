@@ -15,7 +15,7 @@ use crate::adapters::sqlite_files;
 /// registration under `kv.registration`. An unlinked start creates the table without it.
 /// The probe is read-only beside the daemon. A store that is locked for longer than the busy
 /// timeout of the probe, or unreadable for another reason, is an error, not "not linked".
-pub(super) async fn is_linked(path: &std::path::Path) -> Result<bool> {
+pub(crate) async fn is_linked(path: &std::path::Path) -> Result<bool> {
     sqlite_files::probe(
         path,
         "kv",

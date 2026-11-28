@@ -13,6 +13,16 @@ fn rpc_errors_are_permanent_only_when_a_retry_cannot_help() {
     for name in ["MESSAGE_AUTHOR_REQUIRED", "MESSAGE_EDIT_TIME_EXPIRED"] {
         assert!(is_permanent(&rpc_error("edit", &rpc(name))), "{name}");
     }
+    for name in [
+        "MESSAGE_TOO_LONG",
+        "MEDIA_CAPTION_TOO_LONG",
+        "PHOTO_INVALID_DIMENSIONS",
+        "PHOTO_SAVE_FILE_INVALID",
+        "IMAGE_PROCESS_FAILED",
+        "FILE_PARTS_INVALID",
+    ] {
+        assert!(is_permanent(&rpc_error("send", &rpc(name))), "{name}");
+    }
 
     let flood = rpc_error("edit", &rpc("FLOOD_WAIT"));
     assert!(!is_permanent(&flood));
@@ -22,6 +32,23 @@ fn rpc_errors_are_permanent_only_when_a_retry_cannot_help() {
         &InvocationError::Io(std::io::Error::other("reset")),
     );
     assert!(!is_permanent(&io));
+}
+
+#[test]
+fn upload_errors_are_permanent_only_when_telegram_refused_a_part() {
+    let path = Path::new("/tmp/a.bin");
+    let refused = upload_error(path, &std::io::Error::other(rpc("FILE_PARTS_INVALID")));
+    assert!(is_permanent(&refused));
+    assert_eq!(
+        refused.to_string(),
+        "the file is larger than Telegram allows"
+    );
+    let reset = upload_error(path, &std::io::Error::other("reset"));
+    assert!(!is_permanent(&reset));
+    assert!(
+        reset.to_string().starts_with("upload /tmp/a.bin"),
+        "{reset:#}"
+    );
 }
 
 /// What an outgoing message looks like once Telegram echoes it.
@@ -56,13 +83,19 @@ fn uploaded() -> Uploaded {
 
 #[test]
 fn files_go_out_as_photos_or_named_documents() {
-    let photo = file_media(uploaded(), Path::new("/tmp/a.jpg"));
+    let photo = file_media(uploaded(), Path::new("/tmp/a.jpg"), PHOTO_LIMIT);
     assert!(
         matches!(photo, tl::enums::InputMedia::UploadedPhoto(_)),
         "{photo:?}"
     );
+    let tl::enums::InputMedia::UploadedDocument(large) =
+        file_media(uploaded(), Path::new("/tmp/a.png"), PHOTO_LIMIT + 1)
+    else {
+        panic!("a large picture is not a document");
+    };
+    assert_eq!(large.mime_type, "image/png");
     let tl::enums::InputMedia::UploadedDocument(document) =
-        file_media(uploaded(), Path::new("/tmp/a.pdf"))
+        file_media(uploaded(), Path::new("/tmp/a.pdf"), 1)
     else {
         panic!("not a document");
     };
@@ -86,7 +119,7 @@ fn files_go_out_as_photos_or_named_documents() {
     assert_eq!((request.message.as_str(), request.random_id), ("look", 42));
     let request = send_media_request(
         peer,
-        file_media(uploaded(), Path::new("a.pdf")),
+        file_media(uploaded(), Path::new("a.pdf"), 1),
         String::new(),
         None,
         42,

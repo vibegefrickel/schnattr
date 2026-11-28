@@ -51,6 +51,7 @@ use crate::{
 pub(crate) use login::link;
 use names::Names;
 use send::{OneAtATime, Transport};
+pub(crate) use session::is_linked;
 use session::open_store;
 
 type Mgr = Manager<SqliteStore, Registered>;
@@ -67,11 +68,6 @@ fn failures_after(failures: u32, monotonic: Duration, wall: Duration) -> u32 {
     } else {
         failures + 1
     }
-}
-
-/// The account needs `schnattr login`. `id` is the account id that the command takes.
-fn not_linked_text(id: &str) -> String {
-    format!("The Signal account is not linked. Run `schnattr login {id}`.")
 }
 
 pub(crate) struct SignalAdapter {
@@ -134,7 +130,7 @@ async fn run(
 ) -> Result<()> {
     ctx.emit(Event::State(ConnState::Connecting)).await;
     let Some(manager) = load_manager(&this.store_path).await? else {
-        return common::not_linked(&ctx, cmds, &not_linked_text(&ctx.account)).await;
+        return common::not_linked(&ctx, cmds).await;
     };
     let me = manager.registration_data().service_ids.aci;
     ctx.emit(identity(&manager.registration_data().service_ids))
@@ -182,11 +178,6 @@ fn identity(ids: &ServiceIds) -> Event {
         own.push(ServiceId::Pni(ids.pni.into()).service_id_string());
     }
     Event::Identity { ids: own }
-}
-
-/// Whether the store at `store_path` holds a registration (`schnattr doctor`).
-pub(crate) async fn is_linked(store_path: &Path) -> Result<bool> {
-    session::is_linked(store_path).await
 }
 
 /// If the account has no link, the result is `None`: no store, or a store without a registration.

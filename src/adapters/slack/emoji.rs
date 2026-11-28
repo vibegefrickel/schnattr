@@ -3,14 +3,14 @@
 use super::names::Directory;
 
 /// The emoji for a shortcode (`thumbsup`, `+1::skin-tone-3`). A custom emoji that aliases a
-/// standard emoji resolves to it. Any other stays `:name:`.
+/// standard emoji resolves to it. Any other stays `:name:`, with its tone.
 pub(super) fn emoji_of(names: &Directory, raw: &str) -> String {
     let (name, tone) = split_tone(raw);
     let unicode = standard(name).or_else(|| names.alias_of(name).and_then(|a| standard(&a)));
     match (unicode, tone) {
         (Some(emoji), Some(tone)) => with_skin_tone(emoji, tone),
         (Some(emoji), None) => emoji.to_owned(),
-        (None, _) => format!(":{name}:"),
+        (None, _) => format!(":{raw}:"),
     }
 }
 

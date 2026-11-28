@@ -274,6 +274,31 @@ fn files_upload_as_their_media_kind() {
 }
 
 #[test]
+fn audio_with_a_caption_goes_out_as_a_document() {
+    let kind = |mime, caption, voice| media_type_name(upload_type(mime, caption, voice));
+    assert_eq!(kind("audio/mpeg", Some("listen"), false), "document");
+    assert_eq!(kind("audio/mpeg", None, false), "audio");
+    assert_eq!(kind("audio/mpeg", Some(""), false), "audio");
+    assert_eq!(kind(VOICE_MIME, Some("listen"), true), "audio");
+    assert_eq!(kind("image/jpeg", Some("look"), false), "image");
+}
+
+#[tokio::test]
+async fn a_file_above_the_whatsapp_limit_is_refused_for_good_before_the_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge.mov");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(MAX_UPLOAD).unwrap();
+    refuse_too_large(&path).await.unwrap();
+    file.set_len(MAX_UPLOAD + 1).unwrap();
+    let err = refuse_too_large(&path).await.unwrap_err();
+    assert!(
+        is_permanent(&err) && err.to_string().contains("larger than WhatsApp's limit"),
+        "{err:#}"
+    );
+}
+
+#[test]
 fn voice_sends_are_push_to_talk_with_duration_and_waveform() {
     let info = VoiceInfo {
         duration_ms: 7_250,

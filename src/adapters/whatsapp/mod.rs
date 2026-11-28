@@ -53,8 +53,10 @@ acknowledge_unofficial = true in the account config.";
 
 pub(crate) use login::show_code;
 use login::{Stop, stop_reason};
+pub(crate) use session::is_linked;
 use session::open_store;
-pub(crate) use session::{is_linked, remove_store};
+// After a logout, and before a new link (`schnattr login`), the store goes with its sidecars.
+pub(crate) use super::sqlite_files::remove_with_sidecars as remove_store;
 
 pub(crate) struct WhatsappAdapter {
     pub store_path: PathBuf,
@@ -249,7 +251,15 @@ impl Commands for Handler {
                 caption: file.caption,
                 voice: file.voice,
             };
-            send::send(&client, &state, &file.conv, payload, file.key).await
+            let sending = send::send(&client, &state, &file.conv, payload, file.key);
+            tokio::time::timeout(send::SEND_FILE_BUDGET, sending)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(anyhow!(
+                        "whatsapp file send took longer than {:?}",
+                        send::SEND_FILE_BUDGET
+                    ))
+                })
         }))
     }
 

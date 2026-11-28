@@ -1,7 +1,12 @@
 //! Outgoing text and file messages, reactions, edits and deletes, and the message targets
 //! (author, addressing mode) that they need.
 
-use std::{num::NonZeroUsize, path::PathBuf, sync::Arc};
+use std::{
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context as _, Result, anyhow};
 use whatsapp_rust::prelude::*;
@@ -30,6 +35,14 @@ pub(super) enum Payload {
         voice: bool,
     },
 }
+
+/// The largest file that `WhatsApp` takes. A larger file fails each retry, after a read of all of
+/// it into memory.
+pub(super) const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
+
+/// A file send ends within this time, before the outbox stops waiting for it (180 s). Else
+/// each retry starts one more upload of the same file next to the one that still runs.
+pub(super) const SEND_FILE_BUDGET: Duration = Duration::from_secs(170);
 
 /// Send to `conv`. Then echo our own copy. The network id exists only after the send.
 pub(super) async fn send(
@@ -137,6 +150,7 @@ async fn file_message(
     caption: Option<String>,
     voice: bool,
 ) -> Result<(wa::Message, Attachment)> {
+    refuse_too_large(&path).await?;
     let voice = common::voice_send(&path, voice, Container::OggOpus, "whatsapp").await;
     let data = tokio::fs::read(&path)
         .await
@@ -146,7 +160,7 @@ async fn file_message(
         None => common::mime_of_path(&path),
     };
     let file_name = path.file_name().map(|s| s.to_string_lossy().into_owned());
-    let media_type = media_type_of(&mime);
+    let media_type = upload_type(&mime, caption.as_deref(), voice.is_some());
     let size = data.len() as u64;
     let upload = client
         .upload(data, media_type, UploadOptions::new())
@@ -159,6 +173,31 @@ async fn file_message(
     let mut attachment = sent_attachment(path, mime, size, file_name);
     attachment.duration_ms = voice.map(|info| info.duration_ms).filter(|&ms| ms > 0);
     Ok((message, attachment))
+}
+
+/// A permanent error for a file above [`MAX_UPLOAD`], before the read of all of it.
+pub(super) async fn refuse_too_large(path: &Path) -> Result<()> {
+    let size = tokio::fs::metadata(path)
+        .await
+        .with_context(|| format!("read {}", path.display()))?
+        .len();
+    if size > MAX_UPLOAD {
+        return Err(permanent(anyhow!(
+            "{} is larger than WhatsApp's limit of {} GiB",
+            path.display(),
+            MAX_UPLOAD / (1024 * 1024 * 1024)
+        )));
+    }
+    Ok(())
+}
+
+/// The media kind of an upload. An audio file with a caption goes out as a document, because
+/// `WhatsApp` audio has no caption. A voice note stays audio.
+pub(super) fn upload_type(mime: &str, caption: Option<&str>, voice: bool) -> MediaType {
+    match media_type_of(mime) {
+        MediaType::Audio if !voice && caption.is_some_and(|c| !c.is_empty()) => MediaType::Document,
+        media_type => media_type,
+    }
 }
 
 /// Push-to-talk audio with the duration and the waveform that the apps show. If `ffprobe` or

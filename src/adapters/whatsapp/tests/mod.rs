@@ -36,8 +36,8 @@ use super::{
     names::{Picture, Pictures, describe_failure, has_picture, is_due, picture_path, rate_limited},
     receipts::{read_range, receipt_batches},
     send::{
-        Origin, Writer, edited_event, key_text, media_type_of, sent_attachment, target_key,
-        text_message, voice_options, wire_chat, writer,
+        MAX_UPLOAD, Origin, Writer, edited_event, key_text, media_type_of, refuse_too_large,
+        sent_attachment, target_key, text_message, upload_type, voice_options, wire_chat, writer,
     },
     updates::{mute_ahead, mute_holds, read_on_another_device, receipt_delivery},
     *,

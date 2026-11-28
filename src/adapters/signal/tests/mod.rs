@@ -47,7 +47,7 @@ use super::{
         reaction_or_tombstone,
     },
     failures_after, identity,
-    ids::{message_id, now_ts, parse_remote, stored_ts, thread_remote},
+    ids::{now_ts, parse_remote, stored_ts, thread_remote},
     import::{conversations, import},
     is_linked, load_manager,
     media::{
@@ -73,7 +73,9 @@ use crate::{
         AdapterContext, AdapterEvent, Command, Event, MarkRead, React, SendFile, SendText, Vote,
         drain_events, is_permanent, permanent, start_and_shutdown, test_context,
     },
-    adapters::common::{self, Commands as _, Reply, VoiceInfo, is_placeholder, short_id},
+    adapters::common::{
+        self, Commands as _, Reply, VoiceInfo, is_placeholder, message_id, short_id,
+    },
     model::{
         Attachment, ConnState, ConvId, ConvKind, Conversation, Delivery, ME, Message, MsgKind,
         Network, Poll, fixtures::receipt,

@@ -24,9 +24,3 @@ pub(super) async fn open_store(path: &Path) -> Result<SqliteStore> {
 pub(crate) async fn is_linked(path: &Path) -> Result<bool> {
     sqlite_files::probe(path, "device", "SELECT count(*) FROM device WHERE pn != ''").await
 }
-
-/// Remove the store with its WAL and shared-memory files: after a logout, or before a new
-/// link. A missing store is fine.
-pub(crate) fn remove_store(path: &Path) -> Result<()> {
-    sqlite_files::remove_with_sidecars(path)
-}

@@ -62,6 +62,30 @@ const PERMANENT_RPC: &[(&str, &str)] = &[
         "this channel is private or we are no longer in it",
     ),
     ("USER_BANNED_IN_CHANNEL", "we are banned in this channel"),
+    (
+        "MESSAGE_TOO_LONG",
+        "the text is longer than Telegram allows (4096 characters)",
+    ),
+    (
+        "MEDIA_CAPTION_TOO_LONG",
+        "the caption is longer than Telegram allows (1024 characters)",
+    ),
+    (
+        "PHOTO_INVALID_DIMENSIONS",
+        "Telegram rejects the size of this photo",
+    ),
+    (
+        "PHOTO_SAVE_FILE_INVALID",
+        "Telegram cannot store this photo",
+    ),
+    (
+        "IMAGE_PROCESS_FAILED",
+        "Telegram cannot process this picture",
+    ),
+    (
+        "FILE_PARTS_INVALID",
+        "the file is larger than Telegram allows",
+    ),
 ];
 
 /// Permanent errors get their readable text. Every other error stays transient, and the outbox
@@ -75,6 +99,20 @@ pub(super) fn rpc_error(what: &str, err: &InvocationError) -> anyhow::Error {
             |(_, text)| permanent(anyhow!("{text}")),
         )
 }
+
+/// A failed upload as [`rpc_error`] when Telegram refused a part, else a transient error.
+pub(super) fn upload_error(path: &Path, err: &std::io::Error) -> anyhow::Error {
+    match err
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<InvocationError>())
+    {
+        Some(rpc) => rpc_error("upload", rpc),
+        None => anyhow!("upload {}: {err}", path.display()),
+    }
+}
+
+/// The largest photo that Telegram takes. A larger JPEG or PNG goes out as a document.
+pub(super) const PHOTO_LIMIT: u64 = 10 * 1024 * 1024;
 
 /// `current` with the mute set forever (Telegram's `i32::MAX`) or lifted (0).
 pub(super) fn notify_settings(
@@ -167,11 +205,11 @@ pub(super) fn file_payload(file: &SendFile) -> String {
     format!("{}\0{caption}", file.path.display())
 }
 
-/// An uploaded file as Telegram media: JPEG and PNG as photos, everything else as a document
-/// under its file name.
-pub(super) fn file_media(uploaded: Uploaded, path: &Path) -> tl::enums::InputMedia {
+/// An uploaded file of `size` bytes as Telegram media: JPEG and PNG up to [`PHOTO_LIMIT`] as
+/// photos, everything else as a document under its file name.
+pub(super) fn file_media(uploaded: Uploaded, path: &Path, size: u64) -> tl::enums::InputMedia {
     let mime_type = common::mime_of_path(path);
-    if matches!(mime_type.as_str(), "image/jpeg" | "image/png") {
+    if size <= PHOTO_LIMIT && matches!(mime_type.as_str(), "image/jpeg" | "image/png") {
         return tl::types::InputMediaUploadedPhoto {
             spoiler: false,
             file: uploaded.raw,

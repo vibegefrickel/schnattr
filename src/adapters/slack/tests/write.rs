@@ -269,6 +269,19 @@ async fn a_refused_token_fails_the_send_and_signs_out_at_once() {
 }
 
 #[tokio::test]
+async fn a_toned_reaction_without_unicode_is_removed_with_its_tone() {
+    let routes = Routes::start().await;
+    let (state, _rx, _dir) = state(&routes, own_file());
+    let emoji = emoji_of(&state.names, "partyparrot::skin-tone-2");
+    assert_eq!(emoji, ":partyparrot::skin-tone-2:");
+    failed(&routes, "reactions.remove", "no_reaction");
+    let id = "slack.acme:C1:1712345800.000200";
+    state.react(&c1(), id.into(), emoji, true).await.unwrap();
+    let remove = form_of(&requests_to(&routes, "/api/reactions.remove")[0]);
+    assert_eq!(remove["name"], "partyparrot::skin-tone-2");
+}
+
+#[tokio::test]
 async fn reactions_use_slack_names_and_count_what_already_holds_as_done() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = state(&routes, own_file());

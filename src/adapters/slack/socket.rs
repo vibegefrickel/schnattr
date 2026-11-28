@@ -434,10 +434,12 @@ async fn on_frame<S: Socket>(
     };
     match action(&text, &mut inbox.seen) {
         Action::Envelope { ack, event } => {
+            // The event counts as seen already, so a failed ack must not lose it: Slack sends
+            // it again on the next connection, and the dedup drops that copy.
+            inbox.waiting.extend(event);
             if let Err(e) = socket.send(Frame::Text(ack)).await {
                 return Flow::Lost(format!("ack: {e:#}"));
             }
-            inbox.waiting.extend(event);
             Flow::Go
         }
         Action::Refresh(reason) => {

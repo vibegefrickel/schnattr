@@ -75,7 +75,7 @@ fn thread_remote_round_trips_contacts_and_groups() {
 #[test]
 fn message_ids_are_account_remote_timestamp() {
     assert_eq!(
-        message_id("signal", UUID, 1_791_213_486_954),
+        message_id("signal", UUID, 1_791_213_486_954_u64),
         format!("signal:{UUID}:1791213486954")
     );
 }
@@ -83,7 +83,7 @@ fn message_ids_are_account_remote_timestamp() {
 #[test]
 fn group_message_ids_keep_their_timestamp_behind_the_extra_colon() {
     let remote = thread_remote(&Thread::Group([7u8; 32]));
-    let id = message_id("signal", &remote, 1_791_213_486_954);
+    let id = message_id("signal", &remote, 1_791_213_486_954_u64);
     assert_eq!(id.matches(':').count(), 3, "account, g, key, timestamp");
     assert_eq!(common::network_id(&id), Some("1791213486954"));
     let attachment = common::attachment_id(&id, 1);
@@ -576,20 +576,4 @@ fn panic_messages_read_literals_and_formatted_texts() {
     assert_eq!(panic_message(formatted.as_ref()), "got 16");
     let other: Box<dyn std::any::Any + Send> = Box::new(7u8);
     assert_eq!(panic_message(other.as_ref()), "unknown panic");
-}
-
-#[test]
-fn a_new_link_removes_the_old_store_with_its_sidecars_and_tolerates_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = dir.path().join("signal.db");
-    for name in ["signal.db", "signal.db-wal", "signal.db-shm", "keep.txt"] {
-        std::fs::write(dir.path().join(name), b"x").unwrap();
-    }
-    crate::adapters::signal::login::remove_store(&store).unwrap();
-    let left: Vec<String> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(left, ["keep.txt"]);
-    crate::adapters::signal::login::remove_store(&store).unwrap();
 }

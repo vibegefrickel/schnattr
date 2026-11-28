@@ -6,7 +6,7 @@
     reason = "interactive login flow"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use futures::{channel::oneshot as fut_oneshot, future};
@@ -18,7 +18,7 @@ use crate::{adapters::sqlite_files, prompt};
 /// Link this Mac. With `reset`, drop the current link first. Without it, a linked account stays.
 pub(crate) async fn link(store_path: PathBuf, device_name: String, reset: bool) -> Result<()> {
     if reset {
-        remove_store(&store_path)?;
+        sqlite_files::remove_with_sidecars(&store_path)?;
         println!(
             "Removed the local link. Also remove the stale entry under Signal > Settings > Linked \
              devices on the phone."
@@ -52,9 +52,4 @@ pub(crate) async fn link(store_path: PathBuf, device_name: String, reset: bool) 
     tracing::debug!("signal: linked as {}", manager.whoami().await?.aci);
     println!("Linked as {device_name:?}. The daemon picks up the account now.");
     Ok(())
-}
-
-/// The presage store and its sqlite side files. A missing file is not an error.
-pub(super) fn remove_store(path: &Path) -> Result<()> {
-    sqlite_files::remove_with_sidecars(path)
 }

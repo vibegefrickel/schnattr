@@ -4,8 +4,6 @@
 use anyhow::{Result, anyhow};
 use presage::{libsignal_service::protocol::ServiceId, store::Thread};
 
-use crate::adapters::common;
-
 /// The conversation remote of a thread: the service id, or `g:` and the master key in hex.
 pub(super) fn thread_remote(t: &Thread) -> String {
     match t {
@@ -27,11 +25,6 @@ pub(super) fn parse_remote(remote: &str) -> Result<Thread> {
             .map(Thread::Contact)
             .ok_or_else(|| anyhow!("not a Signal service id: {remote}"))
     }
-}
-
-/// The sent timestamp is the key of a Signal message.
-pub(super) fn message_id(account: &str, remote: &str, ts: u64) -> String {
-    common::message_id(account, remote, ts)
 }
 
 /// A Signal timestamp as the time of the store. A crafted value above `i64::MAX` saturates.

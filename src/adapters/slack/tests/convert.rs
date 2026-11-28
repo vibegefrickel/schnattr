@@ -370,7 +370,7 @@ fn shortcodes_become_emoji_with_skin_tones() {
         ),
         ("thumbsup::skin-tone-9", "\u{1F44D}"),
         ("partyparrot", ":partyparrot:"),
-        ("unknown_thing::skin-tone-2", ":unknown_thing:"),
+        ("unknown_thing::skin-tone-2", ":unknown_thing::skin-tone-2:"),
     ] {
         assert_eq!(emoji_of(&names, name), emoji, "{name}");
     }

@@ -49,11 +49,6 @@ const IMPORT_PHOTO_LIMIT: u64 = 2 * 1024 * 1024;
 /// The adapter fetches live documents up to this size at once. Larger ones come on demand.
 const LIVE_DOCUMENT_LIMIT: u64 = 20 * 1024 * 1024;
 
-/// The account needs `schnattr login`. `id` is the account id that the command takes.
-fn not_linked_text(id: &str) -> String {
-    format!("Telegram account is not linked. Run `schnattr login {id}`")
-}
-
 pub(crate) struct TelegramAdapter {
     pub session_path: PathBuf,
     pub api_id: i32,
@@ -334,11 +329,11 @@ impl Run for TelegramAdapter {
     async fn run(self, ctx: AdapterContext, cmds: mpsc::Receiver<Command>) -> Result<()> {
         ctx.emit(Event::State(ConnState::Connecting)).await;
         if self.api_id == 0 || !self.session_path.exists() {
-            return common::not_linked(&ctx, cmds, &not_linked_text(&ctx.account)).await;
+            return common::not_linked(&ctx, cmds).await;
         }
         let session = Arc::new(FileSession::open(&self.session_path)?);
         let Some(conn) = Connection::open(Arc::clone(&session), self.api_id).await? else {
-            return common::not_linked(&ctx, cmds, &not_linked_text(&ctx.account)).await;
+            return common::not_linked(&ctx, cmds).await;
         };
         let state = Arc::new(State::new(ctx, session, &conn.client).await?);
         serve(state, conn, cmds).await

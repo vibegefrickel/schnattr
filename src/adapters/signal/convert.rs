@@ -15,7 +15,7 @@ use presage::{
 
 use super::{
     Mgr,
-    ids::{self, message_id, thread_remote},
+    ids::{self, thread_remote},
     media::{attachment, long_text, long_text_pointer, sticker_pointer},
     names::{Names, describe_thread},
     send::stored_author,
@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     adapter::{AdapterContext, Event},
-    adapters::common::{self, is_placeholder},
+    adapters::common::{self, is_placeholder, message_id},
     model::{Author, ConvId, Delivery, ME, Message, MsgKind, Poll, PollVote, Reaction},
 };
 

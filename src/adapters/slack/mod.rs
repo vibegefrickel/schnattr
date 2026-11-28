@@ -47,10 +47,6 @@ use crate::{
 pub(crate) use login::{USER_SCOPES, login, missing_scopes};
 pub(crate) use session::{API_BASE, AccountFile};
 
-/// The account needs `schnattr login`. `id` is the account id that the command takes.
-fn not_linked_text(id: &str) -> String {
-    format!("Slack account is not linked. Run `schnattr login {id}`")
-}
 /// The newest messages per conversation at start-up. The backfill brings the older ones.
 const FIRST_PAGE: usize = 200;
 /// Slack sends apps no read events, so the adapter polls the read positions this often.
@@ -299,7 +295,7 @@ impl Run for SlackAdapter {
     async fn run(self, ctx: AdapterContext, cmds: mpsc::Receiver<Command>) -> Result<()> {
         ctx.emit(Event::State(ConnState::Connecting)).await;
         let Some((api, auth)) = sign_in(&self, &ctx.account).await? else {
-            return common::not_linked(&ctx, cmds, &not_linked_text(&ctx.account)).await;
+            return common::not_linked(&ctx, cmds).await;
         };
         let file = remember(&self.account_file, &auth).await;
         ctx.emit(Event::Identity {
@@ -317,9 +313,7 @@ impl Run for SlackAdapter {
                 state.ctx.emit(Event::State(ConnState::Disconnected)).await;
                 Ok(())
             }
-            Ended::SignedOut => {
-                common::not_linked(&state.ctx, cmds, &not_linked_text(&state.ctx.account)).await
-            }
+            Ended::SignedOut => common::not_linked(&state.ctx, cmds).await,
             Ended::Failed(e) => Err(e),
         }
     }

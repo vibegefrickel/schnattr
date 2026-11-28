@@ -231,7 +231,7 @@ async fn missing_or_refused_tokens_ask_for_a_login() {
     );
     assert_eq!(
         sent.unwrap().unwrap_err().to_string(),
-        "Slack account is not linked. Run `schnattr login slack.acme`"
+        "The Slack account is not linked. Run `schnattr login slack.acme`."
     );
 
     let (base, _requests) = serve(vec![answer(
