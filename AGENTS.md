@@ -218,6 +218,9 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   key (`i`, `r`, the modes that need typing) or a click into the composer row focuses the
   composer.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
+- **A list answer can be older than the pushes before it.** While a list fetch runs, the TUI keeps
+  the pushed rows and states and applies them over the answer (`App::pushed_during_reload`,
+  `App::states_during_reload`). A resync during a fetch fetches once more.
 - **The frame (`tuilibr::frame`, re-exported as `tui::frame`) knows no app type.** `ui/` fills
   its view structs and stores the returned rectangles in `App::hits`. The frame lives in the
   sibling crate `../tuilibr` (`docs/frame-refactor.md`), so a change of the frame is a change
