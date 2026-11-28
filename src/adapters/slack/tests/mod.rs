@@ -312,6 +312,7 @@ fn convert(names: &Directory, json: &str) -> Option<Message> {
 /// A history page of plain messages at `ts` (in the order given).
 fn history(ts: &[&str], has_more: bool) -> HistoryPage {
     HistoryPage {
+        listed_ts: ts.iter().map(|ts| (*ts).to_owned()).collect(),
         messages: ts
             .iter()
             .map(|ts| MessageJson {

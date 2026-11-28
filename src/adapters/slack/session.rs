@@ -511,15 +511,9 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body).context("unexpected Slack answer")
 }
 
-/// A list that skips its unreadable items with a warning and does not fail the whole page.
-/// One message or member with an unexpected field must not make a conversation unimportable
-/// for good.
-pub(super) fn lenient<'de, D, T>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: DeserializeOwned,
-{
-    let items = Vec::<serde_json::Value>::deserialize(deserializer)?;
+/// The items of a list that parse. The others go with one warning per list. One message or
+/// member with an unexpected field must not make a conversation unimportable for good.
+pub(super) fn readable<T: DeserializeOwned>(items: Vec<serde_json::Value>) -> Vec<T> {
     let mut skipped = 0usize;
     let mut first = None;
     let kept = items
@@ -540,7 +534,13 @@ where
             short_type::<T>()
         );
     }
-    Ok(kept)
+    kept
+}
+
+/// Whether a whole listing of `items` items kept none. Then a change of Slack broke every
+/// item, and the listing must not count as empty: that would feed the unlisted sweep.
+pub(super) const fn none_readable(items: usize, kept: usize) -> bool {
+    items > 0 && kept == 0
 }
 
 /// `MessageJson` for `...::slack::convert::MessageJson`.

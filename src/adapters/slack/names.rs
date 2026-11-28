@@ -18,7 +18,7 @@ use super::{
     convert::{MessageJson, user_ids},
     ids::{is_user_id, remote_of_listed},
     limiter::Priority,
-    session::Cursor,
+    session::{Cursor, none_readable, readable},
 };
 use crate::{
     adapter::is_permanent,
@@ -83,8 +83,8 @@ pub(super) struct ChannelJson {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct UsersPage {
-    #[serde(deserialize_with = "super::session::lenient")]
-    members: Vec<UserJson>,
+    /// Raw, so the listing counts the members before [`readable`] drops the unreadable ones.
+    members: Vec<serde_json::Value>,
 
     response_metadata: Cursor,
 }
@@ -287,6 +287,7 @@ impl State {
     pub(super) async fn load_members(&self) -> (Vec<UserJson>, bool) {
         let mut cursor = String::new();
         let mut members = Vec::new();
+        let mut items = 0;
         loop {
             let params = with_cursor(&[("limit", MEMBERS_PAGE)], &cursor);
             let page: UsersPage = match self.ask(Priority::User, "users.list", &params).await {
@@ -300,13 +301,17 @@ impl State {
                     return (members, false);
                 }
             };
-            for user in &page.members {
+            items += page.members.len();
+            let page_members = readable::<UserJson>(page.members);
+            for user in &page_members {
                 self.names.remember_user(user, &self.ctx.contacts);
             }
-            members.extend(page.members);
+            members.extend(page_members);
             cursor = page.response_metadata.next_cursor;
             if cursor.is_empty() {
-                return (members, true);
+                // A list where no member parses is not whole, so it drops nobody.
+                let whole = !none_readable(items, members.len());
+                return (members, whole);
             }
         }
     }

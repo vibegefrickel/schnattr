@@ -3,6 +3,43 @@
 use super::*;
 
 #[tokio::test]
+async fn a_caption_edit_keeps_the_caption() {
+    let (st, _rx, _d) = state();
+    let caption_edit = wa::Message {
+        protocol_message: MessageField::some(wa::message::ProtocolMessage {
+            key: key("MSG1", true),
+            r#type: Some(PType::MessageEdit),
+            edited_message: MessageField::some(wa::Message {
+                image_message: MessageField::some(wa::message::ImageMessage {
+                    caption: Some("a better caption".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let evs = st
+        .convert(
+            None,
+            incoming("P3", true, "me", 8_500, false),
+            &caption_edit,
+        )
+        .await;
+    match &evs[..] {
+        [Event::Message(m)] => {
+            assert_eq!(
+                m.body, "a better caption",
+                "the caption edit keeps the caption"
+            );
+            assert!(m.edited_at.is_some());
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn converts_text_reaction_revoke_edit_and_media() {
     let (st, _rx, _d) = state();
     let evs = st

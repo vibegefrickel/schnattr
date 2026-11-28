@@ -224,6 +224,29 @@ fn a_page_with_one_unreadable_message_keeps_the_others() {
     );
 }
 
+#[test]
+fn a_page_where_no_message_parses_does_not_end_the_walk_back() {
+    let page = |json: &str| serde_json::from_str::<HistoryPage>(json).unwrap();
+    let mut p = Progress::default();
+    p.imported(&page(
+        r#"{"messages":[{"ts":"1700000003.000000","text":"new"}],"has_more":true}"#,
+    ));
+    let unreadable =
+        page(r#"{"messages":[{"ts":"1700000002.000000","reply_count":"many"}],"has_more":true}"#);
+    assert!(unreadable.messages.is_empty());
+    p.walked_back(&unreadable);
+    assert_eq!(
+        (p.oldest.as_str(), p.complete),
+        ("1700000002.000000", false),
+        "the walk goes on below the unreadable page"
+    );
+    assert_eq!(p.next_step(), Some(Step::Older("1700000002.000000".into())));
+    p.walked_back(&page(
+        r#"{"messages":[{"ts":"1700000001.000000","text":"old"}],"has_more":false}"#,
+    ));
+    assert_eq!((p.oldest.as_str(), p.complete), ("1700000001.000000", true));
+}
+
 #[tokio::test]
 async fn a_restart_resumes_the_backfill_where_it_stopped() {
     let routes = Routes::start().await;

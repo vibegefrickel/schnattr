@@ -553,9 +553,57 @@ async fn attachments_are_kept_as_pointers_and_saved_under_their_media_path() {
     assert!(path.starts_with(&ctx.media_dir));
     assert_eq!(path.extension().unwrap(), "mp4");
     assert_eq!(std::fs::read(&path).unwrap(), b"movie");
+    let again = attachment(&manager, &ctx, &id, 0, &big, false).await;
+    assert_eq!(
+        again.local_path.as_deref(),
+        Some(path.as_path()),
+        "the next import takes the cached file and fetches nothing"
+    );
 
     let (ap, message, index) = pointer_of(&att).unwrap();
     assert_eq!((ap, message, index), (big, id.as_str(), 0));
+}
+
+#[tokio::test]
+async fn a_file_above_the_signal_limit_is_refused_for_good_before_the_read() {
+    let (_ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    let path = dir.path().join("huge.mov");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(media::MAX_UPLOAD + 1)
+        .unwrap();
+    let err = media::upload(&manager, &path, false).await.unwrap_err();
+    assert!(
+        is_permanent(&err) && err.to_string().contains("larger than Signal's limit"),
+        "{err:#}"
+    );
+}
+
+#[tokio::test]
+async fn a_cached_long_text_needs_no_fetch() {
+    let (ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    let pointer = AttachmentPointer {
+        content_type: Some("text/x-signal-plain".into()),
+        size: Some(10),
+        ..Default::default()
+    };
+    let id = format!("signal:{UUID}:1700");
+    assert_eq!(
+        long_text(&manager, &ctx, &id, 1, &pointer, true).await,
+        None,
+        "a pointer without digest fails before any download"
+    );
+    save(&ctx, &pointer, &id, 1, b"the full text")
+        .await
+        .unwrap();
+    assert_eq!(
+        long_text(&manager, &ctx, &id, 1, &pointer, false)
+            .await
+            .as_deref(),
+        Some("the full text")
+    );
 }
 
 #[test]

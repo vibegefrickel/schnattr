@@ -195,7 +195,9 @@ async fn edit(
 ) -> Vec<Event> {
     match (em.target_sent_timestamp, &em.data_message) {
         (Some(target), Some(dm)) if by_author(account, thread, incoming, target).await => {
-            let (body, _) = body_of(account.manager, dm, incoming.live).await;
+            // The edit has its own sent timestamp, so its long text gets its own cache file.
+            let id = message_id(&account.ctx.account, incoming.remote, incoming.sent);
+            let (body, _) = body_of(account.manager, account.ctx, &id, dm, incoming.live).await;
             edit_message(account.ctx, incoming, target, dm, body)
         }
         _ => vec![],
@@ -310,8 +312,8 @@ async fn data_message(
         return vec![];
     }
     names.authors.remember(remote, sent, *sender_sid);
-    let (body, long_text) = body_of(manager, dm, live).await;
     let id = message_id(&ctx.account, remote, sent);
+    let (body, long_text) = body_of(manager, ctx, &id, dm, live).await;
     let mut attachments = Vec::new();
     for (i, ap) in dm.attachments.iter().enumerate() {
         if Some(i) == long_text {
@@ -344,12 +346,18 @@ async fn data_message(
 /// The text of a message: the question of a poll, the full text of a long message, else the
 /// body. With the full text comes the position of the long-text attachment, which the message
 /// then does not show as a file. When its fetch fails, the cut body and the file stay.
-async fn body_of(manager: &Mgr, dm: &DataMessage, live: bool) -> (String, Option<usize>) {
+async fn body_of(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    id: &str,
+    dm: &DataMessage,
+    live: bool,
+) -> (String, Option<usize>) {
     if let Some(poll) = &dm.poll_create {
         return (poll.question.clone().unwrap_or_default(), None);
     }
     if let Some((index, ap)) = long_text_pointer(dm)
-        && let Some(text) = long_text(manager, ap, live).await
+        && let Some(text) = long_text(manager, ctx, id, index, ap, live).await
     {
         return (text, Some(index));
     }

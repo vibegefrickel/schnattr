@@ -199,6 +199,17 @@ const DENIED_EXTENSIONS: &[&str] = &[
     "pkg",
     "mpkg",
     "dmg",
+    "dmgpart",
+    "sparseimage",
+    "img",
+    "udif",
+    "iso",
+    "cdr",
+    "toast",
+    "dvdr",
+    "term",
+    "atloc",
+    "nslloc",
     "workflow",
     "action",
     "csh",
@@ -790,6 +801,31 @@ mod tests {
             cached_name("script.sh", "application/x-sh"),
             "script.bin",
             "a mime type cannot name a denied extension either"
+        );
+        for opened_by_one_key in [
+            "img",
+            "udif",
+            "iso",
+            "cdr",
+            "toast",
+            "dvdr",
+            "dmgpart",
+            "sparseimage",
+            "term",
+            "atloc",
+            "nslloc",
+        ] {
+            assert_eq!(
+                cached_name(
+                    &format!("x.{opened_by_one_key}"),
+                    "application/octet-stream"
+                ),
+                "x.bin"
+            );
+        }
+        assert_eq!(
+            cached_name("disk.iso", "application/x-iso9660-image"),
+            "disk.bin"
         );
     }
 

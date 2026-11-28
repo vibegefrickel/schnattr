@@ -14,7 +14,7 @@ use prost::Message as _;
 
 use super::Mgr;
 use crate::{
-    adapter::AdapterContext,
+    adapter::{AdapterContext, permanent},
     adapters::common,
     model::{Attachment, is_long_text_mime},
 };
@@ -49,17 +49,32 @@ pub(super) fn long_text_pointer(dm: &DataMessage) -> Option<(usize, &AttachmentP
         .find(|(_, ap)| ap.content_type.as_deref().is_some_and(is_long_text_mime))
 }
 
-/// The full text of a long message. The same size policy as for a file applies. When the
-/// fetch fails, the result is `None`: the cut body and the file stay, and the next import
-/// tries again.
-pub(super) async fn long_text(manager: &Mgr, ap: &AttachmentPointer, live: bool) -> Option<String> {
+/// The full text of a long message. The same size policy as for a file applies. A text that an
+/// earlier run fetched comes from the cache, else the fetch saves it there. When the fetch
+/// fails, the result is `None`: the cut body and the file stay, and the next import tries again.
+pub(super) async fn long_text(
+    manager: &Mgr,
+    ctx: &AdapterContext,
+    message_id: &str,
+    index: usize,
+    ap: &AttachmentPointer,
+    live: bool,
+) -> Option<String> {
+    if let Some(text) = cached_text(&ctx.media_dir, message_id, index, ap).await {
+        return Some(text);
+    }
     let size = ap.size.map(u64::from);
     if !common::should_fetch(live, size, IMPORT_ATTACHMENT_LIMIT) {
         return None;
     }
     let limit = common::fetch_limit(live, IMPORT_ATTACHMENT_LIMIT);
     match fetch_text(manager, ap, limit).await {
-        Ok(text) => Some(text),
+        Ok(text) => {
+            if let Err(e) = save(ctx, ap, message_id, index, text.as_bytes()).await {
+                tracing::warn!("signal: cache long text: {e:#}");
+            }
+            Some(text)
+        }
         Err(e) => {
             tracing::warn!("signal: fetch long text: {e:#}");
             None
@@ -67,11 +82,50 @@ pub(super) async fn long_text(manager: &Mgr, ap: &AttachmentPointer, live: bool)
     }
 }
 
+/// The long text that an earlier run fetched into the cache.
+async fn cached_text(
+    media_dir: &Path,
+    message_id: &str,
+    index: usize,
+    ap: &AttachmentPointer,
+) -> Option<String> {
+    let path = cached(media_dir, message_id, index, ap)?;
+    tokio::fs::read_to_string(&path)
+        .await
+        .inspect_err(|e| tracing::warn!("signal: read cached long text: {e:#}"))
+        .ok()
+}
+
 /// Download the long text and decode it as UTF-8.
 async fn fetch_text(manager: &Mgr, ap: &AttachmentPointer, limit: u64) -> Result<String> {
     let bytes = manager.get_attachment(ap).await?;
     common::check_fetched(bytes.len(), Some(limit))?;
     String::from_utf8(bytes).context("long text is not UTF-8")
+}
+
+/// The cached file of an attachment, when an earlier run fetched it. The import replays the
+/// whole presage store at each start, and presage keeps no attachment files.
+fn cached(
+    media_dir: &Path,
+    message_id: &str,
+    index: usize,
+    ap: &AttachmentPointer,
+) -> Option<PathBuf> {
+    let path = common::media_path(
+        media_dir,
+        message_id,
+        index,
+        ap.file_name.as_deref(),
+        mime_of(ap),
+    );
+    path.is_file().then_some(path)
+}
+
+/// The type of a pointer, as the cache names its file.
+fn mime_of(ap: &AttachmentPointer) -> &str {
+    ap.content_type
+        .as_deref()
+        .unwrap_or("application/octet-stream")
 }
 
 /// An attachment of a received message. When the policy allows it, the adapter fetches the file
@@ -85,7 +139,9 @@ pub(super) async fn attachment(
     live: bool,
 ) -> Attachment {
     let mut att = from_pointer(common::attachment_id(message_id, index), ap);
-    if common::should_fetch(live, att.size, IMPORT_ATTACHMENT_LIMIT) {
+    if let Some(path) = cached(&ctx.media_dir, message_id, index, ap) {
+        att.local_path = Some(path);
+    } else if common::should_fetch(live, att.size, IMPORT_ATTACHMENT_LIMIT) {
         let limit = Some(common::fetch_limit(live, IMPORT_ATTACHMENT_LIMIT));
         let res = fetch_to_media(manager, ctx, ap, message_id, index, limit).await;
         common::attach_fetched(&mut att, "signal", res);
@@ -134,12 +190,16 @@ pub(super) async fn save(
     index: usize,
     bytes: &[u8],
 ) -> Result<PathBuf> {
-    let mime = ap
-        .content_type
-        .as_deref()
-        .unwrap_or("application/octet-stream");
     let file_name = ap.file_name.as_deref();
-    common::save_attachment(&ctx.media_dir, message_id, index, file_name, mime, bytes).await
+    common::save_attachment(
+        &ctx.media_dir,
+        message_id,
+        index,
+        file_name,
+        mime_of(ap),
+        bytes,
+    )
+    .await
 }
 /// Fetch an attachment on demand: the pointer that `from_pointer` kept names the file.
 pub(super) async fn download(
@@ -165,12 +225,27 @@ pub(super) fn pointer_of(att: &Attachment) -> Result<(AttachmentPointer, &str, u
     Ok((ap, message_id, index))
 }
 
+/// The largest file that Signal takes as an attachment. A larger file fails each retry, after
+/// a read of all of it into memory.
+pub(super) const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
+
 /// Upload a file before the adapter sends the message that points to it.
 pub(super) async fn upload(
     manager: &Mgr,
     path: &Path,
     voice: bool,
 ) -> Result<Vec<AttachmentPointer>> {
+    let size = tokio::fs::metadata(path)
+        .await
+        .with_context(|| format!("read {}", path.display()))?
+        .len();
+    if size > MAX_UPLOAD {
+        return Err(permanent(anyhow!(
+            "{} is larger than Signal's limit of {} MiB",
+            path.display(),
+            MAX_UPLOAD / (1024 * 1024)
+        )));
+    }
     let data = tokio::fs::read(path)
         .await
         .with_context(|| format!("read {}", path.display()))?;

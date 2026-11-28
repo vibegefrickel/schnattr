@@ -13,7 +13,8 @@ use tokio::sync::{mpsc, oneshot};
 use super::{Commands, Reply, run_commands};
 use crate::{
     adapter::{
-        AdapterContext, BlockMessages, Command, Event, MarkRead, SendFile, SendText, permanent,
+        AdapterContext, BlockMessages, Command, Event, MarkRead, React, SendFile, SendText, Vote,
+        permanent,
     },
     model::{Attachment, ConnState, ConvId, Message},
 };
@@ -58,8 +59,33 @@ impl Commands for Unavailable<'_> {
         ready(Err(self.transient()))
     }
 
+    /// Not "unsupported": the network can have reactions after the user links the account.
+    fn react(&mut self, _: React) -> impl Future<Output = Result<()>> {
+        self.refused()
+    }
+
+    /// Not "unsupported": the network can have polls after the user links the account.
+    fn vote(&mut self, _: Vote) -> impl Future<Output = Result<()>> {
+        self.refused()
+    }
+
+    /// Not "unsupported": the network can have edits after the user links the account.
+    fn edit(&mut self, _: ConvId, _: String, _: String) -> impl Future<Output = Result<()>> {
+        self.refused()
+    }
+
+    /// Not "unsupported": the network can have deletes after the user links the account.
+    fn delete(&mut self, _: ConvId, _: String) -> impl Future<Output = Result<()>> {
+        self.refused()
+    }
+
     /// Not "unsupported": a local hide of the chat leaves it unblocked on the network.
     fn block(&mut self, _: ConvId, _: BlockMessages) -> impl Future<Output = Result<bool>> {
+        self.refused()
+    }
+
+    /// Not "nothing to lift": the daemon keeps the stored block while the network keeps its own.
+    fn unblock(&mut self, _: ConvId) -> impl Future<Output = Result<bool>> {
         self.refused()
     }
 
@@ -196,6 +222,47 @@ mod tests {
             .unwrap();
         let err = answer.await.unwrap().unwrap_err();
         assert!(!is_permanent(&err), "retried after the next reconnect");
+    }
+
+    #[tokio::test]
+    async fn chat_actions_say_not_linked_instead_of_unsupported() {
+        let mut handler = Unavailable("not linked");
+        let conv = ConvId::new("signal", "alice");
+        let id = || "signal:alice:1".to_owned();
+        let errors = [
+            handler.unblock(conv.clone()).await.unwrap_err(),
+            handler
+                .edit(conv.clone(), id(), "hi".into())
+                .await
+                .unwrap_err(),
+            handler.delete(conv.clone(), id()).await.unwrap_err(),
+            handler
+                .react(React {
+                    conv: conv.clone(),
+                    message_id: id(),
+                    sender_id: "alice".into(),
+                    emoji: "👍".into(),
+                    remove: false,
+                })
+                .await
+                .unwrap_err(),
+            handler
+                .vote(Vote {
+                    conv: conv.clone(),
+                    message_id: id(),
+                    sender_id: "alice".into(),
+                    options: vec![0],
+                    count: 1,
+                })
+                .await
+                .unwrap_err(),
+        ];
+        for err in errors {
+            assert!(
+                is_permanent(&err) && err.to_string() == "not linked",
+                "{err:#}"
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -585,6 +585,38 @@ async fn every_channel_but_archived_ones_comes_and_a_failed_first_page_is_backfi
 }
 
 #[tokio::test]
+async fn one_unreadable_channel_is_skipped_and_a_listing_without_a_readable_one_fails() {
+    let routes = Routes::start().await;
+    routes.ok(
+        "users.conversations",
+        r#"{"ok":true,"channels":[
+            {"id":"C1","name":"odd","is_private":"yes"},
+            {"id":"C2","name":"dev","is_channel":true},
+            {"id":"C3","name":"random","is_channel":true}],
+            "response_metadata":{"next_cursor":""}}"#,
+    );
+    let (state, _rx, _dir) = state(&routes, own_file());
+    state.import().await.unwrap();
+    let listed = |id: &str| state.file.lock().unwrap().conversations.contains_key(id);
+    assert!(
+        listed("C2") && listed("C3") && !listed("C1"),
+        "the odd one is dropped, not the import"
+    );
+
+    routes.ok(
+        "users.conversations",
+        r#"{"ok":true,"channels":[{"id":"C1","name":"odd","is_private":"yes"}],
+            "response_metadata":{"next_cursor":""}}"#,
+    );
+    let err = state.import().await.unwrap_err();
+    assert!(
+        err.to_string().contains("none of the 1 listed chats"),
+        "{err:#}"
+    );
+    assert!(!is_permanent(&err), "the next start tries again");
+}
+
+#[tokio::test]
 async fn the_start_up_import_asks_an_unreadable_chat_once_and_a_page_clears_the_mark() {
     let routes = Routes::start().await;
     let listing = r#"{"ok":true,"channels":[{"id":"C1","name":"dev","is_channel":true}],

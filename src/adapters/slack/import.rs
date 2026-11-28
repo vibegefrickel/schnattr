@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use serde::Deserialize;
 
 use super::{
@@ -20,7 +20,7 @@ use super::{
     limiter::Priority,
     media::FileJson,
     names::{ChannelJson, UserJson, is_member, with_cursor},
-    session::{Cursor, Progress, is_connection_error},
+    session::{Cursor, Progress, is_connection_error, none_readable, readable},
 };
 use crate::{
     adapter::Event,
@@ -47,28 +47,56 @@ pub(super) enum Media {
     Later,
 }
 
+/// A page of `users.conversations`. The channels stay raw, so the listing counts them before
+/// [`readable`] drops the ones that do not parse.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct ChannelPage {
-    #[serde(deserialize_with = "super::session::lenient")]
-    channels: Vec<ChannelJson>,
+    channels: Vec<serde_json::Value>,
     response_metadata: Cursor,
 }
 
 /// A page of `conversations.history` (newest first) or `conversations.replies` (oldest first).
 #[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+#[serde(from = "RawHistoryPage")]
 pub(super) struct HistoryPage {
-    #[serde(deserialize_with = "super::session::lenient")]
     pub(super) messages: Vec<MessageJson>,
+    /// The `ts` of every item on the page, also of an item that does not parse. A page where
+    /// no message parses thus keeps its bounds, and the walk goes on below it.
+    pub(super) listed_ts: Vec<String>,
     pub(super) has_more: bool,
     pub(super) response_metadata: Cursor,
+}
+
+/// A history page as Slack sends it, before [`readable`] drops the messages that do not parse.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawHistoryPage {
+    messages: Vec<serde_json::Value>,
+    has_more: bool,
+    response_metadata: Cursor,
+}
+
+impl From<RawHistoryPage> for HistoryPage {
+    fn from(raw: RawHistoryPage) -> Self {
+        let listed_ts = raw
+            .messages
+            .iter()
+            .filter_map(|m| m.get("ts")?.as_str().map(str::to_owned))
+            .collect();
+        Self {
+            messages: readable(raw.messages),
+            listed_ts,
+            has_more: raw.has_more,
+            response_metadata: raw.response_metadata,
+        }
+    }
 }
 
 impl HistoryPage {
     /// The newest and the oldest `ts` on the page, whatever its order.
     pub(super) fn bounds(&self) -> Option<(String, String)> {
-        let ts = || self.messages.iter().map(|m| m.ts.as_str());
+        let ts = || self.listed_ts.iter().map(String::as_str);
         let newest = ts().max_by_key(|ts| ts_key(ts))?;
         let oldest = ts().min_by_key(|ts| ts_key(ts))?;
         Some((newest.to_owned(), oldest.to_owned()))
@@ -246,8 +274,10 @@ impl State {
 
     /// Every conversation we are a member of, without archived ones (Slack's sidebar hides
     /// them too), all pages. A stored archived channel goes as stale at the next start.
+    /// A listing where no channel parses fails, so the unlisted sweep never sees it as empty.
     async fn list_conversations(&self) -> Result<Vec<ChannelJson>> {
         let mut listed = Vec::new();
+        let mut items = 0;
         let mut cursor = String::new();
         let limit = PAGE.to_string();
         loop {
@@ -260,9 +290,15 @@ impl State {
             let page: ChannelPage = self
                 .ask(Priority::User, "users.conversations", &params)
                 .await?;
-            listed.extend(page.channels);
+            items += page.channels.len();
+            listed.extend(readable::<ChannelJson>(page.channels));
             cursor = page.response_metadata.next_cursor;
             if cursor.is_empty() {
+                if none_readable(items, listed.len()) {
+                    return Err(anyhow!(
+                        "Slack users.conversations: none of the {items} listed chats is readable"
+                    ));
+                }
                 return Ok(listed);
             }
         }

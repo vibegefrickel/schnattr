@@ -187,9 +187,11 @@ impl State {
                 .edited_message
                 .as_option()
                 .map(|edited| {
+                    // A caption edit carries the image or the video with the new caption.
+                    let edited = edited.get_base_message();
                     let text = edited
-                        .get_base_message()
                         .text_content()
+                        .or_else(|| edited.get_caption())
                         .unwrap_or_default()
                         .to_owned();
                     let mut message = incoming.message(target, conv, MsgKind::Text, text);

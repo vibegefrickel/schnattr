@@ -51,8 +51,8 @@ use super::{
     import::{conversations, import},
     is_linked, load_manager,
     media::{
-        self, VOICE_MIME, attachment, from_pointer, long_text_pointer, pointer_of, save, spec_for,
-        sticker_pointer,
+        self, VOICE_MIME, attachment, from_pointer, long_text, long_text_pointer, pointer_of, save,
+        spec_for, sticker_pointer,
     },
     names::{
         Names, Picture, contact_avatar, describe_thread, group_avatar, member_key, profile_name,
