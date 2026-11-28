@@ -320,6 +320,8 @@ async fn connect_at_start(paths: &Paths) -> Result<Client> {
 fn apply_load(app: &mut App, accounts: Response, convs: Response) {
     if let Response::Accounts(a) = accounts {
         // An account that failed before this TUI connected (no Full Disk Access) still says why.
+        // The states that the old daemon pushed must not go over the list of the new one.
+        app.states_during_reload = None;
         events::apply_accounts(app, a);
     }
     if let Response::Conversations(c) = convs {

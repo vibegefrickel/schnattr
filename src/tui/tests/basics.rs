@@ -546,11 +546,15 @@ fn a_full_window_drops_the_newest_rows_when_reading_old_history() {
 fn a_replaced_or_removed_message_loses_its_measured_height() {
     let (_dir, mut app) = fixture();
     let m = app.timeline.messages[0].clone();
-    assert_eq!(app.timeline.text_lines(&m, 40, || 3), 3);
-    assert_eq!(app.timeline.text_lines(&m, 40, || 9), 3, "cached");
+    let day = jiff::civil::date(2026, 11, 28);
+    assert_eq!(app.timeline.text_lines(&m, 40, day, || 3), 3);
+    assert_eq!(app.timeline.text_lines(&m, 40, day, || 9), 3, "cached");
+    // After midnight, the header of yesterday shows the date and can wrap.
+    let next_day = jiff::civil::date(2026, 11, 29);
+    assert_eq!(app.timeline.text_lines(&m, 40, next_day, || 4), 4);
     // The same length and width, a different header: the measure must run again.
     assert!(!app.timeline.upsert_message(m.clone()));
-    assert_eq!(app.timeline.text_lines(&m, 40, || 5), 5);
+    assert_eq!(app.timeline.text_lines(&m, 40, next_day, || 5), 5);
 
     let open = app.open.clone().unwrap();
     let account = open.account.clone();
@@ -577,7 +581,8 @@ fn line_counts_go_with_the_messages_that_leave_the_window() {
         .collect();
     let messages = app.timeline.messages.clone();
     for m in &messages {
-        app.timeline.text_lines(m, 40, || 1);
+        app.timeline
+            .text_lines(m, 40, jiff::civil::date(2026, 11, 28), || 1);
     }
     // The cursor at the newest end: the oldest ten go.
     app.timeline.cursor = count - 1;
@@ -594,7 +599,8 @@ fn line_counts_go_with_the_messages_that_leave_the_window() {
         .map(|i| fixtures::message(&format!("o{i}"), "signal:alice", -10 + i, false, "x"))
         .collect();
     for m in &older {
-        app.timeline.text_lines(m, 40, || 1);
+        app.timeline
+            .text_lines(m, 40, jiff::civil::date(2026, 11, 28), || 1);
     }
     let mut window = older;
     window.append(&mut app.timeline.messages);

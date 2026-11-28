@@ -41,7 +41,7 @@ use crate::{
 };
 use tuilibr::icons::{self, Icon, Look};
 use tuilibr::pictures::{
-    decode::{Decoded, EmbeddedThumbnail, decode_image},
+    decode::{EmbeddedThumbnail, decode_image},
     jobs::{
         pool::{ThumbPhase, spawn_job},
         queue::{JobSlots, Priority, ThumbJob},
@@ -156,7 +156,8 @@ type Decoder = fn(&Path) -> Option<DynamicImage>;
 /// Read, turn upright and fit one picture into `MAX_DECODE_PX`, in sRGB. An opaque picture
 /// stays RGB, so its copies go out as RGB and take 3 bytes per pixel.
 fn decode(path: &Path) -> Option<DynamicImage> {
-    let decoded = decode_routed(path)?;
+    let edge = (MAX_DECODE_PX, MAX_DECODE_PX);
+    let decoded = decode_image(path, Some(edge), EmbeddedThumbnail::Deny).ok()?;
     let opaque = decoded.opaque || !decoded.image.color().has_alpha();
     let fitted = DynamicImage::ImageRgba8(decoded.fit_within(MAX_DECODE_PX, MAX_DECODE_PX));
     Some(if opaque {
@@ -164,19 +165,6 @@ fn decode(path: &Path) -> Option<DynamicImage> {
     } else {
         fitted
     })
-}
-
-/// The decode of `path` with the size hint of `MAX_DECODE_PX`, by the route of its extension.
-fn decode_for_box(path: &Path) -> io::Result<Decoded> {
-    let edge = (MAX_DECODE_PX, MAX_DECODE_PX);
-    decode_image(path, Some(edge), EmbeddedThumbnail::Deny)
-}
-
-/// The decode of `path`. The module picks the route by the extension, tries `sips` once for a
-/// file with an unknown extension (a HEIC contact photo under `.img`), and stops `sips` after its
-/// time limit.
-fn decode_routed(path: &Path) -> Option<Decoded> {
-    decode_for_box(path).ok()
 }
 
 fn file_stamp(path: &Path) -> File {

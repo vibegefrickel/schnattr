@@ -436,15 +436,17 @@ fn opening_another_chat_drops_a_reaction_but_keeps_a_path() {
 }
 
 #[tokio::test]
-async fn a_failed_older_page_ends_paging() {
+async fn a_failed_older_page_reports_and_lets_k_ask_again() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| anyhow::bail!("gone"));
+    app.timeline.oldest_reached = false;
     actions::load_older(&mut app);
     fake.settle(&mut app).await;
     assert!(!app.timeline.loading_older);
-    assert!(
-        app.timeline.oldest_reached,
-        "an error reads as an empty page"
-    );
+    assert!(!app.timeline.oldest_reached, "an error is not the start");
+    assert_eq!(app.status.text, "History failed: gone");
+    actions::load_older(&mut app);
+    fake.settle(&mut app).await;
+    assert_eq!(fake.requests().len(), 2, "the next `k` asks again");
 }
 
 #[tokio::test]

@@ -191,6 +191,21 @@ async fn a_newest_page_replaces_the_timeline_jumps_and_marks_read() {
     );
 }
 
+#[tokio::test]
+async fn the_read_marker_never_moves_past_now() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let now = (app.now)().as_millisecond();
+    // A sender clock 20 hours ahead of ours.
+    app.timeline.messages.last_mut().unwrap().ts = now + 20 * 3_600_000;
+    actions::mark_read(&app);
+    fake.settle(&mut app).await;
+    assert!(
+        matches!(&fake.requests()[..], [Request::MarkRead { upto_ts, .. }] if *upto_ts == now),
+        "{:?}",
+        fake.requests()
+    );
+}
+
 #[test]
 fn an_older_page_of_known_rows_means_the_start_was_reached() {
     let (_dir, mut app) = fixture();
@@ -343,6 +358,88 @@ fn conversation_pushes_are_applied() {
 }
 
 #[tokio::test]
+async fn rows_pushed_during_a_list_fetch_stay_over_its_answer() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    let old_list = app.convs.clone();
+    let mut family = old_list[1].clone();
+    family.unread = 1;
+    let gone = old_list[2].id.clone();
+    actions::reload_conversations(&mut app);
+    daemon_push(&mut app, "imessage", Push::Conversation(family.clone()));
+    daemon_push(
+        &mut app,
+        &gone.account,
+        Push::ConversationRemoved { conv: gone.clone() },
+    );
+    // The daemon built this list before the pushes.
+    handle_msg(&mut app, Msg::Conversations(old_list.clone()));
+    let unread = app.convs.iter().find(|c| c.id == family.id).unwrap().unread;
+    assert_eq!(unread, 1);
+    assert!(
+        app.convs.iter().all(|c| c.id != gone),
+        "removed stays removed"
+    );
+    assert!(app.pushed_during_reload.is_empty());
+
+    // Without a fetch in flight, the list is the newest state.
+    handle_msg(&mut app, Msg::Conversations(old_list));
+    assert_eq!(app.convs.len(), 3);
+    fake.settle(&mut app).await;
+}
+
+#[tokio::test]
+async fn a_resync_during_a_list_fetch_fetches_the_list_once_more() {
+    let (_dir, mut app, mut fake) = fixture_with_fake({
+        let convs = fixture().1.convs;
+        move |req| match req {
+            Request::Conversations => Ok(Response::Conversations(convs.clone())),
+            Request::Accounts => Ok(Response::Accounts(Vec::new())),
+            _ => Ok(Response::Ok),
+        }
+    });
+    actions::reload_conversations(&mut app);
+    handle_push(&mut app, Pushed::Resync);
+    fake.settle(&mut app).await;
+    let lists = fake
+        .requests()
+        .iter()
+        .filter(|r| matches!(r, Request::Conversations))
+        .count();
+    assert_eq!(lists, 2, "{:?}", fake.requests());
+    assert!(!app.conversations_refresh_pending && !app.reload_again);
+}
+
+#[test]
+fn a_state_pushed_during_an_account_fetch_stays_over_its_answer() {
+    let (_dir, mut app) = fixture();
+    let old_list = app.accounts.clone();
+    actions::reload_accounts(&mut app);
+    daemon_push(&mut app, "signal", Push::State(ConnState::Connecting));
+    handle_msg(&mut app, Msg::Accounts(old_list.clone()));
+    assert_eq!(app.accounts[0].state, ConnState::Connecting);
+    assert!(app.states_during_reload.is_none());
+    handle_msg(&mut app, Msg::Accounts(old_list.clone()));
+    assert_eq!(
+        app.accounts[0].state, old_list[0].state,
+        "no fetch, no kept state"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_account_fetch_keeps_no_pushed_states() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| anyhow::bail!("busy"));
+    actions::reload_accounts(&mut app);
+    fake.settle(&mut app).await;
+    assert!(app.states_during_reload.is_none());
+    assert_eq!(app.status.text, "Loading the accounts failed: busy");
+    // A later list is the newest state: no old push goes over it.
+    daemon_push(&mut app, "signal", Push::State(ConnState::Connecting));
+    let list = fixture().1.accounts;
+    handle_msg(&mut app, Msg::Accounts(list.clone()));
+    assert_eq!(app.accounts[0].state, list[0].state);
+}
+
+#[tokio::test]
 async fn a_message_for_the_open_chat_is_shown_and_marked_read_when_seen() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
     let new = fixtures::message("n1", "signal:alice", now_ms(), false, "hi");
@@ -350,8 +447,10 @@ async fn a_message_for_the_open_chat_is_shown_and_marked_read_when_seen() {
     assert_eq!(app.timeline.messages.last().unwrap().id, "n1");
     assert_eq!(app.timeline.cursor, 6, "the cursor follows to the bottom");
     fake.settle(&mut app).await;
+    // The pinned clock of the TUI is older than `now_ms()`: the marker stops at it.
+    let pinned = (app.now)().as_millisecond();
     assert!(
-        matches!(&fake.requests()[..], [Request::MarkRead { upto_ts, .. }] if *upto_ts == new.ts),
+        matches!(&fake.requests()[..], [Request::MarkRead { upto_ts, .. }] if *upto_ts == pinned),
         "{:?}",
         fake.requests()
     );
@@ -712,7 +811,9 @@ fn a_removed_message_keeps_the_cursor_on_its_message() {
 #[tokio::test]
 async fn a_push_batch_of_the_open_chat_is_marked_read_once() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
-    let now = now_ms();
+    // The batch ends before now, so the read marker reaches its newest message.
+    app.now = jiff::Timestamp::now;
+    let now = now_ms() - 1_000;
     let batch: Vec<_> = (0..50)
         .map(|i| fixtures::message(&format!("n{i}"), "signal:alice", now + i, false, "hi"))
         .collect();

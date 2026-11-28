@@ -7,7 +7,7 @@ pub(super) fn fmt_when(ts: i64, zone: &TimeZone) -> String {
     let Some(t) = zoned(ts, zone) else {
         return String::new();
     };
-    let today = Timestamp::now().to_zoned_datetime(zone.clone()).date();
+    let today = today(zone);
     let fmt = if t.date() == today {
         "%H:%M"
     } else if t.year() == today.year() {
@@ -16,6 +16,11 @@ pub(super) fn fmt_when(ts: i64, zone: &TimeZone) -> String {
         "%-d %b %Y %H:%M"
     };
     strtime::format(fmt, &t).unwrap_or_default()
+}
+
+/// The local date now: `fmt_when` shows the time alone for it.
+pub(super) fn today(zone: &TimeZone) -> Date {
+    Timestamp::now().to_zoned_datetime(zone.clone()).date()
 }
 
 /// The time of `ts` (milliseconds) in `zone`, or `None` outside the range of jiff.

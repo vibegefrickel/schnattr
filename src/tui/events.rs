@@ -2,7 +2,7 @@
 
 use crate::{
     ipc::{AccountPush, Push, Pushed},
-    model::{Account, ConnState, ConvId, Message, now_ms},
+    model::{Account, ConnState, ConvId, Conversation, Message, now_ms},
 };
 
 use super::{
@@ -26,9 +26,12 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
     match msg {
         Msg::Status(s) => app.status.notice(s),
         Msg::Error(s) => app.status.alert(s),
-        Msg::Conversations(convs) => {
+        Msg::Conversations(mut convs) => {
             app.conversations_refresh_pending = false;
             app.loading = false;
+            let pushed = std::mem::take(&mut app.pushed_during_reload);
+            convs.retain(|c| !pushed.contains_key(&c.id));
+            convs.extend(pushed.into_values().flatten());
             if app.status.text == CONNECTING {
                 app.status.text.clear();
                 // The first line after the connect says once why no picture shows.
@@ -42,13 +45,20 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
             app.update_convs(|old| *old = convs);
             let reopen_open = std::mem::take(&mut app.reopen_after_reload);
             after_reload(app, reopen_open);
+            reload_if_due(app);
         }
         Msg::ConversationsFailed(text) => {
             app.conversations_refresh_pending = false;
+            app.pushed_during_reload.clear();
             app.loading = false;
             app.status.alert(text);
+            reload_if_due(app);
         }
         Msg::Accounts(accounts) => apply_accounts(app, accounts),
+        Msg::AccountsFailed(text) => {
+            app.states_during_reload = None;
+            app.status.alert(text);
+        }
         Msg::Sent { result: Ok(()), .. } => app.status.text = "Queued".into(),
         Msg::Sent {
             result: Err(e),
@@ -80,6 +90,11 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
                 app.timeline.loading_newer = false;
             }
         }
+        Msg::OlderFailed { generation } => {
+            if generation == app.timeline.open_generation {
+                app.timeline.loading_older = false;
+            }
+        }
         Msg::History {
             conv,
             generation,
@@ -97,6 +112,20 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
                 Page::Around => show_page_around(app, messages, more),
             }
         }
+    }
+}
+
+/// The list fetch that a resync asked for while an earlier one ran.
+fn reload_if_due(app: &mut App) {
+    if std::mem::take(&mut app.reload_again) {
+        reload_conversations(app);
+    }
+}
+
+/// While a list fetch runs, a pushed row is newer than the answer: keep it for that answer.
+fn keep_for_reload(app: &mut App, id: &ConvId, row: Option<&Conversation>) {
+    if app.conversations_refresh_pending {
+        app.pushed_during_reload.insert(id.clone(), row.cloned());
     }
 }
 
@@ -211,6 +240,7 @@ pub(super) fn handle_push(app: &mut App, pushed: Pushed) {
         // open chat still exists, the TUI fetches it (after a logout it can be gone).
         Pushed::Resync => {
             app.reopen_after_reload = true;
+            app.reload_again |= app.conversations_refresh_pending;
             reload_conversations(app);
             reload_accounts(app);
             app.status.text = "Resynced with the daemon".into();
@@ -219,8 +249,15 @@ pub(super) fn handle_push(app: &mut App, pushed: Pushed) {
 }
 
 /// The account list from the daemon replaces ours, and the status line follows each state. An
-/// error stays as an alert. A connected account loses its old alerts.
-pub(super) fn apply_accounts(app: &mut App, accounts: Vec<Account>) {
+/// error stays as an alert. A connected account loses its old alerts. A state pushed during the
+/// fetch is newer than the list, so it stays.
+pub(super) fn apply_accounts(app: &mut App, mut accounts: Vec<Account>) {
+    let pushed = app.states_during_reload.take().unwrap_or_default();
+    for a in &mut accounts {
+        if let Some(state) = pushed.get(&a.id) {
+            a.state = state.clone();
+        }
+    }
     for a in &accounts {
         show_state(app, &a.id, &a.state);
     }
@@ -252,20 +289,30 @@ fn handle_account_push(app: &mut App, push: AccountPush) {
     let AccountPush { account, push } = push;
     match push {
         Push::State(state) => {
+            if let Some(pushed) = &mut app.states_during_reload {
+                pushed.insert(account.clone(), state.clone());
+            }
             if let Some(a) = app.accounts.iter_mut().find(|a| a.id == account) {
                 a.state = state.clone();
             }
             show_state(app, &account, &state);
         }
-        Push::Conversation(c) => app.upsert_conv(c),
+        Push::Conversation(c) => {
+            keep_for_reload(app, &c.id, Some(&c));
+            app.upsert_conv(c);
+        }
         Push::Message(m) => on_message(app, &m),
         Push::LoginRequired => {
             app.status.alert(format!(
                 "{account}: not linked, run `schnattr login {account}`"
             ));
         }
-        Push::ConversationRemoved { conv } => on_conversation_removed(app, &conv),
+        Push::ConversationRemoved { conv } => {
+            keep_for_reload(app, &conv, None);
+            on_conversation_removed(app, &conv);
+        }
         Push::ConversationMerged { from, into } => {
+            keep_for_reload(app, &from, None);
             if !follow_merge(app, &from, &into) {
                 on_conversation_removed(app, &from);
             }

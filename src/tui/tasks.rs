@@ -27,6 +27,8 @@ pub(crate) enum Msg {
     ConversationsFailed(String),
     /// Every account with its state, fetched again after a resync.
     Accounts(Vec<Account>),
+    /// The account list did not come: the alert text.
+    AccountsFailed(String),
     /// The daemon queued a send or refused it. A refused send gives `unsent` back.
     Sent {
         result: Result<()>,
@@ -49,6 +51,10 @@ pub(crate) enum Msg {
     },
     /// The newer page of a detached view failed to load: `j` can ask again.
     NewerFailed {
+        generation: u64,
+    },
+    /// The older page failed to load: `k` at the top can ask again.
+    OlderFailed {
         generation: u64,
     },
     /// A picture decoded off the render thread. If the file cannot be read, `None`.

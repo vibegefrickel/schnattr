@@ -1,7 +1,7 @@
 //! The chat finder (`f`): a query typed in the omnibox ranks every chat of every
 //! network by how its title matches. Enter opens the best one in normal mode.
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashSet};
 
 use crate::model::{ConvId, Conversation};
 
@@ -104,22 +104,42 @@ fn word_tails(title: &str) -> Vec<&str> {
 
 /// `query` split into non-empty prefixes of `words`, in order ("mam": "**Ma**x **M**ustermann").
 fn by_word_starts(words: &[&str], query: &str) -> bool {
-    if query.is_empty() {
+    starts_from(words, query, (0, 0), &mut HashSet::new())
+}
+
+/// `query[at..]` split into prefixes of `words[from..]`. A failed `(from, at)` pair stays in
+/// `failed`, so a title of many short words costs polynomial time, not exponential.
+fn starts_from(
+    words: &[&str],
+    query: &str,
+    (from, at): (usize, usize),
+    failed: &mut HashSet<(usize, usize)>,
+) -> bool {
+    let Some(tail) = query.get(at..) else {
+        return false;
+    };
+    if tail.is_empty() {
         return true;
     }
-    words.iter().enumerate().any(|(i, word)| {
+    if failed.contains(&(from, at)) {
+        return false;
+    }
+    let found = words.iter().enumerate().skip(from).any(|(i, word)| {
         let common: usize = word
             .chars()
-            .zip(query.chars())
+            .zip(tail.chars())
             .take_while(|(a, b)| a == b)
             .map(|(a, _)| a.len_utf8())
             .sum();
-        let rest = &words[i + 1..];
         (1..=common)
             .rev()
-            .filter_map(|n| query.get(n..))
-            .any(|tail| by_word_starts(rest, tail))
-    })
+            .filter(|n| tail.is_char_boundary(*n))
+            .any(|n| starts_from(words, query, (i + 1, at + n), failed))
+    });
+    if !found {
+        failed.insert((from, at));
+    }
+    found
 }
 
 /// Every char of `query` appears in `text`, in order.

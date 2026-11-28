@@ -5,7 +5,10 @@ use crate::{
     model::{ConvId, SearchScope},
 };
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use super::{run_search, select_tab};
 use crate::tui::{
@@ -251,7 +254,8 @@ pub(super) fn open_conversation(app: &mut App, conv: ConvId, around: Option<i64>
         });
 }
 
-/// Fetch the page before the oldest loaded message (`k` at the top, `g`).
+/// Fetch the page before the oldest loaded message (`k` at the top, `g`). After a failure, the
+/// next `k` asks again.
 pub(crate) fn load_older(app: &mut App) {
     if app.timeline.loading_older || app.timeline.oldest_reached {
         return;
@@ -267,18 +271,19 @@ pub(crate) fn load_older(app: &mut App) {
         after_ts: None,
         limit: HISTORY_PAGE,
     };
-    app.tasks.request(req, move |res| {
-        let (messages, more) = match res {
-            Ok(Response::Messages { messages, more }) => (messages, more),
-            _ => (Vec::new(), false),
-        };
-        Some(Msg::History {
+    app.tasks.request(req, move |res| match res {
+        Ok(Response::Messages { messages, more }) => vec![Msg::History {
             conv,
             generation,
             page: Page::Older,
             messages,
             more,
-        })
+        }],
+        Ok(_) => vec![Msg::OlderFailed { generation }],
+        Err(e) => vec![
+            tasks::failed("history", &e),
+            Msg::OlderFailed { generation },
+        ],
     });
 }
 
@@ -364,14 +369,15 @@ pub(crate) fn to_newest(app: &mut App) {
 }
 
 /// Tell the daemon that the user read everything up to the newest loaded message. The daemon
-/// decides whether the network gets read receipts. The local marker always moves.
+/// decides whether the network gets read receipts. The local marker always moves, but never
+/// past now: a sender clock ahead of ours must not mark its next messages read.
 pub(crate) fn mark_read(app: &App) {
     let (Some(conv), Some(last)) = (app.open.clone(), app.timeline.messages.last()) else {
         return;
     };
     let req = Request::MarkRead {
         conv,
-        upto_ts: last.ts,
+        upto_ts: last.ts.min((app.now)().as_millisecond()),
     };
     app.tasks.request(req, |_| None);
 }
@@ -383,15 +389,18 @@ pub(crate) fn reload(app: &mut App) {
 }
 
 /// The account states again: a resync means that the TUI missed pushes of state changes.
-pub(crate) fn reload_accounts(app: &App) {
-    app.tasks.request_or_report(
-        Request::Accounts,
-        "loading the accounts",
-        |resp| match resp {
-            Response::Accounts(accounts) => Some(Msg::Accounts(accounts)),
-            _ => None,
-        },
-    );
+pub(crate) fn reload_accounts(app: &mut App) {
+    // shortcut: the first answer of two fetches in flight ends the map, so the second answer can
+    // undo a state pushed between them; count the fetches if a resync at the start shows it.
+    app.states_during_reload = Some(HashMap::new());
+    app.tasks.request(Request::Accounts, |res| match res {
+        Ok(Response::Accounts(accounts)) => Some(Msg::Accounts(accounts)),
+        Ok(_) => None,
+        Err(e) => Some(Msg::AccountsFailed(tasks::failure_text(
+            "loading the accounts",
+            &e,
+        ))),
+    });
 }
 
 /// One conversation list fetch at a time, however often it is asked for.

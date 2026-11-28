@@ -17,6 +17,7 @@ use crate::{
     model::Message,
     tui::{
         App,
+        format::today,
         frame::{CellSize, square_columns},
         images::ImageCache,
     },
@@ -47,11 +48,12 @@ pub(super) fn measure(app: &mut App, width: u16, viewport: u16) -> Measured {
     let messages = std::mem::take(&mut app.timeline.messages);
     let zone = app.zone.clone();
     let rules = Rules::new(&messages, (app.now)(), &zone);
+    let today = today(&zone);
     for (idx, m) in messages.iter().enumerate() {
         let marked = app.timeline.unread_marker.as_deref() == Some(m.id.as_str());
         let rule = rules.before(idx, &messages);
         let tw = text_width_for(m, width);
-        let text_lines = app.timeline.text_lines(m, tw, || {
+        let text_lines = app.timeline.text_lines(m, tw, today, || {
             text_line_count(&text_lines(m, &messages, tw, &zone, false), tw)
         });
         let reactions = reaction_lines(m, tw);

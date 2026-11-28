@@ -261,6 +261,25 @@ fn the_finder_prefers_short_titles_then_recent_activity_within_a_tier() {
 }
 
 #[test]
+fn the_finder_stays_fast_on_a_title_of_many_one_letter_words() {
+    let many = vec!["a"; 64].join(" ");
+    let convs = titled(&[&many, &format!("{many} xb")]);
+    let started = Instant::now();
+    let hits = found(&convs, "aaaaab");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        hits,
+        [format!("{many} xb")],
+        "a subsequence, no word starts"
+    );
+    assert_eq!(found(&convs, "aaaa"), [many.clone(), format!("{many} xb")]);
+}
+
+#[test]
 fn the_finder_ignores_accents() {
     use crate::tui::find::fold;
     assert_eq!(fold("Ünïcödé Straße ÆØ"), "unicode strasse aeo");

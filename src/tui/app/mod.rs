@@ -11,12 +11,12 @@ use std::{
     time::Instant,
 };
 
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use tuilibr::text_field::TextField;
 
 use crate::{
     config::{Config, Notifications},
-    model::{Account, ConvId, Conversation, Message, Network, SearchScope},
+    model::{Account, ConnState, ConvId, Conversation, Message, Network, SearchScope},
     paths::Paths,
 };
 
@@ -172,8 +172,9 @@ pub(crate) struct TimelineView {
     /// earlier view of the same conversation when they arrive late.
     pub open_generation: u64,
     /// Wrapped line counts of the text block (header, quote, body) per message id: (text width,
-    /// body length, lines). Measuring every message on every frame is the main cost of the UI.
-    pub line_cache: HashMap<String, (u16, usize, u16)>,
+    /// body length, today, lines). Measuring every message on every frame is the main cost of
+    /// the UI. The header time grows after midnight, so a new day measures again.
+    pub line_cache: HashMap<String, (u16, usize, Date, u16)>,
     pub jump_to: Option<String>,
 }
 
@@ -301,6 +302,14 @@ pub(crate) struct App {
     pub loading: bool,
     /// A full conversation list fetch is in flight (one, however many unknown messages arrive).
     pub conversations_refresh_pending: bool,
+    /// The rows pushed while the list fetch runs (`None`: removed). The list can be older than
+    /// them, so they go over its answer.
+    pub pushed_during_reload: HashMap<ConvId, Option<Conversation>>,
+    /// A resync came while the list fetch ran: that list can miss the lost pushes, so one more
+    /// fetch follows its answer.
+    pub reload_again: bool,
+    /// The states pushed while an account list fetch runs. `None`: no fetch runs.
+    pub states_during_reload: Option<HashMap<String, ConnState>>,
     /// A resync asked for the open chat to be fetched again once the list confirms it exists.
     pub reopen_after_reload: bool,
     /// Sidebar movement opens the selected conversation only after the keys pause.
@@ -354,6 +363,9 @@ impl App {
             search_generation: 0,
             loading: false,
             conversations_refresh_pending: false,
+            pushed_during_reload: HashMap::new(),
+            reload_again: false,
+            states_during_reload: None,
             reopen_after_reload: false,
             pending_open: None,
             read_after_pushes: None,
@@ -521,22 +533,24 @@ impl TimelineView {
         self.top_line = None;
     }
 
-    /// Wrapped lines of `m`'s text block at `width`, measured once per (width, body) pair.
+    /// Wrapped lines of `m`'s text block at `width`, measured once per (width, body, day).
     pub(crate) fn text_lines(
         &mut self,
         m: &Message,
         width: u16,
+        today: Date,
         measure: impl FnOnce() -> u16,
     ) -> u16 {
-        if let Some((w, len, lines)) = self.line_cache.get(&m.id)
+        if let Some((w, len, day, lines)) = self.line_cache.get(&m.id)
             && *w == width
             && *len == m.body.len()
+            && *day == today
         {
             return *lines;
         }
         let lines = measure();
         self.line_cache
-            .insert(m.id.clone(), (width, m.body.len(), lines));
+            .insert(m.id.clone(), (width, m.body.len(), today, lines));
         lines
     }
 }
