@@ -411,7 +411,17 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 ### Telegram
 
 - The first message of a stranger can arrive without an access hash (`State::known_peer`). A chat
-  that stays unknown is an error, never a silent success.
+  that stays unknown is an error, never a silent success. `known_peer` marks its errors: a failed
+  dialogs request is transient, and a chat that a successful refresh does not bring is permanent.
+  Callers do not wrap the error in `permanent`. An unknown chat gives an owed read receipt up.
+- A delete without a channel names a remembered message only outside channels and supergroups
+  (`updates::deleted_in`, `is_channel`), because each channel counts its own ids.
+- grammers drops the missed messages of a `channelDifferenceTooLong`. So the backfill fills gaps
+  first (`Progress::gap` in `telegram-backfill.json`), and gap messages go into `seen`. The import
+  records a gap when a full first page does not reach the `newest` of the earlier run. A new
+  message in a channel or a supergroup records one when its id jumps above `newest`
+  (`Backfill::arrived`). DMs and basic groups share one id space, so only the import moves their
+  `newest`.
 - A read also clears the "marked as unread" flag (`clear_unread_mark`).
 - The adapter builds `SendMessage` and `SendMedia` itself for its own `random_id`
   (`send::sent_message`). `RANDOM_ID_DUPLICATE` means that an earlier attempt landed.
@@ -419,7 +429,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`names::fetch_queued_members`, `through_floods`). Channels and supergroups give the count only.
 - Static, animated (`application/x-tgsticker`, Lottie, extension `tgs`) and video (`video/webm`)
   stickers are attachments. GIFs and animated stickers load on import up to 2 MB and live up to
-  20 MB. Other documents load only live (`media::fetch_now`).
+  20 MB. Other documents load only live (`media::fetch_now`). A nameless document with a picture
+  type has the live cap `LIVE_DOCUMENT_LIMIT`. Only a real `Media::Photo` loads live at any
+  declared size. An explicit download checks `common::check_explicit`, as on Signal and WhatsApp.
 
 ### WhatsApp
 
