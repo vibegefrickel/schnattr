@@ -4,7 +4,7 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 
@@ -115,19 +115,58 @@ impl State {
         let Ok(meta) = client.groups().get_metadata(jid).await else {
             return fallback();
         };
-        let numbers = self.member_numbers(client, &meta).await;
-        let own: Vec<String> = [client.pn(), client.lid()]
-            .into_iter()
-            .flatten()
-            .map(|own| own.to_non_ad_string())
-            .collect();
-        let description = self.describe_group(&meta, &numbers, &own);
-        self.names.remember(chat_key, &description.0);
+        let numbers = self.member_numbers(Some(client), &meta).await;
+        let description = self.describe_group(&meta, &numbers, &own_ids(client));
+        self.remember_group(chat_key, &description).await;
+        description
+    }
+
+    /// Remember a group title and its members for the announces of this run.
+    async fn remember_group(&self, chat_key: &str, (title, members): &(String, Members)) {
+        self.names.remember(chat_key, title);
         self.members
             .lock()
             .await
-            .insert(chat_key.to_owned(), description.1.clone());
-        description
+            .insert(chat_key.to_owned(), members.clone());
+    }
+
+    /// The history sync announces its groups with a cached title and without members. One
+    /// request for all groups fills them, once per run. An error keeps the stored members.
+    pub(super) async fn fill_group_members(&self, client: &Client) {
+        if self.members_filled.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        match client.groups().get_participating().await {
+            Ok(groups) => {
+                self.take_participating(Some(client), groups, &own_ids(client))
+                    .await;
+            }
+            Err(e) => tracing::warn!("whatsapp: group members after the history sync: {e}"),
+        }
+    }
+
+    /// Remember the title and the members of each group of a `get_participating` answer, and
+    /// send each group that this run announced again. A later announce takes the members too.
+    pub(super) async fn take_participating(
+        &self,
+        client: Option<&Client>,
+        groups: HashMap<Jid, GroupMetadata>,
+        own: &[String],
+    ) {
+        let mut groups: Vec<_> = groups
+            .into_iter()
+            .map(|(jid, meta)| (jid.to_non_ad_string(), meta))
+            .collect();
+        groups.sort_by(|a, b| a.0.cmp(&b.0));
+        for (chat_key, meta) in groups {
+            let numbers = self.member_numbers(client, &meta).await;
+            let description = self.describe_group(&meta, &numbers, own);
+            self.remember_group(&chat_key, &description).await;
+            if self.known.lock().await.contains(&chat_key) {
+                let c = self.conversation(None, &chat_key, None, false).await;
+                self.ctx.emit(Event::Conversation(c)).await;
+            }
+        }
     }
 
     /// The phone number of each LID member, by the user part of the LID: from this run, the
@@ -137,7 +176,7 @@ impl State {
     /// merges through `canon_live`.
     async fn member_numbers(
         &self,
-        client: &Client,
+        client: Option<&Client>,
         meta: &GroupMetadata,
     ) -> HashMap<String, String> {
         let mut numbers = HashMap::new();
@@ -157,12 +196,14 @@ impl State {
                     .find(|jid| jid.server.carries_phone_number())
                     .map(|pn| pn.user_base().to_owned())
             };
-            let number = match known.or_else(named) {
-                Some(number) => number,
-                None => match client.get_lid_pn_entry(&lid).await {
-                    Ok(Some(entry)) => entry.phone_number.to_string(),
-                    _ => continue,
-                },
+            let number = if let Some(number) = known.or_else(named) {
+                number
+            } else if let Some(client) = client
+                && let Ok(Some(entry)) = client.get_lid_pn_entry(&lid).await
+            {
+                entry.phone_number.to_string()
+            } else {
+                continue;
             };
             numbers.insert(lid.user_base().to_owned(), number);
         }
@@ -191,6 +232,15 @@ impl State {
         let count = u32::try_from(meta.participants.len()).ok();
         (title, Members { names, count })
     }
+}
+
+/// Our own bare JIDs, by phone number and by LID.
+fn own_ids(client: &Client) -> Vec<String> {
+    [client.pn(), client.lid()]
+        .into_iter()
+        .flatten()
+        .map(|own| own.to_non_ad_string())
+        .collect()
 }
 
 /// Whether a member is our own account, by any of its JIDs.

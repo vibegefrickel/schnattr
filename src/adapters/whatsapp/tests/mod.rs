@@ -85,6 +85,7 @@ fn state_with_queue() -> (
         origins: Mutex::new(LruCache::new(send::ORIGIN_CACHE)),
         pictures,
         members: Mutex::new(HashMap::new()),
+        members_filled: AtomicBool::new(false),
     });
     (st, rx, queue, dir)
 }

@@ -20,7 +20,7 @@ mod updates;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use anyhow::{Result, anyhow};
@@ -73,6 +73,8 @@ struct State {
     pictures: names::Pictures,
     /// The members of each group whose metadata this run read, by chat key.
     members: Mutex<HashMap<String, common::Members>>,
+    /// Whether this run asked for the members of all groups (`fill_group_members`).
+    members_filled: AtomicBool,
 }
 
 const NOT_AVAILABLE: &str = "WhatsApp account is not available";
@@ -97,6 +99,7 @@ impl Run for WhatsappAdapter {
             origins: Mutex::new(LruCache::new(send::ORIGIN_CACHE)),
             pictures,
             members: Mutex::new(HashMap::new()),
+            members_filled: AtomicBool::new(false),
         });
         let (stop_tx, mut stop_rx) = mpsc::unbounded_channel();
         let store = open_store(&self.store_path).await?;

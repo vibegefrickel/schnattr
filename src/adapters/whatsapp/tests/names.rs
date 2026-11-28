@@ -128,6 +128,61 @@ async fn an_announce_with_a_cached_title_keeps_the_members_of_this_run() {
     }
 }
 
+#[tokio::test]
+async fn the_participating_groups_give_their_members_to_the_synced_groups() {
+    let (st, mut rx, _d) = state();
+    st.ctx.contacts.insert("+49 170 00 001", "Carl Contact");
+    let member = |jid, phone_number| GroupParticipant {
+        jid,
+        phone_number,
+        lid: None,
+        username: None,
+        participant_type: ParticipantType::Member,
+        details: None,
+    };
+    let group = |subject: &str| GroupMetadata {
+        subject: subject.into(),
+        participants: vec![
+            member(Jid::lid("111222"), Some(Jid::pn("4917000001"))),
+            member(Jid::lid("999000"), None),
+        ],
+        ..Default::default()
+    };
+    let (synced, later) = (Jid::group("123-456"), Jid::group("789-000"));
+    let (synced_key, later_key) = (synced.to_non_ad_string(), later.to_non_ad_string());
+    st.names.remember(&synced_key, "Synced");
+    st.known.lock().await.insert(synced_key.clone());
+    let answer = HashMap::from([(synced, group("Climbing")), (later, group("Choir"))]);
+    st.take_participating(None, answer, &["999000@lid".to_owned()])
+        .await;
+    let rows: Vec<_> = drain_events(&mut rx)
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Conversation(c) => Some((c.id.to_string(), c.title, c.participants)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [(
+            format!("whatsapp:{synced_key}"),
+            "Climbing".to_owned(),
+            vec!["Carl Contact".to_owned()]
+        )],
+        "only the announced group comes again, with its members without us"
+    );
+    st.announce(None, &later_key, None, false).await;
+    let later_row = drain_events(&mut rx).into_iter().find_map(|e| match e {
+        Event::Conversation(c) => Some((c.title, c.participants_count)),
+        _ => None,
+    });
+    assert_eq!(
+        later_row,
+        Some(("Choir".to_owned(), Some(2))),
+        "a group of a later chunk takes the remembered members"
+    );
+}
+
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 #[test]

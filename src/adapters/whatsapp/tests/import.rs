@@ -611,3 +611,47 @@ async fn history_sync_learns_names_lids_and_reactions() {
         "a known group title needs no lookup"
     );
 }
+
+#[tokio::test]
+async fn a_synced_group_row_and_a_live_member_name_their_senders_in_one_form() {
+    let (st, mut rx, d) = state();
+    let client = client_knowing_the_lid(d.path()).await;
+    let group = Jid::group("123-456");
+    let synced = wa::HistorySyncMsg {
+        message: MessageField::some(wa::WebMessageInfo {
+            key: MessageField::some(wa::MessageKey {
+                remote_jid: Some(group.to_string()),
+                participant: Some("111222@lid".into()),
+                id: Some("A1".into()),
+                ..Default::default()
+            }),
+            message: MessageField::some(text("from alice")),
+            message_timestamp: Some(5),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let hs = wa::HistorySync {
+        conversations: vec![wa::Conversation {
+            id: group.to_string(),
+            messages: vec![synced],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    st.history(Some(&client), &hs).await;
+    let mut live = info(group, Jid::lid("333444"), "A1", false);
+    live.source.sender_alt = Some(Jid::pn("4917000001"));
+    let mut events = drain_events(&mut rx);
+    events.extend(handled(&st, &client, &mut rx, vec![batch(vec![live])]).await);
+    let senders: Vec<&str> = messages(&events)
+        .iter()
+        .map(|m| m.sender_id.as_str())
+        .collect();
+    assert_eq!(
+        senders,
+        [CHAT, "4917000001@s.whatsapp.net"],
+        "both senders take the phone form, so the daemon refuses the re-emit of the other member \
+         (`merge::is_forged_re_emit`)"
+    );
+}

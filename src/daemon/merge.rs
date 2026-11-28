@@ -185,10 +185,12 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
         m.poll = None;
         return m;
     }
-    // A Signal id is the sent timestamp, which the sender picks. So any re-emit from another
-    // author is a forgery there. Other networks re-emit under another id form of one person.
-    let id_names_no_sender = old.conv.account == Network::Signal.name();
-    if (m.edited_at.is_some() || id_names_no_sender) && !same_author(&m, &old) {
+    let refused = if m.edited_at.is_some() {
+        !same_author(&m, &old)
+    } else {
+        is_forged_re_emit(&m, &old)
+    };
+    if refused {
         log_refused_edit(&old);
         return old;
     }
@@ -296,13 +298,38 @@ fn same_author(edit: &Message, old: &Message) -> bool {
     edit.from_me == old.from_me && (edit.from_me || edit.sender_id == old.sender_id)
 }
 
+/// Whether a re-emit that is not an edit comes from another author than the stored row. The
+/// sender picks the id on Signal (the sent timestamp) and on `WhatsApp` (the stanza id). `WhatsApp`
+/// names one person by a LID and by a phone number, and the adapter knows the pair only after it
+/// learns it. So there only `from_me` and two different ids of one form mark a forgery.
+fn is_forged_re_emit(m: &Message, old: &Message) -> bool {
+    let account = old.conv.account.as_str();
+    if account == Network::Signal.name() {
+        return !same_author(m, old);
+    }
+    // shortcut: a member under one form can still forge the row of a member under the other form
+    // (a LID against a phone number, in both directions). The main exposure is a history-synced
+    // group row of a LID that the session store did not map. Close it when the store keeps the
+    // participant of each message.
+    account == Network::Whatsapp.name()
+        && (m.from_me != old.from_me
+            || (!m.from_me
+                && m.sender_id != old.sender_id
+                && id_form(&m.sender_id) == id_form(&old.sender_id)))
+}
+
+/// The server part of a `WhatsApp` id (`lid`, `s.whatsapp.net`): the form of the id.
+fn id_form(id: &str) -> Option<&str> {
+    id.rsplit_once('@').map(|(_, server)| server)
+}
+
 /// A refused edit or re-emit, redacted. `WhatsApp` logs it at `info`. Its group senders go through a LID
 /// map that the run learns over time. So a real edit can come under the other id of its author.
 fn log_refused_edit(old: &Message) {
     let network_id = common::network_id(&old.id).unwrap_or_default();
     let what = format!("{} {}", old.conv.redacted(), redact(network_id));
     if old.conv.account == Network::Whatsapp.name() {
-        tracing::info!("refused an edit of {what} from another sender id");
+        tracing::info!("refused an edit or a re-emit of {what} from another sender id");
     } else {
         tracing::debug!("refused an edit or a re-emit of {what} from another sender");
     }
@@ -610,6 +637,61 @@ mod tests {
         let merged = merge_message(again, old);
         assert_eq!(merged.sender_id, "49170@s.whatsapp.net");
         assert_eq!(merged.delivery, Delivery::Read);
+    }
+
+    /// The fields that a forged re-emit must not change.
+    fn row(m: &Message) -> (&str, &str, &str, bool, &Delivery) {
+        (&m.body, &m.sender, &m.sender_id, m.from_me, &m.delivery)
+    }
+
+    #[test]
+    fn a_whatsapp_re_emit_from_another_member_keeps_the_stored_row() {
+        use crate::model::fixtures::message;
+        let conv = "whatsapp:123@g.us";
+        let id = "whatsapp:123@g.us:A1";
+        for (alice, bob) in [
+            ("4711@lid", "4712@lid"),
+            ("49170@s.whatsapp.net", "49171@s.whatsapp.net"),
+        ] {
+            let mut old = message(id, conv, 5, false, "from alice");
+            old.sender_id = alice.into();
+            let mut forged = message(id, conv, 5, false, "from bob");
+            forged.sender = "Bob".into();
+            forged.sender_id = bob.into();
+            forged.delivery = Delivery::Read;
+            let merged = merge_message(forged, old.clone());
+            assert_eq!(row(&merged), row(&old), "{bob} forges {alice}");
+        }
+    }
+
+    #[test]
+    fn a_whatsapp_contact_cannot_turn_our_message_into_an_incoming_one() {
+        use crate::model::fixtures::message;
+        let conv = "whatsapp:49170@s.whatsapp.net";
+        let id = "whatsapp:49170@s.whatsapp.net:A1";
+        let ours = message(id, conv, 5, true, "from me");
+        let mut forged = message(id, conv, 5, false, "from the contact");
+        forged.sender_id = "49170@s.whatsapp.net".into();
+        assert_eq!(row(&merge_message(forged, ours.clone())), row(&ours));
+        let mut theirs = message(id, conv, 5, false, "from the contact");
+        theirs.sender_id = "49170@s.whatsapp.net".into();
+        let claimed = message(id, conv, 5, true, "from me");
+        assert_eq!(row(&merge_message(claimed, theirs.clone())), row(&theirs));
+    }
+
+    #[test]
+    fn a_whatsapp_edit_still_needs_the_stored_sender_id() {
+        use crate::model::fixtures::message;
+        let conv = "whatsapp:123@g.us";
+        let id = "whatsapp:123@g.us:A1";
+        let mut old = message(id, conv, 5, false, "v1");
+        old.sender_id = "4711@lid".into();
+        let mut edit = message(id, conv, 5, false, "v2");
+        edit.sender_id = "49170@s.whatsapp.net".into();
+        edit.edited_at = Some(9);
+        assert_eq!(merge_message(edit.clone(), old.clone()).body, "v1");
+        edit.sender_id = "4711@lid".into();
+        assert_eq!(merge_message(edit, old).body, "v2");
     }
 
     #[test]

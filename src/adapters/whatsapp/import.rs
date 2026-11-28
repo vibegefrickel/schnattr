@@ -26,6 +26,12 @@ impl State {
                 hs.conversations.len()
             )))
             .await;
+        // The groups of the sync have a title now. Their members come in one request.
+        if let Some(client) = client
+            && (hs.conversations.iter()).any(|c| c.id.parse().is_ok_and(|jid| is_group(&jid)))
+        {
+            self.fill_group_members(client).await;
+        }
     }
 
     /// Push names are the weakest source, so they never overwrite a name that we already have.
@@ -117,8 +123,10 @@ impl State {
         let sender_key = if from_me {
             ME.to_owned()
         } else {
+            // The LID store of the session knows the pairs of this sync, and live messages
+            // name their senders by phone number. So a re-emit of another member has one form.
             match &sender_jid {
-                Some(s) => self.canon(s).await,
+                Some(s) => self.canon_live(client, s).await,
                 None => chat.to_owned(),
             }
         };
