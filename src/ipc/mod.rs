@@ -185,6 +185,8 @@ pub(crate) enum Request {
         account: Option<String>,
     },
     Subscribe,
+    /// This request stays variant 23 without fields: `schnattr daemon stop` and the TUI send it
+    /// to a daemon of any build (`tests::hello_frames_keep_their_bytes`).
     Shutdown,
     /// Stop one account's adapter until `ResumeAccount` (around `schnattr login`).
     PauseAccount {
@@ -664,6 +666,11 @@ mod tests {
             payload: Request::Hello,
         };
         assert_eq!(encode_frame(&request).unwrap(), [2, 0, 0, 0, 1, 0]);
+        let shutdown = Frame {
+            id: 1,
+            payload: Request::Shutdown,
+        };
+        assert_eq!(encode_frame(&shutdown).unwrap(), [2, 0, 0, 0, 1, 23]);
         let response = Frame {
             id: 1,
             payload: Response::Hello {

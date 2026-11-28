@@ -46,23 +46,20 @@ pub(super) fn draw_top(f: &mut Frame<'_>, app: &mut App, area: Rect) -> Option<R
         .as_ref()
         .and_then(|id| app.convs.iter().find(|c| &c.id == id));
     let picture = conv.map(ChatPicture::of);
-    let draw_header = if super::chat_dimmed(app) {
-        frame::draw_dimmed_header
-    } else {
-        frame::draw_header
-    };
+    let dimmed = super::chat_dimmed(app);
     let mut placed = picture
         .as_ref()
         .map(|picture| picture.with(&mut app.images, app.cfg.icons));
     // The picture needs all four rows above the rule and one row of the timeline: Kitty cannot
     // clip, so in a shorter header it draws over the rule and the timeline.
-    let header = draw_header(
+    let header = frame::draw_header(
         f,
         placed
             .as_mut()
             .map(|placed| -> &mut dyn Pictures { placed }),
         area,
         HEADER_ROWS + 2,
+        dimmed,
     )?;
     let lines = match &conv {
         Some(c) => header_lines(app, c, header.single_row, usize::from(header.text.width)),

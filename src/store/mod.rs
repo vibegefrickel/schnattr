@@ -96,6 +96,26 @@ impl Store {
         Ok(Self { pool })
     }
 
+    /// The store as it is, for `schnattr doctor`: read-only, so that it creates, migrates and
+    /// stamps nothing under a running daemon (or in a wrong folder).
+    pub(crate) async fn open_read_only(path: &Path) -> Result<Self> {
+        let opts = SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .create_if_missing(false);
+        let pool = SqlitePool::connect_with(opts)
+            .await
+            .with_context(|| format!("open store {}", path.display()))?;
+        Ok(Self { pool })
+    }
+
+    /// The stored schema version when it is older than this build: the next daemon start
+    /// migrates it, and the tables can lack what newer queries read.
+    pub(crate) async fn migration_due(&self) -> Result<Option<i64>> {
+        let version = schema::version(&self.pool).await?;
+        Ok((version < schema::USER_VERSION).then_some(version))
+    }
+
     pub(crate) async fn counts(&self) -> Result<(i64, i64)> {
         let row = sqlx::query("SELECT (SELECT COUNT(*) FROM conversations) AS c, (SELECT COUNT(*) FROM messages) AS m")
             .fetch_one(&self.pool)

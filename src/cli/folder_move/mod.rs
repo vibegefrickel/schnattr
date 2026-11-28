@@ -138,10 +138,13 @@ enum DataFolder {
     Stayed,
 }
 
-/// Whether an old folder or the marker of an unfinished rewrite exists. Without them, no step
-/// has work.
+/// Whether an old folder, the link of the cache move or the marker of an unfinished rewrite
+/// exists. Without them, no step has work.
 fn work_left(paths: &Paths, old: &OldFolders) -> bool {
-    present(&old.data_dir) || present(&old.cache_dir) || present(&marker(paths))
+    old_present(&old.data_dir, &paths.data_dir)
+        || old_present(&old.cache_dir, &paths.cache_dir)
+        || links_to(&old.cache_dir, &paths.cache_dir)
+        || present(&marker(paths))
 }
 
 /// The marker of the rewrite in the new cache folder.
@@ -177,7 +180,7 @@ fn move_data(
     notes: &mut Notes,
 ) -> Result<DataFolder> {
     let (from, to) = (&old.data_dir, &paths.data_dir);
-    if !present(from) {
+    if !old_present(from, to) {
         return Ok(DataFolder::NoOldCopy);
     }
     let old_paths = Paths {
@@ -290,7 +293,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// link at the old path keeps the stored paths in reach until the rewrite.
 fn move_cache(paths: &Paths, old: &OldFolders, seams: Seams, notes: &mut Notes) -> Result<()> {
     let (from, to) = (&old.cache_dir, &paths.cache_dir);
-    if !present(from) || links_to(from, to) {
+    if !old_present(from, to) || links_to(from, to) {
         return Ok(());
     }
     if present(to) {
@@ -371,6 +374,14 @@ fn present(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
+/// Whether an old folder is at `old` that is not the folder `new` under another name: an XDG
+/// variable that names the old folder, or a link between the two. Else the move stops the live
+/// daemon and calls its folder old.
+fn old_present(old: &Path, new: &Path) -> bool {
+    present(old)
+        && !matches!((fs::canonicalize(old), fs::canonicalize(new)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Whether `link` is a link to `target`.
 fn links_to(link: &Path, target: &Path) -> bool {
     fs::read_link(link).is_ok_and(|to| to == target)
@@ -424,7 +435,7 @@ impl Notes {
     /// The old and the new data folder both exist. The old cache stays with the old store, so
     /// one warning names all three folders.
     fn both_data(&mut self, old: &OldFolders, paths: &Paths) {
-        let cache = if present(&old.cache_dir) {
+        let cache = if old_present(&old.cache_dir, &paths.cache_dir) {
             format!(", and its cache {} stays too", old.cache_dir.display())
         } else {
             String::new()

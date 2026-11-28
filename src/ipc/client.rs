@@ -30,6 +30,19 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// A logout revokes on the network and deletes every row of the account, which takes longer.
 const LOGOUT_TIMEOUT: Duration = Duration::from_mins(5);
 
+/// The daemon closed the connection after the request went out and before its reply. A
+/// `Shutdown` can end so, and `schnattr daemon stop` tells it apart by this type.
+#[derive(Debug)]
+pub(crate) struct Closed;
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("daemon connection closed")
+    }
+}
+
+impl std::error::Error for Closed {}
+
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Response>>>>;
 
 pub(crate) struct Client {
@@ -88,7 +101,7 @@ impl Client {
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(Response::Error(e))) => bail!("daemon: {e}"),
             Ok(Ok(resp)) => Ok(resp),
-            Ok(Err(_)) => Err(anyhow!("daemon connection closed")),
+            Ok(Err(_)) => Err(Closed.into()),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
                 Err(anyhow!("daemon request timed out"))

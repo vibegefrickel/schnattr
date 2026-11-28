@@ -1,6 +1,6 @@
 use super::{accounts::*, permissions::*, *};
 use crate::{
-    cli::tests::fake_daemon,
+    cli::tests::{fake_daemon, fake_daemon_of_any_build},
     config::AccountConfig,
     model::{Account, Network},
 };
@@ -69,7 +69,7 @@ async fn the_report_checks_every_account_the_store_and_the_daemon() {
         "permissions: macOS grants them to Ghostty, not to schnattr\n  Contacts: no address \
          book found, names fall back to numbers\n  ffmpeg NOT found: voice messages cannot be \
          recorded\nstore:",
-        "  0 chats, 0 messages",
+        "  missing (the daemon creates it at its first start)",
         "  daemon not running",
     ] {
         assert!(lines.contains(expected), "{expected:?} missing in\n{lines}");
@@ -329,8 +329,41 @@ async fn an_unopenable_store_is_reported() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::temp(dir.path());
     std::fs::create_dir_all(paths.store_db()).unwrap();
-    let lines = store_lines(&paths).await.unwrap();
+    let lines = store_lines(&paths).await;
     assert!(lines[1].starts_with("  ERROR "), "{lines:?}");
+}
+
+#[tokio::test]
+async fn doctor_reads_the_store_and_neither_creates_nor_migrates_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::temp(dir.path());
+    let path = paths.store_db();
+    assert_eq!(
+        store_lines(&paths).await[1],
+        "  missing (the daemon creates it at its first start)"
+    );
+    assert!(!path.exists(), "doctor created no store");
+    paths.ensure_dirs().unwrap();
+    store::Store::open(&path).await.unwrap().close().await;
+    assert_eq!(store_lines(&paths).await[1], "  0 chats, 0 messages");
+
+    let opts = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+    let pool = sqlx::SqlitePool::connect_with(opts).await.unwrap();
+    sqlx::raw_sql("PRAGMA user_version = 7")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store_lines(&paths).await[1],
+        "  store version 7, migrates at the next start"
+    );
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    assert_eq!(version, 7, "doctor migrated nothing");
+    assert!(!store::backup_dir(&path).exists(), "doctor wrote no backup");
 }
 
 #[tokio::test]
@@ -338,12 +371,6 @@ async fn a_running_daemon_reports_its_build_and_accounts() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::temp(dir.path());
     fake_daemon(&paths, |req| match req {
-        ipc::Request::Hello => ipc::Response::Hello {
-            protocol: ipc::PROTOCOL_VERSION,
-            version: "0.0.1".into(),
-            build: "older".into(),
-            pid: 7,
-        },
         ipc::Request::Accounts => ipc::Response::Accounts(vec![Account {
             id: "signal".into(),
             network: Network::Signal,
@@ -353,11 +380,11 @@ async fn a_running_daemon_reports_its_build_and_accounts() {
         _ => ipc::Response::Ok,
     });
     let lines = daemon_lines(&paths).await;
+    assert!(lines[0].starts_with("  daemon running: pid "), "{lines:?}");
     assert!(
-        lines[0].starts_with("  daemon running: pid 7, version 0.0.1, build older "),
-        "{lines:?}"
+        lines[0].ends_with(&format!(" build {}", ipc::build_id())),
+        "no build note for this build: {lines:?}"
     );
-    assert!(lines[0].ends_with(" (older build than this binary)"));
     assert_eq!(lines[1], "  signal       connected");
     assert_eq!(
         state_text("slack.acme", &ConnState::LoggedOut),
@@ -373,7 +400,7 @@ async fn a_running_daemon_reports_its_build_and_accounts() {
 async fn a_daemon_answering_nonsense_is_reported() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::temp(dir.path());
-    fake_daemon(&paths, |_| ipc::Response::Ok);
+    fake_daemon_of_any_build(&paths, |_| ipc::Response::Ok);
     assert_eq!(
         daemon_lines(&paths).await,
         ["  daemon not answering: unexpected reply Ok"]
@@ -400,21 +427,43 @@ fn a_file_is_reported_as_there_or_missing() {
 }
 
 #[tokio::test]
-async fn a_daemon_of_this_build_is_not_called_older_and_unreadable_accounts_are_skipped() {
+async fn a_daemon_of_this_build_with_unreadable_accounts_gets_one_line() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::temp(dir.path());
-    fake_daemon(&paths, |req| match req {
-        ipc::Request::Hello => ipc::Response::Hello {
-            protocol: ipc::PROTOCOL_VERSION,
-            version: "0.0.1".into(),
-            build: ipc::build_id(),
-            pid: 7,
-        },
-        _ => ipc::Response::Ok,
-    });
+    fake_daemon(&paths, |_| ipc::Response::Ok);
     let lines = daemon_lines(&paths).await;
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(!lines[0].contains("older build"), "{lines:?}");
+    assert!(!lines[0].contains("build than"), "{lines:?}");
+}
+
+#[tokio::test]
+async fn a_daemon_of_another_build_is_called_newer_or_older_and_gets_no_account_request() {
+    static BUILD: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    for (build, note) in [
+        (format!("1-{}", u64::MAX), " (newer build than this binary)"),
+        ("1-0".to_owned(), " (older build than this binary)"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        *BUILD.lock().unwrap() = build.clone();
+        fake_daemon_of_any_build(&paths, |req| match req {
+            ipc::Request::Hello => ipc::Response::Hello {
+                protocol: ipc::PROTOCOL_VERSION,
+                version: "0.0.1".into(),
+                build: BUILD.lock().unwrap().clone(),
+                pid: 7,
+            },
+            _ => ipc::Response::Accounts(Vec::new()),
+        });
+        let lines = daemon_lines(&paths).await;
+        assert_eq!(
+            lines,
+            [format!(
+                "  daemon running: pid 7, version 0.0.1, build {build}{note}"
+            )],
+            "no account request to another build"
+        );
+    }
 }
 
 #[test]

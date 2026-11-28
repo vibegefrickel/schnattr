@@ -1,5 +1,6 @@
 //! `schnattr login <account>`: link or sign in one account. A running daemon pauses that
-//! account for the length of the login and starts it again afterwards.
+//! account for the length of the login and starts it again afterwards. Without a daemon, the
+//! login holds the daemon lock, so that no daemon starts during it.
 
 #![expect(
     clippy::print_stdout,
@@ -10,7 +11,7 @@
 use anyhow::{Context as _, Result, bail};
 
 use crate::{
-    adapters, config,
+    adapters, config, daemon,
     ipc::{self, Push},
     paths::Paths,
     prompt::{prompt, prompt_hidden},
@@ -96,14 +97,27 @@ fn with_account_paused(
     let pause = ipc::Request::PauseAccount {
         account: account.to_owned(),
     };
-    let paused = match rt.block_on(daemon_accepts(paths, pause)) {
-        Ok(paused) => paused,
+    let paused_or_locked = rt
+        .block_on(daemon_accepts(paths, pause))
+        .and_then(|paused| {
+            if paused {
+                return Ok((true, None));
+            }
+            // No daemon: hold its lock, so that a TUI cannot start one that opens the account
+            // without the new session and never opens it again.
+            paths.ensure_dirs()?;
+            Ok((false, Some(rt.block_on(daemon::single_instance(paths))?)))
+        });
+    let (paused, _lock) = match paused_or_locked {
+        Ok(state) => state,
+        // That daemon can read the pause as another request and keep the account open.
+        Err(e) if e.is::<super::OtherBuild>() => return Err(e),
         Err(e) => {
             eprintln!(
                 "note: the daemon did not pause {account} ({e:#}). Restart it after the login \
                  (schnattr daemon stop)"
             );
-            false
+            (false, None)
         }
     };
     let res = login();
@@ -145,6 +159,7 @@ async fn link_through_daemon(paths: &Paths, account: &str, reset: bool) -> Resul
                  running), then run `schnattr login {account}` again"
             )
         })?;
+    super::same_build(&client).await?;
     if reset {
         let store = adapters::whatsapp_store(paths, account);
         let pause = ipc::Request::PauseAccount {
@@ -244,7 +259,10 @@ fn hostname() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::tests::{fake_daemon, fake_daemon_with_pushes};
+    use crate::cli::{
+        OtherBuild,
+        tests::{fake_daemon, fake_daemon_of_any_build, fake_daemon_with_pushes},
+    };
 
     /// Run the daemon-side login against a fake daemon that keeps sending `pushes`. A broadcast
     /// only reaches subscribers, so the pushes repeat until the login ends.
@@ -434,16 +452,54 @@ mod tests {
     }
 
     #[test]
+    fn a_daemon_of_another_build_stops_the_login_before_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        paths.ensure_dirs().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        {
+            let _inside = rt.enter();
+            fake_daemon_of_any_build(&paths, |req| match req {
+                ipc::Request::Hello => ipc::Response::Hello {
+                    protocol: ipc::PROTOCOL_VERSION,
+                    version: "0.0.1".into(),
+                    build: "1-0".into(),
+                    pid: 7,
+                },
+                _ => ipc::Response::Ok,
+            });
+        }
+        let err = with_account_paused(&paths, "telegram", || panic!("the login ran")).unwrap_err();
+        assert!(err.is::<OtherBuild>(), "{err:#}");
+        let store = adapters::whatsapp_store(&paths, "whatsapp");
+        std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+        std::fs::write(&store, b"").unwrap();
+        let err = rt
+            .block_on(link_through_daemon(&paths, "whatsapp", true))
+            .unwrap_err();
+        assert!(err.is::<OtherBuild>(), "{err:#}");
+        assert!(store.exists(), "the reset removed nothing");
+    }
+
+    #[test]
     fn a_login_pauses_and_resumes_the_account_around_itself() {
         static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::temp(dir.path());
         let res = with_account_paused(&paths, "whatsapp", || {
             SEEN.lock().unwrap().push("login".into());
+            assert!(
+                daemon::lock_is_held(&paths).unwrap(),
+                "no daemon starts during the login"
+            );
             Ok(())
         });
         assert!(res.is_ok(), "no daemon: the login just runs");
         assert_eq!(*SEEN.lock().unwrap(), ["login"]);
+        assert!(
+            !daemon::lock_is_held(&paths).unwrap(),
+            "the lock goes with the login"
+        );
         SEEN.lock().unwrap().clear();
 
         paths.ensure_dirs().unwrap();

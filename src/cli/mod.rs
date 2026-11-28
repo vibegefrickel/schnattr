@@ -170,8 +170,10 @@ fn first_run_note(paths: &Paths) -> String {
     )
 }
 
-/// Send `req` to a running daemon and pick the reply. Without a running daemon, `None`. If the
-/// daemon refuses, or `pick` hands the reply back as the wrong kind, an error.
+/// Send `req` to a running daemon of this build and pick the reply. Without a running daemon,
+/// `None`. If the daemon refuses, runs another build, or `pick` hands the reply back as the
+/// wrong kind, an error. postcard encodes a variant by its index, so a daemon of another build
+/// can read `req` as another request.
 async fn daemon_request<T>(
     paths: &Paths,
     req: ipc::Request,
@@ -180,9 +182,74 @@ async fn daemon_request<T>(
     let Ok(client) = ipc::client::Client::connect(&paths.socket()).await else {
         return Ok(None);
     };
+    same_build(&client).await?;
+    ask(&client, req, pick).await.map(Some)
+}
+
+/// Greet the daemon behind `client` and refuse it with [`OtherBuild`] when it runs another
+/// build. Each request after the greeting depends on the variant indexes of this build.
+async fn same_build(client: &ipc::client::Client) -> Result<()> {
+    let build = ask(client, ipc::Request::Hello, |r| match r {
+        ipc::Response::Hello { build, .. } => Ok(build),
+        other => Err(Box::new(other)),
+    })
+    .await?;
+    if build == ipc::build_id() {
+        Ok(())
+    } else {
+        Err(OtherBuild(build_age(&build)).into())
+    }
+}
+
+/// The daemon runs a build that is "newer" or "older" than this binary.
+#[derive(Debug)]
+struct OtherBuild(&'static str);
+
+impl std::fmt::Display for OtherBuild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the running daemon is from a {} build of schnattr than this binary. Run `schnattr \
+             daemon stop`, then start `schnattr` from the binary that you want.",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for OtherBuild {}
+
+/// [`daemon_request`] without the build check, for the requests that every build reads alike:
+/// the greeting (variant 0) and `Shutdown` (variant 23), both pinned in
+/// `ipc::tests::hello_frames_keep_their_bytes`.
+async fn daemon_request_any_build<T>(
+    paths: &Paths,
+    req: ipc::Request,
+    pick: impl FnOnce(ipc::Response) -> Result<T, Box<ipc::Response>>,
+) -> Result<Option<T>> {
+    let Ok(client) = ipc::client::Client::connect(&paths.socket()).await else {
+        return Ok(None);
+    };
+    ask(&client, req, pick).await.map(Some)
+}
+
+/// Send `req` and pick the reply. A reply of the wrong kind is an error.
+async fn ask<T>(
+    client: &ipc::client::Client,
+    req: ipc::Request,
+    pick: impl FnOnce(ipc::Response) -> Result<T, Box<ipc::Response>>,
+) -> Result<T> {
     match pick(client.request(req).await?) {
-        Ok(picked) => Ok(Some(picked)),
+        Ok(picked) => Ok(picked),
         Err(other) => anyhow::bail!("unexpected reply {other:?}"),
+    }
+}
+
+/// "newer" or "older": the daemon `build` against this binary, by the mtime in the build ids.
+fn build_age(build: &str) -> &'static str {
+    if ipc::is_newer_build(build, &ipc::build_id()) {
+        "newer"
+    } else {
+        "older"
     }
 }
 
@@ -246,7 +313,11 @@ async fn open_chat(paths: &Paths, conv: &str) -> Result<String> {
 
 /// Ask a running daemon to exit. Return the line to print.
 async fn stop_daemon(paths: &Paths) -> Result<&'static str> {
-    let asked = daemon_request(paths, ipc::Request::Shutdown, |_| Ok(())).await?;
+    let asked = match daemon_request_any_build(paths, ipc::Request::Shutdown, |_| Ok(())).await {
+        // The daemon can close the connection before it writes the reply. It stops either way.
+        Err(e) if e.is::<ipc::client::Closed>() => Some(()),
+        other => other?,
+    };
     Ok(if asked.is_some() {
         "daemon asked to stop"
     } else {
@@ -421,9 +492,11 @@ mod tests {
         }
     }
 
-    /// A daemon that answers every request through `answer`.
+    /// A daemon that answers every request through `answer`. When it `greets`, it answers the
+    /// greeting itself, as a daemon of this build.
     struct Canned {
         answer: fn(ipc::Request) -> ipc::Response,
+        greets: bool,
         bcast: broadcast::Sender<Pushed>,
     }
 
@@ -432,7 +505,15 @@ mod tests {
             &self,
             req: ipc::Request,
         ) -> Pin<Box<dyn Future<Output = ipc::Response> + Send + '_>> {
-            let answer = (self.answer)(req);
+            let answer = match req {
+                ipc::Request::Hello if self.greets => ipc::Response::Hello {
+                    protocol: ipc::PROTOCOL_VERSION,
+                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                    build: ipc::build_id(),
+                    pid: std::process::id(),
+                },
+                req => (self.answer)(req),
+            };
             Box::pin(async move { answer })
         }
 
@@ -441,7 +522,8 @@ mod tests {
         }
     }
 
-    /// Serve `answer` on the socket of `paths` for the rest of the test.
+    /// Serve `answer` on the socket of `paths` for the rest of the test, as a daemon of this
+    /// build.
     pub(super) fn fake_daemon(paths: &Paths, answer: fn(ipc::Request) -> ipc::Response) {
         fake_daemon_with_pushes(paths, answer);
     }
@@ -451,10 +533,28 @@ mod tests {
         paths: &Paths,
         answer: fn(ipc::Request) -> ipc::Response,
     ) -> broadcast::Sender<Pushed> {
+        serve_canned(paths, answer, true)
+    }
+
+    /// A fake daemon that leaves the greeting to `answer` too: a daemon of another build.
+    pub(super) fn fake_daemon_of_any_build(
+        paths: &Paths,
+        answer: fn(ipc::Request) -> ipc::Response,
+    ) {
+        serve_canned(paths, answer, false);
+    }
+
+    /// Serve `answer` on the socket of `paths`. Return the sender of the pushes.
+    fn serve_canned(
+        paths: &Paths,
+        answer: fn(ipc::Request) -> ipc::Response,
+        greets: bool,
+    ) -> broadcast::Sender<Pushed> {
         let listener = ipc::server::bind(&paths.socket()).unwrap();
         let bcast = broadcast::channel(16).0;
         let handler: Arc<dyn ipc::server::Handler> = Arc::new(Canned {
             answer,
+            greets,
             bcast: bcast.clone(),
         });
         let (shutdown, rx) = watch::channel(false);
@@ -473,14 +573,14 @@ mod tests {
             ipc::Response::Count(n) => Ok(n),
             other => Err(Box::new(other)),
         };
-        let none = daemon_request(&paths, ipc::Request::Hello, count).await;
+        let none = daemon_request(&paths, ipc::Request::Accounts, count).await;
         assert!(none.unwrap().is_none(), "no daemon");
         fake_daemon(&paths, |req| match req {
-            ipc::Request::Hello => ipc::Response::Count(3),
+            ipc::Request::Accounts => ipc::Response::Count(3),
             ipc::Request::Shutdown => ipc::Response::Error("busy".into()),
             _ => ipc::Response::Ok,
         });
-        let some = daemon_request(&paths, ipc::Request::Hello, count).await;
+        let some = daemon_request(&paths, ipc::Request::Accounts, count).await;
         assert_eq!(some.unwrap(), Some(3));
         let err = daemon_request(&paths, ipc::Request::Shutdown, count).await;
         assert_eq!(err.unwrap_err().to_string(), "daemon: busy");
@@ -495,6 +595,52 @@ mod tests {
         assert_eq!(stop_daemon(&paths).await.unwrap(), "daemon not running");
         fake_daemon(&paths, |_| ipc::Response::Ok);
         assert_eq!(stop_daemon(&paths).await.unwrap(), "daemon asked to stop");
+    }
+
+    #[tokio::test]
+    async fn requests_refuse_a_daemon_of_another_build_but_stop_and_the_greeting_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        fake_daemon_of_any_build(&paths, |req| match req {
+            ipc::Request::Hello => ipc::Response::Hello {
+                protocol: ipc::PROTOCOL_VERSION,
+                version: "0.0.1".into(),
+                build: format!("1-{}", u64::MAX),
+                pid: 7,
+            },
+            _ => ipc::Response::Ok,
+        });
+        let err = daemon_request(&paths, ipc::Request::Accounts, |_| Ok(()))
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with("the running daemon is from a newer build of schnattr"),
+            "{err}"
+        );
+        assert_eq!(stop_daemon(&paths).await.unwrap(), "daemon asked to stop");
+    }
+
+    #[tokio::test]
+    async fn stop_takes_a_connection_closed_before_the_reply_as_a_stop() {
+        use interprocess::local_socket::tokio::prelude::*;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        let listener = ipc::server::bind(&paths.socket()).unwrap();
+        let daemon = tokio::spawn(async move {
+            let conn = listener.accept().await.unwrap();
+            let read: Option<ipc::Frame<ipc::Request>> = ipc::read_frame(&mut &conn).await.unwrap();
+            assert!(matches!(read.unwrap().payload, ipc::Request::Shutdown));
+        });
+        assert_eq!(stop_daemon(&paths).await.unwrap(), "daemon asked to stop");
+        daemon.await.unwrap();
+    }
+
+    #[test]
+    fn a_build_is_newer_or_older_than_this_binary() {
+        assert_eq!(build_age(&format!("1-{}", u64::MAX)), "newer");
+        assert_eq!(build_age("1-0"), "older");
+        assert_eq!(build_age("0.1.0"), "older", "the crate version fallback");
     }
 
     #[tokio::test]

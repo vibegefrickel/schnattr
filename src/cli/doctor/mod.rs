@@ -13,7 +13,7 @@ use self::{
     accounts::account_lines,
     permissions::{chat_db, microphone_line, permission_lines},
 };
-use super::daemon_request;
+use super::{build_age, daemon_request, daemon_request_any_build};
 use crate::{
     adapters::{self, contacts::AddressBooks},
     config, ipc, macos,
@@ -94,7 +94,7 @@ async fn report(paths: &Paths, probes: &Probes) -> Result<Report> {
         &(probes.responsible)(),
         (probes.ffmpeg)().as_deref(),
     ));
-    out.extend(store_lines(paths).await?);
+    out.extend(store_lines(paths).await);
     out.push(format!("socket:   {}", paths.socket().display()));
     out.extend(daemon_lines(paths).await);
     Ok(Report {
@@ -103,43 +103,60 @@ async fn report(paths: &Paths, probes: &Probes) -> Result<Report> {
     })
 }
 
-/// The store's counts, or why it does not open.
-async fn store_lines(paths: &Paths) -> Result<Vec<String>> {
-    let mut out = vec![format!("store:    {}", paths.store_db().display())];
-    match store::Store::open(&paths.store_db()).await {
-        Ok(s) => {
-            let (c, m) = s.counts().await?;
-            out.push(format!("  {c} chats, {m} messages"));
-        }
-        Err(e) => out.push(format!("  ERROR {e:#}")),
-    }
-    Ok(out)
+/// The store's counts, or why it does not open. Doctor only reads: a store that is missing or
+/// due for a migration stays as it is.
+async fn store_lines(paths: &Paths) -> Vec<String> {
+    let path = paths.store_db();
+    let state = if path.exists() {
+        store_state(&path)
+            .await
+            .unwrap_or_else(|e| format!("  ERROR {e:#}"))
+    } else {
+        "  missing (the daemon creates it at its first start)".to_owned()
+    };
+    vec![format!("store:    {}", path.display()), state]
 }
 
-/// The running daemon's identity and its accounts' states.
+/// The counts of the store at `path`, or its version when the next start migrates it.
+async fn store_state(path: &Path) -> Result<String> {
+    let store = store::Store::open_read_only(path).await?;
+    let state = if let Some(version) = store.migration_due().await? {
+        format!("  store version {version}, migrates at the next start")
+    } else {
+        let (c, m) = store.counts().await?;
+        format!("  {c} chats, {m} messages")
+    };
+    store.close().await;
+    Ok(state)
+}
+
+/// The running daemon's identity and its accounts' states. A daemon of another build gets the
+/// greeting only, which every build reads alike.
 async fn daemon_lines(paths: &Paths) -> Vec<String> {
-    let hello = daemon_request(paths, ipc::Request::Hello, |r| match r {
+    let hello = daemon_request_any_build(paths, ipc::Request::Hello, |r| match r {
         ipc::Response::Hello {
             version,
             build,
             pid,
             ..
-        } => Ok(format!(
-            "  daemon running: pid {pid}, version {version}, build {build}{}",
-            if build == ipc::build_id() {
-                ""
-            } else {
-                " (older build than this binary)"
-            }
+        } => Ok((
+            format!("  daemon running: pid {pid}, version {version}, build {build}"),
+            build,
         )),
         other => Err(Box::new(other)),
     })
     .await;
-    let line = match hello {
-        Ok(Some(line)) => line,
+    let (line, build) = match hello {
+        Ok(Some(greeting)) => greeting,
         Ok(None) => return vec!["  daemon not running".to_owned()],
         Err(e) => return vec![format!("  daemon not answering: {e:#}")],
     };
+    if build != ipc::build_id() {
+        return vec![format!(
+            "{line} ({} build than this binary)",
+            build_age(&build)
+        )];
+    }
     let mut out = vec![line];
     let accounts = daemon_request(paths, ipc::Request::Accounts, |r| match r {
         ipc::Response::Accounts(accounts) => Ok(accounts),

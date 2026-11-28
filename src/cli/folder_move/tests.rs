@@ -390,6 +390,30 @@ fn a_daemon_in_the_old_folder_stops_also_when_both_folders_exist() {
 }
 
 #[test]
+fn new_folders_that_link_to_the_old_ones_are_no_old_folders() {
+    let folders = Folders::new().with_old_folders();
+    let (old, paths) = (&folders.old, &folders.paths);
+    for (link, target) in [
+        (&paths.data_dir, &old.data_dir),
+        (&paths.cache_dir, &old.cache_dir),
+    ] {
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+    let (daemon, stop) = start_old_daemon(&old_data_paths(&folders));
+    let (moved, notes) = folders.run(QUICK);
+    stop.send(true).unwrap();
+    moved.unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(
+        daemon.seen.lock().unwrap().is_empty(),
+        "the live daemon keeps running"
+    );
+    assert_eq!(read(&old.data_dir.join("accounts/signal/state.json")), "{}");
+    assert_eq!(read(&old.cache_dir.join("media/signal/a.png")), "png");
+}
+
+#[test]
 fn a_daemon_that_does_not_stop_blocks_the_start() {
     for both_exist in [false, true] {
         let folders = Folders::new().with_old_folders();
@@ -532,6 +556,19 @@ fn the_stored_cache_paths_point_at_the_new_folder_after_the_move() {
     }
     assert!(!present(&old.cache_dir));
     assert!(!present(&marker(paths)));
+}
+
+#[test]
+fn a_leftover_link_of_the_cache_move_goes_at_the_next_start() {
+    let folders = Folders::new();
+    let (old, paths) = (&folders.old, &folders.paths);
+    write(&paths.cache_dir.join("media/signal/a.png"), "png");
+    std::os::unix::fs::symlink(&paths.cache_dir, &old.cache_dir).unwrap();
+    let (moved, notes) = folders.run(QUICK);
+    moved.unwrap();
+    assert!(warnings(&notes).is_empty(), "{notes:?}");
+    assert!(!present(&old.cache_dir), "the link is gone: {notes:?}");
+    assert_eq!(read(&paths.cache_dir.join("media/signal/a.png")), "png");
 }
 
 #[test]
