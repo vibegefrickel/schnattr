@@ -46,6 +46,26 @@ const fn conv_of(event: &Event) -> Option<&ConvId> {
 const DISPATCH_ATTEMPTS: u32 = 3;
 /// The pause between two attempts.
 const DISPATCH_PAUSE: Duration = Duration::from_millis(500);
+/// Run one store write up to [`DISPATCH_ATTEMPTS`] times while the store is busy. A write can
+/// commit a first step and fail on a later one. Then it must push on the next attempt too
+/// (`on_merge` keeps `merges_due`, `on_muted` reads before it writes).
+pub(super) async fn retrying_busy<T, F>(write: impl Fn() -> F) -> Result<T>
+where
+    F: Future<Output = Result<T>>,
+{
+    let mut attempt = 1;
+    loop {
+        match write().await {
+            Err(e) if is_busy(&e) && attempt < DISPATCH_ATTEMPTS => {
+                tracing::info!("store busy, tried again: {e:#}");
+                attempt += 1;
+                tokio::time::sleep(DISPATCH_PAUSE).await;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// The pause after a conversation push that failed, so a broken store does not flood the log.
 const PUSH_RETRY: Duration = Duration::from_secs(2);
 
@@ -73,24 +93,6 @@ fn what_of(event: &Event) -> String {
     content_of(event)
         .or_else(|| conv_of(event).map(ConvId::redacted))
         .unwrap_or_else(|| "an event".to_owned())
-}
-
-/// Log a failed attempt to store `event`. The result tells whether another attempt can fix it.
-fn try_again(account: &str, event: &Event, e: &anyhow::Error, attempt: u32) -> bool {
-    if !is_busy(e) {
-        tracing::warn!("dispatch failed: {e:#}");
-        return false;
-    }
-    if attempt == DISPATCH_ATTEMPTS {
-        let what = what_of(event);
-        tracing::error!("[{account}] lost {what} after {DISPATCH_ATTEMPTS} attempts: {e:#}");
-        return false;
-    }
-    // A handler can commit a first step and fail on a later one. Then it must push on the
-    // next attempt too (`on_merge` keeps `merges_due`, `on_muted` reads before it writes).
-    let what = what_of(event);
-    tracing::info!("[{account}] store busy, {what} tried again: {e:#}");
-    true
 }
 
 impl Daemon {
@@ -130,14 +132,14 @@ impl Daemon {
     /// because the adapter never sends it again. A retry cannot fix other errors, so this
     /// function logs them once.
     pub(super) async fn dispatch_retrying(&self, ev: AdapterEvent) {
-        for attempt in 1..=DISPATCH_ATTEMPTS {
-            let Err(e) = self.dispatch(ev.clone()).await else {
-                return;
-            };
-            if !try_again(&ev.account, &ev.event, &e, attempt) {
-                return;
-            }
-            tokio::time::sleep(DISPATCH_PAUSE).await;
+        let Err(e) = retrying_busy(|| self.dispatch(ev.clone())).await else {
+            return;
+        };
+        if is_busy(&e) {
+            let (account, what) = (&ev.account, what_of(&ev.event));
+            tracing::error!("[{account}] lost {what} after {DISPATCH_ATTEMPTS} attempts: {e:#}");
+        } else {
+            tracing::warn!("dispatch failed: {e:#}");
         }
     }
 
@@ -255,9 +257,7 @@ impl Daemon {
             .store_message(m, placeholder, merge_message)
             .await?;
         if early.is_some() {
-            // By both ids: a store that re-keys the message must not leave the entry behind.
             self.spend_early_receipt(&id);
-            self.spend_early_receipt(&merged.id);
         }
         // Unread count and ordering live in the store. The debounced push carries them, so the
         // TUI never has to guess (it cannot tell imports from live messages).

@@ -119,6 +119,15 @@ async fn impatient_daemon(
     dir: &std::path::Path,
     wait: Duration,
 ) -> (Arc<Daemon>, sqlx::SqliteConnection) {
+    impatient_daemon_with(dir, wait, BTreeMap::new()).await
+}
+
+/// [`impatient_daemon`] with `adapters`.
+async fn impatient_daemon_with(
+    dir: &std::path::Path,
+    wait: Duration,
+    adapters: BTreeMap<String, AdapterHandle>,
+) -> (Arc<Daemon>, sqlx::SqliteConnection) {
     use sqlx::ConnectOptions as _;
     let path = dir.join("t.db");
     let paths = Paths {
@@ -128,7 +137,7 @@ async fn impatient_daemon(
         downloads_dir: dir.join("downloads"),
     };
     let store = Store::open_impatient(&path, wait).await.unwrap();
-    let daemon = Daemon::for_test(store, paths, BTreeMap::new(), ReadReceipts::OnOpen);
+    let daemon = Daemon::for_test(store, paths, adapters, ReadReceipts::OnOpen);
     let writer = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(&path)
         .connect()

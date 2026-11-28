@@ -922,6 +922,37 @@ async fn a_reaction_list_from_our_own_id_is_filed_under_me_and_a_repeated_identi
 }
 
 #[tokio::test]
+async fn a_refile_that_fails_later_still_touches_the_chats_that_it_changed() {
+    use sqlx::Executor as _;
+    let dir = tempfile::tempdir().unwrap();
+    let (daemon, mut writer) = impatient_daemon(dir.path(), Duration::from_secs(1)).await;
+    for conv in ["signal:+49", "signal:+50"] {
+        daemon.put_conv(conv).await;
+        let mut m = incoming(&format!("{conv}:1"), conv, 10, "hi");
+        m.sender_id = "own_aci".into();
+        daemon.put_msg(&m).await;
+    }
+    daemon.touched.lock().await.clear();
+    // The refile of the first chat commits, the second fails, as a busy store can. A retry then
+    // finds nothing to change in the first chat.
+    writer
+        .execute(
+            "CREATE TRIGGER no_refile BEFORE UPDATE ON messages WHEN NEW.id = 'signal:+50:1'
+             BEGIN SELECT RAISE(ABORT, 'test'); END",
+        )
+        .await
+        .unwrap();
+    daemon
+        .on_identity("signal", vec!["own_aci".into()])
+        .await
+        .unwrap_err();
+    assert!(daemon.stored_msg("signal:+49:1").await.from_me);
+    assert!(!daemon.stored_msg("signal:+50:1").await.from_me);
+    let conv: ConvId = "signal:+49".parse().unwrap();
+    assert!(daemon.touched.lock().await.contains(&conv));
+}
+
+#[tokio::test]
 async fn an_identity_without_stored_content_refiles_nothing() {
     let mut h = harness().await;
     h.daemon.put_conv("signal:+49").await;

@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Result, anyhow};
 
-use super::Daemon;
+use super::{Daemon, events::retrying_busy};
 use crate::{
     adapter::{Command, SendFile, SendText, is_permanent, permanent},
     adapters::common,
@@ -162,7 +162,10 @@ impl Daemon {
         match res {
             Ok(()) => {
                 // The adapter emitted (or will poll) the real message. The optimistic copy goes.
-                match self.store.outbox_finish(item.id, &item.local_id).await {
+                // A send that stays `sending` goes out again at the next start (twice on Slack
+                // and iMessage), so a busy store gets retries.
+                let finish = || self.store.outbox_finish(item.id, &item.local_id);
+                match retrying_busy(finish).await {
                     Ok(true) => self.broadcast(
                         item.account.clone(),
                         Push::MessageRemoved {
@@ -194,7 +197,9 @@ impl Daemon {
             if permanent { " [permanent]" } else { "" }
         );
         let next = now_ms() + backoff_ms(item.attempts + 1);
-        match self.store.outbox_fail(item.id, &err, permanent, next).await {
+        // A row left in `sending` skips the hold-back of `outbox_due`, so a busy store gets retries.
+        let fail = || self.store.outbox_fail(item.id, &err, permanent, next);
+        match retrying_busy(fail).await {
             Ok(Some(m)) => self.broadcast(item.account.clone(), Push::Message(m)),
             Ok(None) => {}
             Err(e) => tracing::warn!("outbox: record failure: {e:#}"),

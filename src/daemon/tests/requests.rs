@@ -435,6 +435,22 @@ async fn retry_requeues_a_failed_send_as_pending() {
         |e| matches!(e, Push::Message(m) if m.delivery == Delivery::Pending),
     );
 
+    // A second retry (a second TUI) while the worker sends must not free the item for a delete.
+    assert!(h.daemon.store.outbox_claim(item.id).await.unwrap());
+    let e = error(
+        h.daemon
+            .handle(Request::Retry {
+                message_id: item.local_id.clone(),
+            })
+            .await,
+    );
+    assert!(e.contains("nothing queued"), "{e}");
+    assert!(h.pushes.try_recv().is_err(), "no pending push");
+    assert_eq!(
+        h.daemon.store.outbox_cancel(&item.local_id).await.unwrap(),
+        crate::store::Cancel::Sending
+    );
+
     let e = error(
         h.daemon
             .handle(Request::Retry {

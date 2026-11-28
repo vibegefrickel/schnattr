@@ -230,13 +230,14 @@ impl Store {
         Ok(failed)
     }
 
-    /// Put a failed item back in the queue for an immediate attempt.
-    pub(crate) async fn outbox_retry(&self, id: i64) -> Result<()> {
-        sqlx::query("UPDATE outbox SET state = 'pending', attempts = 0, next_attempt = 0, last_error = NULL WHERE id = ?")
+    /// Put a failed item back in the queue for an immediate attempt. Only a failed item: a reset
+    /// of a claimed item lets `outbox_cancel` pass while its send runs. Returns whether it did.
+    pub(crate) async fn outbox_retry(&self, id: i64) -> Result<bool> {
+        let done = sqlx::query("UPDATE outbox SET state = 'pending', attempts = 0, next_attempt = 0, last_error = NULL WHERE id = ? AND state = 'failed'")
             .bind(id)
             .execute(&self.pool)
             .await?;
-        Ok(())
+        Ok(done.rows_affected() > 0)
     }
 
     /// Drop a sent item and its optimistic message in one transaction, so a crash between the

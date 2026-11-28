@@ -204,7 +204,9 @@ impl Daemon {
         let Some(item) = self.store.outbox_by_local_id(message_id).await? else {
             return Err(anyhow!("nothing queued for {message_id}"));
         };
-        self.store.outbox_retry(item.id).await?;
+        if !self.store.outbox_retry(item.id).await? {
+            return Err(anyhow!("nothing queued for {message_id}"));
+        }
         let pending = |m: &mut Message| {
             m.delivery = Delivery::Pending;
             true

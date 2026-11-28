@@ -293,7 +293,11 @@ async fn a_failed_send_holds_back_the_later_sends_of_its_chat_across_passes() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     no_command(&mut h.commands);
     // When the first is due, both go out in order.
-    h.daemon.store.outbox_retry(first.id).await.unwrap();
+    h.daemon
+        .store
+        .outbox_fail(first.id, "due now", false, 0)
+        .await
+        .unwrap();
     h.daemon.wake_outbox("signal");
     for body in ["first", "second"] {
         let sent = answer_send(&mut h.commands, Ok(())).await;
@@ -316,7 +320,11 @@ async fn a_retried_send_carries_the_key_of_its_first_attempt() {
     tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
     let (_, first) = answer_keyed_send(&mut h.commands, Err(anyhow::anyhow!("timeout"))).await;
     let item = after_attempts(&h, "signal:local:1", 1).await;
-    h.daemon.store.outbox_retry(item.id).await.unwrap();
+    h.daemon
+        .store
+        .outbox_fail(item.id, "due now", false, 0)
+        .await
+        .unwrap();
     h.daemon.wake_outbox("signal");
     let (_, second) = answer_keyed_send(&mut h.commands, Ok(())).await;
     // The network names the message by the key, so it can drop the second copy.
@@ -458,4 +466,50 @@ async fn a_send_that_runs_refuses_the_delete_until_it_ends() {
     let e = error(delete(&h, "signal:local:1").await);
     assert!(e.contains("went out before the delete"), "{e}");
     no_command(&mut h.commands);
+}
+
+#[tokio::test]
+async fn a_send_that_meets_a_busy_store_afterwards_still_leaves_the_queue() {
+    use sqlx::Executor as _;
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, mut commands) = mpsc::channel(8);
+    let adapters = BTreeMap::from([(
+        "signal".to_owned(),
+        AdapterHandle {
+            network: Network::Signal,
+            cmds: tx,
+            control: mpsc::channel(1).0,
+        },
+    )]);
+    let (daemon, mut writer) =
+        impatient_daemon_with(dir.path(), Duration::from_millis(100), adapters).await;
+    let conv_id: ConvId = "signal:+49".parse().unwrap();
+    daemon.put_conv("signal:+49").await;
+    daemon
+        .enqueue(conv_id, OutboxKind::Text, "hi".into(), None, None)
+        .await
+        .unwrap();
+    let item = daemon.store.outbox_due("signal", i64::MAX).await.unwrap()[0].clone();
+    let send = tokio::spawn({
+        let daemon = Arc::clone(&daemon);
+        async move { daemon.try_send(item).await }
+    });
+    // The network takes the send, then another write holds the lock past the first finish.
+    let Command::SendText(_, reply) = commands.recv().await.unwrap() else {
+        panic!("not a text send");
+    };
+    writer.execute("BEGIN IMMEDIATE").await.unwrap();
+    reply.send(Ok(())).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    writer.execute("COMMIT").await.unwrap();
+    assert!(send.await.unwrap());
+    assert!(
+        daemon
+            .store
+            .outbox_by_local_id("signal:local:1")
+            .await
+            .unwrap()
+            .is_none(),
+        "no row stays in `sending` for a second send at the next start"
+    );
 }

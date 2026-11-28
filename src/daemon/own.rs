@@ -56,7 +56,6 @@ impl Daemon {
         }
         let several = self.several_reactions(account);
         let mut refiled = 0usize;
-        let mut touched = BTreeSet::new();
         for id in &ids {
             for found in self.store.messages_mentioning(account, id).await? {
                 // Read and write in one transaction, so a download that the store holds in the
@@ -70,15 +69,13 @@ impl Daemon {
                     })
                     .await?;
                 if let Some(m) = stored.filter(|_| changed) {
-                    touched.insert(m.conv.clone());
+                    // The refile flips `from_me`, which changes the unread count of the row. The
+                    // touch comes at once, because a retry after a busy store finds no change.
+                    self.touch(m.conv.clone()).await;
                     self.broadcast(account, Push::Message(m));
                     refiled += 1;
                 }
             }
-        }
-        // The refile flips `from_me`, which changes the unread count that the row carries.
-        for conv in touched {
-            self.touch(conv).await;
         }
         if refiled > 0 {
             tracing::info!("[{account}] {refiled} stored messages refiled under our own sender");

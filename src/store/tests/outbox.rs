@@ -321,3 +321,21 @@ async fn a_cancelled_send_takes_its_message_along_unless_its_attempt_runs() {
         "a message on the network is not in the outbox"
     );
 }
+
+#[tokio::test]
+async fn a_retry_resets_only_a_failed_send() {
+    let (_dir, store) = temp_store().await;
+    let conv_id: ConvId = "signal:alice".parse().unwrap();
+    store.put_conv("signal:alice").await;
+    let (id, local) = queue_with_message(&store, &conv_id, "hi").await;
+    assert!(!store.outbox_retry(id).await.unwrap(), "a pending send");
+    assert!(store.outbox_claim(id).await.unwrap());
+    assert!(!store.outbox_retry(id).await.unwrap(), "a send that runs");
+    assert_eq!(store.outbox_cancel(&local).await.unwrap(), Cancel::Sending);
+    store.outbox_fail(id, "read-only", true, 0).await.unwrap();
+    assert!(store.outbox_retry(id).await.unwrap());
+    assert_eq!(
+        store.outbox_item(id).await.unwrap().unwrap().state,
+        "pending"
+    );
+}

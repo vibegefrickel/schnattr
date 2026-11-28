@@ -229,10 +229,6 @@ impl Store {
             .bind(crate::model::now_ms())
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM outbox WHERE conv = ?")
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
         forget(&mut tx, &id).await?;
         tx.commit().await?;
         Ok(())

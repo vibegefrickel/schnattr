@@ -185,9 +185,19 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
         m.poll = None;
         return m;
     }
-    if m.edited_at.is_some() && !same_author(&m, &old) {
+    // A Signal id is the sent timestamp, which the sender picks. So any re-emit from another
+    // author is a forgery there. Other networks re-emit under another id form of one person.
+    let id_names_no_sender = old.conv.account == Network::Signal.name();
+    if (m.edited_at.is_some() || id_names_no_sender) && !same_author(&m, &old) {
         log_refused_edit(&old);
         return old;
+    }
+    if m.edited_at.is_some() && m.edited_at < old.edited_at {
+        // An older edit comes after a newer one. The later edit wins, as in `moved_is_new`.
+        return Message {
+            delivery: m.delivery,
+            ..old
+        };
     }
     if !m.attachments.iter().any(Attachment::is_long_text) {
         // The adapter fetched the long text of a Signal message into the body, or an edit
@@ -197,10 +207,16 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
     if m.edited_at.is_some() {
         // The same sender can come with a better name than the stored row (a placeholder).
         let renamed = m.sender_id == old.sender_id && !m.sender.trim().is_empty();
+        // An edit of a caption comes as text, and the photo stays.
+        let kind = if old.kind == MsgKind::Media && m.kind == MsgKind::Text {
+            old.kind
+        } else {
+            m.kind
+        };
         return Message {
             body: m.body,
             edited_at: m.edited_at,
-            kind: m.kind,
+            kind,
             delivery: m.delivery,
             sender: if renamed { m.sender } else { old.sender },
             ..old
@@ -280,7 +296,7 @@ fn same_author(edit: &Message, old: &Message) -> bool {
     edit.from_me == old.from_me && (edit.from_me || edit.sender_id == old.sender_id)
 }
 
-/// A refused edit, redacted. `WhatsApp` logs it at `info`. Its group senders go through a LID
+/// A refused edit or re-emit, redacted. `WhatsApp` logs it at `info`. Its group senders go through a LID
 /// map that the run learns over time. So a real edit can come under the other id of its author.
 fn log_refused_edit(old: &Message) {
     let network_id = common::network_id(&old.id).unwrap_or_default();
@@ -288,7 +304,7 @@ fn log_refused_edit(old: &Message) {
     if old.conv.account == Network::Whatsapp.name() {
         tracing::info!("refused an edit of {what} from another sender id");
     } else {
-        tracing::debug!("refused an edit of {what} from another sender");
+        tracing::debug!("refused an edit or a re-emit of {what} from another sender");
     }
 }
 
@@ -543,5 +559,95 @@ mod tests {
         let list = vec![stand_in("❤️", 3)];
         assert!(replace_reactions(&mut m, list.clone(), false));
         assert_eq!(m.reactions, list, "nothing is re-added, nothing is lowered");
+    }
+
+    #[test]
+    fn a_signal_re_emit_from_another_sender_keeps_the_stored_row() {
+        use crate::model::fixtures::message;
+        let old = message("signal:g:aa:1", "signal:g:aa", 5, false, "from alice");
+        let mut forged = message("signal:g:aa:1", "signal:g:aa", 5, false, "from bob");
+        forged.sender = "Bob".into();
+        forged.sender_id = "bob-uuid".into();
+        forged.delivery = Delivery::Read;
+        let merged = merge_message(forged, old.clone());
+        assert_eq!(
+            (merged.body.as_str(), merged.sender_id.as_str()),
+            ("from alice", "alice-uuid")
+        );
+        assert_eq!(
+            merged.delivery,
+            Delivery::Delivered,
+            "not even the delivery of the forgery applies"
+        );
+        let mut ours = message("signal:g:aa:1", "signal:g:aa", 5, true, "from me");
+        ours.delivery = Delivery::Read;
+        let merged = merge_message(ours, old.clone());
+        assert_eq!(
+            (merged.body.as_str(), merged.from_me),
+            ("from alice", false)
+        );
+
+        let mut again = message("signal:g:aa:1", "signal:g:aa", 5, false, "from alice");
+        again.sender = "Alice A.".into();
+        again.delivery = Delivery::Read;
+        let merged = merge_message(again, old);
+        assert_eq!(
+            (merged.sender.as_str(), merged.delivery),
+            ("Alice A.", Delivery::Read),
+            "the same author still updates the row"
+        );
+    }
+
+    #[test]
+    fn a_whatsapp_re_emit_under_the_other_id_of_its_sender_still_merges() {
+        use crate::model::fixtures::message;
+        let conv = "whatsapp:123@g.us";
+        let mut old = message("whatsapp:123@g.us:A1", conv, 5, false, "hi");
+        old.sender_id = "4711@lid".into();
+        let mut again = message("whatsapp:123@g.us:A1", conv, 5, false, "hi");
+        again.sender_id = "49170@s.whatsapp.net".into();
+        again.delivery = Delivery::Read;
+        let merged = merge_message(again, old);
+        assert_eq!(merged.sender_id, "49170@s.whatsapp.net");
+        assert_eq!(merged.delivery, Delivery::Read);
+    }
+
+    #[test]
+    fn an_older_edit_keeps_the_newer_one_but_takes_the_delivery() {
+        use crate::model::fixtures::message;
+        let mut newer = message("telegram:4711:1", "telegram:4711", 5, true, "v2");
+        newer.edited_at = Some(200);
+        newer.delivery = Delivery::Sent;
+        let mut older = message("telegram:4711:1", "telegram:4711", 5, true, "v1");
+        older.edited_at = Some(100);
+        older.delivery = Delivery::Read;
+        let merged = merge_message(older, newer);
+        assert_eq!((merged.body.as_str(), merged.edited_at), ("v2", Some(200)));
+        assert_eq!(merged.delivery, Delivery::Read);
+    }
+
+    #[test]
+    fn an_edited_caption_keeps_the_media_kind() {
+        use crate::model::fixtures::message;
+        let mut photo = message(
+            "whatsapp:49@s.whatsapp.net:A1",
+            "whatsapp:49@s.whatsapp.net",
+            5,
+            true,
+            "cat",
+        );
+        photo.kind = MsgKind::Media;
+        photo.attachments = vec![Attachment::new("a0".into(), "image/jpeg")];
+        let mut edit = message(
+            "whatsapp:49@s.whatsapp.net:A1",
+            "whatsapp:49@s.whatsapp.net",
+            5,
+            true,
+            "dog",
+        );
+        edit.edited_at = Some(9);
+        let merged = merge_message(edit, photo);
+        assert_eq!((merged.body.as_str(), merged.kind), ("dog", MsgKind::Media));
+        assert_eq!(merged.attachments.len(), 1);
     }
 }
