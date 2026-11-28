@@ -4,8 +4,13 @@
 
 ## Handoff
 
-- Date: 2026-11-25
-- Commit: c5f0314
+- Date: 2026-11-28
+- Commit: 35431ff
+- Done (2026-11-28, `88c666e` to `35431ff`): a repository audit found 27 defects, and eight
+  herdr workers fixed all of them, each with tests and an automatic opus review. The follow-up
+  closed the WhatsApp forgery between ids of one form, the WhatsApp member fill after the history
+  sync, the Telegram delete without memory, the read of a future message and a flaky Signal test.
+  Two tuilibr API changes (`0d20c72`, `bb82657`) came in through the same merges.
 - Done (2026-11-20 to 2026-11-24): the folder move uses `tuilibr::dirs::move_once`, the chat
   stand-ins are the Phosphor icons of tuilibr, `ctrl+b` and `B` use `frame::Panes`, and Ctrl+G
   uses `edit_field` of tuilibr.
@@ -14,17 +19,22 @@
   Signal-Server refused each attachment upload of `aeaedf9`.
 - Done (2026-11-25): the docs name `App::panes` and the stand-in icons. The repository link points
   to GitHub (uncommitted).
-- Done (2026-11-26, uncommitted): presage moved to `c16d00b` (libsignal-service `bd40cb4`,
+- Done (2026-11-26, `89fed1d`): presage moved to `c16d00b` (libsignal-service `bd40cb4`,
   libsignal v0.108.2). Its store adds four prekey migrations, so the move is one-way.
-- Open (agent): nothing of the plan is open for schnattr.
-- Open (user): back up `accounts/signal/signal.db`, then `just install` the `c16d00b` build. Send
-  a Signal text and a picture, and do the Wi-Fi-off `:delete` check. One day later, run the
-  keep-alive checks for `c16d00b`. The XDG move ran. Delete `backups/before-xdg-move.db` when all runs well.
+- Open (agent): nothing that works without the maintainer. The Known limits that stay need a
+  presage change, a store schema change, a live account or a UI decision.
+- Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
+  steps". No audit fix ran against a live network.
+- Open (user): the `c16d00b` build runs from 2026-11-26 14:14. It migrated `signal.db`, and the
+  Signal import and the live receive worked. The copy before the migration is in Time Machine
+  (local snapshot 2026-11-26 13:33). Send a Signal text and a picture, and do the Wi-Fi-off
+  `:delete` check. One day later, run the keep-alive checks for `c16d00b`. The XDG move ran.
+  Delete `backups/before-xdg-move.db` when all runs well.
 - Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
   Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
   Signal, WhatsApp and "Every network".
-- Health: `just check` passes on 2026-11-26 with 1 451 tests (1 skipped), audit included. No
-  worker is live.
+- Health: each merge of 2026-11-28 ran `just check` on the rebased code, audit included. The
+  daemon merge ran 1 483 tests (1 skipped). No worker is live.
 
 ## Open work
 
@@ -51,8 +61,11 @@
    now refuses an attachment upload without its size, and `7a75267` sends it. That move gets the
    same one-day watch. On 2026-11-26 schnattr moved to presage `c16d00b` (libsignal-service
    `bd40cb4`), before the `4b81740` watch ended. The watch of `c16d00b` replaces it.
-5. grammers 0.12 is out, and schnattr pins 0.11. Read its changelog before an update (see
-   "Dependency updates").
+5. schnattr uses grammers 0.12 since `b3c175c` (2026-11-19).
+6. The audit of 2026-11-28 found 27 defects. The commits `88c666e` to `116a942` fix all of them.
+   No fix ran against a live network yet. Do the live checks of the changed paths first: a Signal
+   restart (no attachment downloads again), a Telegram night with the lid closed (the gap
+   backfill), a WhatsApp caption edit, `schnattr doctor` and `schnattr login` with an old daemon.
 
 ### Code
 
@@ -73,9 +86,9 @@ Open code items:
 
 - `ImageCache::sizes` and `forgotten` have no prune. They hold about 50 bytes per picture key, so
   10 000 pictures in one run take about 1 MB. The maintainer accepts this.
-- "Known limits" names three code changes that wait for a reason to do them: the Telegram
-  tombstone without memory, the WhatsApp `get_participating()` call after the history sync, and
-  the Signal profile picture refresh through a presage patch.
+- "Known limits" names one code change that waits for a reason: the Signal profile picture
+  refresh through a presage patch. The Telegram tombstone without memory (`4c81793`) and the
+  WhatsApp `get_participating()` call (`e1d5609`) are done.
 - The open questions of the shared frame (a shared `age`, a shared list scroll) are phase 4 of
   `tuilibr/docs/plan.md`.
 
@@ -385,20 +398,28 @@ Each change to the store needs a migration step (AGENTS.md, "Store schema").
 
 - The member rows of the chat header have gaps. Telegram channels and supergroups give the count
   only (the adapter never calls `channels.getParticipants`). A Telegram group that a live update
-  shows for the first time in a run gets its names at the next start. A WhatsApp group from the
-  history sync right after a pairing gets its names at the next run. One `get_participating()` call
-  after the sync can fill them in one request. A Signal member without a contact, a Contacts entry
+  shows for the first time in a run gets its names at the next start. A Signal member without a contact, a Contacts entry
   or a stored profile shows as a short id. This lasts until a message of that member resolves the
   profile.
 - Contacts photos that only iCloud holds do not show. The address book database marks them as
   `ZIMAGETYPE = 'PHOTO'` without data. Only the Contacts framework loads them. schnattr reads
   the database only.
-- A Telegram delete of a message that the adapter does not remember gets lost. After a start, the
-  adapter remembers the newest messages of each chat only. `merge_message` already keeps the
-  author of the stored row for a tombstone. The daemon must also ignore a tombstone for an id that
-  it does not hold (today only `past_delete` does this). Then the adapter can emit a channel
-  tombstone without memory. A private-chat delete carries no chat, so the daemon must find the row
-  by account and network id.
+- Telegram fills a hole after a sleep through the backfill: gaps first, one page of 100 every
+  1.5 s, a pass every 5 minutes. Gap pages load no media into the cache. The pictures load on
+  demand, as for older pages.
+  - Telegram keeps one gap range per chat. Two gaps far apart refetch the stored rows between
+    them. A DM or a basic group with 60 or more messages in the last run costs one page of stored
+    rows at the next start.
+  - Without a restart, Telegram finds a hole in a DM or a basic group only at the next import,
+    because the shared id space hides a jump. In a channel or a supergroup, the next new message
+    shows the hole.
+- A WhatsApp group member under one id form can still overwrite the message of a member under
+  the other form (a LID against a phone number, in both directions). The main exposure is a group
+  row of the history sync whose LID the session store did not map. The history sync does not
+  repeat, so the row keeps the LID form. Only the participant of each message in the store closes
+  it, and that needs a schema change.
+- A Slack message that does not parse stays out of the store. The backfill walks on below its
+  page and does not fetch it again.
 - Some Signal message rows have an id with the clamped time, because the clock of the sender was
   more than one day ahead. These rows can have a duplicate under the sent time. Such a row has an id
   time that differs from its `ts`. Delete the row with the clamped id.
