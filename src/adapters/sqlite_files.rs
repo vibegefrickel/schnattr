@@ -22,16 +22,25 @@ pub(crate) async fn probe(path: &Path, table: &'static str, sql: &'static str) -
     let mut conn = sqlx::SqliteConnection::connect_with(&opts)
         .await
         .with_context(|| format!("open {}", path.display()))?;
-    let tables: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?")
-            .bind(table)
-            .fetch_one(&mut conn)
-            .await?;
-    if tables == 0 {
-        return Ok(false);
+    let found: Result<bool> = async {
+        let tables: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
+        .bind(table)
+        .fetch_one(&mut conn)
+        .await?;
+        if tables == 0 {
+            return Ok(false);
+        }
+        let matched: i64 = sqlx::query_scalar(sql).fetch_one(&mut conn).await?;
+        Ok(matched > 0)
     }
-    let matched: i64 = sqlx::query_scalar(sql).fetch_one(&mut conn).await?;
-    Ok(matched > 0)
+    .await;
+    // A dropped connection closes later and keeps its shared lock until then.
+    let closed = conn.close().await;
+    let found = found?;
+    closed?;
+    Ok(found)
 }
 
 /// Remove a SQLite file with its `-wal` and `-shm` sidecars. Missing files are fine.

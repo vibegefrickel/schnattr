@@ -308,10 +308,13 @@ fn a_panic_on_the_signal_thread_becomes_an_error() {
 
 #[tokio::test]
 async fn the_link_probe_tells_a_registered_store_from_a_fresh_or_locked_one() {
+    use presage::store::Store as _;
     use sqlx::Connection as _;
     let dir = tempfile::tempdir().unwrap();
     let fresh = dir.path().join("fresh.db");
-    open_store(&fresh).await.unwrap();
+    let store = open_store(&fresh).await.unwrap();
+    // A dropped pool closes its connections later, and the switch out of WAL needs the file alone.
+    store.close().await.unwrap();
     assert!(
         !is_linked(&fresh).await.unwrap(),
         "an unlinked start creates the tables without a registration"
