@@ -163,9 +163,7 @@ The list holds the types that `open` runs, mounts or follows: scripts, installer
 of DiskImageMounter (`dmg`, `img`, `iso` and more), Terminal files (`terminal`, `term`) and the
 Finder location files (`webloc`, `afploc`, `atloc`, `nslloc` and more).
 Write into the media cache only through a temporary file and a rename (`PartFile`, no `fsync`:
-a lost file comes again). Temp files end with `.tmp` (`tuilibr::files`), and the sweep also
-removes the old `.schnattr-part` leftovers. Delete `OLD_TEMPORARY_SUFFIX` after one run on each
-Mac. Write state
+a lost file comes again). Temp files end with `.tmp` (`tuilibr::files`). Write state
 files through `write_private`. Downloaded attachments get `quarantine` before the rename. Profile
 pictures and avatars do not. Build rows with the constructors (`Message::new`, `Message::own`,
 `Message::tombstone`, `Reaction::new`, `Attachment::new`, `Conversation::new`,
