@@ -713,7 +713,7 @@ async fn a_mute_that_meets_a_busy_write_is_tried_again_and_pushed_once() {
     let (daemon, mut writer) = impatient_daemon(dir.path(), Duration::from_millis(100)).await;
     daemon.put_conv("signal:+49").await;
     let id: ConvId = "signal:+49".parse().unwrap();
-    let mut pushes = daemon.subscribe_pushes();
+    let mut pushes = daemon.subscribe();
     // Another write holds the lock past the first attempt.
     writer.execute("BEGIN IMMEDIATE").await.unwrap();
     let mute = Event::Muted {
@@ -929,7 +929,7 @@ async fn a_delete_without_a_chat_reaches_the_one_message_that_it_can_mean() {
 }
 
 #[tokio::test]
-async fn a_batch_of_deletes_without_a_chat_looks_over_every_chat_once_per_chat() {
+async fn a_batch_of_deletes_without_a_chat_finds_its_rows_in_one_query() {
     fn in_chat(remote: &str) -> bool {
         !remote.starts_with("-100")
     }
@@ -937,22 +937,38 @@ async fn a_batch_of_deletes_without_a_chat_looks_over_every_chat_once_per_chat()
     for conv in ["telegram:4711", "telegram:-4712", "telegram:-1000000000456"] {
         h.daemon.put_conv(conv).await;
     }
-    let mut network_ids = Vec::new();
-    for (conv, ids) in [("telegram:4711", 1..=50), ("telegram:-4712", 51..=60)] {
+    for (conv, ids) in [
+        ("telegram:4711", 1..=50),
+        ("telegram:-4712", 51..=60),
+        ("telegram:-1000000000456", 1..=60),
+    ] {
         for id in ids {
             let id = format!("{conv}:{id}");
             h.daemon.put_msg(&incoming(&id, conv, 10, "hi")).await;
         }
     }
-    network_ids.extend((1..=61).map(|id| id.to_string()));
-    let (rows, full) = h
-        .daemon
-        .rows_deleted_somewhere("telegram", &network_ids, in_chat)
-        .await
-        .unwrap();
-    assert_eq!(rows.len(), 60);
-    // The first id of each chat and the id that no chat holds.
-    assert_eq!(full, 3, "one lookup over every chat per chat, not per id");
+    let rows_of = async |ids: std::ops::RangeInclusive<i32>| {
+        let network_ids: Vec<String> = ids.map(|id| id.to_string()).collect();
+        h.daemon
+            .rows_deleted_somewhere("telegram", &network_ids, in_chat)
+            .await
+            .unwrap()
+    };
+    let (rows, batches) = rows_of(900..=999).await;
+    assert_eq!((rows.len(), batches), (0, 2), "no id hits");
+    let (rows, batches) = rows_of(1..=50).await;
+    assert_eq!(
+        (rows.len(), batches),
+        (50, 1),
+        "one chat: the first id finds it, the rest are point reads"
+    );
+    let (rows, batches) = rows_of(1..=61).await;
+    assert_eq!(
+        (rows.len(), batches),
+        (60, 2),
+        "the hits of two chats, not of the channel"
+    );
+    let network_ids: Vec<String> = (1..=61).map(|id| id.to_string()).collect();
     h.daemon
         .event(
             "telegram",
@@ -965,4 +981,45 @@ async fn a_batch_of_deletes_without_a_chat_looks_over_every_chat_once_per_chat()
     for id in ["telegram:4711:1", "telegram:4711:50", "telegram:-4712:60"] {
         assert_eq!(h.daemon.stored_msg(id).await.kind, MsgKind::Deleted);
     }
+    let channel = h.daemon.stored_msg("telegram:-1000000000456:1").await;
+    assert_eq!(channel.kind, MsgKind::Text, "a channel counts its own ids");
+}
+
+/// An unreadable row counts as a row: next to a readable one it stops the delete, and alone
+/// it changes nothing but a log line.
+#[tokio::test]
+async fn an_unreadable_row_fails_no_batch_and_still_counts() {
+    fn in_chat(remote: &str) -> bool {
+        !remote.starts_with("-100")
+    }
+    let h = harness_with(ReadReceipts::OnOpen, &[("telegram", Network::Telegram)]).await;
+    for conv in ["telegram:4711", "telegram:4712"] {
+        h.daemon.put_conv(conv).await;
+    }
+    h.daemon
+        .put_msg(&incoming("telegram:4711:7", "telegram:4711", 10, "hi"))
+        .await;
+    let store = &h.daemon.store;
+    store
+        .put_unreadable_message("telegram:4712:7", "telegram:4712")
+        .await;
+    store
+        .put_unreadable_message("telegram:4712:8", "telegram:4712")
+        .await;
+    let (_guard, logs) = capture_logs();
+    let delete = |network_id: &str| Event::DeletedSomewhere {
+        network_ids: vec![network_id.into()],
+        in_chat,
+    };
+    h.daemon.event("telegram", delete("7")).await;
+    let kept = h.daemon.stored_msg("telegram:4711:7").await;
+    assert_eq!(kept.kind, MsgKind::Text, "two rows change nothing");
+    let warns = logs.lines("does not parse").len();
+    h.daemon.event("telegram", delete("8")).await;
+    assert!(store.holds_message("telegram:4712:8").await.unwrap());
+    assert_eq!(
+        logs.lines("does not parse").len(),
+        warns + 1,
+        "one warn for the only row"
+    );
 }

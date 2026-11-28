@@ -19,6 +19,22 @@ impl Store {
         write_message(&self.pool, m).await
     }
 
+    /// A row of a shape that this build cannot parse, as a newer build can leave it.
+    #[cfg(test)]
+    pub(crate) async fn put_unreadable_message(&self, id: &str, conv: &str) {
+        sqlx::query(
+            "INSERT INTO messages (id, conv, account, ts, from_me, data)
+             VALUES (?, ?, substr(?, 1, instr(?, ':') - 1), 1, 0, '{\"shape\":\"unknown\"}')",
+        )
+        .bind(id)
+        .bind(conv)
+        .bind(conv)
+        .bind(conv)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
     /// A message from the event loop, in one write transaction (one commit per message, where
     /// an import stores thousands). If the chat of `m` is unknown, the store adds a placeholder
     /// chat. The row merges with the stored one (`merge(new, old)`), so the store does not
@@ -98,22 +114,48 @@ impl Store {
         Ok(row.is_some())
     }
 
-    /// The messages of `account` with the network id `network_id`, in any chat. A delete that
-    /// names no chat (Telegram) finds its row with it. Each chat costs one probe of the id index.
-    pub(crate) async fn messages_with_network_id(
+    /// The rows of `account` with one of `network_ids`, as pairs of network id and row, in
+    /// the chats whose remote `in_chat` accepts. A delete that names no chat (Telegram) finds
+    /// its rows with it. One query reads each chat once and probes the id index per chat and
+    /// id. A row that does not parse is `None` with a log line, so it fails no batch and still
+    /// counts as a row.
+    pub(crate) async fn messages_with_network_ids(
         &self,
         account: &str,
-        network_id: &str,
-    ) -> Result<Vec<Message>> {
+        network_ids: &[String],
+        in_chat: fn(&str) -> bool,
+    ) -> Result<Vec<(String, Option<Message>)>> {
         let rows = sqlx::query(
-            "SELECT m.data FROM conversations c JOIN messages m ON m.id = c.id || ':' || ?
+            "SELECT DISTINCT c.id AS conv, j.value AS network_id, m.data
+             FROM conversations c JOIN json_each(?) j
+             JOIN messages m ON m.id = c.id || ':' || j.value
              WHERE c.account = ?",
         )
-        .bind(network_id)
+        .bind(serde_json::to_string(network_ids)?)
         .bind(account)
         .fetch_all(&self.pool)
         .await?;
-        parse_messages(&rows)
+        let prefix = format!("{account}:");
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let conv: String = row.get("conv");
+                let network_id: String = row.get("network_id");
+                if !conv.strip_prefix(&prefix).is_some_and(in_chat) {
+                    return None;
+                }
+                let m = parse_message(row)
+                    .inspect_err(|e| {
+                        tracing::warn!(
+                            "stored message {account}:{} {} does not parse, the delete leaves it: {e:#}",
+                            redact(conv.strip_prefix(&prefix).unwrap_or_default()),
+                            redact(&network_id)
+                        );
+                    })
+                    .ok();
+                Some((network_id, m))
+            })
+            .collect())
     }
 
     /// Messages of `account` whose stored form contains `needle`. This is a coarse filter, and

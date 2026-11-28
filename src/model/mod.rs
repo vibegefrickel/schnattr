@@ -92,6 +92,12 @@ impl Network {
         !matches!(self, Self::Imessage | Self::Slack)
     }
 
+    /// Whether the network can block a contact for us. `iMessage` and Slack cannot, so a block
+    /// there is only the stored one, and its lift needs no adapter.
+    pub(crate) const fn can_block(self) -> bool {
+        !matches!(self, Self::Imessage | Self::Slack)
+    }
+
     /// Where the user removes this device or app by hand, for a network where `schnattr logout`
     /// cannot revoke it. `None` where there is nothing to remove.
     pub(crate) const fn unlink_hint(self) -> Option<&'static str> {

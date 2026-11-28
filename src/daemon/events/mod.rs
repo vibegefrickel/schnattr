@@ -6,7 +6,7 @@ mod annotations;
 mod sanitize;
 mod sweep;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use anyhow::{Result, anyhow};
 
@@ -290,12 +290,12 @@ impl Daemon {
         network_ids: &[String],
         in_chat: fn(&str) -> bool,
     ) -> Result<Option<Push>> {
-        let (rows, full) = self
+        let (rows, batches) = self
             .rows_deleted_somewhere(account, network_ids, in_chat)
             .await?;
         let (ids, found) = (network_ids.len(), rows.len());
         tracing::debug!(
-            "[{account}] {ids} deletes without a chat: {found} found, {full} full lookups"
+            "[{account}] {ids} deletes without a chat: {found} found, {batches} batch queries"
         );
         for m in rows {
             // The merge keeps the stored author and time.
@@ -308,37 +308,64 @@ impl Daemon {
         Ok(None)
     }
 
-    /// The stored rows of a batch of deletes without a chat, and the number of lookups over
-    /// every chat. A batch mostly clears one chat, so each id looks in the chat of the last
-    /// hit first. The chats that `in_chat` accepts share one id space, so a hit there is the
-    /// only row. A lookup over every chat that finds two rows changes nothing.
+    /// The stored rows of a batch of deletes without a chat, and the number of batch queries
+    /// over every chat. A batch mostly clears one chat, so the first id finds the chat, the
+    /// other ids are point reads there, and only their misses go to one more batch query. The
+    /// chats that `in_chat` accepts share one id space, so a hit in that chat is the only row.
     pub(super) async fn rows_deleted_somewhere(
         &self,
         account: &str,
         network_ids: &[String],
         in_chat: fn(&str) -> bool,
     ) -> Result<(Vec<Message>, usize)> {
-        let (mut rows, mut chat, mut full) = (Vec::new(), None::<ConvId>, 0);
-        for network_id in network_ids {
-            if let Some(c) = &chat
-                && let Some(m) = self.store.message(&format!("{c}:{network_id}")).await?
-            {
-                rows.push(m);
-                continue;
+        let Some((first, rest)) = network_ids.split_first() else {
+            return Ok((Vec::new(), 0));
+        };
+        let mut rows = self
+            .only_rows(account, std::slice::from_ref(first), in_chat)
+            .await?;
+        let mut misses = Vec::new();
+        if let Some(chat) = rows.first().map(|m| m.conv.clone()) {
+            for network_id in rest {
+                // A row that does not parse goes to the batch query, which counts it as a row.
+                match self.store.message(&format!("{chat}:{network_id}")).await {
+                    Ok(Some(m)) => rows.push(m),
+                    Ok(None) | Err(_) => misses.push(network_id.clone()),
+                }
             }
-            full += 1;
-            let mut found = self
-                .store
-                .messages_with_network_id(account, network_id)
-                .await?;
-            found.retain(|m| in_chat(&m.conv.remote));
-            if found.len() == 1 {
-                let m = found.remove(0);
-                chat = Some(m.conv.clone());
-                rows.push(m);
-            }
+        } else {
+            misses.extend_from_slice(rest);
         }
-        Ok((rows, full))
+        if misses.is_empty() {
+            return Ok((rows, 1));
+        }
+        rows.extend(self.only_rows(account, &misses, in_chat).await?);
+        Ok((rows, 2))
+    }
+
+    /// The rows of one batch query whose network id names exactly one row, a readable one, in
+    /// the chats that `in_chat` accepts. An id with two rows changes nothing.
+    async fn only_rows(
+        &self,
+        account: &str,
+        network_ids: &[String],
+        in_chat: fn(&str) -> bool,
+    ) -> Result<Vec<Message>> {
+        let mut by_id = HashMap::<String, Vec<Option<Message>>>::new();
+        for (network_id, m) in self
+            .store
+            .messages_with_network_ids(account, network_ids, in_chat)
+            .await?
+        {
+            by_id.entry(network_id).or_default().push(m);
+        }
+        Ok(by_id
+            .into_values()
+            .filter_map(|rows| match <[_; 1]>::try_from(rows) {
+                Ok([row]) => row,
+                Err(_) => None,
+            })
+            .collect())
     }
 
     /// Queue a conversation for the next debounced push of its stored row.

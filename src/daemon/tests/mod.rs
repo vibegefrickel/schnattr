@@ -100,7 +100,7 @@ async fn harness_with(read_receipts: ReadReceipts, extra: &[(&str, Network)]) ->
         );
     }
     let daemon = Daemon::for_test(store, paths, adapters, read_receipts);
-    let pushes = daemon.subscribe_pushes();
+    let pushes = daemon.subscribe();
     Harness {
         dir,
         daemon,

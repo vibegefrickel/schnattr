@@ -250,8 +250,4 @@ impl Daemon {
             watchdog: Arc::default(),
         })
     }
-
-    pub(super) fn subscribe_pushes(&self) -> broadcast::Receiver<Pushed> {
-        self.bcast.subscribe()
-    }
 }

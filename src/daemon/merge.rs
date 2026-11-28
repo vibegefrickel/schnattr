@@ -194,6 +194,13 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
         log_refused_edit(&old);
         return old;
     }
+    if old.kind == MsgKind::Deleted {
+        // A delete is final. A late edit or a re-import of the original keeps the tombstone.
+        return Message {
+            delivery: m.delivery,
+            ..old
+        };
+    }
     if m.edited_at.is_some() && m.edited_at < old.edited_at {
         // An older edit comes after a newer one. The later edit wins, as in `moved_is_new`.
         return Message {
@@ -731,5 +738,30 @@ mod tests {
         let merged = merge_message(edit, photo);
         assert_eq!((merged.body.as_str(), merged.kind), ("dog", MsgKind::Media));
         assert_eq!(merged.attachments.len(), 1);
+    }
+
+    #[test]
+    fn an_edit_or_a_re_emit_after_a_tombstone_keeps_the_tombstone() {
+        use crate::model::fixtures::message;
+        let tomb = Message::tombstone(
+            "telegram:4711:1".into(),
+            "telegram:4711".parse().unwrap(),
+            5,
+            Author::Me,
+        );
+        let mut edit = message("telegram:4711:1", "telegram:4711", 5, true, "back");
+        edit.edited_at = Some(9);
+        edit.delivery = Delivery::Read;
+        let merged = merge_message(edit, tomb.clone());
+        assert_eq!((merged.kind, merged.body.as_str()), (MsgKind::Deleted, ""));
+        assert_eq!(merged.edited_at, None);
+        assert_eq!(
+            merged.delivery,
+            Delivery::Read,
+            "the delivery still moves up"
+        );
+        let original = message("telegram:4711:1", "telegram:4711", 5, true, "back");
+        let merged = merge_message(original, tomb);
+        assert_eq!((merged.kind, merged.body.as_str()), (MsgKind::Deleted, ""));
     }
 }

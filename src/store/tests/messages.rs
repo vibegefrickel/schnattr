@@ -435,6 +435,42 @@ async fn the_animation_mark_and_the_motion_of_an_attachment_survive_the_store() 
     );
 }
 
+/// A row that this build cannot parse fails no batch, and it still counts as a row. A row
+/// outside the accepted chats is not even parsed.
+#[tokio::test]
+async fn an_unreadable_row_counts_in_a_network_id_batch() {
+    let (_dir, store) = temp_store().await;
+    for id in ["telegram:4711", "telegram:4712", "telegram:-1000000000456"] {
+        store.put_conv(id).await;
+    }
+    store
+        .put_msg(&msg("telegram:4711:7", "telegram:4711", 1, false, "a"))
+        .await;
+    store
+        .put_unreadable_message("telegram:4712:7", "telegram:4712")
+        .await;
+    store
+        .put_unreadable_message("telegram:-1000000000456:7", "telegram:-1000000000456")
+        .await;
+    let mut found: Vec<(String, Option<String>)> = store
+        .messages_with_network_ids("telegram", &["7".to_owned()], |remote| {
+            !remote.starts_with("-100")
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(network_id, m)| (network_id, m.map(|m| m.id)))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("7".to_owned(), None),
+            ("7".to_owned(), Some("telegram:4711:7".to_owned()))
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_network_id_finds_its_messages_in_every_chat_of_the_account() {
     let (_dir, store) = temp_store().await;
@@ -466,23 +502,42 @@ async fn a_network_id_finds_its_messages_in_every_chat_of_the_account() {
     store
         .put_msg(&msg("signal:alice:48211", "signal:alice", 4, false, "d"))
         .await;
+    let network_ids = ["48211".to_owned(), "482110".to_owned()];
     let mut ids: Vec<String> = store
-        .messages_with_network_id("telegram", "48211")
+        .messages_with_network_ids("telegram", &network_ids, |_| true)
         .await
         .unwrap()
         .into_iter()
-        .map(|m| m.id)
+        .filter_map(|(_, m)| m.map(|m| m.id))
         .collect();
     ids.sort();
     assert_eq!(
         ids,
-        ["telegram:-1000000000456:48211", "telegram:4711:48211"]
+        [
+            "telegram:-1000000000456:48211",
+            "telegram:-4712:482110",
+            "telegram:4711:48211"
+        ]
+    );
+    let dms_only = store
+        .messages_with_network_ids("telegram", &network_ids, |remote| {
+            !remote.starts_with("-100")
+        })
+        .await
+        .unwrap();
+    assert_eq!(dms_only.len(), 2, "the filter reads the remote");
+    assert!(
+        dms_only
+            .iter()
+            .any(|(id, m)| id == "482110" && m.as_ref().is_some_and(|m| m.conv.remote == "-4712"))
     );
     let plan: Vec<String> = sqlx::query(
-        "EXPLAIN QUERY PLAN SELECT m.data FROM conversations c
-         JOIN messages m ON m.id = c.id || ':' || ? WHERE c.account = ?",
+        "EXPLAIN QUERY PLAN SELECT DISTINCT c.id AS conv, j.value AS network_id, m.data
+         FROM conversations c JOIN json_each(?) j
+         JOIN messages m ON m.id = c.id || ':' || j.value
+         WHERE c.account = ?",
     )
-    .bind("1")
+    .bind("[\"1\"]")
     .bind("telegram")
     .fetch_all(&store.pool)
     .await
@@ -492,6 +547,6 @@ async fn a_network_id_finds_its_messages_in_every_chat_of_the_account() {
     .collect();
     assert!(
         plan.iter().any(|step| step.contains("USING INDEX")),
-        "one index probe per chat: {plan:?}"
+        "one index probe per chat and id: {plan:?}"
     );
 }

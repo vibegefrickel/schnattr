@@ -88,6 +88,24 @@ impl Daemon {
         if !stored.contains(&conv) {
             return Err(anyhow!("{conv} is not blocked"));
         }
+        let on_network = if self
+            .adapters
+            .get(&conv.account)
+            .is_some_and(|a| a.network.can_block())
+        {
+            self.unblock_on_network(&conv).await?
+        } else {
+            // The block is only the stored one, so an unlinked account can lift it too.
+            false
+        };
+        self.store.unblock_conversation(&conv).await?;
+        self.blocked.write().await.remove(&conv);
+        tracing::info!("unblocked {}", conv.redacted());
+        Ok(Response::Unblocked { on_network })
+    }
+
+    /// The adapter's lift of a block on the network. A failure keeps the block.
+    async fn unblock_on_network(&self, conv: &ConvId) -> Result<bool> {
         let rx = self
             .send_command(&conv.account, |reply| Command::Unblock {
                 conv: conv.clone(),
@@ -99,12 +117,7 @@ impl Daemon {
             .map_err(|elapsed| {
                 anyhow!("the network did not answer in time ({elapsed}). Try again.")
             })?;
-
-        let on_network = answer(&conv.account, received)?;
-        self.store.unblock_conversation(&conv).await?;
-        self.blocked.write().await.remove(&conv);
-        tracing::info!("unblocked {}", conv.redacted());
-        Ok(Response::Unblocked { on_network })
+        answer(&conv.account, received)
     }
 
     /// The adapter's answer to a block. On success, the daemon stores the block and hides the

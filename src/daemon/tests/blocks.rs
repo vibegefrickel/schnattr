@@ -16,6 +16,30 @@ fn answer_unblock(
     })
 }
 
+/// iMessage cannot block on the network, so its unblock lifts the stored block without the
+/// adapter, also while the adapter does not run.
+#[tokio::test]
+async fn an_imessage_unblock_needs_no_adapter() {
+    let h = harness_with(ReadReceipts::OnOpen, &[("imessage", Network::Imessage)]).await;
+    let id: ConvId = "imessage:alice@example.com".parse().unwrap();
+    h.daemon.store.block_conversation(&id).await.unwrap();
+    h.daemon.blocked.write().await.insert(id.clone());
+    let r = h.daemon.handle(Request::Unblock { conv: id.clone() }).await;
+    assert!(
+        matches!(r, Response::Unblocked { on_network: false }),
+        "{r:?}"
+    );
+    assert!(!h.daemon.blocked.read().await.contains(&id));
+    assert!(
+        h.daemon
+            .store
+            .blocked_conversations()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[tokio::test]
 async fn unblock_lifts_a_stored_block_only_when_the_network_agrees() {
     let Harness {
