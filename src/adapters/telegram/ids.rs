@@ -8,7 +8,7 @@ use grammers_session::{
 };
 
 use super::State;
-use crate::{adapters::common, model::ConvId};
+use crate::{adapter::permanent, adapters::common, model::ConvId};
 
 /// Conversation key: the Bot-API style dialog id (users positive, chats negative, channels -100…).
 pub(super) fn remote_of(id: PeerId) -> String {
@@ -54,28 +54,37 @@ impl State {
     /// (the first message of a stranger) has no access hash in the session yet. The newest
     /// dialogs carry it, and grammers caches every peer of the answer, so look once more.
     pub(super) async fn known_peer(&self, client: &Client, remote: &str) -> Result<PeerRef> {
+        if peer_of(remote).is_none() {
+            return Err(permanent(anyhow!("not a Telegram chat id: {remote}")));
+        }
         if let Ok(peer) = self.peer_ref(remote).await {
             return Ok(peer);
         }
-        if peer_of(remote).is_some() {
-            self.refresh_peers(client).await;
+        let refreshed = self.refresh_peers(client).await;
+        self.after_refresh(remote, refreshed).await
+    }
+
+    /// The dialogs cache each page that arrives before an error, so look in the session first.
+    /// A failed look-up can succeed later, so its error stays transient. A chat that the newest
+    /// dialogs do not bring is unknown, and a retry cannot help.
+    pub(super) async fn after_refresh(
+        &self,
+        remote: &str,
+        refreshed: Result<()>,
+    ) -> Result<PeerRef> {
+        let found = self.peer_ref(remote).await;
+        if found.is_ok() {
+            return found;
         }
-        self.peer_ref(remote).await
+        refreshed.map_err(|e| anyhow!("cannot look up Telegram chat {remote}: {e:#}"))?;
+        found.map_err(permanent)
     }
 
     /// Load the newest dialogs, only for the peers that the answer brings into the session.
-    async fn refresh_peers(&self, client: &Client) {
+    async fn refresh_peers(&self, client: &Client) -> Result<()> {
         let mut dialogs = client.iter_dialogs().limit(PEER_REFRESH_DIALOGS);
-        loop {
-            match dialogs.next().await {
-                Ok(Some(_)) => {}
-                Ok(None) => break,
-                Err(e) => {
-                    tracing::debug!("{}: dialogs for a new peer: {e}", self.ctx.account);
-                    break;
-                }
-            }
-        }
+        while dialogs.next().await?.is_some() {}
+        Ok(())
     }
 }
 

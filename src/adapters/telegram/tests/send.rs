@@ -364,7 +364,9 @@ async fn sends_need_a_known_chat_and_fail_transiently_offline() {
         .send_text(&client, &conv, "hi".into(), None, 0)
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("unknown Telegram chat"), "{err:#}");
+    // Offline, the look-up of the chat fails, and the outbox tries again later.
+    assert!(err.to_string().contains("Telegram chat 4711"), "{err:#}");
+    assert!(!is_permanent(&err), "{err:#}");
     know(&st, CHAT).await;
     let err = st
         .send_text(&client, &conv, "hi".into(), None, 0)
@@ -390,7 +392,11 @@ async fn sends_need_a_known_chat_and_fail_transiently_offline() {
         .mark_read(&client, &stranger, &[read_receipt("telegram:6700000001:9")])
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("unknown Telegram chat"), "{err:#}");
+    assert!(
+        err.to_string().contains("Telegram chat 6700000001"),
+        "{err:#}"
+    );
+    assert!(!is_permanent(&err), "offline, the read stays owed: {err:#}");
 }
 
 #[test]
@@ -401,9 +407,9 @@ fn reactions_go_out_in_telegram_spelling() {
 }
 
 #[tokio::test]
-async fn sends_to_an_unknown_chat_are_permanent() {
+async fn sends_to_a_bad_chat_id_are_permanent() {
     let (st, client, _rx, _dir) = harness();
-    let conv = ConvId::new("telegram", "123");
+    let conv = ConvId::new("telegram", "nope");
     let err = st
         .send_text(&client, &conv, "hi".into(), None, 0)
         .await

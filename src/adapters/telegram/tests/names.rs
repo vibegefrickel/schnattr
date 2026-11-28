@@ -26,18 +26,31 @@ async fn a_peer_without_an_access_hash_is_looked_up_in_the_dialogs() {
     know_group_and_channel(&st).await;
     // A cached peer needs no request.
     st.known_peer(&client, "-1000000000456").await.unwrap();
-    // An unknown one asks for the dialogs first. Offline, they bring nothing, and the error
-    // names the chat, so a block or a send says which chat is unknown.
+    // An unknown one asks for the dialogs first. Offline, that request fails, so a retry can
+    // help. The error names the chat, so a block or a send says which chat is unknown.
     let err = st.known_peer(&client, "6700000001").await.unwrap_err();
     assert!(
-        err.to_string().contains("unknown Telegram chat 6700000001"),
+        err.to_string()
+            .contains("cannot look up Telegram chat 6700000001"),
         "{err:#}"
     );
+    assert!(!is_permanent(&err), "{err:#}");
     let err = st.known_peer(&client, "abc").await.unwrap_err();
     assert!(
         err.to_string().contains("not a Telegram chat id"),
         "{err:#}"
     );
+    assert!(is_permanent(&err), "{err:#}");
+    // Dialogs that arrive without the chat leave it unknown, and a retry cannot help.
+    let err = st.after_refresh("6700000001", Ok(())).await.unwrap_err();
+    assert!(
+        err.to_string().contains("unknown Telegram chat 6700000001"),
+        "{err:#}"
+    );
+    assert!(is_permanent(&err), "{err:#}");
+    let blip = st.after_refresh("6700000001", Err(anyhow::anyhow!("FLOOD_WAIT")));
+    assert!(!is_permanent(&blip.await.unwrap_err()));
+    st.after_refresh("-1000000000456", Ok(())).await.unwrap();
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use grammers_client::{
     tl,
     update::Update,
 };
-use grammers_session::types::PeerId;
+use grammers_session::types::{PeerId, PeerKind};
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -143,6 +143,9 @@ impl State {
         }
         let t = self.extract(m);
         self.remember(&t, false);
+        if !stored && is_channel(t.chat) {
+            lock(&self.backfill).arrived(t.chat, t.id);
+        }
         if let Some(msg) = to_message(&self.ctx.account, &t, None) {
             let msg = self.with_media(client, m, msg, live).await;
             self.ctx.emit(Event::Message(msg)).await;
@@ -325,8 +328,8 @@ impl State {
 const SEEN_PER_CHAT: usize = 2000;
 
 /// The chat and the remembered state of a deleted message. Private chats and small groups share
-/// one message id space, so without a channel only a remembered message can name its chat. A
-/// message that we do not remember gets no tombstone. The adapter cannot tell its author, and
+/// one message id space, so without a channel only a remembered message outside the channels
+/// can name its chat. A message that we do not remember gets no tombstone. The adapter cannot tell its author, and
 /// the daemon cannot yet discard a tombstone for an id that it does not hold.
 pub(super) fn deleted_in(
     seen: &HashMap<i64, BTreeMap<i32, Seen>>,
@@ -335,8 +338,16 @@ pub(super) fn deleted_in(
 ) -> Option<(i64, Seen)> {
     match channel {
         Some(c) => seen.get(&c).and_then(|m| m.get(&id)).map(|s| (c, *s)),
-        None => seen.iter().find_map(|(c, m)| m.get(&id).map(|s| (*c, *s))),
+        None => seen
+            .iter()
+            .filter(|(c, _)| !is_channel(**c))
+            .find_map(|(c, m)| m.get(&id).map(|s| (*c, *s))),
     }
+}
+
+/// A channel or a supergroup: each counts its own message ids.
+pub(super) fn is_channel(chat: i64) -> bool {
+    PeerId::from_bot_api_dialog_id(chat).is_some_and(|p| p.kind() == PeerKind::Channel)
 }
 
 /// What we remember about a message for read state and deletions.

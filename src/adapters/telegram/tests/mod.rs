@@ -2,7 +2,7 @@
 //! grammers client, tl objects decoded from their wire form, and fake listing pages.
 
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     os::unix::fs::PermissionsExt as _,
     path::Path,
     sync::Arc,
@@ -31,8 +31,8 @@ use super::{
     convert::*,
     ids::*,
     import::{
-        BACKFILL_PAGE, Backfill, Listing, NETWORK_PAUSE, Pass, Progress, dialog_info, flood_wait,
-        next_dialog, page,
+        BACKFILL_PAGE, Backfill, Gap, Listing, NETWORK_PAUSE, Pass, Progress, dialog_info,
+        flood_wait, next_dialog, page,
     },
     login::{
         check_password, complete_login, login_url, sign_in_interactive, sign_in_qr, signed_in,

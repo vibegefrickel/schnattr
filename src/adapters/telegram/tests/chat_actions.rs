@@ -98,7 +98,7 @@ async fn reads_reach_telegram_under_every_policy_but_only_with_receipts() {
 }
 
 #[tokio::test]
-async fn muting_tries_telegram_and_an_unknown_chat_is_permanent() {
+async fn muting_tries_telegram_and_a_bad_chat_id_is_permanent() {
     use crate::adapters::common::Commands as _;
     let (st, client, mut rx, _dir) = harness();
     know(&st, CHAT).await;
@@ -118,7 +118,14 @@ async fn muting_tries_telegram_and_an_unknown_chat_is_permanent() {
         .set_muted(ConvId::new("telegram", "123"), true)
         .await;
     let err = answer.unwrap_err();
-    assert!(is_permanent(&err), "{err:#}");
+    assert!(
+        !is_permanent(&err),
+        "the look-up of the chat failed: {err:#}"
+    );
+    let answer = handler
+        .set_muted(ConvId::new("telegram", "abc"), true)
+        .await;
+    assert!(is_permanent(&answer.unwrap_err()));
     assert!(
         drain_events(&mut rx).is_empty(),
         "the daemon stores the mute"
@@ -275,7 +282,10 @@ async fn message_commands_fail_permanently_only_for_bad_targets() {
         .react(&client, &conv, id(), "👍".into(), false)
         .await
         .unwrap_err();
-    assert!(is_permanent(&err), "unknown chat: {err:#}");
+    assert!(
+        !is_permanent(&err),
+        "the look-up of the chat failed: {err:#}"
+    );
     let err = st
         .edit(&client, &conv, "telegram:4712:9".into(), "x".into())
         .await

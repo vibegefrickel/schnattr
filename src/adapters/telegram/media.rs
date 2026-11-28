@@ -24,16 +24,14 @@ pub(super) fn message_parts(attachment_id: &str) -> Result<(&str, i32)> {
     Ok((chat, msg_id))
 }
 
-/// The adapter fetches photos and static stickers live and on import, up to
-/// `IMPORT_PHOTO_LIMIT`. It fetches GIFs and animated stickers on import up to the same limit,
-/// and live up to `LIVE_DOCUMENT_LIMIT`. It fetches other documents only live, up to
-/// `LIVE_DOCUMENT_LIMIT`. An unknown size counts as too large.
+/// The adapter fetches photos, static stickers, GIFs and animated stickers on import up to
+/// `IMPORT_PHOTO_LIMIT`, and live up to `LIVE_DOCUMENT_LIMIT`. It fetches other documents only
+/// live, up to `LIVE_DOCUMENT_LIMIT`. An unknown size counts as too large. A nameless document
+/// can declare the type of a photo, so a picture gets the live cap too.
 pub(super) fn fetch_now(att: &Attachment, live: bool) -> bool {
     let size = att.size.unwrap_or(u64::MAX);
     let is_picture = att.filename.is_none() && [PHOTO, STATIC_STICKER].contains(&att.mime.as_str());
-    if is_picture {
-        live || size <= IMPORT_PHOTO_LIMIT
-    } else if att.animated {
+    if is_picture || att.animated {
         size <= if live {
             LIVE_DOCUMENT_LIMIT
         } else {
@@ -56,10 +54,13 @@ impl State {
         let Some(att) = msg.attachments.first_mut() else {
             return msg;
         };
-        if !fetch_now(att, live) {
+        let media = m.media();
+        // Telegram keeps a real photo under 10 MB, so it loads live at any declared size.
+        let photo = live && matches!(media, Some(Media::Photo(_)));
+        if !(photo || fetch_now(att, live)) {
             return msg;
         }
-        if let Some(media) = m.media() {
+        if let Some(media) = media {
             let res = self.fetch(client, &media, att).await;
             common::attach_fetched(att, "telegram", res);
         }
@@ -87,6 +88,7 @@ impl State {
     }
 
     pub(super) async fn download(&self, client: &Client, att: &Attachment) -> Result<PathBuf> {
+        common::check_explicit(att)?;
         let (chat, msg_id) = message_parts(&att.id)?;
         let peer = self.known_peer(client, chat).await?;
         let found = client.get_messages_by_id(peer, &[msg_id]).await?;

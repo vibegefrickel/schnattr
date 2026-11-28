@@ -238,7 +238,15 @@ fn small_photos_load_on_import_documents_only_live() {
     let photo = |size| attachment("image/jpeg", size);
     assert!(fetch_now(&photo(Some(1024)), false));
     assert!(!fetch_now(&photo(Some(3 * 1024 * 1024)), false));
-    assert!(fetch_now(&photo(None), true), "live photos always");
+    assert!(fetch_now(&photo(Some(3 * 1024 * 1024)), true));
+    assert!(
+        !fetch_now(&photo(Some(1536 * 1024 * 1024)), true),
+        "a large nameless document that says it is a JPEG"
+    );
+    assert!(
+        !fetch_now(&photo(None), true),
+        "the media of the message tells a real photo"
+    );
     assert!(
         !fetch_now(&photo(None), false),
         "unknown size counts as large"
@@ -273,6 +281,22 @@ fn small_photos_load_on_import_documents_only_live() {
 }
 
 #[tokio::test]
+async fn a_live_photo_without_a_size_still_loads() {
+    let (st, client, _rx, _dir) = harness();
+    let mut media = photo_media(10);
+    if let tl::enums::MessageMedia::Photo(p) = &mut media
+        && let Some(tl::enums::Photo::Photo(photo)) = &mut p.photo
+    {
+        photo.sizes.clear();
+    }
+    let m = with_media(text(&client, 9, now_s(), ""), media);
+    let msg = to_message("telegram", &st.extract(&m), None).unwrap();
+    assert_eq!(msg.attachments[0].size, None);
+    st.with_media(&client, &m, msg, true).await;
+    assert!(st.ctx.media_dir.is_dir(), "the fetch ran");
+}
+
+#[tokio::test]
 async fn media_fetches_fail_softly_and_downloads_report() {
     let (st, client, _rx, _dir) = harness();
     let m = with_media(text(&client, 9, now_s(), ""), photo_media(10));
@@ -295,11 +319,15 @@ async fn media_fetches_fail_softly_and_downloads_report() {
 
     let photo = Attachment::new("telegram:4711:9:a0".into(), "image/jpeg");
     let err = st.download(&client, &photo).await.unwrap_err();
-    assert!(err.to_string().contains("unknown Telegram chat"), "{err:#}");
+    assert!(err.to_string().contains("Telegram chat 4711"), "{err:#}");
     know(&st, CHAT).await;
     st.download(&client, &photo).await.unwrap_err();
     let bad = Attachment::new("bad".into(), "image/jpeg");
     st.download(&client, &bad).await.unwrap_err();
+    let mut huge = Attachment::new("telegram:4711:9:a0".into(), "video/mp4");
+    huge.size = Some(common::EXPLICIT_DOWNLOAD_LIMIT + 1);
+    let err = st.download(&client, &huge).await.unwrap_err();
+    assert!(is_permanent(&err), "above the explicit cap: {err:#}");
 
     let photo = with_media(text(&client, 9, now_s(), ""), photo_media(10));
     media_of(vec![None, Some(photo)], 9).unwrap();

@@ -495,6 +495,30 @@ fn a_deleted_message_needs_a_remembered_chat_and_id() {
 }
 
 #[test]
+fn a_delete_without_a_channel_never_hits_a_channel_message() {
+    let one = |date_ms| {
+        BTreeMap::from([(
+            48_211,
+            Seen {
+                date_ms,
+                outgoing: false,
+                read_by_them: false,
+            },
+        )])
+    };
+    let mut seen = HashMap::from([(-1_000_000_000_456, one(1))]);
+    assert!(
+        deleted_in(&seen, None, 48_211).is_none(),
+        "a channel counts its own ids"
+    );
+    assert!(deleted_in(&seen, Some(-1_000_000_000_456), 48_211).is_some());
+    seen.insert(4711, one(2));
+    let (chat, known) = deleted_in(&seen, None, 48_211).unwrap();
+    assert_eq!((chat, known.date_ms), (4711, 2));
+    assert!(!is_channel(-4711), "a basic group shares the id space");
+}
+
+#[test]
 fn the_memory_of_a_chat_keeps_only_the_newest_messages() {
     let (st, _rx, _dir) = state();
     for id in 1..=2_005 {

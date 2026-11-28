@@ -120,10 +120,7 @@ impl State {
         reply_to: Option<String>,
         key: i64,
     ) -> Result<()> {
-        let peer = self
-            .known_peer(client, &conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &conv.remote).await?;
         let random_id = random_id_of(conv, key, &body);
         let input = text_message(body.clone(), reply_to.as_deref());
         let request = send_message_request(peer, body, reply_id(reply_to.as_deref()), random_id);
@@ -141,10 +138,7 @@ impl State {
 
     /// Upload and send a file under the `random_id` of its key, as [`Self::send_text`].
     pub(super) async fn send_file(&self, client: &Client, file: SendFile) -> Result<()> {
-        let peer = self
-            .known_peer(client, &file.conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &file.conv.remote).await?;
         let voice =
             common::voice_send(&file.path, file.voice, Container::OggOpus, "telegram").await;
         let uploaded = client
@@ -215,7 +209,8 @@ impl State {
         let Some(max_id) = newest_read_id(conv, receipts) else {
             return Ok(());
         };
-        // An unknown chat is an error: the receipt stays owed and goes out again later.
+        // A failed look-up of the chat is transient: the receipt stays owed and goes out again
+        // later. A chat that stays unknown after a successful look-up gives the receipt up.
         let peer = self.known_peer(client, &conv.remote).await?;
         let res = if peer.id.kind() == PeerKind::Channel {
             let read = tl::functions::channels::ReadHistory {
@@ -345,10 +340,7 @@ impl State {
     /// dialog. A refused report does not stop the block. After the block or the leave, a failed
     /// delete only leaves the dialog on other devices, so a retry never stalls on it.
     pub(super) async fn block(&self, client: &Client, conv: &ConvId) -> Result<()> {
-        let peer = self
-            .known_peer(client, &conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &conv.remote).await?;
         let report = tl::functions::messages::ReportSpam { peer: peer.into() };
         if let Err(e) = client.invoke(&report).await {
             tracing::warn!("telegram: report spam {}: {e}", conv.remote);
@@ -374,10 +366,7 @@ impl State {
         conv: &ConvId,
         newest: Option<&Message>,
     ) -> Result<bool> {
-        let peer = self
-            .known_peer(client, &conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &conv.remote).await?;
         if peer.id.kind() == PeerKind::Channel {
             let Some(m) = newest else {
                 return Ok(false);
@@ -407,10 +396,7 @@ impl State {
     /// Lift a block on a user (`contacts.unblock`). A group or channel that we left has no block
     /// to lift. It comes back with an invitation only.
     pub(super) async fn unblock(&self, client: &Client, conv: &ConvId) -> Result<bool> {
-        let peer = self
-            .known_peer(client, &conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &conv.remote).await?;
         if peer.id.kind() != PeerKind::User {
             return Ok(false);
         }
@@ -433,10 +419,7 @@ impl State {
         conv: &ConvId,
         muted: bool,
     ) -> Result<()> {
-        let peer = self
-            .known_peer(client, &conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &conv.remote).await?;
         let get = tl::functions::account::GetNotifySettings {
             peer: notify_peer(peer),
         };
@@ -455,8 +438,8 @@ impl State {
             .map_err(|e| rpc_error(if muted { "mute" } else { "unmute" }, &e))
     }
 
-    /// Chat, message id and peer of a message command. Anything that we cannot resolve is a
-    /// permanent error.
+    /// Chat, message id and peer of a message command. Only a failed look-up of the chat is a
+    /// transient error.
     async fn resolve(
         &self,
         client: &Client,
@@ -464,10 +447,7 @@ impl State {
         message_id: &str,
     ) -> Result<(i64, i32, PeerRef)> {
         let (chat, id) = target(conv, message_id)?;
-        let peer = self
-            .known_peer(client, &conv.remote)
-            .await
-            .map_err(permanent)?;
+        let peer = self.known_peer(client, &conv.remote).await?;
         Ok((chat, id, peer))
     }
 

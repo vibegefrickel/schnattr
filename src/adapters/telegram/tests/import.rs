@@ -292,7 +292,152 @@ fn progress(oldest: i32, complete: bool, last_activity: i64) -> Progress {
         last_activity,
         read_in: 5,
         read_out: 4,
+        ..Progress::default()
     }
+}
+
+#[test]
+fn gaps_come_from_the_import_and_from_channel_jumps() {
+    let none = HashSet::new();
+    let seen = |oldest, newest, complete| Progress {
+        newest,
+        ..progress(oldest, complete, 1_000)
+    };
+    let mut b = Backfill::default();
+    b.imported(1, seen(41, 100, false));
+    assert_eq!(
+        b.chats[&1].gap, None,
+        "the first import has nothing to compare"
+    );
+    // The next start: a full page that does not reach the newest message of the earlier run.
+    b.imported(1, seen(300, 359, false));
+    let gap = Gap {
+        after: 100,
+        before: 300,
+    };
+    assert_eq!((b.chats[&1].gap, b.chats[&1].newest), (Some(gap), 359));
+    b.imported(1, seen(350, 400, false));
+    assert_eq!(
+        b.chats[&1].gap,
+        Some(gap),
+        "a page that reaches back adds nothing"
+    );
+    b.imported(2, seen(1, 10, true));
+    b.imported(2, seen(500, 520, true));
+    assert_eq!(b.chats[&2].gap, None, "a short page is the whole history");
+
+    // A channel counts its own ids: a jump leaves a gap, and a second one widens it.
+    b.imported(
+        3,
+        Progress {
+            complete: true,
+            ..seen(1, 50, true)
+        },
+    );
+    b.arrived(3, 51);
+    assert_eq!(b.chats[&3].gap, None);
+    b.arrived(3, 300);
+    b.arrived(3, 250);
+    b.arrived(3, 400);
+    let gap = Gap {
+        after: 51,
+        before: 400,
+    };
+    assert_eq!((b.chats[&3].gap, b.chats[&3].newest), (Some(gap), 400));
+    b.arrived(99, 5);
+    assert!(!b.chats.contains_key(&99), "an unknown chat stays unknown");
+
+    // Gaps come first, before a more recent chat, also in a complete chat.
+    b.imported(
+        4,
+        Progress {
+            last_activity: 9_000,
+            ..seen(0, 0, false)
+        },
+    );
+    assert_eq!(b.next_chat(&none).unwrap().0, 1);
+    assert_eq!(b.next_chat(&HashSet::from([1])).unwrap().0, 3);
+    assert_eq!(b.remaining(), 3);
+
+    // A full page shrinks the gap, a page from before a wider gap changes nothing, and a page
+    // that reaches the floor closes it.
+    b.gap_filled(3, gap, Some(300), BACKFILL_PAGE);
+    let rest = Gap {
+        after: 51,
+        before: 300,
+    };
+    assert_eq!(b.chats[&3].gap, Some(rest));
+    b.gap_filled(3, gap, Some(200), BACKFILL_PAGE);
+    assert_eq!(
+        b.chats[&3].gap,
+        Some(rest),
+        "a live jump widened the gap meanwhile"
+    );
+    b.gap_filled(3, rest, Some(20), BACKFILL_PAGE);
+    assert_eq!(b.chats[&3].gap, None);
+    b.gap_filled(
+        1,
+        Gap {
+            after: 100,
+            before: 300,
+        },
+        Some(250),
+        3,
+    );
+    assert_eq!(b.chats[&1].gap, None, "a short page is the end of the gap");
+    assert_eq!(b.next_chat(&none).unwrap().0, 4);
+}
+
+#[test]
+fn a_backfill_file_without_gaps_still_loads() {
+    let old = r#"{"chats":{"7":{"oldest":3,"complete":false,"last_activity":1,"read_in":0,"read_out":0}}}"#;
+    let b: Backfill = serde_json::from_str(old).unwrap();
+    assert_eq!((b.chats[&7].newest, b.chats[&7].gap), (0, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_backfill_fills_a_gap_down_to_its_floor() {
+    let (st, client, mut rx, _dir) = harness();
+    know(&st, CHAT).await;
+    let gap = Gap {
+        after: 50,
+        before: 300,
+    };
+    st.backfill.lock().unwrap().chats.insert(
+        CHAT,
+        Progress {
+            gap: Some(gap),
+            ..progress(1, true, 1_000)
+        },
+    );
+    let full = i32::try_from(BACKFILL_PAGE).unwrap();
+    let mut answers = VecDeque::from([
+        pages(listed(&client, 299, full)),
+        pages(listed(&client, 120, full)),
+    ]);
+    let mut offsets = Vec::new();
+    st.backfill_pass(|_, offset| {
+        offsets.push(offset);
+        answers.pop_front().unwrap()
+    })
+    .await;
+    assert_eq!(offsets, [300, 200]);
+    let ids: Vec<i32> = drain_events(&mut rx)
+        .iter()
+        .filter_map(|e| match e {
+            Event::Message(m) => m.id.rsplit(':').next()?.parse().ok(),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<i32> = (200..=299).chain(51..=120).collect();
+    assert_eq!(ids, expected, "nothing at or below the floor of the gap");
+    assert!(
+        st.seen_of(CHAT, 120).is_some(),
+        "deletes find a gap message"
+    );
+    assert!(st.seen_of(CHAT, 50).is_none());
+    let stored = Backfill::load(&st.session.backfill_path());
+    assert_eq!((stored.chats[&CHAT].gap, stored.remaining()), (None, 0));
 }
 
 #[test]

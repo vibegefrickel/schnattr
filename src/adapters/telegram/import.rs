@@ -130,6 +130,8 @@ impl State {
             .await;
         let progress = Progress {
             oldest: page.messages.first().map_or(0, GrammersMessage::id),
+            newest: page.messages.last().map_or(0, GrammersMessage::id),
+            gap: None,
             // A short page without an error is the whole history already.
             complete: page.error.is_none() && page.messages.len() < IMPORT_PER_CHAT,
             last_activity: conv.last_activity,
@@ -220,7 +222,7 @@ impl State {
         }
     }
 
-    /// Fetch older pages until every chat is complete or left for the next pass.
+    /// Fill the gaps and fetch older pages until every chat is done or left for the next pass.
     pub(super) async fn backfill_pass<L: Listing<GrammersMessage>>(
         &self,
         mut listing: impl FnMut(PeerRef, i32) -> L,
@@ -235,7 +237,8 @@ impl State {
                 pass.skipped.insert(chat);
                 continue;
             };
-            let page = page(listing(peer, progress.oldest)).await;
+            let offset = progress.gap.map_or(progress.oldest, |g| g.before);
+            let page = page(listing(peer, offset)).await;
             let pause = if let Some(e) = &page.error {
                 pass.failed(chat, e)
             } else {
@@ -256,9 +259,19 @@ impl State {
         pass: &mut Pass,
         chat: i64,
         progress: Progress,
-        messages: &[GrammersMessage],
+        page: &[GrammersMessage],
     ) {
         let conv = self.conv_id(chat);
+        // A page into a gap reaches below it: the messages at or below its floor are stored.
+        let floor = progress.gap.map_or(0, |g| g.after);
+        let messages = &page[page.partition_point(|m| m.id() <= floor)..];
+        // Gap messages are recent: deletes and read syncs find them only in `seen`.
+        if progress.gap.is_some() {
+            for m in messages {
+                let t = self.extract(m);
+                self.remember(&t, t.outgoing && t.id <= progress.read_out);
+            }
+        }
         let (converted, read_ts) =
             self.convert_history(messages, progress.read_in, progress.read_out);
         pass.pages += 1;
@@ -270,8 +283,13 @@ impl State {
             self.emit_reactions(m, false).await;
         }
         self.emit_read(&conv, read_ts).await;
-        let oldest = messages.first().map(GrammersMessage::id);
-        let complete = lock(&self.backfill).advanced(chat, oldest, messages.len());
+        let oldest = page.first().map(GrammersMessage::id);
+        if let Some(gap) = progress.gap {
+            lock(&self.backfill).gap_filled(chat, gap, oldest, page.len());
+            self.save_backfill().await;
+            return;
+        }
+        let complete = lock(&self.backfill).advanced(chat, oldest, page.len());
         self.save_backfill().await;
         if complete {
             pass.completed += 1;
@@ -347,6 +365,36 @@ pub(super) struct Progress {
     /// The dialog's read positions, for delivery state and the read marker of older pages.
     pub(super) read_in: i32,
     pub(super) read_out: i32,
+    /// The newest message id that the adapter saw in the chat, 0 before the first.
+    #[serde(default)]
+    pub(super) newest: i32,
+    /// Messages that the adapter missed above `oldest`, after a sleep or an outage.
+    #[serde(default)]
+    pub(super) gap: Option<Gap>,
+}
+
+/// The message ids between `after` and `before`, both excluded, that the backfill fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Gap {
+    pub(super) after: i32,
+    pub(super) before: i32,
+}
+
+impl Progress {
+    /// Whether the backfill has pages to fetch for the chat.
+    const fn has_work(&self) -> bool {
+        !self.complete || self.gap.is_some()
+    }
+
+    /// A new gap joins the open one.
+    // shortcut: one range per chat, so two gaps far apart refetch the stored rows between them.
+    // Keep a list of gaps, as Slack does, when the log shows long gap passes.
+    fn widen(&mut self, after: i32, before: i32) {
+        self.gap = Some(self.gap.map_or(Gap { after, before }, |g| Gap {
+            after: g.after.min(after),
+            before: g.before.max(before),
+        }));
+    }
 }
 
 /// Backfill progress per chat id, persisted as `telegram-backfill.json`.
@@ -383,6 +431,49 @@ impl Backfill {
             p.oldest = seen.oldest;
             p.complete = seen.complete;
         }
+        // The import fetches only the newest page. Below a full page, older messages can be
+        // missing down to the newest one of the earlier run.
+        if seen.newest > p.newest {
+            if p.newest > 0 && !seen.complete && seen.oldest > p.newest + 1 {
+                p.widen(p.newest, seen.oldest);
+            }
+            p.newest = seen.newest;
+        }
+    }
+
+    /// A new message `id` in the channel or supergroup `chat`, live or sent. A channel counts
+    /// its own ids, so a jump leaves a gap. Private chats and basic groups share one id space,
+    /// and a jump there says nothing. Only the import moves their `newest`, so a live message
+    /// during the import does not hide a hole from it.
+    // shortcut: a DM or a basic group with 60 or more messages in the last run gets a gap at the
+    // next start, which costs one page of stored rows. Record the newest id of the import apart
+    // from the live one when starts become frequent.
+    pub(super) fn arrived(&mut self, chat: i64, id: i32) {
+        let Some(p) = self.chats.get_mut(&chat) else {
+            return;
+        };
+        if p.newest > 0 && id > p.newest + 1 {
+            p.widen(p.newest, id);
+        }
+        p.newest = p.newest.max(id);
+    }
+
+    /// A page below `gap.before` arrived, with `fetched` messages and the oldest id `oldest`.
+    /// The gap shrinks to what lies below the page, or it closes. A gap that a live message
+    /// widened meanwhile stays, and the backfill fetches it again from its top.
+    pub(super) fn gap_filled(&mut self, chat: i64, gap: Gap, oldest: Option<i32>, fetched: usize) {
+        let Some(p) = self.chats.get_mut(&chat) else {
+            return;
+        };
+        if p.gap != Some(gap) {
+            return;
+        }
+        p.gap = match oldest {
+            Some(id) if fetched >= BACKFILL_PAGE && id > gap.after + 1 && id < gap.before => {
+                Some(Gap { before: id, ..gap })
+            }
+            _ => None,
+        };
     }
 
     /// A chat that announced itself through a live update. The backfill walks it like the others.
@@ -393,12 +484,13 @@ impl Backfill {
         });
     }
 
-    /// The incomplete chat to walk next, most recent activity first. `skipped` stays out.
+    /// The chat to walk next: chats with a gap first, then the incomplete ones, most recent
+    /// activity first. `skipped` stays out.
     pub(super) fn next_chat(&self, skipped: &HashSet<i64>) -> Option<(i64, Progress)> {
         self.chats
             .iter()
-            .filter(|(chat, p)| !p.complete && !skipped.contains(chat))
-            .max_by_key(|(chat, p)| (p.last_activity, std::cmp::Reverse(**chat)))
+            .filter(|(chat, p)| p.has_work() && !skipped.contains(chat))
+            .max_by_key(|(chat, p)| (p.gap.is_some(), p.last_activity, std::cmp::Reverse(**chat)))
             .map(|(chat, p)| (*chat, *p))
     }
 
@@ -419,9 +511,9 @@ impl Backfill {
         p.complete
     }
 
-    /// Chats that the backfill did not walk to their first message yet.
+    /// Chats that the backfill did not walk to their first message yet, or with a gap.
     pub(super) fn remaining(&self) -> usize {
-        self.chats.values().filter(|p| !p.complete).count()
+        self.chats.values().filter(|p| p.has_work()).count()
     }
 }
 
