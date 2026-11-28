@@ -86,7 +86,10 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   guard parks a row, `docs/plan.md` 4.4). Ids stay as the network sends them. The log gets adapter
   `Event::Log` lines only through `events::redact_ids`.
 - **Edits and deletes keep the author** (`merge::merge_message`). A tombstone keeps the stored
-  sender, sender id and `from_me`. An edit applies only from the same side and the same sender
+  sender, sender id and `from_me`. A tombstone for a message that the store does not hold changes
+  nothing (`on_message`). iMessage and Slack are the exceptions, because there the tombstone can
+  be the only form of a message: an iMessage that its sender unsent before the import, or a
+  deleted Slack thread parent. An edit applies only from the same side and the same sender
   (`merge::same_author`). A refused edit logs at `info` on WhatsApp (a LID and a phone number can
   name one person), else at `debug`. A message without an edit mark never undoes a stored edit, so
   the Signal import walks each thread oldest first. A re-emit keeps the stored attachments (except
@@ -422,8 +425,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   that stays unknown is an error, never a silent success. `known_peer` marks its errors: a failed
   dialogs request is transient, and a chat that a successful refresh does not bring is permanent.
   Callers do not wrap the error in `permanent`. An unknown chat gives an owed read receipt up.
-- A delete without a channel names a remembered message only outside channels and supergroups
-  (`updates::deleted_in`, `is_channel`), because each channel counts its own ids.
+- A channel delete is a tombstone for each id, also for a message that the adapter does not
+  remember (`updates::deleted_in`). Each channel counts its own ids. A delete without a channel
+  names no chat. Its ids that the adapter does not remember go to the daemon as one
+  `Event::DeletedSomewhere` with `updates::shares_message_ids`. The daemon tombstones the one
+  stored row of each id outside channels and supergroups. It tries the chat of the last hit first
+  and looks over every chat only after a miss (`Daemon::rows_deleted_somewhere`,
+  `Store::messages_with_network_id`). A lookup over every chat that finds two rows changes nothing.
 - grammers drops the missed messages of a `channelDifferenceTooLong`. So the backfill fills gaps
   first (`Progress::gap` in `telegram-backfill.json`), and gap messages go into `seen`. The import
   records a gap when a full first page does not reach the `newest` of the earlier run. A new
