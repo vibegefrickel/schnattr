@@ -229,7 +229,8 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
 - **Only the user enters insert mode.** A chat opens in normal mode, with the focus on the
   timeline, after a notification, the finder or a search jump (`actions::open_anywhere`). Only a
   key (`i`, `r`, the modes that need typing) or a click into the composer row focuses the
-  composer.
+  composer. A notification click, the finder and a search jump also leave a react, vote, edit or
+  attach mode (`App::leave_hidden_mode`), as a click does.
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
 - **A list answer can be older than the pushes before it.** While a list fetch runs, the TUI keeps
   the pushed rows and states and applies them over the answer (`App::pushed_during_reload`,
@@ -381,7 +382,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **`schnattr doctor` opens the store read-only** (`Store::open_read_only`). It does not create,
   migrate or stamp the store. A missing store and a store due for a migration are report lines.
 - **A login without a running daemon holds `daemon.lock`** until the login ends, so no daemon
-  starts the account without its new session.
+  starts the account without its new session. So each text about a held lock names both holders:
+  a daemon or a `schnattr login` (`lock_within`, `tui::start`, `cli::folder_move`).
 - **Only the daemon binary can send `Logout`, `Shutdown` and `SendFile`** (`ipc::peer`). A schnattr
   at another path is foreign, so only the SIGTERM stops an old daemon there. A connection runs at
   most 16 requests at a time (`ipc::server::REQUESTS_IN_FLIGHT`).
