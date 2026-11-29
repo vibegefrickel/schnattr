@@ -487,6 +487,16 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `local_path` is a copy in the media cache (`media::cache_copy`), an APFS clone outside the cap.
 - A send script runs at most 30 s for text and 120 s for a file (`TEXT_TIMEOUT`, `FILE_TIMEOUT`). A
   killed script can still send, so the retry can arrive twice.
+- On each poll, `changed_rows` finds an edit or an unsend only for a row sent at most
+  `updates::CHANGE_WINDOW` (16 minutes) before the newest seen change. `ORDER BY m.date` makes
+  SQLite use the date index, because in `ROWID` order it scans the whole `message` table. Every
+  `FULL_CHANGE_PASS` (15 minutes), one pass runs without the window, so a late `date_edited`
+  still arrives.
+- A group event row (`item_type` 1 to 3) makes the poll load the chats again and announce the
+  changed chat with its members (`updates::reannounce`). A rename keeps the chat ids, so
+  `refresh_chats` does not see it.
+- The contacts stale check compares the mtime of each `AddressBook-v22.abcddb` and of its `-wal`
+  file, because Core Data writes into the WAL until a checkpoint.
 - `media::add_motion` copies the video of a Live Photo into the cache as `motion`: a QuickTime
   file with the transfer name stem of the still, as a second attachment row or as a file next to
   the still. No real Live Photo has confirmed the form yet. A video row leaves the list only
