@@ -4,25 +4,19 @@
 
 ## Handoff
 
-- Date: 2026-11-28
-- Commit: 35431ff
-- Done (2026-11-28, `88c666e` to `35431ff`): a repository audit found 27 defects, and eight
-  herdr workers fixed all of them, each with tests and an automatic opus review. The follow-up
-  closed the WhatsApp forgery between ids of one form, the WhatsApp member fill after the history
-  sync, the Telegram delete without memory, the read of a future message and a flaky Signal test.
-  Two tuilibr API changes (`0d20c72`, `bb82657`) came in through the same merges.
-- Done (2026-11-20 to 2026-11-24): the folder move uses `tuilibr::dirs::move_once`, the chat
-  stand-ins are the Phosphor icons of tuilibr, `ctrl+b` and `B` use `frame::Panes`, and Ctrl+G
-  uses `edit_field` of tuilibr.
-- Done (2026-11-24): `:delete` on a pending or failed send keeps it off the network
-  (`Store::outbox_cancel`, `Store::outbox_claim`). presage moved to `4b81740`, because
-  Signal-Server refused each attachment upload of `aeaedf9`.
-- Done (2026-11-25): the docs name `App::panes` and the stand-in icons. The repository link points
-  to GitHub (uncommitted).
+- Date: 2026-11-29
+- Commit: 30fbc9f
+- Done (2026-11-28, `88c666e` to `35431ff`): a first audit found 27 defects, and eight herdr
+  workers fixed all of them, each with tests and an automatic opus review.
+- Done (2026-11-29, `94dd5bd` to `30fbc9f`): a second audit found 20 defects and lean items, and
+  five workers fixed all of them. Item 6 in "Next steps" names the changed paths. tuilibr
+  `24ec208` changed the chat list age: "yesterday" now means the previous calendar day only.
+- Done (2026-11-29): the maintainer showed that `chat.db` has `message_idx_date` and that the
+  iMessage edit poll uses it. No row in `chat.db` has `date_edited` yet.
 - Done (2026-11-26, `89fed1d`): presage moved to `c16d00b` (libsignal-service `bd40cb4`,
   libsignal v0.108.2). Its store adds four prekey migrations, so the move is one-way.
-- Open (agent): nothing that works without the maintainer. The Known limits that stay need a
-  presage change, a store schema change, a live account or a UI decision.
+- Open (agent): nothing that works without the maintainer. The WhatsApp file send timeout
+  (`SEND_FILE_BUDGET`) has no test, because a test needs a fake `Client`.
 - Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
   steps". No audit fix ran against a live network.
 - Open (user): the `c16d00b` build runs from 2026-11-26 14:14. It migrated `signal.db`, and the
@@ -66,6 +60,13 @@
    No fix ran against a live network yet. Do the live checks of the changed paths first: a Signal
    restart (no attachment downloads again), a Telegram night with the lid closed (the gap
    backfill), a WhatsApp caption edit, `schnattr doctor` and `schnattr login` with an old daemon.
+   The second audit of 2026-11-28 is fixed in `94dd5bd` to `8478440`. Its live checks:
+   - Edit one iMessage within 15 minutes after the send. The edit shows within a few seconds.
+   - Rename an iMessage group on the phone. The chat title changes without a restart.
+   - Add a contact on the Mac. Its name replaces the number without a restart.
+   - Send a Telegram photo above 10 MiB. It arrives as a document.
+   - Send a WhatsApp audio file with a caption. It arrives as a document with the caption.
+   - Click a notification while an edit is open. The chat opens in normal mode.
 
 ### Code
 
