@@ -3,11 +3,11 @@ source: src/tui/tests/render.rs
 expression: "render(&mut app, 100, 30)"
 ---
      Alice Example                3 │ 14 Nov 2023 22:13 󰭹 Alice Example  Alice: hello there, this…  
-     󰭹  yesterday                   │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
+     󰭹  2 days ago                  │ 15 Nov 2023 22:13 󰭹 Alice Example  me: reply with multiple…   
      Family                         │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice:                     
-       yesterday                   │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice: look                
+       2 days ago                  │ 15 Nov 2023 22:13 󰭹 Alice Example  Alice: look                
      Very long group name that…  12 │ 16 Nov 2023 22:13 󰭹 Alice Example  Alice: renamed the group   
-     󰭹  yesterday                   │ 16 Nov 2023 22:13 󰭹 Alice Example  me:                        
+     󰭹  2 days ago                  │ 16 Nov 2023 22:13 󰭹 Alice Example  me:                        
                                     │                                                               
                                     │                                                               
                                     │                                                               

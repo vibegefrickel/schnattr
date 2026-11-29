@@ -327,7 +327,7 @@ async fn mute_toggles_the_selected_or_open_conversation() {
     );
     let s = render(&mut app, 100, 30);
     assert!(
-        s.contains("\u{F0B79}  yesterday") && s.contains("\u{F0581} │"),
+        s.contains("\u{F0B79}  2 days ago") && s.contains("\u{F0581} │"),
         "the muted glyph at the right edge of the second row:\n{s}"
     );
     app.cfg.icons = crate::config::Icons::Text;
@@ -424,7 +424,7 @@ fn pinned_marker_sits_before_the_muted_one_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "\u{F0403}");
     assert!(
-        alice.contains("\u{F0B79}  yesterday") && alice.contains("\u{F0403} \u{F0581} │"),
+        alice.contains("\u{F0B79}  2 days ago") && alice.contains("\u{F0403} \u{F0581} │"),
         "{alice}"
     );
     let name = row(&s, "Alice Example");
@@ -433,7 +433,7 @@ fn pinned_marker_sits_before_the_muted_one_and_keeps_the_pill_on_the_edge() {
     let s = render(&mut app, 100, 30);
     let alice = row(&s, "(pinned)");
     assert!(
-        alice.contains("signal  yest… (pinned) (muted) │"),
+        alice.contains("signal  2 da… (pinned) (muted) │"),
         "the age gives way to the markers: {alice}"
     );
     // Narrow: the network gives way too, the markers and the pill stay.

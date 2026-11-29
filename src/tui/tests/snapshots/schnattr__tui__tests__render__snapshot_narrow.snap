@@ -3,11 +3,11 @@ source: src/tui/tests/render.rs
 expression: "render(&mut app, 40, 12)"
 ---
      Alice Example                    3 
-     󰭹  yesterday                       
+     󰭹  2 days ago                      
                                         
 ────────────────────────────────────────
            Alice Example                
-           󰭹  yesterday                 
+           󰭹  2 days ago                
                                         
                                         
 ────────────────────────────────────────

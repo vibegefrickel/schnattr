@@ -51,7 +51,7 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Sidebar;
     let all = render(&mut app, 100, 30);
-    let second_row = format!("{}  yesterday", Network::Signal.icon());
+    let second_row = format!("{}  2 days ago", Network::Signal.icon());
     let row = sidebar_row(&all, "Alice Example");
     assert!(row.ends_with(" 3 "), "the pill on the first row:\n{all}");
     assert!(sidebar_row(&all, &second_row).contains(&second_row));
@@ -80,7 +80,7 @@ fn a_network_tab_lists_only_its_chats_in_the_rows_of_the_all_tab() {
             && sidebar_row(&signal, "Alice Example").ends_with(" 3 "),
         "{signal}"
     );
-    let below = next_to_the_picture(&sidebar_row(&signal, "yesterday"));
+    let below = next_to_the_picture(&sidebar_row(&signal, "2 days ago"));
     assert!(
         below.starts_with(&second_row),
         "the same second row as on the All tab:\n{signal}"

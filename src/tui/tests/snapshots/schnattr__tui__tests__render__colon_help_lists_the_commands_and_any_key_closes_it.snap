@@ -3,7 +3,7 @@ source: src/tui/tests/render.rs
 expression: "render(&mut app, 80, 24)"
 ---
      Alice Example                3 │           Alice Example                   
-     󰭹  yesterday                   │           󰭹  yesterday                    
+     󰭹  2 days ago                  │           󰭹  2 days ago                   
      Family                         │                                           
    ╭─ schnattr commands ─────────────────────────────────────────────────────╮  
    │                                                                         │──

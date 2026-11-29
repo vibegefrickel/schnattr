@@ -799,7 +799,7 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     // The focused list highlights with the accent: the age is the one text tone of the ground,
     // not dim and not dark gray, because a second tone has no contrast there.
     app.focus = Focus::Sidebar;
-    let style = list_style(&mut app, "yesterday");
+    let style = list_style(&mut app, "2 days ago");
     assert!(!style.add_modifier.contains(Modifier::DIM), "{style:?}");
     assert_ne!(style.fg, Some(Color::DarkGray), "{style:?}");
     assert_eq!(style.bg, Some(frame::accent()), "{style:?}");
@@ -819,12 +819,12 @@ fn the_secondary_text_of_the_selected_chat_stays_readable() {
     // The unfocused list highlights with a dark gray ground: the age keeps the one text tone,
     // and the dim of the whole pane softens the row.
     app.focus = Focus::Timeline;
-    let style = list_style(&mut app, "yesterday");
+    let style = list_style(&mut app, "2 days ago");
     assert_eq!(style.fg, Some(Color::Reset), "{style:?}");
     assert_eq!(style.bg, Some(Color::DarkGray), "{style:?}");
     // A chat that is not selected keeps the dim text.
     app.sidebar_sel = 1;
-    assert_eq!(list_style(&mut app, "yesterday").fg, Some(Color::DarkGray));
+    assert_eq!(list_style(&mut app, "2 days ago").fg, Some(Color::DarkGray));
 }
 
 #[test]
@@ -961,7 +961,7 @@ async fn the_header_shows_picture_members_and_read_only() {
     );
     let rows = |lines: &[&str]| {
         lines[0].contains("Family")
-            && lines[1].contains("  yesterday")
+            && lines[1].contains("  2 days ago")
             && lines[1].contains("read-only")
             && lines[2].contains("5 participants: a, b")
     };
@@ -1141,7 +1141,7 @@ fn the_list_and_the_header_show_the_same_second_row() {
     // The list: the picture in four columns and one gap, the name, then the second row with
     // the network and the age at the left and the markers at the right edge.
     let list: String = lines[1].chars().skip(5).take(divider - 5).collect();
-    let left = "\u{F0B79}  yesterday";
+    let left = "\u{F0B79}  2 days ago";
     let icons = "\u{F03EB} \u{F0403}";
     assert!(
         list.starts_with(left) && list.ends_with(&format!("{icons} ")),
@@ -1457,7 +1457,7 @@ fn an_unlisted_chat_is_dimmed_and_marked_in_the_list_and_the_header() {
     let lines: Vec<&str> = s.lines().collect();
     assert!(
         lines[0].contains("Alice Example")
-            && lines[1].matches("\u{F0B79}  yesterday").count() == 2
+            && lines[1].matches("\u{F0B79}  2 days ago").count() == 2
             && lines[1].contains("not on Signal any more  \u{F0403} \u{F0164}"),
         "{s}"
     );

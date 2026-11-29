@@ -3,11 +3,11 @@ source: src/tui/tests/render.rs
 expression: s
 ---
      Alice Example                3 │           Alice Example                                       
-     󰭹  yesterday                   │           󰭹  yesterday                                        
+     󰭹  2 days ago                  │           󰭹  2 days ago                                       
      Family                         │                                                               
-       yesterday                   │                                                               
+       2 days ago                  │                                                               
      Very long group name that…  12 │───────────────────────────────────────────────────────────────
-     󰭹  yesterday                   │                                                               
+     󰭹  2 days ago                  │                                                               
                                     │                                                               
                                     │                                                               
                                     │                                                               

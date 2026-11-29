@@ -3,9 +3,9 @@ source: src/tui/tests/tabs.rs
 expression: signal
 ---
      Alice Example                3 │           Alice Example                                       
-     󰭹  yesterday                   │           󰭹  yesterday                                        
+     󰭹  2 days ago                  │           󰭹  2 days ago                                       
      Very long group name that…  12 │                                                               
-     󰭹  yesterday                   │                                                               
+     󰭹  2 days ago                  │                                                               
                                     │───────────────────────────────────────────────────────────────
                                     │     ───────────────────── Yesterday ─────────────────────     
                                     │                                                               

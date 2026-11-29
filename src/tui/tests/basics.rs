@@ -28,9 +28,13 @@ fn renders_everything_at_many_sizes_without_panicking() {
     app.cfg.icons = crate::config::Icons::Text;
     let s = render(&mut app, 80, 24);
     assert!(
-        s.contains("signal  yesterday"),
+        s.contains("signal  2 days ago"),
         "network names in text mode"
     );
+    // The activity at 2023-11-14T22:13:20Z falls on the calendar day before this now.
+    app.now = || timestamp("2023-11-15T23:00:00Z");
+    assert!(render(&mut app, 80, 24).contains("signal  yesterday"));
+    app.now = || timestamp("2023-11-16T22:13:00Z");
     app.cfg.icons = crate::config::Icons::Nerd;
     let s = render(&mut app, 80, 24);
     assert!(s.contains("\u{F0B79}"), "signal glyph in nerd mode");

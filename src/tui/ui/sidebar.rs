@@ -90,7 +90,7 @@ fn entry(app: &App, c: &Conversation, at: usize, focused: bool) -> EntryView {
     let selected = at == app.sidebar_sel;
     let secondary = secondary(selected);
     let on_selection = selected && focused;
-    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), secondary, on_selection);
+    let second = SecondRow::of(app, c, secondary, on_selection);
     EntryView {
         name: one_line(&c.title),
         faint: c.unlisted,

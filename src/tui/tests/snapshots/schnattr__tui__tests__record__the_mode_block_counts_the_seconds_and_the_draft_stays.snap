@@ -3,11 +3,11 @@ source: src/tui/tests/record.rs
 expression: screen
 ---
      Alice Example                3 │           Alice Example                                       
-     󰭹  yesterday                   │           󰭹  yesterday                                        
+     󰭹  2 days ago                  │           󰭹  2 days ago                                       
      Family                         │                                                               
-       yesterday                   │                                                               
+       2 days ago                  │                                                               
      Very long group name that…  12 │───────────────────────────────────────────────────────────────
-     󰭹  yesterday                   │     ───────────────────── Yesterday ─────────────────────     
+     󰭹  2 days ago                  │     ───────────────────── Yesterday ─────────────────────     
                                     │                                                               
                                     │                               (edited)  ✓✓  15 Nov 2023 22:13 
                                     │                  ┃ Alice: hello there, this is a rather long… 

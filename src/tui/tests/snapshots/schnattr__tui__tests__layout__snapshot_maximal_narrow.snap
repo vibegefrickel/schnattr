@@ -4,16 +4,16 @@ expression: "render(&mut app, 50, 30)"
 ---
 ╭─ Contacts ─────────────────────────────────────╮
 │     Alice Example                            3 │
-│     󰭹  yesterday                               │
+│     󰭹  2 days ago                              │
 │     Family                                     │
-│       yesterday                               │
+│       2 days ago                              │
 │     Very long group name that does not fi…  12 │
-│     󰭹  yesterday                               │
+│     󰭹  2 days ago                              │
 │                                                │
 ╰────────────────────────────────────────────────╯
 ╭─ Chat ─────────────────────────────────────────╮
 │           Alice Example                        │
-│           󰭹  yesterday                         │
+│           󰭹  2 days ago                        │
 │                                                │
 │                                                │
 ├────────────────────────────────────────────────┤

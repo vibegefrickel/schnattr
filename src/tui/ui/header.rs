@@ -77,7 +77,7 @@ fn header_lines(app: &App, c: &Conversation, single_row: bool, width: usize) -> 
     let title = one_line(&c.title);
     let room = width.saturating_sub(display_width(&title) + 1);
     let name = Span::styled(title, Style::default().add_modifier(Modifier::BOLD));
-    let second = SecondRow::of(app.cfg.icons, c, (app.now)(), dim(), false);
+    let second = SecondRow::of(app, c, dim(), false);
     if single_row {
         let right = right_side(details(c), second.icons, room);
         let mut left = vec![name, Span::raw("  ")];
