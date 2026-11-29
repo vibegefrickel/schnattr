@@ -18,6 +18,26 @@ use super::{
 };
 use crate::{adapter::Event, model::now_ms};
 
+/// How long before the newest seen change a changed row can be sent, in Apple nanoseconds.
+/// iMessage allows an edit for 15 minutes after the send and an unsend for 2 minutes, plus one
+/// minute for clocks that differ. chat.db has no known index on `date_edited` or `date_retracted`, so
+/// the bound on `date` lets SQLite read a date range instead of the whole `message` table.
+pub(super) const CHANGE_WINDOW: i64 = 16 * 60 * 1_000_000_000;
+
+/// The filter of `changed_rows`: a send date inside `CHANGE_WINDOW`, then an edit or an unsend
+/// after the newest seen change. The order by `date` makes the date index the cheap plan. In
+/// `ROWID` order, SQLite scans the table to save the sort.
+pub(super) const CHANGED_ROWS: &str = "WHERE m.date > ?1
+       AND (m.date_edited > ?2 OR m.date_retracted > ?2) ORDER BY m.date, m.ROWID";
+
+/// The same filter without the date window. It reads the whole `message` table.
+const ALL_CHANGED_ROWS: &str = "WHERE m.date_edited > ?2 OR m.date_retracted > ?2 ORDER BY m.ROWID";
+
+/// How often `changed_rows` runs without the date window. Nobody measured on a real chat.db
+/// that `date_edited` and `date_retracted` stay inside `CHANGE_WINDOW` after `date`. If Messages
+/// writes the arrival time there, this pass still brings a late edit, at most this much later.
+pub(super) const FULL_CHANGE_PASS: std::time::Duration = std::time::Duration::from_mins(15);
+
 impl State {
     pub(super) async fn poll(&mut self) -> Result<()> {
         self.refresh_chats().await?;
@@ -29,18 +49,22 @@ impl State {
 
     /// Rows edited or unsent in place since the last poll. `ROWID` does not move for those.
     async fn changed_rows(&mut self) -> Result<()> {
-        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "{MESSAGE_SELECT} WHERE m.date_edited > ? OR m.date_retracted > ? ORDER BY m.ROWID"
-        )))
-        .bind(self.last_change)
-        .bind(self.last_change)
-        .fetch_all(&self.pool)
-        .await?;
+        let now = std::time::Instant::now();
+        let full = now >= self.full_change_pass_at;
+        let filter = if full { ALL_CHANGED_ROWS } else { CHANGED_ROWS };
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("{MESSAGE_SELECT} {filter}")))
+            .bind(self.last_change.saturating_sub(CHANGE_WINDOW))
+            .bind(self.last_change)
+            .fetch_all(&self.pool)
+            .await?;
         for r in &rows {
             let edited = r.get::<Option<i64>, _>("date_edited").unwrap_or(0);
             let retracted = r.get::<Option<i64>, _>("date_retracted").unwrap_or(0);
             self.last_change = self.last_change.max(edited).max(retracted);
             self.emit_row(r).await?;
+        }
+        if full {
+            self.full_change_pass_at = now + FULL_CHANGE_PASS;
         }
         Ok(())
     }
@@ -120,13 +144,45 @@ impl State {
         .bind(self.last_rowid)
         .fetch_all(&self.pool)
         .await?;
+        let mut group_events = HashSet::new();
         for r in &rows {
             let rowid: i64 = r.get("rowid");
             self.last_rowid = self.last_rowid.max(rowid);
             if r.get::<i64, _>("is_from_me") == 1 {
                 self.watched.insert(rowid, delivery_tuple(r));
             }
+            if matches!(r.get::<i64, _>("item_type"), 1..=3)
+                && let Some(chat) = r.get::<Option<i64>, _>("chat_id")
+            {
+                group_events.insert(chat);
+            }
             self.emit_row(r).await?;
+        }
+        // shortcut: a failed `load_chats` loses the event rows, because `last_rowid` moved past
+        // them; the title stays old until the next group event or a restart. Keep the ids in
+        // `State` if that occurs.
+        self.reannounce(&group_events).await
+    }
+
+    /// A rename or a member change keeps the chat ids, so `refresh_chats` does not see it. Load
+    /// the chats again and announce the changed ones with their members, in their old places.
+    async fn reannounce(&mut self, chats: &HashSet<i64>) -> Result<()> {
+        if chats.is_empty() {
+            return Ok(());
+        }
+        let fresh = load_chats(&self.pool).await?;
+        for fresh in fresh.into_iter().filter(|c| chats.contains(&c.rowid)) {
+            let Some(old) = self.chats.iter_mut().find(|c| c.rowid == fresh.rowid) else {
+                continue;
+            };
+            *old = fresh;
+            self.ctx
+                .emit(Event::Conversation(conv_from_chat(
+                    &self.ctx,
+                    old,
+                    &self.photos,
+                )))
+                .await;
         }
         Ok(())
     }

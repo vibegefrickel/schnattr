@@ -21,6 +21,9 @@ use crate::{adapters::common, macos, paths::home_dir};
 /// One thumbnail shared by every key it is reachable under.
 type Photo = Arc<[u8]>;
 
+/// A database, its modification time and the one of its WAL file.
+type Stamp = (PathBuf, Option<SystemTime>, Option<SystemTime>);
+
 #[derive(Default, Debug)]
 struct Book {
     by_key: HashMap<String, String>,
@@ -36,9 +39,9 @@ struct Book {
 #[derive(Default, Debug)]
 pub(crate) struct Contacts {
     book: RwLock<Book>,
-    /// The modification times of the databases that the last load read, to notice changes
-    /// cheaply.
-    loaded_from: RwLock<Vec<(PathBuf, Option<SystemTime>)>>,
+    /// The modification times of the databases that the last load read, and of their WAL files,
+    /// to notice changes cheaply.
+    loaded_from: RwLock<Vec<Stamp>>,
 }
 
 impl Contacts {
@@ -69,7 +72,7 @@ impl Contacts {
                 Err(e) if macos::open_denied(&e, &db) => warn_denied(&db),
                 Err(e) => tracing::debug!("contacts: skip {}: {e}", db.display()),
             }
-            sources.push((db.clone(), mtime(&db)));
+            sources.push(stamp(db));
         }
         *self
             .book
@@ -92,8 +95,7 @@ impl Contacts {
             .loaded_from
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let current: Vec<(PathBuf, Option<SystemTime>)> =
-            dbs.into_iter().map(|p| (p.clone(), mtime(&p))).collect();
+        let current: Vec<Stamp> = dbs.into_iter().map(stamp).collect();
         *loaded != current
     }
 
@@ -177,6 +179,21 @@ fn photo_bytes(stored: Vec<u8>, db: &std::path::Path) -> Option<Vec<u8>> {
 
 fn mtime(p: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// Core Data writes a new or renamed contact into `<db>-wal` first, and `db` changes only at a
+/// checkpoint. So the stamp holds both times.
+fn stamp(db: PathBuf) -> Stamp {
+    let main = mtime(&db);
+    let wal = mtime(&wal_path(&db));
+    (db, main, wal)
+}
+
+/// The WAL file of SQLite next to `db`.
+fn wal_path(db: &std::path::Path) -> PathBuf {
+    let mut wal = db.as_os_str().to_owned();
+    wal.push("-wal");
+    wal.into()
 }
 
 impl Book {
@@ -567,6 +584,18 @@ mod tests {
             .open(&db)
             .unwrap()
             .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        assert!(c.stale_against(vec![db.clone()]));
+
+        // A WAL-only change: Core Data writes there until a checkpoint.
+        let wal = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(wal_path(&db))
+            .unwrap();
+        c.reload_from(vec![db.clone()]).await;
+        assert!(!c.stale_against(vec![db.clone()]));
+        wal.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(60))
             .unwrap();
         assert!(c.stale_against(vec![db]));
     }

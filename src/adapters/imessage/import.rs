@@ -14,6 +14,7 @@ use super::{
     ids::{conv_id, unix_ms_to_apple},
     names::{SharedPhotos, conv_from_chat},
     session::{ChatRow, MESSAGE_SELECT, Marker, load_chats, read_marks},
+    updates::FULL_CHANGE_PASS,
 };
 use crate::{adapter::AdapterContext, adapter::Event};
 
@@ -61,6 +62,7 @@ impl State {
             // Zero markers make the first poll run the full queries once.
             chats_marker: Marker::default(),
             reads_marker: Marker::default(),
+            full_change_pass_at: std::time::Instant::now() + FULL_CHANGE_PASS,
             failures: 0,
         })
     }

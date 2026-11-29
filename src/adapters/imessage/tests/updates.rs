@@ -306,3 +306,144 @@ async fn poll_announces_new_chats_and_removes_deleted_ones() {
     assert!(!state.chat_by_rowid.contains_key(&1));
     assert!(state.chat_by_rowid.contains_key(&4));
 }
+
+#[tokio::test]
+async fn a_group_rename_or_member_change_announces_the_chat_again() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    f.message(
+        2,
+        Row {
+            handle_id: Some(1),
+            ..Row::incoming(10, "G1", "hello team", now - HOUR)
+        },
+    )
+    .await;
+    let mut state = f.imported().await;
+
+    // Messages renames the chat and writes the event row. The chat ids stay the same.
+    f.update("UPDATE chat SET display_name = 'Crew' WHERE ROWID = ?", 2)
+        .await;
+    f.message(
+        2,
+        Row {
+            handle_id: Some(1),
+            item_type: 2,
+            group_title: Some("Crew"),
+            ..Row::incoming(11, "G2", "", now - 1000)
+        },
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let convs = conversations(&events);
+    assert_eq!(convs.len(), 1, "{events:?}");
+    assert_eq!(convs[0].id.remote, "chat123");
+    assert_eq!(convs[0].title, "Crew");
+    assert_eq!(convs[0].participants.len(), 2, "the members come along");
+
+    // A third member joins.
+    f.handle(3, "+4917000000003", &[2]).await;
+    f.message(
+        2,
+        Row {
+            handle_id: Some(1),
+            item_type: 1,
+            ..Row::incoming(12, "G3", "", now - 500)
+        },
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let convs = conversations(&events);
+    assert_eq!(convs.len(), 1, "{events:?}");
+    assert_eq!(convs[0].participants.len(), 3);
+
+    // A plain message does not announce the chat again.
+    f.message(1, Row::incoming(13, "N1", "hi", now - 100)).await;
+    state.poll().await.unwrap();
+    assert!(conversations(&f.drain()).is_empty());
+}
+
+#[tokio::test]
+async fn an_edit_inside_the_window_is_found_at_once_and_one_outside_by_the_full_pass() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    // Sent 10 minutes before the start: an edit is still allowed.
+    f.message(1, Row::incoming(20, "E1", "typo", now - 10 * 60_000))
+        .await;
+    // Sent an hour before the start: no edit can arrive any more.
+    f.message(1, Row::incoming(21, "E2", "old", now - HOUR))
+        .await;
+    let mut state = f.imported().await;
+
+    f.update(
+        &format!(
+            "UPDATE message SET text = 'fixed', date_edited = {} WHERE ROWID = ?",
+            apple(now + 1000)
+        ),
+        20,
+    )
+    .await;
+    // An edit date far after the send: the windowed poll cannot see it.
+    f.update(
+        &format!(
+            "UPDATE message SET text = 'late', date_edited = {} WHERE ROWID = ?",
+            apple(now + 2000)
+        ),
+        21,
+    )
+    .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let msgs = messages(&events);
+    assert_eq!(msgs.len(), 1, "{events:?}");
+    assert_eq!(msgs[0].id, "imessage:+4917000000001:E1");
+    assert_eq!(msgs[0].body, "fixed");
+    state.poll().await.unwrap();
+    assert!(
+        messages(&f.drain()).is_empty(),
+        "the window hides the late edit"
+    );
+
+    // After `FULL_CHANGE_PASS`, one pass without the window brings it.
+    state.full_change_pass_at = std::time::Instant::now();
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let msgs = messages(&events);
+    assert_eq!(msgs.len(), 1, "{events:?}");
+    assert_eq!(msgs[0].id, "imessage:+4917000000001:E2");
+    assert_eq!(msgs[0].body, "late");
+    assert!(state.full_change_pass_at > std::time::Instant::now());
+    state.poll().await.unwrap();
+    assert!(
+        messages(&f.drain()).is_empty(),
+        "the late edit is reported once"
+    );
+
+    // The fixture has no Apple indexes. chat.db has an index on `date`, so add one.
+    sqlx::query("CREATE INDEX message_idx_date ON message (date)")
+        .execute(&f.writer)
+        .await
+        .unwrap();
+    // A fresh read-only pool, as the adapter has: an older connection can keep the old schema.
+    let reader = open(&f.path).await.unwrap();
+    let plan: Vec<String> = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {MESSAGE_SELECT} {CHANGED_ROWS}"
+    )))
+    .bind(apple(now) - CHANGE_WINDOW)
+    .bind(apple(now))
+    .fetch_all(&reader)
+    .await
+    .unwrap()
+    .iter()
+    .map(|r| sqlx::Row::get(r, "detail"))
+    .collect();
+    assert!(
+        plan.iter()
+            .any(|d| d.starts_with("SEARCH m USING INDEX message_idx_date (date>?)")),
+        "{plan:?}"
+    );
+}

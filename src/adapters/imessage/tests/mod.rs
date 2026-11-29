@@ -21,7 +21,8 @@ use super::{
     names::{SharedPhotos, conv_from_chat, handle_records},
     open,
     send::{Payload, Target, can_send, osascript_error, run_limited, script, send, target_of},
-    session::{ChatRow, is_self_chat},
+    session::{ChatRow, MESSAGE_SELECT, is_self_chat},
+    updates::{CHANGE_WINDOW, CHANGED_ROWS},
 };
 use crate::{
     adapter::{

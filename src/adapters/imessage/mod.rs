@@ -78,6 +78,8 @@ struct State {
     /// Cheap aggregates that change whenever the chat set or the read rows change.
     chats_marker: Marker,
     reads_marker: Marker,
+    /// When `changed_rows` runs its next pass without the date window.
+    full_change_pass_at: std::time::Instant,
     /// Consecutive failed polls. chat.db is a live WAL, so a locked read now and then is normal.
     failures: u32,
 }
