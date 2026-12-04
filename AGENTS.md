@@ -326,9 +326,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **libsignal-service** comes unchanged through the presage pin (`bd40cb4` since presage `c16d00b`).
   Its keep-alive is `GET /v1/keepalive`, answered with `200 OK`. If the log shows a burst of closes
   with `code=1000`, suspect the keep-alive first.
-- **TLS:** reqwest has no TLS provider of its own. `main` installs ring as the process default
-  (`common::install_tls_provider`), and `slack::session::Api::new` calls it for tests. presage pulls
-  reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
+- **TLS:** reqwest has no TLS provider of its own. `main` installs aws-lc-rs as the process
+  default (`common::install_tls_provider`), and `slack::session::Api::new` calls it for tests.
+  rustls 0.23.48 deprecates its ring provider, because ring has no post-quantum key exchange.
+  presage pulls reqwest with aws-lc-rs, so aws-lc-sys (C) builds in each build.
 - **TGS stickers** need the tuilibr feature `lottie`. Its renderer `tlottie` is a git source,
   pinned by rev in tuilibr, so `deny.toml` allows that one git URL. Any Telegram contact can send
   it data. The bounds: tuilibr refuses a TGS file above 64 KiB and a JSON above 4 MiB, a loop

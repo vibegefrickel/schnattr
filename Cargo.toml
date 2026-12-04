@@ -215,7 +215,7 @@ reqwest = { version = "0.13", default-features = false, features = [
   "rustls-no-provider",
 ] }
 reqwest-websocket = "0.6"
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 
 # The adapters (base64), the stand-in pictures and the box copies of `tui/images.rs` (image, lru).
 base64 = "0.23"

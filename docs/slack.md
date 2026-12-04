@@ -207,7 +207,7 @@ Outside the directory:
 - `Cargo.toml`: `reqwest` (features `json`, `multipart`, `stream`, `rustls-no-provider`) and
   `reqwest-websocket`.
 
-With `rustls-no-provider`, the ring provider must be the process default. `main` installs it
+With `rustls-no-provider`, the aws-lc-rs provider must be the process default. `main` installs it
 (`common::install_tls_provider`). `Api::new` calls it too, for tests.
 
 ## 5. Contract mapping

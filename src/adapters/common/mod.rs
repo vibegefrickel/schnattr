@@ -161,14 +161,14 @@ pub(crate) fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(
 
 /// The build of reqwest has no TLS crypto provider of its own (`rustls-no-provider`, the
 /// feature set that libsignal-service locks). Without a process default, reqwest panics. Make
-/// ring that default. The call is idempotent. libsignal-service installs the same provider and
-/// ignores an existing one.
+/// aws-lc-rs that default, because it has post-quantum key exchange and ring has none. The call is
+/// idempotent. libsignal-service tries to install ring and keeps an existing provider.
 pub(crate) fn install_tls_provider() {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "an error means that a provider is the process default already, and that is the goal"
     )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 #[cfg(test)]
