@@ -2,6 +2,8 @@
 //! of a chat.
 
 use super::*;
+use std::path::Path;
+
 use crate::{
     model::MediaItem,
     tui::{actions::gallery_folder, frame::Layout},
@@ -13,59 +15,12 @@ use crate::{
 #[test]
 fn the_picker_command_comes_from_the_config() {
     use crate::config::AttachPicker;
-    use crate::tui::attach::{fill, picker_command};
-    let yazi = |name: &str| (name == "yazi").then(|| std::path::PathBuf::from("/opt/bin/yazi"));
-    let none = |_: &str| None;
+    use crate::tui::attach::picker_command;
+    assert_eq!(picker_command(&AttachPicker::None), None);
     assert_eq!(
-        picker_command(&AttachPicker::Auto, yazi),
-        Some(vec![
-            "/opt/bin/yazi".to_owned(),
-            "--chooser-file={out}".to_owned(),
-            "{dir}".to_owned()
-        ])
+        picker_command(&AttachPicker::Command("lf  -selection-path={out}".into())),
+        Some(vec!["lf".to_owned(), "-selection-path={out}".to_owned()])
     );
-    assert_eq!(
-        picker_command(&AttachPicker::Auto, none),
-        None,
-        "no yazi: type paths"
-    );
-    assert_eq!(picker_command(&AttachPicker::None, yazi), None);
-    let lf = picker_command(
-        &AttachPicker::Command("lf  -selection-path={out}".into()),
-        none,
-    )
-    .unwrap();
-    assert_eq!(lf, ["lf", "-selection-path={out}"]);
-    assert_eq!(
-        fill(
-            &lf,
-            std::path::Path::new("/c/out.txt"),
-            std::path::Path::new("/h")
-        ),
-        ["lf", "-selection-path=/c/out.txt"]
-    );
-    let auto = picker_command(&AttachPicker::Auto, yazi).unwrap();
-    assert_eq!(
-        fill(
-            &auto,
-            std::path::Path::new("/c/o"),
-            std::path::Path::new("/home/me")
-        ),
-        ["/opt/bin/yazi", "--chooser-file=/c/o", "/home/me"]
-    );
-}
-
-#[test]
-fn chosen_files_come_one_per_line_in_order() {
-    use crate::tui::attach::chosen;
-    assert_eq!(
-        chosen("/a/one.png\n\n  /b/two.pdf  \n"),
-        [
-            std::path::PathBuf::from("/a/one.png"),
-            std::path::PathBuf::from("/b/two.pdf")
-        ]
-    );
-    assert!(chosen("").is_empty());
 }
 
 #[test]
@@ -166,24 +121,24 @@ async fn the_picker_sends_every_chosen_file_in_order() {
     );
 
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-    let mut seen = Vec::new();
-    let chosen = format!("{}\n{}\n{}\n", one.display(), gone.display(), two.display());
+    let mut seen = None;
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, args: &[String]| {
-            seen = args.to_vec();
-            std::fs::write(&args[1], &chosen).unwrap();
-            Ok(Ok(String::new()))
+        &mut |_: &mut Terminal<TestBackend>, command: &[String], out: &Path, dir: &Path| {
+            seen = Some((command.to_vec(), out.to_path_buf(), dir.to_path_buf()));
+            Ok(Ok(vec![one.clone(), gone.clone(), two.clone()]))
         },
     )
     .unwrap();
-    assert_eq!(seen[0], "fake");
-    assert!(seen[2].len() > 1, "a start directory: {seen:?}");
-    assert!(
-        !std::path::Path::new(&seen[1]).exists(),
-        "the chooser file is cleaned up"
+    let (command, out, start) = seen.unwrap();
+    assert_eq!(
+        command,
+        ["fake", "{out}", "{dir}"],
+        "the picker fills the command"
     );
+    assert!(out.starts_with(&app.paths.cache_dir), "{out:?}");
+    assert!(start.as_os_str().len() > 1, "a start directory: {start:?}");
     fake.settle(&mut app).await;
     let reqs = fake.requests();
     assert!(
@@ -215,11 +170,10 @@ async fn a_failed_take_back_of_the_terminal_keeps_the_picked_files_and_says_so()
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, args: &[String]| {
-            std::fs::write(&args[1], format!("{}\n", one.display())).unwrap();
+        &mut |_: &mut Terminal<TestBackend>, _: &[String], _: &Path, _: &Path| {
             Err(tuilibr::terminal::LendError {
                 error: std::io::Error::other("no raw mode"),
-                value: Some(Ok(String::new())),
+                value: Some(Ok(vec![one.clone()])),
             })
         },
     )
@@ -242,6 +196,15 @@ async fn a_failed_take_back_of_the_terminal_keeps_the_picked_files_and_says_so()
     );
 }
 
+/// A picker run that exited with `code`, as `tuilibr::programs::picker::pick` reports it.
+fn exited(program: &str, code: i32) -> tuilibr::programs::picker::PickError {
+    use std::os::unix::process::ExitStatusExt as _;
+    tuilibr::programs::picker::PickError::Exit {
+        program: program.to_owned(),
+        status: std::process::ExitStatus::from_raw(code << 8),
+    }
+}
+
 #[tokio::test]
 async fn a_picker_without_choice_or_that_fails_falls_back() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
@@ -253,7 +216,7 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, _: &[String]| Ok(Ok(String::new())),
+        &mut |_: &mut Terminal<TestBackend>, _: &[String], _: &Path, _: &Path| Ok(Ok(Vec::new())),
     )
     .unwrap();
     assert_eq!(app.status.text, "Nothing attached");
@@ -263,15 +226,15 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, _: &[String]| {
-            Ok(Err(anyhow::anyhow!("yazi exited with 1")))
+        &mut |_: &mut Terminal<TestBackend>, _: &[String], _: &Path, _: &Path| {
+            Ok(Err(exited("/opt/bin/yazi", 1)))
         },
     )
     .unwrap();
     assert!(
         app.status
             .text
-            .contains("File picker failed: yazi exited with 1"),
+            .contains("File picker failed: yazi exited with exit status: 1"),
         "{}",
         app.status.text
     );
@@ -288,7 +251,7 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, _: &[String]| {
+        &mut |_: &mut Terminal<TestBackend>, _: &[String], _: &Path, _: &Path| {
             Err(tuilibr::terminal::LendError {
                 error: std::io::Error::other("no cooked mode"),
                 value: None,
@@ -316,17 +279,17 @@ async fn a_picker_without_choice_or_that_fails_falls_back() {
     crate::tui::attach::run_pending(
         &mut app,
         &mut terminal,
-        &mut |_: &mut Terminal<TestBackend>, _: &[String]| {
+        &mut |_: &mut Terminal<TestBackend>, _: &[String], _: &Path, _: &Path| {
             Err(tuilibr::terminal::LendError {
                 error: std::io::Error::other("no raw mode"),
-                value: Some(Err(anyhow::anyhow!("yazi exited with 2"))),
+                value: Some(Err(exited("yazi", 2))),
             })
         },
     )
     .unwrap();
     let alerts = app.status.alert_line();
     assert!(
-        alerts.contains("yazi exited with 2") && alerts.contains("no raw mode"),
+        alerts.contains("yazi exited with exit status: 2") && alerts.contains("no raw mode"),
         "{alerts}"
     );
     assert_eq!(app.composer.mode, ComposerMode::Attach);
@@ -435,7 +398,7 @@ async fn sending_leaves_the_composer_and_keeps_the_chat_focused() {
 /// decoded, so the picker of the tests (10×20 px cells) sizes it to ceil(w/10) × ceil(h/20).
 fn pictures_message(
     app: &mut App,
-    dir: &std::path::Path,
+    dir: &Path,
     id: &str,
     sizes: &[(u32, u32)],
     from_me: bool,
@@ -789,7 +752,7 @@ fn a_single_picture_that_the_cache_evicted_says_that_it_loads() {
 
 /// Alice with a decoded avatar, and her chat open with a message of one picture and a message
 /// of two tiles. Returns the cache key of the avatar.
-fn chat_with_three_pictures(app: &mut App, dir: &std::path::Path) -> String {
+fn chat_with_three_pictures(app: &mut App, dir: &Path) -> String {
     use crate::tui::images::avatar_key;
     let alice = conv("signal:alice");
     let avatar = png(dir, "alice.png", 40, 40);
@@ -952,7 +915,7 @@ async fn every_picture_of_a_message_opens_in_one_launch() {
 }
 
 /// A gallery item of `message_id`.
-fn media(message_id: &str, index: usize, path: &std::path::Path) -> MediaItem {
+fn media(message_id: &str, index: usize, path: &Path) -> MediaItem {
     MediaItem {
         message_id: message_id.into(),
         index,

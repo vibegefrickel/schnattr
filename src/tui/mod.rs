@@ -60,7 +60,10 @@ use tasks::Tasks;
 
 /// What a loan of the terminal to the picker gives back. The result of the picker stays also after
 /// a failed take-back of the terminal (`LendError::value`), so the picked files stay.
-type Lent = std::result::Result<Result<String>, LendError<Result<String>>>;
+type Lent = std::result::Result<Picked, LendError<Picked>>;
+
+/// The paths that the picker gave, or why it gave none.
+type Picked = std::result::Result<Vec<std::path::PathBuf>, tuilibr::programs::picker::PickError>;
 
 /// A loan of the terminal to a child program: the picker or the editor. One method for each
 /// result type, so that the picker and the editor share one loan.
@@ -124,9 +127,7 @@ pub(crate) fn run(paths: Paths, cfg: Config) -> Result<()> {
     let images = ImageCache::new(start, tasks.sender());
 
     let connect = connect_first(paths.clone());
-    let picker = attach::picker_command(&cfg.attach_picker, |name| {
-        crate::macos::binary_on_path(name, std::env::var_os("PATH").as_deref())
-    });
+    let picker = attach::picker_command(&cfg.attach_picker);
     let mut app = App::new(paths, cfg, zone, images, tasks);
     app.composer.picker = picker;
     app.notifier =
@@ -585,14 +586,14 @@ where
                 }
             }
         }
-        // The picker and the editor each borrow the terminal through `lend`. An empty picker
-        // command fails before the TUI lets go of the terminal.
-        let mut pick = |terminal: &mut ratatui::Terminal<B>, args: &[String]| -> Lent {
-            if let Err(e) = attach::picker_program(args) {
-                return Ok(Err(e));
-            }
+        // The picker and the editor each borrow the terminal through `lend`.
+        let mut pick = |terminal: &mut ratatui::Terminal<B>,
+                        command: &[String],
+                        out: &std::path::Path,
+                        dir: &std::path::Path|
+         -> Lent {
             lend.lend(terminal, || {
-                attach::run_command(args).map(|()| String::new())
+                tuilibr::programs::picker::pick(command, out, dir)
             })
         };
         attach::run_pending(&mut app, terminal, &mut pick)?;

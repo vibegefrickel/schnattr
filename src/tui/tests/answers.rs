@@ -568,6 +568,28 @@ async fn a_draft_for_a_chat_that_left_the_list_is_still_sent() {
 /// The pause of the reader while the picker runs has its tests in the crate (`ReaderPause`).
 #[test]
 fn the_picker_needs_a_command() {
-    let err = crate::tui::attach::picker_program(&[]).unwrap_err();
-    assert!(format!("{err:#}").contains("empty attach_picker command"));
+    let (_dir, mut app) = fixture();
+    app.composer.picker = Some(Vec::new());
+    app.focus = Focus::Timeline;
+    press(&mut app, "a");
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    crate::tui::attach::run_pending(
+        &mut app,
+        &mut terminal,
+        &mut |_: &mut Terminal<TestBackend>,
+              _: &[String],
+              _: &std::path::Path,
+              _: &std::path::Path| { panic!("an empty command keeps the terminal") },
+    )
+    .unwrap();
+    assert!(
+        app.status.alert_line().contains("empty picker command"),
+        "{}",
+        app.status.alert_line()
+    );
+    assert_eq!(
+        app.composer.mode,
+        ComposerMode::Attach,
+        "the path field takes over"
+    );
 }

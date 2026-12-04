@@ -3,8 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
-use tuilibr::terminal::LendError;
+use anyhow::Result;
+use tuilibr::{
+    programs::picker::{self, PickError},
+    terminal::LendError,
+};
 
 use super::{App, Lent, actions};
 use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
@@ -12,55 +15,23 @@ use crate::{config::AttachPicker, model::ConvId, paths::expand_tilde};
 /// Completion candidates listed in the status line before "+N more".
 const LISTED: usize = 6;
 
-/// The picker command for `config`, with `{out}` / `{dir}` still unfilled. When `find` locates
+/// The picker command for `config`, with `{out}` / `{dir}` still unfilled. When `PATH` holds
 /// yazi, `auto` is yazi.
-pub(super) fn picker_command(
-    config: &AttachPicker,
-    find: impl Fn(&str) -> Option<PathBuf>,
-) -> Option<Vec<String>> {
+pub(super) fn picker_command(config: &AttachPicker) -> Option<Vec<String>> {
     match config {
         AttachPicker::None => None,
-        AttachPicker::Auto => find("yazi").map(|yazi| {
-            vec![
-                yazi.display().to_string(),
-                "--chooser-file={out}".to_owned(),
-                "{dir}".to_owned(),
-            ]
-        }),
-        AttachPicker::Command(command) => {
-            Some(command.split_whitespace().map(str::to_owned).collect())
-        }
+        AttachPicker::Auto => picker::yazi_command(std::env::var_os("PATH").as_deref()),
+        AttachPicker::Command(command) => Some(picker::split_command(command)),
     }
 }
 
-/// `command` with the chooser file and the start directory filled in.
-pub(super) fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
-    command
-        .iter()
-        .map(|arg| {
-            arg.replace("{out}", &out.to_string_lossy())
-                .replace("{dir}", &dir.to_string_lossy())
-        })
-        .collect()
-}
-
-/// The paths a picker wrote, one per line, in the order that the user picked them.
-pub(super) fn chosen(contents: &str) -> Vec<PathBuf> {
-    contents
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .collect()
-}
-
-/// After `a`: `pick` runs the filled picker command with the terminal. Then the TUI sends what
-/// it chose, also after a failed take-back of the terminal. Afterwards the TUI draws the screen
+/// After `a`: `pick` runs the picker command with the terminal. Then the TUI sends what it
+/// chose, also after a failed take-back of the terminal. Afterwards the TUI draws the screen
 /// again in full, because the picker drew over it.
 pub(super) fn run_pending<B>(
     app: &mut App,
     terminal: &mut ratatui::Terminal<B>,
-    pick: &mut impl FnMut(&mut ratatui::Terminal<B>, &[String]) -> Lent,
+    pick: &mut impl FnMut(&mut ratatui::Terminal<B>, &[String], &Path, &Path) -> Lent,
 ) -> Result<()>
 where
     B: ratatui::backend::Backend,
@@ -72,6 +43,11 @@ where
     ) else {
         return Ok(());
     };
+    // An empty command fails before the TUI lets go of the terminal.
+    if command.is_empty() {
+        fall_back(app, &PickError::Empty);
+        return Ok(());
+    }
     let out = app
         .paths
         .cache_dir
@@ -79,19 +55,14 @@ where
     if let Err(e) = std::fs::create_dir_all(&app.paths.cache_dir) {
         tracing::debug!("attach: cache directory: {e}");
     }
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the file is usually absent, and its name has the process id, so only this TUI reads it"
-    )]
-    let _ = std::fs::remove_file(&out);
     let dir = app
         .composer
         .last_attach_dir
         .clone()
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
-    match pick(terminal, &fill(&command, &out, &dir)) {
-        Ok(Ok(_)) => send_chosen(app, &conv, &out),
+    match pick(terminal, &command, &out, &dir) {
+        Ok(Ok(files)) => send_files(app, &conv, files),
         Ok(Err(e)) => fall_back(app, &e),
         // Both failed: the user learns of each error.
         Err(LendError {
@@ -105,9 +76,9 @@ where
         // The picker ran, so its files go out. Only the terminal did not come back in full.
         Err(LendError {
             error,
-            value: Some(Ok(_)),
+            value: Some(Ok(files)),
         }) => {
-            send_chosen(app, &conv, &out);
+            send_files(app, &conv, files);
             app.status
                 .alert(format!("Taking back the terminal failed: {error}"));
         }
@@ -121,39 +92,12 @@ where
     Ok(())
 }
 
-/// Sends the files that the picker wrote to `out`, then deletes `out`.
-fn send_chosen(app: &mut App, conv: &ConvId, out: &Path) {
-    let files = std::fs::read_to_string(out).map_or_default(|s| chosen(&s));
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the file names are read already, and the next pick deletes the file first"
-    )]
-    let _ = std::fs::remove_file(out);
-    send_files(app, conv, files);
-}
-
 /// A failed picker gives the path field, so the user can type the path.
 fn fall_back(app: &mut App, error: &dyn std::fmt::Display) {
     app.status.alert(format!(
         "File picker failed: {error:#}. Type the path instead."
     ));
     actions::start_typed_attach(app);
-}
-
-/// The program of the picker and its arguments. An empty command is an error.
-pub(super) fn picker_program(args: &[String]) -> Result<(&String, &[String])> {
-    args.split_first().context("empty attach_picker command")
-}
-
-/// Runs the picker command in the terminal and waits for it.
-pub(super) fn run_command(args: &[String]) -> Result<()> {
-    let (program, rest) = picker_program(args)?;
-    let status = std::process::Command::new(program)
-        .args(rest)
-        .status()
-        .with_context(|| format!("start {program}"))?;
-    anyhow::ensure!(status.success(), "{program} exited with {status}");
-    Ok(())
 }
 
 /// Every picked file as its own attachment, in order. The TUI names and skips missing files.
