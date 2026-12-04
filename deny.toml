@@ -13,6 +13,9 @@ ignore = [
   # and presage cap it below. schnattr opens only its own stores and chat.db, so no less
   # trusted party writes a database and its -wal file. docs/todo.md, "Dependency updates".
   { id = "RUSTSEC-2026-0459", reason = "review later: blocked upstream, no untrusted database files" },
+  # 2026-12-04: only the AVX-512 backend of curve25519-dalek is wrong, and no fixed version exists.
+  # schnattr builds for arm64 Macs and sets no curve25519_dalek_backend or target-cpu flag.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only, schnattr builds for arm64" },
 ]
 
 [licenses]

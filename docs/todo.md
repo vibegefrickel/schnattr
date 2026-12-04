@@ -5,7 +5,7 @@
 ## Handoff
 
 - Date: 2026-11-29
-- Commit: 30fbc9f
+- Commit: d1b294e
 - Done (2026-11-28, `88c666e` to `35431ff`): a first audit found 27 defects, and eight herdr
   workers fixed all of them, each with tests and an automatic opus review.
 - Done (2026-11-29, `94dd5bd` to `30fbc9f`): a second audit found 20 defects and lean items, and
@@ -13,8 +13,6 @@
   `24ec208` changed the chat list age: "yesterday" now means the previous calendar day only.
 - Done (2026-11-29): the maintainer showed that `chat.db` has `message_idx_date` and that the
   iMessage edit poll uses it. No row in `chat.db` has `date_edited` yet.
-- Done (2026-11-26, `89fed1d`): presage moved to `c16d00b` (libsignal-service `bd40cb4`,
-  libsignal v0.108.2). Its store adds four prekey migrations, so the move is one-way.
 - Open (agent): nothing that works without the maintainer. The WhatsApp file send timeout
   (`SEND_FILE_BUDGET`) has no test, because a test needs a fake `Client`.
 - Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
@@ -27,8 +25,8 @@
 - Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
   Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
   Signal, WhatsApp and "Every network".
-- Health: each merge of 2026-11-28 ran `just check` on the rebased code, audit included. The
-  daemon merge ran 1 483 tests (1 skipped). No worker is live.
+- Health: `just check` passes on `30fbc9f`. The last merge ran 1 509 tests (1 skipped). No
+  worker is live.
 
 ## Open work
 
