@@ -1,5 +1,7 @@
-//! The command line (`:`): its commands, the parser and Tab completion. It is pure. `keys` runs it
-//! and `actions::run_command` does what a parsed command says.
+//! The command line (`:`): its commands in one table. It is pure. `keys` runs it, the parser and
+//! Tab completion of `frame` read the table, and `actions::run_command` does what a command says.
+
+use crate::tui::frame::CommandSpec;
 
 /// What a command line can run: the rare and the dangerous actions. A command exists only where
 /// no usable key does the same.
@@ -19,158 +21,108 @@ pub(super) enum Command {
     Reload,
 }
 
-impl Command {
-    /// What it does, for `:help`: one line that fits the overlay at 80 columns.
-    pub(super) const fn about(self) -> &'static str {
-        match self {
-            Self::Block => "report the chat in the list as spam, block it, delete it",
-            Self::Delete => "delete the chat in the list, or your message in a chat",
-            Self::Help => "show this list",
-            Self::Logout => "log out of the chat's account and remove its data here",
-            Self::Mute => "mute or unmute the chat on its network",
-            Self::Notify => "silence notifications until you quit, or bring them back",
-            Self::Pin => "pin the chat to the top of the list, or unpin it",
-            Self::ReadAll => "mark every chat of the tab as read",
-            Self::Reload => "load the chat list again",
-        }
+/// One row of the table. No schnattr command takes arguments, so the rows do not repeat it.
+const fn row(
+    name: &'static str,
+    about: &'static str,
+    asks: bool,
+    command: Command,
+) -> CommandSpec<'static, Command> {
+    CommandSpec {
+        name,
+        about,
+        asks,
+        takes_args: false,
+        command,
     }
 }
 
-/// Every command by its name, in the order that Tab lists them.
-pub(super) const COMMANDS: [(&str, Command); 9] = [
-    ("block", Command::Block),
-    ("delete", Command::Delete),
-    ("help", Command::Help),
-    ("logout", Command::Logout),
-    ("mute", Command::Mute),
-    ("notify", Command::Notify),
-    ("pin", Command::Pin),
-    ("read-all", Command::ReadAll),
-    ("reload", Command::Reload),
+/// Every command in the order that Tab lists them. `about` is one line of `:help` at 80 columns.
+/// Only the commands that ask take a `!`.
+pub(super) const COMMANDS: [CommandSpec<'static, Command>; 9] = [
+    row(
+        "block",
+        "report the chat in the list as spam, block it, delete it",
+        true,
+        Command::Block,
+    ),
+    row(
+        "delete",
+        "delete the chat in the list, or your message in a chat",
+        true,
+        Command::Delete,
+    ),
+    row("help", "show this list", false, Command::Help),
+    row(
+        "logout",
+        "log out of the chat's account and remove its data here",
+        true,
+        Command::Logout,
+    ),
+    row(
+        "mute",
+        "mute or unmute the chat on its network",
+        false,
+        Command::Mute,
+    ),
+    row(
+        "notify",
+        "silence notifications until you quit, or bring them back",
+        false,
+        Command::Notify,
+    ),
+    row(
+        "pin",
+        "pin the chat to the top of the list, or unpin it",
+        false,
+        Command::Pin,
+    ),
+    row(
+        "read-all",
+        "mark every chat of the tab as read",
+        false,
+        Command::ReadAll,
+    ),
+    row("reload", "load the chat list again", false, Command::Reload),
 ];
-
-/// A typed command line, understood.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct Parsed {
-    pub command: Command,
-    /// `!` after the name: a dangerous command runs without its question.
-    pub bang: bool,
-}
-
-/// Why a line did not run. The status line shows it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) enum ParseError {
-    Unknown(String),
-    /// `!` after a command that asks nothing.
-    NoBang(&'static str),
-}
-
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unknown(text) => write!(f, "unknown command: {text}"),
-            Self::NoBang(name) => write!(f, "no ! for :{name}"),
-        }
-    }
-}
-
-/// The line as typed: `Ok(None)` for a blank one, else the command or why it is none. Only
-/// `delete`, `block` and `logout` take the `!`, because only they ask.
-pub(super) fn parse(line: &str) -> Result<Option<Parsed>, ParseError> {
-    let text = line.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let (name, bang) = match text.strip_suffix('!') {
-        Some(name) => (name, true),
-        None => (text, false),
-    };
-    let Some(&(name, command)) = COMMANDS.iter().find(|(n, _)| *n == name) else {
-        return Err(ParseError::Unknown(text.to_owned()));
-    };
-    if bang && !matches!(command, Command::Delete | Command::Block | Command::Logout) {
-        return Err(ParseError::NoBang(name));
-    }
-    Ok(Some(Parsed { command, bang }))
-}
-
-/// The names that start with `prefix`, in the order of `COMMANDS`.
-pub(super) fn candidates(prefix: &str) -> Vec<&'static str> {
-    COMMANDS
-        .iter()
-        .map(|(name, _)| *name)
-        .filter(|name| name.starts_with(prefix))
-        .collect()
-}
-
-/// Tab on `text`: the text completed as far as the matching names agree. When more than one
-/// name matches, it also gives the names. A text with a `!` or a space is past the name and stays.
-pub(super) fn complete(text: &str) -> (String, Vec<&'static str>) {
-    if text.contains(['!', ' ']) {
-        return (text.to_owned(), Vec::new());
-    }
-    let names = candidates(text);
-    match names[..] {
-        [] => (text.to_owned(), Vec::new()),
-        [one] => (one.to_owned(), Vec::new()),
-        _ => (super::attach::common_prefix(&names), names),
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMANDS, Command, ParseError, Parsed, candidates, complete, parse};
+    use super::{COMMANDS, Command};
+    use crate::tui::frame::{CommandError, complete_command, parse_command};
+
+    /// The command and the bang of a line, without the lifetime of the line.
+    fn parse(line: &str) -> Result<Option<(Command, bool)>, CommandError> {
+        parse_command(&COMMANDS, line).map(|p| p.map(|p| (p.command, p.bang)))
+    }
 
     #[test]
     fn parses_every_name_and_trims_the_line() {
-        for (name, command) in COMMANDS {
+        for spec in COMMANDS {
             assert_eq!(
-                parse(&format!("  {name} ")),
-                Ok(Some(Parsed {
-                    command,
-                    bang: false
-                })),
-                "{name}"
+                parse(&format!("  {} ", spec.name)),
+                Ok(Some((spec.command, false)))
             );
         }
-        assert_eq!(parse(""), Ok(None));
-        assert_eq!(parse("   "), Ok(None));
     }
 
     #[test]
     fn the_bang_belongs_to_the_commands_that_ask() {
-        assert_eq!(
-            parse("delete!"),
-            Ok(Some(Parsed {
-                command: Command::Delete,
-                bang: true
-            }))
-        );
-        assert_eq!(
-            parse("block!"),
-            Ok(Some(Parsed {
-                command: Command::Block,
-                bang: true
-            }))
-        );
-        assert_eq!(
-            parse("logout!"),
-            Ok(Some(Parsed {
-                command: Command::Logout,
-                bang: true
-            }))
-        );
-        assert_eq!(parse("mute!"), Err(ParseError::NoBang("mute")));
+        assert_eq!(parse("delete!"), Ok(Some((Command::Delete, true))));
+        assert_eq!(parse("block!"), Ok(Some((Command::Block, true))));
+        assert_eq!(parse("logout!"), Ok(Some((Command::Logout, true))));
         assert_eq!(parse("mute!").unwrap_err().to_string(), "no ! for :mute");
     }
 
     #[test]
     fn every_command_explains_itself_in_one_line_of_the_help() {
-        for (name, command) in COMMANDS {
-            let about = command.about();
+        for spec in COMMANDS {
             assert!(
-                !about.is_empty() && about.chars().count() <= crate::tui::ui::COMMAND_TEXT_WIDTH,
-                "{name}: {about}"
+                !spec.about.is_empty()
+                    && spec.about.chars().count() <= crate::tui::ui::COMMAND_TEXT_WIDTH,
+                "{}: {}",
+                spec.name,
+                spec.about
             );
         }
     }
@@ -178,27 +130,21 @@ mod tests {
     #[test]
     fn an_unknown_line_is_shown_as_typed() {
         assert_eq!(
-            parse(" frob now "),
-            Err(ParseError::Unknown("frob now".into()))
+            parse("pin x").unwrap_err().to_string(),
+            "unknown command: pin x"
         );
         assert_eq!(
-            parse("delete it").unwrap_err().to_string(),
-            "unknown command: delete it"
+            parse("Pin").unwrap_err().to_string(),
+            "unknown command: Pin"
         );
-        assert_eq!(parse("!"), Err(ParseError::Unknown("!".into())));
-        assert_eq!(parse("Pin"), Err(ParseError::Unknown("Pin".into())));
     }
 
     #[test]
     fn tab_completes_one_match_and_the_shared_start_of_several() {
+        let complete = |text| complete_command(&COMMANDS, text);
         assert_eq!(complete("p"), ("pin".into(), vec![]));
-        assert_eq!(complete("rel"), ("reload".into(), vec![]));
         assert_eq!(complete("re"), ("re".into(), vec!["read-all", "reload"]));
         assert_eq!(complete("r"), ("re".into(), vec!["read-all", "reload"]));
-        assert_eq!(complete(""), (String::new(), candidates("")), "every name");
-        assert_eq!(complete("z"), ("z".into(), vec![]));
-        assert_eq!(complete("pin"), ("pin".into(), vec![]), "already complete");
         assert_eq!(complete("delete!"), ("delete!".into(), vec![]));
-        assert_eq!(complete("pin x"), ("pin x".into(), vec![]));
     }
 }

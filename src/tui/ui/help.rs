@@ -21,7 +21,7 @@ const COLUMNS: [&[Section<'static>]; 2] = [
         (
             "Move",
             &[
-                ("j k g G", "down, up, first, last"),
+                ("j k gg G", "down, up, first, last"),
                 ("ctrl+d u", "page down / up"),
                 ("tab ctrl+b", "switch / hide the list"),
                 ("H L", "previous / next tab"),
@@ -56,10 +56,10 @@ const COLUMNS: [&[Section<'static>]; 2] = [
                 ("i r", "write / reply"),
                 ("a ctrl+a", "attach a file"),
                 ("m", "record a voice message"),
-                ("o l enter", "open attachment or link"),
+                ("o l enter", "open, o outside the app"),
                 ("S", "save files to Downloads"),
                 ("y", "copy the text"),
-                ("x", "react: 1–6 or an emoji"),
+                ("+", "react: 1–6 or an emoji"),
                 ("v", "vote on a poll"),
                 ("e", "edit own message"),
                 ("s", "resend a failed message"),
@@ -105,10 +105,10 @@ fn draw_commands(f: &mut Frame<'_>, area: Rect) {
     let name = Style::default().add_modifier(Modifier::BOLD);
     let mut lines: Vec<Line<'static>> = COMMANDS
         .iter()
-        .map(|(n, command)| {
+        .map(|spec| {
             Line::from(vec![
-                Span::styled(format!("{:<NAME_WIDTH$}", format!(":{n}")), name),
-                Span::raw(command.about()),
+                Span::styled(format!("{:<NAME_WIDTH$}", format!(":{}", spec.name)), name),
+                Span::raw(spec.about),
             ])
         })
         .collect();

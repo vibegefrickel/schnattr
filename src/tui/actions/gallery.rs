@@ -1,4 +1,4 @@
-//! `o` on a picture or a video: the gallery of the whole chat in the `gallery` command.
+//! Enter or `l` on a picture or a video: the gallery of the whole chat in the `gallery` command.
 //!
 //! The command gets one file, and the viewer (phewr) shows the folder of that file in the order
 //! of the names. So the TUI writes one folder per chat with links that it names in chat order.

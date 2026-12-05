@@ -12,14 +12,14 @@ use super::{
         QUICK_REACTIONS, cancel_mode, cancel_recording, click_conversation, close_search,
         complete_command, confirm, cycle_tab, drop_hidden_question, edit_search_query,
         jump_to_result, load_older, mark_read, open_attachment, open_command, open_next_unread,
-        open_selected, retry_send, run_command, run_search, save_attachments, scroll_tall_message,
-        select_tab, send_reaction, send_recording, start_attach, start_edit, start_react,
-        start_recording, start_search, start_vote, step_down, step_up, submit_composer, to_newest,
-        toggle_layout, toggle_list, yank,
+        open_outside, open_selected, retry_send, run_command, run_search, save_attachments,
+        scroll_tall_message, select_tab, send_reaction, send_recording, start_attach, start_edit,
+        start_react, start_recording, start_search, start_vote, step_down, step_up,
+        submit_composer, to_newest, toggle_layout, toggle_list, yank,
     },
     app::{CANCEL, ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
     compose, find,
-    frame::{self, Choice, QuestionView, question_answer},
+    frame::{self, Choice, PrefixKey, QuestionView, question_answer},
 };
 
 pub(super) fn handle_key(app: &mut App, key: KeyEvent) {
@@ -36,6 +36,8 @@ fn reveal_focused_list(app: &mut App) {
 }
 
 fn dispatch_key(app: &mut App, key: KeyEvent) {
+    // Every key ends a pending prefix, also a key that a branch below takes first.
+    let prefix = app.prefix.take();
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -104,7 +106,9 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
-    if matches!(app.focus, Focus::Sidebar | Focus::Timeline) && handle_shared_key(app, key) {
+    if matches!(app.focus, Focus::Sidebar | Focus::Timeline)
+        && (handle_prefix_key(app, &key, prefix) || handle_shared_key(app, key))
+    {
         return;
     }
 
@@ -119,6 +123,8 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
 /// Left clicks pick a tab, chat, message or search hit, or move the focus. The wheel is `j` / `k`
 /// under the pointer, whatever has the focus. Like a key, both cancel a pending question.
 pub(super) fn handle_mouse(app: &mut App, ev: MouseEvent) {
+    // The mouse cancels a prefix, as a key that follows no prefix row does.
+    app.prefix = None;
     // A click must not move the focus out of a recording: only enter or esc ends it.
     if app.records() {
         return;
@@ -231,10 +237,6 @@ fn handle_timeline_key(app: &mut App, key: KeyEvent, ctrl: bool) {
         KeyCode::Char('d') if ctrl => step_down(app, 10),
         KeyCode::Char('u') if ctrl => app.timeline.cursor = app.timeline.cursor.saturating_sub(10),
         KeyCode::Char('G') => to_newest(app),
-        KeyCode::Char('g') => {
-            app.timeline.cursor = 0;
-            load_older(app);
-        }
         KeyCode::Char('i') => app.focus = Focus::Composer,
         KeyCode::Char('r') => {
             if let Some(m) = app.timeline.messages.get(app.timeline.cursor) {
@@ -243,11 +245,12 @@ fn handle_timeline_key(app: &mut App, key: KeyEvent, ctrl: bool) {
             }
         }
         KeyCode::Char('a') => start_attach(app),
-        KeyCode::Char('x') => start_react(app),
+        KeyCode::Char('+') => start_react(app),
         KeyCode::Char('v') => start_vote(app),
         KeyCode::Char('m') => start_recording(app),
         KeyCode::Char('e') => start_edit(app),
-        KeyCode::Char('o' | 'l') | KeyCode::Enter | KeyCode::Right => open_attachment(app),
+        KeyCode::Char('l') | KeyCode::Enter | KeyCode::Right => open_attachment(app),
+        KeyCode::Char('o') => open_outside(app),
         KeyCode::Char('s') => retry_send(app),
         KeyCode::Char('S') => save_attachments(app),
         KeyCode::Char('y') => yank(app),
@@ -312,10 +315,6 @@ fn handle_sidebar_key(app: &mut App, key: KeyEvent) {
             app.step_selection(false);
             app.pending_open = Some(Instant::now());
         }
-        KeyCode::Char('g') => {
-            app.sidebar_sel = 0;
-            app.pending_open = Some(Instant::now());
-        }
         KeyCode::Char('G') => {
             app.sidebar_sel = app.sidebar_items().len().saturating_sub(1);
             app.pending_open = Some(Instant::now());
@@ -339,6 +338,61 @@ fn handle_sidebar_key(app: &mut App, key: KeyEvent) {
         // The last esc, with nothing left to leave: it dismisses the status line.
         KeyCode::Esc => app.status.dismiss(),
         _ => {}
+    }
+}
+
+/// Every two-key binding of the list and the chat. The key handler and the bar hint read it, so
+/// both name the same keys.
+pub(super) const PREFIX_KEYS: [PrefixKey<'static>; 1] = [PrefixKey {
+    prefix: "g",
+    key: "g",
+    label: "top",
+}];
+
+/// A prefix key waits for its second key, and that key runs the pair or cancels it. True when the
+/// key belonged to a prefix.
+fn handle_prefix_key(app: &mut App, key: &KeyEvent, prefix: Option<&'static str>) -> bool {
+    let typed = match key.code {
+        KeyCode::Char(c)
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            c.to_string()
+        }
+        _ => String::new(),
+    };
+    if let Some(prefix) = prefix {
+        if let Some(row) = PREFIX_KEYS
+            .iter()
+            .find(|r| r.prefix == prefix && r.key == typed)
+        {
+            run_prefix_key(app, row);
+        }
+        return true;
+    }
+    let Some(row) = PREFIX_KEYS.iter().find(|r| r.prefix == typed) else {
+        return false;
+    };
+    app.prefix = Some(row.prefix);
+    true
+}
+
+/// What a row of `PREFIX_KEYS` does.
+fn run_prefix_key(app: &mut App, row: &PrefixKey<'_>) {
+    if (row.prefix, row.key) == ("g", "g") {
+        to_top(app);
+    }
+}
+
+/// `gg`: the first chat of the list, or the oldest loaded message, which loads older ones.
+fn to_top(app: &mut App) {
+    if app.focus == Focus::Sidebar {
+        app.sidebar_sel = 0;
+        app.pending_open = Some(Instant::now());
+    } else {
+        app.timeline.cursor = 0;
+        load_older(app);
     }
 }
 

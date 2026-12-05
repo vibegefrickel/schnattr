@@ -219,7 +219,7 @@ async fn a_mode_puts_the_draft_aside_and_gives_it_back() {
     app.composer.reply_to = Some("m1".into());
     app.focus = Focus::Timeline;
     app.timeline.cursor = 0;
-    press(&mut app, "x");
+    press(&mut app, "+");
     assert_eq!(composer_state(&app), ("", None, 0));
     press(&mut app, "1");
     assert_eq!(composer_state(&app), ("half", Some("m1"), 4));

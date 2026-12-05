@@ -370,7 +370,7 @@ async fn the_same_heart_takes_our_reaction_back_in_either_spelling() {
         .push(Reaction::new("❤", crate::model::Author::Me, 1));
     app.focus = Focus::Timeline;
     app.timeline.cursor = 2;
-    press(&mut app, "x1");
+    press(&mut app, "+1");
     fake.settle(&mut app).await;
     let reqs = fake.requests();
     assert!(

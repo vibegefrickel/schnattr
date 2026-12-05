@@ -24,6 +24,7 @@ use crate::{
         command,
         format::one_line,
         frame::{self, BarText, BarView, ModeView, SEPARATOR, truncate_width, unfocused_selection},
+        keys::PREFIX_KEYS,
     },
 };
 
@@ -49,12 +50,17 @@ pub(super) fn draw_bar(f: &mut Frame<'_>, app: &App, area: Rect) -> Vec<(Rect, O
             keep_end: false,
         });
     }
-    // The typed input lives in the omnibox, so no part of the bar grows at its end.
-    middle.push(BarText {
-        parts: hint(app, mode),
-        style: Style::default(),
-        keep_end: false,
-    });
+    // The typed input lives in the omnibox, so no part of the bar grows at its end. After a
+    // prefix key, the hint names the keys that can follow.
+    middle.push(
+        app.prefix
+            .and_then(|prefix| frame::prefix_hint(&PREFIX_KEYS, prefix, Style::default()))
+            .unwrap_or_else(|| BarText {
+                parts: hint(app, mode),
+                style: Style::default(),
+                keep_end: false,
+            }),
+    );
     let view = BarView {
         mode: mode_view(app, mode),
         left: tabs(app),
@@ -332,8 +338,8 @@ fn command_parts(app: &App) -> Vec<String> {
     let Some(line) = &app.command else {
         return Vec::new();
     };
-    let names = if line.candidates.is_empty() && !line.field.text().contains([' ', '!']) {
-        command::candidates(line.field.text())
+    let names = if line.candidates.is_empty() {
+        frame::command_candidates(&command::COMMANDS, line.field.text())
     } else {
         line.candidates.clone()
     };

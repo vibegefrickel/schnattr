@@ -33,7 +33,7 @@ pub(crate) fn yank(app: &mut App) {
     app.status.text = "Yanked".into();
 }
 
-/// What `o` does with a message.
+/// What `o`, enter or `l` does with a message.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::tui) enum Opening {
     /// The gallery of the chat, on attachment `index`.
@@ -46,13 +46,24 @@ pub(in crate::tui) enum Opening {
     Link(String),
 }
 
-/// `o` / enter: open an attachment of the message (`opening`), else its first link. The TUI
-/// downloads a missing file first.
+/// Enter or `l`: open an attachment of the message (`opening`), else its first link. A picture or
+/// a video opens the gallery. The TUI downloads a missing file first.
 pub(crate) fn open_attachment(app: &mut App) {
+    open_with(app, true);
+}
+
+/// `o`: open the attachment outside schnattr, in its opener or Quick Look, never in the gallery
+/// (decision 14 of tuilibr: `o` opens outside the app).
+pub(crate) fn open_outside(app: &mut App) {
+    open_with(app, false);
+}
+
+/// Open the attachment or the link of the message under the cursor, with or without the gallery.
+fn open_with(app: &mut App, gallery: bool) {
     let Some(m) = app.timeline.messages.get(app.timeline.cursor).cloned() else {
         return;
     };
-    match opening(&app.cfg, &m) {
+    match opening(&app.cfg, gallery, &m) {
         None => {}
         Some(Opening::Link(url)) => app.status.text = launch("open", &[url]),
         Some(Opening::Gallery { index, cmd }) => super::gallery::open(app, &m, index, cmd),
@@ -63,15 +74,16 @@ pub(crate) fn open_attachment(app: &mut App) {
 
 /// The opener for `m`. The first available picture or video opens, else the first attachment
 /// (`opened_index`). An `[open]` entry for its mime type wins. Else a picture or a video opens the
-/// gallery of the chat, when the config names one. Else a video plays (`video_player`), and each
-/// other file opens in Quick Look.
-pub(in crate::tui) fn opening(cfg: &Config, m: &Message) -> Option<Opening> {
+/// gallery of the chat, when `gallery` is true and the config names one. Else a video plays
+/// (`video_player`), and each other file opens in Quick Look.
+pub(in crate::tui) fn opening(cfg: &Config, gallery: bool, m: &Message) -> Option<Opening> {
     let Some(index) = opened_index(m) else {
         return first_link(&m.body).map(|url| Opening::Link(url.to_owned()));
     };
     let att = &m.attachments[index];
     let configured = configured_opener(cfg, &att.mime);
     if configured.is_none()
+        && gallery
         && (att.is_image() || att.is_video())
         && let Some(gallery) = &cfg.gallery
     {

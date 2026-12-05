@@ -314,6 +314,8 @@ pub(crate) struct App {
     pub reopen_after_reload: bool,
     /// Sidebar movement opens the selected conversation only after the keys pause.
     pub pending_open: Option<Instant>,
+    /// A prefix key of `keys::PREFIX_KEYS` (`g`) that waits for its second key.
+    pub prefix: Option<&'static str>,
     /// A push batch showed new messages of this open chat: one read for the whole batch.
     pub read_after_pushes: Option<ConvId>,
     /// The open chat and the time of its newest message, while that time is ahead of the clock.
@@ -371,6 +373,7 @@ impl App {
             states_during_reload: None,
             reopen_after_reload: false,
             pending_open: None,
+            prefix: None,
             read_after_pushes: None,
             read_due: None,
             search: None,

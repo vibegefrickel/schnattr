@@ -511,13 +511,15 @@ minute, also while the app is idle.
 | Focus             | Keys                                                                      |
 |-------------------|---------------------------------------------------------------------------|
 | List and timeline | `q` quit, `?` help, `/` search, `f` find, `u` next unread, `H` / `L` tabs, `ctrl+b` hide the list, `:` command line |
-| Chat list         | `j` / `k`, `g` / `G` move, enter / `l` / Tab open, `i` write, esc dismiss the status text |
-| Timeline          | `j` / `k`, `ctrl+d` / `ctrl+u`, `g` / `G` move, `i` write, `r` reply, `x` react, `e` edit, `a` attach, `o` / enter open, `y` copy the text, `s` send again, `h` / esc back |
+| Chat list         | `j` / `k`, `gg` / `G` move, enter / `l` / Tab open, `i` write, esc dismiss the status text |
+| Timeline          | `j` / `k`, `ctrl+d` / `ctrl+u`, `gg` / `G` move, `i` write, `r` reply, `+` react, `e` edit, `a` attach, enter / `l` open (pictures in the gallery), `o` open outside, `y` copy the text, `s` send again, `h` / esc back |
 | Composer          | enter send, `shift+enter` or `alt+enter` new line, `ctrl+w` delete a word, `ctrl+u` clear, esc leave |
 
 - The command line opens with `:` in the chat list or the chat, not in the composer, the finder or
   the search (`App::command`, `CommandLine`). `actions::run_command` runs a command. `:help` lists
-  every command with `Command::about` (`ui/help.rs`, `HelpPage::Commands`).
+  every command with the `about` text of its row in `command::COMMANDS`, a table of
+  `frame::CommandSpec` rows that `frame::parse_command` and `frame::complete_command` read
+  (`ui/help.rs`, `HelpPage::Commands`).
 - The commands are `:delete`, `:block`, `:mute`, `:notify`, `:pin`, `:read-all`, `:reload`,
   `:logout` and `:help`. `:delete`, `:block` and `:logout` ask `y/n` through a `Question`. `y`
   answers yes in the focus of the question (`Question::focus`), and the answer `!` skips the

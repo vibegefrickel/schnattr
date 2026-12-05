@@ -12,7 +12,7 @@ mod send;
 mod tabs;
 mod vote;
 
-pub(super) use attachments::{open_attachment, save_attachments, yank};
+pub(super) use attachments::{open_attachment, open_outside, save_attachments, yank};
 pub(super) use commands::{complete_command, open_command, run_command};
 pub(super) use gallery::show as show_gallery;
 pub(super) use modes::{

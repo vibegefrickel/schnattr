@@ -8,13 +8,13 @@ expression: "render(&mut app, 100, 30)"
        2 da╭─ schnattr keys ──────────────────────────────────────────────────────────╮            
      Very lo│                                                                          │────────────
      󰭹  2 da│  Move                                Messages                            │───────     
-            │  j k g G    down, up, first, last    i r        write / reply            │            
+            │  j k gg G   down, up, first, last    i r        write / reply            │            
             │  ctrl+d u   page down / up           a ctrl+a   attach a file            │ 2023 22:13 
             │  tab ctrl+b switch / hide the list   m          record a voice message   │ather long… 
-            │  H L        previous / next tab      o l enter  open attachment or link  │ reply with 
+            │  H L        previous / next tab      o l enter  open, o outside the app  │ reply with 
             │  u          next unread chat         S          save files to Downloads  │   multiple 
             │  esc        back                     y          copy the text            │      lines 
-            │  mouse      click to pick, scroll    x          react: 1–6 or an emoji   │            
+            │  mouse      click to pick, scroll    +          react: 1–6 or an emoji   │            
             │                                      v          vote on a poll           │            
             │  Chats                               e          edit own message         │            
             │  enter l    open the chat            s          resend a failed message  │            

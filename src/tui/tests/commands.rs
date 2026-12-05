@@ -562,7 +562,7 @@ fn tab_completes_the_command_and_lists_the_candidates() {
     handle_key(&mut app, key(KeyCode::Tab));
     let names: Vec<&str> = crate::tui::command::COMMANDS
         .iter()
-        .map(|(n, _)| *n)
+        .map(|spec| spec.name)
         .collect();
     assert_eq!(command_line(&app), Some(("", names)), "every command");
     handle_key(&mut app, key(KeyCode::Esc));

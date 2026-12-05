@@ -481,7 +481,7 @@ async fn react_quick_pick_sends_and_toggles_our_own_reaction_off() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
     app.focus = Focus::Timeline;
     app.timeline.cursor = 2;
-    press(&mut app, "x");
+    press(&mut app, "+");
     assert!(matches!(&app.composer.mode, ComposerMode::React { message_id } if message_id == "m3"));
     assert!(render(&mut app, 100, 30).contains("react: type an emoji"));
     press(&mut app, "1");
@@ -491,10 +491,10 @@ async fn react_quick_pick_sends_and_toggles_our_own_reaction_off() {
     );
     // m1 already carries our ❤️: the same pick takes it back.
     app.timeline.cursor = 0;
-    press(&mut app, "x1");
+    press(&mut app, "+1");
     // Anything typed is sent as is.
     app.timeline.cursor = 2;
-    press(&mut app, "x🎉");
+    press(&mut app, "+🎉");
     handle_key(&mut app, key(KeyCode::Enter));
     fake.settle(&mut app).await;
     assert_eq!(app.status.text, "Reacted");
@@ -763,7 +763,7 @@ fn esc_leaves_every_mode_but_keeps_a_plain_draft() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
     app.timeline.cursor = 1;
-    for (enter, text) in [("a", "/tmp/x"), ("x", "🎉"), ("e", " more")] {
+    for (enter, text) in [("a", "/tmp/x"), ("+", "🎉"), ("e", " more")] {
         press(&mut app, enter);
         assert_eq!(app.focus, Focus::Composer);
         assert_ne!(app.composer.mode, ComposerMode::Write);
@@ -794,7 +794,7 @@ fn a_click_that_leaves_the_composer_ends_react_mode() {
     let (_dir, mut app) = fixture();
     render(&mut app, 100, 30);
     app.focus = Focus::Timeline;
-    press(&mut app, "x");
+    press(&mut app, "+");
     assert!(matches!(app.composer.mode, ComposerMode::React { .. }));
     let main = app.hits.main;
     mouse(&mut app, LEFT, (main.x + 5, main.y + 5));

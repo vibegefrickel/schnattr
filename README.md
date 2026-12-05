@@ -241,7 +241,7 @@ acknowledge_unofficial = true
 
 An empty section enables the account. The network tabs follow the order of the sections.
 
-`o` or Enter on an attachment opens it:
+Enter or `l` on an attachment opens it:
 
 - A picture or a video opens the gallery of the whole chat, with that item selected. The
   gallery holds every picture and video of the chat that is in the cache now. Set `gallery` at
@@ -250,6 +250,7 @@ An empty section enables the account. The network tabs follow the order of the s
 - Without `gallery`, pictures open in Quick Look (esc closes it), and videos play in
   `mpv --force-window`. Without mpv, `open` gives a video to the default app of macOS.
 - Every other attachment opens in Quick Look too: PDFs, voice messages, archives and documents.
+- `o` skips the gallery: pictures open in Quick Look and videos in the video player.
 - A message without an attachment opens its first link in your browser.
 
 The command starts apart from the terminal of schnattr. So a viewer that draws in a terminal
@@ -345,9 +346,10 @@ This is the same on the All tab and on a network tab. The chat finder (`f`) list
 chat. The chat header repeats the two rows and adds the state of the chat. For a group, it also
 shows the number of members and their names over two rows, the most recent writer first.
 
-- `j` / `k` and `g` / `G` move in the chat list. The selected chat opens.
+- `j` / `k` and `gg` / `G` move in the chat list. The selected chat opens. After `g`, the bar
+  shows the keys that can follow, and any other key cancels the `g`.
 - `u` opens the next chat with unread messages in the current tab. It skips muted chats.
-- `x` reacts to a message. `1` to `6` select ❤️ 👍 👎 😂 ‼️ ❓, or you type an emoji. The same
+- `+` reacts to a message. `1` to `6` select ❤️ 👍 👎 😂 ‼️ ❓, or you type an emoji. The same
   emoji again removes your reaction.
 - `m` records a voice message with the microphone. The mode block counts up. Enter sends it,
   and esc deletes it. A recording ends after five minutes. Signal, WhatsApp and Telegram
@@ -356,8 +358,10 @@ shows the number of members and their names over two rows, the most recent write
 - `a`, or `ctrl+a` while you write, attaches files. If yazi is installed, it opens and you select
   one or more files. Otherwise you type a path, and Tab completes it. Each file goes out as one
   message.
-- `o` opens a picture or a video in the gallery of the whole chat, any other attachment in Quick
-  Look, and a link in your browser (see "Config"). schnattr downloads missing files first.
+- Enter or `l` opens a picture or a video in the gallery of the whole chat, any other attachment
+  in Quick Look, and a link in your browser (see "Config"). `o` opens every file outside
+  schnattr: in Quick Look, the video player or the opener of its type. schnattr downloads missing
+  files first.
 - `S` saves every file of a message to `~/Downloads`, under the name of the sender. A taken name
   gets ` 2`, ` 3` and so on before the extension. schnattr downloads missing files first.
 - `f` finds a chat. It ignores case and accents, and the letters do not have to be next to each

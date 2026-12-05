@@ -148,7 +148,7 @@ fn colon_help_lists_the_commands_and_any_key_closes_it() {
     assert!(app.show_help);
     insta::assert_snapshot!(render(&mut app, 80, 24));
     let screen = render(&mut app, 80, 24);
-    for (name, _) in crate::tui::command::COMMANDS {
+    for name in crate::tui::command::COMMANDS.map(|spec| spec.name) {
         assert!(screen.contains(&format!(":{name}")), ":{name}");
     }
     press(&mut app, "j");

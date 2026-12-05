@@ -943,7 +943,7 @@ fn gallery_links(app: &App, conv: &str) -> Vec<(String, std::path::PathBuf)> {
 }
 
 #[tokio::test]
-async fn o_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
+async fn l_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
     let answer: Arc<Mutex<Vec<MediaItem>>> = Arc::default();
     let (dir, mut app, mut fake) = fixture_with_fake({
         let answer = Arc::clone(&answer);
@@ -976,7 +976,7 @@ async fn o_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
     app.timeline.messages = vec![m];
     app.timeline.cursor = 0;
     app.focus = Focus::Timeline;
-    press(&mut app, "o");
+    press(&mut app, "l");
     fake.settle(&mut app).await;
 
     let folder = gallery_of(&app, "signal:alice");
@@ -1004,7 +1004,7 @@ async fn o_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
     // The next open writes the folder again, so no link of the last one stays. The answer
     // lacks the opened picture, so its link comes last.
     *answer.lock().unwrap() = vec![media("p", 1, &pictures[1])];
-    press(&mut app, "o");
+    press(&mut app, "l");
     fake.settle(&mut app).await;
     assert_eq!(
         launched_paths(&app.status.text, &gallery),
@@ -1048,7 +1048,7 @@ async fn a_missing_picture_downloads_first_then_the_gallery_opens() {
     app.timeline.messages = vec![m];
     app.timeline.cursor = 0;
     app.focus = Focus::Timeline;
-    press(&mut app, "o");
+    press(&mut app, "l");
     assert_eq!(app.status.text, "Downloading beach.jpg…");
     fake.settle(&mut app).await;
 

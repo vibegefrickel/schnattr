@@ -22,6 +22,7 @@ fn timeline_keys_move_the_cursor_and_switch_focus() {
         (key(KeyCode::Char('j')), 5),
         (ctrl('u'), 0),
         (key(KeyCode::Char('G')), 5),
+        (key(KeyCode::Char('g')), 5),
         (key(KeyCode::Char('g')), 0),
         (key(KeyCode::Char('?')), 0),
     ];
@@ -63,7 +64,7 @@ fn timeline_keys_move_the_cursor_and_switch_focus() {
     app.focus = Focus::Timeline;
     app.timeline.messages.clear();
     app.composer.reply_to = None;
-    for k in ['r', 'x', 'e', 'D', 'o', 's', 'y', 'z'] {
+    for k in ['r', '+', 'e', 'D', 'o', 's', 'y', 'z'] {
         handle_key(&mut app, key(KeyCode::Char(k)));
     }
     assert_eq!(
@@ -107,13 +108,16 @@ async fn sidebar_keys_move_the_selection_and_open_chats() {
         (KeyCode::Char('k'), 0),
         (KeyCode::Char('k'), 0),
         (KeyCode::Char('G'), 2),
-        (KeyCode::Char('g'), 0),
     ] {
         app.pending_open = None;
         handle_key(&mut app, key(k));
         assert_eq!(app.sidebar_sel, sel, "{k:?}");
         assert!(app.pending_open.is_some(), "{k:?} debounces the open");
     }
+    app.pending_open = None;
+    press(&mut app, "gg");
+    assert_eq!(app.sidebar_sel, 0);
+    assert!(app.pending_open.is_some(), "gg debounces the open");
     for k in [KeyCode::Tab, KeyCode::Char('l'), KeyCode::Right] {
         app.focus = Focus::Sidebar;
         app.sidebar_sel = 1;
@@ -390,7 +394,7 @@ async fn empty_edits_reactions_and_paths_send_nothing() {
         "An edit needs text. Use :delete to delete the message."
     );
     handle_key(&mut app, key(KeyCode::Esc));
-    press(&mut app, "x ");
+    press(&mut app, "+ ");
     handle_key(&mut app, key(KeyCode::Enter));
     assert!(
         matches!(app.composer.mode, ComposerMode::React { .. }),
@@ -410,7 +414,7 @@ async fn empty_edits_reactions_and_paths_send_nothing() {
 fn opening_another_chat_drops_a_reaction_but_keeps_a_path() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
-    press(&mut app, "x");
+    press(&mut app, "+");
     app.sidebar_sel = 1;
     actions::open_selected(&mut app);
     assert_eq!(app.composer.mode, ComposerMode::Write);
@@ -542,9 +546,9 @@ fn o_picks_the_opener_by_type_open_entry_and_gallery() {
     };
     let mut cfg = Config::default();
     let quick_look = || Some(Opening::Pictures("qlmanage -p".into()));
-    assert_eq!(opening(&cfg, &message(&["image/png"])), quick_look());
+    assert_eq!(opening(&cfg, true, &message(&["image/png"])), quick_look());
     assert_eq!(
-        opening(&cfg, &message(&["video/mp4"])),
+        opening(&cfg, true, &message(&["video/mp4"])),
         file(0, video_player()),
         "without a gallery, a video plays: Quick Look ends with an exception on a video"
     );
@@ -553,7 +557,7 @@ fn o_picks_the_opener_by_type_open_entry_and_gallery() {
     cfg.gallery = Some("gallery".into());
     for mime in ["application/pdf", "audio/ogg", "application/zip"] {
         assert_eq!(
-            opening(&cfg, &message(&[mime])),
+            opening(&cfg, true, &message(&[mime])),
             file(0, "qlmanage -p"),
             "{mime}"
         );
@@ -561,47 +565,60 @@ fn o_picks_the_opener_by_type_open_entry_and_gallery() {
     assert_eq!(
         opening(
             &cfg,
+            true,
             &message(&["application/pdf", "video/mp4", "image/png"])
         ),
         gallery(1),
         "the first picture or video"
     );
+    // `o` opens outside schnattr: no gallery, also when the config names one.
+    assert_eq!(opening(&cfg, false, &message(&["image/png"])), quick_look());
+    assert_eq!(
+        opening(&cfg, false, &message(&["video/mp4"])),
+        file(0, video_player())
+    );
     // A picture without a file and without a way to download it gives way to the next one.
     let mut gone = message(&["application/pdf", "image/png", "video/mp4"]);
     gone.attachments[1].remote_ref = None;
     gone.attachments[1].local_path = Some("/nonexistent/schnattr/gone.png".into());
-    assert_eq!(opening(&cfg, &gone), gallery(2));
+    assert_eq!(opening(&cfg, true, &gone), gallery(2));
     gone.attachments[2].remote_ref = None;
     assert_eq!(
-        opening(&cfg, &gone),
+        opening(&cfg, true, &gone),
         file(0, "qlmanage -p"),
         "no picture or video is available: the first attachment"
     );
     assert_eq!(
-        opening(&cfg, &message(&[])),
+        opening(&cfg, true, &message(&[])),
         Some(Opening::Link("https://example.org".into()))
     );
     let mut silent = message(&[]);
     silent.body = "no link".into();
-    assert_eq!(opening(&cfg, &silent), None);
+    assert_eq!(opening(&cfg, true, &silent), None);
 
     cfg.open.insert("image/*".into(), "viewer".into());
     cfg.open.insert("image/gif".into(), "gifplayer".into());
     cfg.open.insert("application/pdf".into(), "reader".into());
     cfg.open.insert("video/*".into(), "player".into());
     let pictures = |cmd: &str| Some(Opening::Pictures(cmd.into()));
-    assert_eq!(opening(&cfg, &message(&["image/png"])), pictures("viewer"));
     assert_eq!(
-        opening(&cfg, &message(&["image/gif"])),
+        opening(&cfg, true, &message(&["image/png"])),
+        pictures("viewer")
+    );
+    assert_eq!(
+        opening(&cfg, true, &message(&["image/gif"])),
         pictures("gifplayer")
     );
     assert_eq!(
-        opening(&cfg, &message(&["application/pdf"])),
+        opening(&cfg, true, &message(&["application/pdf"])),
         file(0, "reader")
     );
-    assert_eq!(opening(&cfg, &message(&["video/mp4"])), file(0, "player"));
     assert_eq!(
-        opening(&cfg, &message(&["image/svg+xml"])),
+        opening(&cfg, true, &message(&["video/mp4"])),
+        file(0, "player")
+    );
+    assert_eq!(
+        opening(&cfg, true, &message(&["image/svg+xml"])),
         file(0, "viewer"),
         "an svg is no picture"
     );
@@ -663,4 +680,32 @@ fn alt_and_a_letter_type_the_letter_in_the_command_line_the_finder_and_the_searc
     press(&mut app, "/");
     handle_key(&mut app, alt(KeyCode::Char('x')));
     assert_eq!(app.search.as_ref().unwrap().query.text(), "x");
+}
+
+#[test]
+fn a_prefix_shows_its_keys_and_another_key_cancels_it() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 2;
+    press(&mut app, "g");
+    assert!(render(&mut app, 100, 30).contains("g top"));
+    press(&mut app, "j");
+    assert_eq!(
+        (app.prefix, app.timeline.cursor),
+        (None, 2),
+        "j cancels the prefix and does not move"
+    );
+    assert!(!render(&mut app, 100, 30).contains("g top"));
+}
+
+#[test]
+fn a_key_that_another_branch_takes_still_ends_the_prefix() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 0;
+    press(&mut app, "g");
+    handle_key(&mut app, ctrl('b'));
+    assert_eq!(app.prefix, None);
+    press(&mut app, "j");
+    assert_eq!(app.timeline.cursor, 1, "j moves again");
 }

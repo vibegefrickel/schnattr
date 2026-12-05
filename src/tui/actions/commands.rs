@@ -6,7 +6,8 @@ use crate::{
     tui::{
         App, Focus,
         app::{Ask, CommandLine, HelpPage, Question},
-        command::{self, Command, Parsed},
+        command::{COMMANDS, Command},
+        frame::{self, ParsedCommand},
     },
 };
 
@@ -26,7 +27,7 @@ pub(crate) fn complete_command(app: &mut App) {
     let Some(line) = app.command.as_mut() else {
         return;
     };
-    let (text, candidates) = command::complete(line.field.text());
+    let (text, candidates) = frame::complete_command(&COMMANDS, line.field.text());
     line.field.set_text(text);
     line.candidates = candidates;
 }
@@ -37,7 +38,7 @@ pub(crate) fn run_command(app: &mut App) {
     let Some(line) = app.command.take() else {
         return;
     };
-    match command::parse(line.field.text()) {
+    match frame::parse_command(&COMMANDS, line.field.text()) {
         Ok(Some(parsed)) => run(app, parsed),
         Ok(None) => {}
         Err(e) => app.status.notice(e.to_string()),
@@ -45,7 +46,7 @@ pub(crate) fn run_command(app: &mut App) {
 }
 
 /// Run the command. `:block` needs the list, because it blocks the selected chat.
-fn run(app: &mut App, Parsed { command, bang }: Parsed) {
+fn run(app: &mut App, ParsedCommand { command, bang, .. }: ParsedCommand<'_, Command>) {
     match command {
         Command::Delete | Command::Block if nothing_selected(app) => {
             app.status.notice("Nothing selected");
