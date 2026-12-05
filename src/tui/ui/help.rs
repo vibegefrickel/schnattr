@@ -143,6 +143,7 @@ const fn keys_view() -> HelpView<'static> {
         columns: COLUMNS,
         key_width: KEY_WIDTH,
         text_width: TEXT_WIDTH,
+        hint: None,
     }
 }
 
