@@ -132,10 +132,10 @@ pub(crate) fn is_temporary_name(file_name: &str) -> bool {
     tuilibr::files::temp_target(file_name).is_some()
 }
 
-/// Remove the temp files in `dir` that are older than a minute. A crash between create and
-/// rename left them. A younger one belongs to a writer that is still at work.
+/// Remove the temp files in `dir` that are older than an hour. A crash between create and rename
+/// left them. A younger one can belong to a stalled download of another schnattr process.
 fn remove_stale_temporaries(dir: &Path) {
-    const STALE: Duration = Duration::from_secs(60);
+    const STALE: Duration = Duration::from_secs(3600);
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a folder that the sweep cannot list keeps its stale files for the next sweep"
@@ -213,9 +213,9 @@ mod tests {
             f.set_modified(at).unwrap();
             path
         };
-        let stale = file(".state.json.123.0.tmp", 120);
-        let busy = file(".state.json.456.0.tmp", 1);
-        let odd = file(".state.json.x.0.tmp", 120);
+        let stale = file(".state.json.123.0.tmp", 7200);
+        let busy = file(".state.json.456.0.tmp", 120);
+        let odd = file(".state.json.x.0.tmp", 7200);
         write_private(&dir.path().join("state.json"), b"{}").unwrap();
         assert!(!stale.exists(), "a crash left it");
         assert!(busy.exists(), "another writer is at work");

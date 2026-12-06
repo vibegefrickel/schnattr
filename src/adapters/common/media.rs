@@ -598,10 +598,10 @@ mod tests {
                 .unwrap();
             path
         };
-        let stale = file(".1-0000-0-a.pdf.123.0.tmp", 120);
-        let busy = file(".2-0000-0-b.pdf.456.0.tmp", 1);
-        let cached = file("3-0000-0-c.pdf", 120);
-        let dotted = file("7-0000-0-report.2024.11.tmp", 120);
+        let stale = file(".1-0000-0-a.pdf.123.0.tmp", 7200);
+        let busy = file(".2-0000-0-b.pdf.456.0.tmp", 120);
+        let cached = file("3-0000-0-c.pdf", 7200);
+        let dotted = file("7-0000-0-report.2024.11.tmp", 7200);
         write_media(&dir.path().join("4-0000-0-d.pdf"), b"%PDF")
             .await
             .unwrap();
@@ -612,7 +612,7 @@ mod tests {
             dotted.exists(),
             "a cached file with digits in its name stays"
         );
-        let later = file(".5-0000-0-e.pdf.123.0.tmp", 120);
+        let later = file(".5-0000-0-e.pdf.123.0.tmp", 7200);
         write_media(&dir.path().join("6-0000-0-f.pdf"), b"%PDF")
             .await
             .unwrap();

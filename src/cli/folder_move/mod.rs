@@ -57,8 +57,7 @@ type Rename = fn(&Path, &Path) -> io::Result<()>;
 /// Move the folder `from` to `to` with the shared core, and log what it did. A failed copy
 /// leaves `from` as it was.
 fn move_tree(from: &Path, to: &Path, rename: Rename, notes: &mut Notes) -> Result<()> {
-    let other_volume = dirs::OtherVolume::Copy { remove_old: true };
-    let moved = dirs::move_once_with(from, to, other_volume, rename)
+    let moved = dirs::move_once_with(from, to, rename)
         .with_context(|| format!("move {} to {}", from.display(), to.display()))?;
     match moved {
         dirs::Moved::Renamed => {
@@ -77,7 +76,7 @@ fn move_tree(from: &Path, to: &Path, rename: Rename, notes: &mut Notes) -> Resul
             to.display(),
             from.display()
         )),
-        other @ (dirs::Moved::NoOld | dirs::Moved::NewExists | dirs::Moved::LeftOnOtherVolume) => {
+        other @ (dirs::Moved::NoOld | dirs::Moved::NewExists) => {
             return Err(anyhow!(
                 "nothing moved ({other:?}), a folder changed during the move"
             ));

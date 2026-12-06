@@ -41,12 +41,9 @@ fn answer_keys(answer: &str) -> Vec<CEvent> {
     keys
 }
 
-/// The owed answers of a start: no Kitty answer, and the OSC 10 answer with `foreground`.
+/// The owed answers of a start: the OSC 10 answer with `foreground`.
 fn owed(foreground: bool) -> query::LateAnswers {
-    query::LateAnswers {
-        kitty: 0,
-        foreground,
-    }
+    query::LateAnswers { foreground }
 }
 
 fn alt(character: char) -> CEvent {
@@ -54,10 +51,7 @@ fn alt(character: char) -> CEvent {
 }
 #[test]
 fn the_reader_drops_a_late_answer_and_keeps_its_errors() {
-    let mut answers = LateAnswerFilter::new(query::LateAnswers {
-        kitty: 1,
-        foreground: false,
-    });
+    let mut answers = LateAnswerFilter::new(query::LateAnswers { foreground: false });
     let (key_tx, mut key_rx) = mpsc::unbounded_channel();
     let mut forward = forward_events(key_tx);
     for event in answer_keys(KITTY) {
