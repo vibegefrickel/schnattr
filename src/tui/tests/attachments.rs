@@ -509,13 +509,12 @@ fn open_alone(app: &mut App, m: Message) {
 }
 
 #[test]
-fn a_tile_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
+fn a_tile_grid_is_drawn_when_it_fits_and_cropped_when_it_does_not() {
     use crate::tui::ui::timeline::layout::{measure_grid, tile_size};
     let (dir, mut app) = fixture();
     let m = pictures_message(&mut app, dir.path(), "p", &[(300, 100); 4], false);
     open_alone(&mut app, m.clone());
     let (s, painted) = render_painted(&mut app, 120, 60);
-    assert!(!s.contains("(scroll here"), "all four drawn:\n{s}");
     assert!(painted, "the tiles are placed:\n{s}");
     let rect = app.hits.messages[0].0;
     let (cols, rows) = tile_size(app.images.font_size(), rect.width, 60);
@@ -552,18 +551,24 @@ fn a_tile_grid_is_drawn_when_it_fits_and_named_when_it_does_not() {
         "left aligned, the tiles touch in their cells"
     );
 
-    let mut named = false;
+    // A short viewport cuts a row: its tiles show their visible rows, from the copy of the full
+    // tile.
+    let mut cut = false;
     for h in 5..12 {
         app.timeline.top_line = None;
-        named |= render(&mut app, 120, h).contains("(scroll here to show the pictures");
+        render(&mut app, 120, h);
+        for tile in tiles_placed(&app, "p:") {
+            let (width, height) = tile.pixels.dimensions();
+            assert_eq!(width, u32::from(tile.cells.width) * 10);
+            cut |= height > u32::from(tile.cells.height) * 20;
+        }
     }
-    assert!(named, "a short viewport names a cut row");
+    assert!(cut, "a short viewport places a cut row");
 
     // Own tiles are drawn too, flush right.
     app.timeline.messages[0].from_me = true;
     app.timeline.top_line = None;
     let (s, painted) = render_painted(&mut app, 120, 40);
-    assert!(!s.contains("(scroll here"), "{s}");
     assert!(painted, "{s}");
     let rect = app.hits.messages[0].0;
     let rights: Vec<u16> = tiles_placed(&app, "p:")

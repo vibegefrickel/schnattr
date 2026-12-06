@@ -724,3 +724,34 @@ fn a_failed_loop_starts_no_second_job_while_its_box_stays() {
     flushed(&mut cache);
     assert_eq!(cache.loops.started(), ["m:live.png", "m:live.png"]);
 }
+
+#[test]
+fn a_loop_that_is_partly_on_screen_shows_the_crop_of_its_still() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = video(dir.path(), "clip.mp4");
+    let (mut cache, _rx) = sent_loop(dir.path(), &clip);
+    let cut = Cut {
+        shown: Rect::new(0, 0, 32, 8),
+        rows: BOX.height,
+        above: 4,
+    };
+    cache.begin_frame(SCREEN);
+    cache.loops.pin_tick(0);
+    assert!(cache.place(&clip, cut, false, false));
+    assert!(cache.loops.playing().is_empty());
+    assert_eq!(still_keys(&cache), ["m:clip.mp4"]);
+    assert_eq!(cache.placed()[0].cells, cut.shown);
+    let (width, height) = cache.placed()[0].pixels.dimensions();
+    let bytes = flushed(&mut cache);
+    let crop = format!(",x=0,y={},w={width},h={}", height / 3, height * 2 / 3);
+    assert!(bytes.contains(&crop), "{crop} in {bytes:?}");
+    assert_eq!(
+        cache.loops.held(),
+        ["m:clip.mp4"],
+        "the player keeps the loop"
+    );
+
+    // The whole box plays the loop again.
+    draw(&mut cache, &[(&clip, BOX)], 0, false);
+    assert_eq!(cache.loops.playing(), ["m:clip.mp4"]);
+}

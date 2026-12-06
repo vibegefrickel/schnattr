@@ -48,6 +48,7 @@ use tuilibr::pictures::{
     },
     kitty::{
         KittyBackend, Pixels,
+        protocol::Crop,
         screen::{Placements, Screen, Update},
     },
     shape::copies::{self, Bitmap, Kind},
@@ -79,6 +80,53 @@ const AVATAR_STAMP_EVERY: Duration = Duration::from_secs(1);
 /// After this time, the cache tries again a file that failed to decode (half-written download,
 /// bad data).
 const RETRY_FAILED_AFTER: Duration = Duration::from_secs(15);
+
+/// A picture box and its part on screen. The copy and its Kitty id come from the full box, so a
+/// scroll only moves the crop of one stored copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Cut {
+    /// The cells of the box that show.
+    pub(crate) shown: Rect,
+    /// The rows of the full box.
+    pub(crate) rows: u16,
+    /// The rows of the box above `shown`.
+    pub(crate) above: u16,
+}
+
+impl Cut {
+    /// The full box at the place of `shown`: the copy and the loop take only its size.
+    const fn full(self) -> Rect {
+        Rect::new(self.shown.x, self.shown.y, self.shown.width, self.rows)
+    }
+
+    /// A whole box places without a crop, as before the scroll cut it.
+    const fn is_whole(self) -> bool {
+        self.above == 0 && self.shown.height == self.rows
+    }
+
+    /// The pixel rows of `shown` in a copy of `size`. Kitty cannot clip, so the crop moves in
+    /// whole cells.
+    fn crop(self, (width, height): (u32, u32)) -> Crop {
+        let rows = u32::from(self.rows.max(1));
+        Crop {
+            x: 0,
+            y: height * u32::from(self.above) / rows,
+            width,
+            height: height * u32::from(self.shown.height) / rows,
+        }
+    }
+}
+
+impl From<Rect> for Cut {
+    /// A box that shows in full.
+    fn from(cells: Rect) -> Self {
+        Self {
+            shown: cells,
+            rows: cells.height,
+            above: 0,
+        }
+    }
+}
 
 /// The cache key of the picture of a chat, for the header and the list. Each box gets its own
 /// copy with its own Kitty id, because the engine places a copy without a scale.
@@ -529,19 +577,19 @@ impl ImageCache {
     /// Puts the picture of this attachment on `area` in this frame, at the `right` edge of the
     /// box for an own message, as the `dimmed` copy for a chat pane without the focus. A video,
     /// an animation, a sticker or the motion of a Live Photo plays its loop there when its
-    /// frames are ready. Returns `false` while the picture has no bitmap: the caller then writes a
-    /// placeholder into the box.
+    /// frames are ready. A box that is partly on screen shows the crop of its still. Returns
+    /// `false` while the picture has no bitmap: the caller then writes a placeholder into the box.
     pub(crate) fn place(
         &mut self,
         att: &Attachment,
-        area: Rect,
+        area: impl Into<Cut>,
         right: bool,
         dimmed: bool,
     ) -> bool {
         let Some(path) = self.still_path(att) else {
             return false;
         };
-        self.place_picture(att, &path, (area, dimmed), Kind::Message { right })
+        self.place_picture(att, &path, (area.into(), dimmed), Kind::Message { right })
     }
 
     /// Puts the middle of the picture of this attachment on the tile `area` in this frame, as
@@ -552,7 +600,7 @@ impl ImageCache {
     pub(crate) fn place_tile(
         &mut self,
         att: &Attachment,
-        area: Rect,
+        area: impl Into<Cut>,
         under: bool,
         dimmed: bool,
     ) -> bool {
@@ -560,9 +608,9 @@ impl ImageCache {
             return false;
         };
         if under {
-            return self.place_as(&att.id, &path, (area, true), Kind::Tile, true);
+            return self.place_as(&att.id, &path, (area.into(), true), Kind::Tile, true);
         }
-        self.place_picture(att, &path, (area, dimmed), Kind::Tile)
+        self.place_picture(att, &path, (area.into(), dimmed), Kind::Tile)
     }
 
     /// Puts the loop of `att` on `cells` when the terminal holds its frames, else the still. The
@@ -572,7 +620,7 @@ impl ImageCache {
         &mut self,
         att: &Attachment,
         path: &Path,
-        (cells, dimmed): (Rect, bool),
+        (cut, dimmed): (Cut, bool),
         kind: Kind,
     ) -> bool {
         let loaded = self.load(&att.id, path, Ask::Draw).is_some();
@@ -580,28 +628,29 @@ impl ImageCache {
         if !loaded {
             return false;
         }
-        if !self.play_loop(att, (cells, dimmed), kind) {
-            return self.put_as(&att.id, (cells, dimmed), kind, false);
+        if !self.play_loop(att, (cut, dimmed), kind) {
+            return self.put_as(&att.id, (cut, dimmed), kind, false);
         }
-        if let Some(id) = self.copy_id(&att.id, (cells, dimmed), kind) {
+        if let Some(id) = self.copy_id(&att.id, (cut, dimmed), kind) {
             self.placements.keep(id);
         }
         true
     }
 
     /// Asks for the loop of `att` in the box `cells`. Returns true when a loop frame shows
-    /// there. A dimmed pane keeps the loop and shows the still.
-    fn play_loop(&mut self, att: &Attachment, (cells, dimmed): (Rect, bool), kind: Kind) -> bool {
-        if cells.is_empty() || !self.shows_pictures() {
+    /// there. A dimmed pane and a box that is partly on screen keep the loop and show the still.
+    fn play_loop(&mut self, att: &Attachment, (cut, dimmed): (Cut, bool), kind: Kind) -> bool {
+        if cut.shown.is_empty() || !self.shows_pictures() {
             return false;
         }
         let Some((path, source)) = loop_source(att) else {
             return false;
         };
+        let cells = cut.full();
         let key = LoopKey::new(att.id.clone(), self.copy_size(cells, kind), kind);
         self.loops.ask(
             (key, path, source),
-            (cells, !dimmed),
+            (cells, !dimmed && cut.is_whole()),
             &self.screen,
             &mut self.placements,
         )
@@ -721,7 +770,7 @@ impl ImageCache {
     /// `dimmed` copy for a pane without the focus. Returns `false` while the picture has
     /// no bitmap: the caller then places the stand-in.
     pub(crate) fn place_path(&mut self, key: &str, path: &Path, cells: Rect, dimmed: bool) -> bool {
-        self.place_as(key, path, (cells, dimmed), kind_of(key), false)
+        self.place_as(key, path, (cells.into(), dimmed), kind_of(key), false)
     }
 
     /// Like `place_path`, with the kind of the copy from the caller.
@@ -729,13 +778,13 @@ impl ImageCache {
         &mut self,
         key: &str,
         path: &Path,
-        (cells, dimmed): (Rect, bool),
+        (cut, dimmed): (Cut, bool),
         kind: Kind,
         under: bool,
     ) -> bool {
         let loaded = self.load(key, path, Ask::Draw).is_some();
         self.mark_drawn(key);
-        loaded && self.put_as(key, (cells, dimmed), kind, under)
+        loaded && self.put_as(key, (cut, dimmed), kind, under)
     }
 
     /// Puts the shared icon that `size_for_stand_in` rendered under `key` on `cells` in this
@@ -748,36 +797,33 @@ impl ImageCache {
     /// Puts the copy of the picture under `key` for `cells` into the placements of this frame.
     /// The first place of a box makes its copy. Returns `false` while there is no bitmap.
     fn put(&mut self, key: &str, cells: Rect, dimmed: bool) -> bool {
-        self.put_as(key, (cells, dimmed), kind_of(key), false)
+        self.put_as(key, (cells.into(), dimmed), kind_of(key), false)
     }
 
     /// Like `put`, with the kind of the copy from the caller. A copy `under` sits below the
-    /// text of its cells.
-    fn put_as(
-        &mut self,
-        key: &str,
-        (cells, dimmed): (Rect, bool),
-        kind: Kind,
-        under: bool,
-    ) -> bool {
-        let Some(id) = self.copy_id(key, (cells, dimmed), kind) else {
+    /// text of its cells. A box that is partly on screen places the crop of its full copy.
+    fn put_as(&mut self, key: &str, (cut, dimmed): (Cut, bool), kind: Kind, under: bool) -> bool {
+        let Some(id) = self.copy_id(key, (cut, dimmed), kind) else {
             return false;
         };
-        if under {
-            self.placements.place_under(id, cells);
-        } else {
-            self.placements.place(id, cells);
+        let cells = cut.shown;
+        let crop = (!cut.is_whole()).then(|| cut.crop(self.copy_size(cut.full(), kind)));
+        match (crop, under) {
+            (None, false) => self.placements.place(id, cells),
+            (None, true) => self.placements.place_under(id, cells),
+            (Some(crop), false) => self.placements.place_crop(id, cells, crop),
+            (Some(crop), true) => self.placements.place_crop_under(id, cells, crop),
         }
         true
     }
 
-    /// The Kitty id of the copy of the picture under `key` for `cells`. The first ask of a box
-    /// makes its copy. `None` while there is no bitmap.
-    fn copy_id(&mut self, key: &str, (cells, dimmed): (Rect, bool), kind: Kind) -> Option<u32> {
-        if cells.is_empty() || !self.shows_pictures() {
+    /// The Kitty id of the copy of the picture under `key` for the full box of `cut`. The first
+    /// ask of a box makes its copy. `None` while there is no bitmap.
+    fn copy_id(&mut self, key: &str, (cut, dimmed): (Cut, bool), kind: Kind) -> Option<u32> {
+        if cut.shown.is_empty() || !self.shows_pictures() {
             return None;
         }
-        let size = self.copy_size(cells, kind);
+        let size = self.copy_size(cut.full(), kind);
         let frame = self.frame;
         let Some(Slot {
             state: State::Ready(entry),

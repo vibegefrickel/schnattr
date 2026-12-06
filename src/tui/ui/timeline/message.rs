@@ -19,7 +19,7 @@ use crate::{
     tui::{
         format::{emoji_style, fmt_when, one_line},
         frame::{alert, byte_size, dim, display_width, selection, truncate_width},
-        images::ImageCache,
+        images::{Cut, ImageCache},
     },
 };
 
@@ -224,9 +224,9 @@ const fn alignment(m: &Message) -> Alignment {
     }
 }
 
-/// One row of the grid, its top at `top` (above `rect` for a clipped row). Kitty cannot clip, so a
-/// row that is partly scrolled out shows one full-width label that names its pictures. A
-/// `dimmed` chat pane places the dimmed copies, because the cells cannot dim a picture.
+/// One row of the grid, its top at `top` (above `rect` for a clipped row). A picture that is
+/// partly scrolled out shows the crop of its visible rows. A `dimmed` chat pane places the dimmed
+/// copies, because the cells cannot dim a picture.
 fn draw_picture_row(
     f: &mut Frame<'_>,
     images: &mut ImageCache,
@@ -236,50 +236,35 @@ fn draw_picture_row(
     rect: Rect,
     dimmed: bool,
 ) {
-    let align = alignment(m);
-    let height = row.iter().map(|p| p.rows).max().unwrap_or(0);
-    let (end, bottom) = (top + i64::from(height), i64::from(rect.y + rect.height));
-    if top >= i64::from(rect.y) && end <= bottom {
-        for p in row {
-            let area = Rect::new(rect.x + p.x, to_cell(top), p.cols, p.rows);
-            let att = &m.attachments[p.att];
-            let placed = match p.shows {
-                Shows::Fitted => images.place(att, area, m.from_me, dimmed),
-                Shows::Tile => images.place_tile(att, area, false, dimmed),
-                Shows::More(count) => {
-                    draw_more_tile(f, images, att, count, area);
-                    true
-                }
-            };
-            if !placed {
-                draw_picture_placeholder(f, images, att, area, align);
-            }
-        }
-    } else if end > i64::from(rect.y) && top < bottom {
-        let first = to_cell(top.max(i64::from(rect.y)));
-        let visible = to_cell((end.min(bottom) - i64::from(first)).max(1));
-        let names = row
-            .iter()
-            .map(|p| match p.shows {
-                Shows::More(count) => more_text(count, u16::MAX),
-                _ => m.attachments[p.att]
-                    .filename
-                    .clone()
-                    .unwrap_or_else(|| "picture".to_owned()),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let noun = if row.len() == 1 {
-            "picture"
-        } else {
-            "pictures"
+    for p in row {
+        let Some(cut) = cut_of(p, top, rect) else {
+            continue;
         };
-        let label = format!("▒ {names}  (scroll here to show the {noun})");
-        f.render_widget(
-            Paragraph::new(label).alignment(align).style(dim()),
-            Rect::new(rect.x, first, rect.width, visible),
-        );
+        let att = &m.attachments[p.att];
+        let placed = match p.shows {
+            Shows::Fitted => images.place(att, cut, m.from_me, dimmed),
+            Shows::Tile => images.place_tile(att, cut, false, dimmed),
+            Shows::More(count) => {
+                draw_more_tile(f, images, att, count, cut);
+                true
+            }
+        };
+        if !placed {
+            draw_picture_placeholder(f, images, att, cut.shown, alignment(m));
+        }
     }
+}
+
+/// The part of the picture `p` in `rect`, with its row top at `top`. `None` off screen, so the
+/// row draws nothing there.
+fn cut_of(p: &Picture, top: i64, rect: Rect) -> Option<Cut> {
+    let first = top.max(i64::from(rect.y));
+    let end = (top + i64::from(p.rows)).min(i64::from(rect.bottom()));
+    (end > first).then(|| Cut {
+        shown: Rect::new(rect.x + p.x, to_cell(first), p.cols, to_cell(end - first)),
+        rows: p.rows,
+        above: to_cell(first - top),
+    })
 }
 
 /// The text in a picture box or a tile while its picture has no bitmap: the loading line of a
@@ -306,22 +291,25 @@ fn draw_more_tile(
     images: &mut ImageCache,
     att: &Attachment,
     count: usize,
-    area: Rect,
+    cut: Cut,
 ) {
     // The sixth picture sits dimmed under the text, as an inactive list picture does
     // (`DIMMED_ALPHA`), and the count stays on top.
-    images.place_tile(att, area, true, true);
-    draw_more_count(f, count, area);
+    images.place_tile(att, cut, true, true);
+    draw_more_count(f, count, cut);
 }
 
-/// The centered count of the more tile, without a border: the dimmed picture marks the tile.
-fn draw_more_count(f: &mut Frame<'_>, count: usize, area: Rect) {
-    let middle = Rect::new(
-        area.x,
-        area.y + area.height.saturating_sub(1) / 2,
-        area.width,
-        1.min(area.height),
-    );
+/// The centered count of the more tile, without a border: the dimmed picture marks the tile. The
+/// count clips as any text, so a cut tile shows it only when its middle row is on screen.
+fn draw_more_count(f: &mut Frame<'_>, count: usize, cut: Cut) {
+    let Some(row) = (cut.rows.saturating_sub(1) / 2)
+        .checked_sub(cut.above)
+        .filter(|row| *row < cut.shown.height)
+    else {
+        return;
+    };
+    let area = cut.shown;
+    let middle = Rect::new(area.x, area.y + row, area.width, 1);
     f.render_widget(
         // The count sits on a black ground, so it stays readable over the dimmed picture.
         Paragraph::new(Line::from(Span::styled(
@@ -470,7 +458,7 @@ mod tests {
     /// The rows of a more tile of `width`×`height` cells with `count` pictures behind it.
     fn more_tile(count: usize, width: u16, height: u16) -> Vec<String> {
         let buffer = crate::tui::frame::buffer::drawn(width, height, |f| {
-            draw_more_count(f, count, Rect::new(0, 0, width, height));
+            draw_more_count(f, count, Rect::new(0, 0, width, height).into());
         });
         crate::tui::frame::buffer::rows(&buffer)
     }
@@ -493,5 +481,33 @@ mod tests {
             "a narrow tile drops the word"
         );
         assert_eq!(more_text(2, 1), "+2");
+    }
+
+    #[test]
+    fn a_cut_names_the_rows_above_and_the_rows_on_screen() {
+        let rect = Rect::new(0, 10, 40, 6);
+        let picture = Picture {
+            att: 0,
+            x: 4,
+            y: 0,
+            cols: 8,
+            rows: 5,
+            shows: Shows::Fitted,
+        };
+        let cut = |top: i64| cut_of(&picture, top, rect);
+
+        // Cut at the top: 2 rows out above, the 3 lower rows show at the top of `rect`.
+        let top = cut(8).unwrap();
+        assert_eq!(top.shown, Rect::new(4, 10, 8, 3));
+        assert_eq!((top.rows, top.above), (5, 2));
+
+        // Cut at the bottom: the 3 upper rows show, 2 rows end below `rect`.
+        let bottom = cut(13).unwrap();
+        assert_eq!(bottom.shown, Rect::new(4, 13, 8, 3));
+        assert_eq!((bottom.rows, bottom.above), (5, 0));
+
+        assert_eq!(cut(11).unwrap().shown.height, 5, "a whole picture");
+        assert_eq!(cut(5), None, "off screen above");
+        assert_eq!(cut(16), None, "off screen below");
     }
 }

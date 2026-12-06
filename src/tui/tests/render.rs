@@ -1217,7 +1217,7 @@ async fn a_removed_picture_leaves_the_header_and_the_cache() {
 // Rendering details
 
 #[test]
-fn decoded_pictures_are_drawn_or_named_when_partly_scrolled_out() {
+fn decoded_pictures_are_drawn_or_cropped_when_partly_scrolled_out() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
     // A photo-sized picture: pictures are never drawn larger than their pixels.
@@ -1233,7 +1233,12 @@ fn decoded_pictures_are_drawn_or_named_when_partly_scrolled_out() {
         for cursor in 0..app.timeline.messages.len() {
             app.timeline.cursor = cursor;
             app.timeline.top_line = None;
-            partly |= render(&mut app, 60, h).contains("▒ missing.png  (scro");
+            let s = render(&mut app, 60, h);
+            assert!(!s.contains("missing.png"), "cropped, not named:\n{s}");
+            partly |= app.images.placed().iter().any(|placed| {
+                placed.key == "m4:a0"
+                    && placed.pixels.height() > u32::from(placed.cells.height) * 20
+            });
         }
     }
     assert!(partly, "some size cuts the picture");

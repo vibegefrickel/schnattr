@@ -593,7 +593,6 @@ fn a_message_with_several_pictures_fits_the_viewport() {
     for h in [20, 30, 50] {
         app.timeline.top_line = None;
         let s = render(&mut app, 100, h);
-        assert!(!s.contains("(scroll here"), "every picture drawn:\n{s}");
         assert!(
             s.contains("three pictures") && s.contains("notes.pdf"),
             "{s}"

@@ -792,3 +792,91 @@ fn a_heic_photo_under_another_extension_decodes_through_sips() {
     let image = decode(&photo).unwrap();
     assert_eq!((image.width(), image.height()), (256, 128));
 }
+
+/// The box of 10 x 5 cells of the crop tests with `above` rows out at the top and `shown` rows
+/// on screen.
+fn cut(above: u16, shown: u16) -> Cut {
+    Cut {
+        shown: Rect::new(0, 0, 10, shown),
+        rows: 5,
+        above,
+    }
+}
+
+/// A cache with the decoded 100 x 100 picture `p` of a message.
+fn crop_cache(dir: &Path) -> (ImageCache, mpsc::UnboundedReceiver<Msg>, Attachment) {
+    let (mut cache, rx) = cache();
+    let mut pic = Attachment::new("p".into(), "image/png");
+    pic.local_path = Some(png(dir, "p.png", 100, 100));
+    cache.insert_decoded("p".into(), Some(DynamicImage::new_rgb8(100, 100)));
+    (cache, rx, pic)
+}
+
+#[test]
+fn a_cut_picture_places_the_crop_of_its_visible_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx, pic) = crop_cache(dir.path());
+    // Cut at the top: the 3 lower rows of 5 show, the pixel rows 40 to 100 of the copy.
+    cache.begin_frame(SCREEN);
+    assert!(cache.place(&pic, cut(2, 3), false, false));
+    assert_eq!(cache.placed()[0].cells, Rect::new(0, 0, 10, 3));
+    assert_eq!(copies(&cache, "p"), [((100, 100), false)], "the full box");
+    let bytes = flushed(&mut cache);
+    assert!(bytes.contains(",c=10,r=3,x=0,y=40,w=100,h=60"), "{bytes:?}");
+
+    // Cut at the bottom: the 2 upper rows show.
+    cache.begin_frame(SCREEN);
+    assert!(cache.place(&pic, cut(0, 2), false, false));
+    let bytes = flushed(&mut cache);
+    assert!(bytes.contains(",c=10,r=2,x=0,y=0,w=100,h=40"), "{bytes:?}");
+
+    // A whole box places without a crop.
+    cache.begin_frame(SCREEN);
+    assert!(cache.place(&pic, cut(0, 5), false, false));
+    let bytes = flushed(&mut cache);
+    assert!(
+        bytes.contains(",c=10,r=5") && !bytes.contains(",x="),
+        "{bytes:?}"
+    );
+}
+
+#[test]
+fn a_scroll_by_one_row_keeps_the_kitty_id_and_moves_the_crop() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx, pic) = crop_cache(dir.path());
+    cache.begin_frame(SCREEN);
+    assert!(cache.place(&pic, cut(2, 3), false, false));
+    let id = cache.placements.cells()[0].0;
+    assert!(
+        flushed(&mut cache).contains("a=t,"),
+        "the first frame stores the pixels"
+    );
+
+    cache.begin_frame(SCREEN);
+    assert!(cache.place(&pic, cut(1, 4), false, false));
+    assert_eq!(cache.placements.cells(), [(id, Rect::new(0, 0, 10, 4))]);
+    let bytes = flushed(&mut cache);
+    assert!(!bytes.contains("a=t,"), "no new pixels: {bytes:?}");
+    assert!(
+        bytes.contains(&format!("a=p,q=2,C=1,i={id},")) && bytes.contains(",y=20,w=100,h=80"),
+        "{bytes:?}"
+    );
+    assert_eq!(copies(&cache, "p").len(), 1);
+}
+
+#[test]
+fn the_ground_of_a_cut_more_tile_is_a_crop_under_the_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut cache, _rx, pic) = crop_cache(dir.path());
+    cache.begin_frame(SCREEN);
+    assert!(cache.place_tile(&pic, cut(2, 3), true, true));
+    assert!(cache.placed()[0].dimmed);
+    let bytes = flushed(&mut cache);
+    assert!(
+        bytes.contains(&format!(
+            ",x=0,y=40,w=100,h=60,z={}",
+            tuilibr::pictures::kitty::BELOW_BACKGROUNDS
+        )),
+        "{bytes:?}"
+    );
+}
