@@ -586,7 +586,10 @@ minute, also while the app is idle.
 - A chat picture copy has the exact pixel size of its box. Message pictures and tiles go out at
   most `shape::copies::MESSAGE_MAX_PX` (1024 px) on the long side, and the terminal scales them
   into their cells.
-- If a picture is not fully on screen, the TUI does not show it, because Kitty cannot clip. The TUI
+- If a picture is partly on screen, the TUI places a Kitty crop of its visible cell rows
+  (`images::Cut`, `Placements::place_crop`). The copy and its Kitty id come from the full box, so
+  a scroll moves the crop and sends no pixels. The crop moves in whole cells. A loop that is partly
+  on screen shows its still with the crop and plays again when its box is whole. The TUI
   limits the height of a picture, so a message always fits the viewport. A message picture never
   grows, and transparent pixels fill the rest of its box (`pictures::shape::copies`).
 - A chat picture and the stand-in fill their box: the middle part of the picture with the shape of

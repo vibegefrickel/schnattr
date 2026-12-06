@@ -526,8 +526,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 
 `docs/plan.md`, section 5.6, has the details of the pictures.
 
-- **Kitty cannot clip, and one picture has several places** (`pictures::kitty::screen`). A picture
-  shows only in full, so the TUI limits its height. The engine sends a picture once, and only a new
+- **Kitty clips only by a crop, and one picture has several places** (`pictures::kitty::screen`).
+  A picture that is partly on screen shows a crop of its full copy in whole cell rows
+  (`images::Cut`, `place_crop`). The TUI still limits its height. The engine sends a picture once,
+  and only a new
   or a moved placement goes out (`Placing::Changed`). Each box gets its own copy (`Entry::copy_for`,
   `MAX_COPIES`). After a resize or a `terminal.clear()`, `ImageCache::screen_cleared` sends every
   picture again. A focus gain clears nothing: `ImageCache::focus_gained` sends the pixels again and
