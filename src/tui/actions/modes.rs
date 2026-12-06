@@ -18,7 +18,7 @@ use crate::tui::{
 };
 
 /// `1`..`6` in react mode.
-pub(crate) const QUICK_REACTIONS: [&str; 6] = ["❤️", "👍", "👎", "😂", "‼️", "❓"];
+pub(crate) const QUICK_REACTIONS: [&str; 6] = ["👍", "🤘", "🤗", "😬", "❤️", "🤣"];
 
 /// How long a notice stays in the omnibox and the status bar.
 pub(crate) const STATUS_SHOWN_FOR: Duration = Duration::from_secs(10);

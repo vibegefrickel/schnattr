@@ -484,14 +484,14 @@ async fn react_quick_pick_sends_and_toggles_our_own_reaction_off() {
     press(&mut app, "+");
     assert!(matches!(&app.composer.mode, ComposerMode::React { message_id } if message_id == "m3"));
     assert!(render(&mut app, 100, 30).contains("react: type an emoji"));
-    press(&mut app, "1");
+    press(&mut app, "5");
     assert_eq!(
         (app.focus, &app.composer.mode),
         (Focus::Timeline, &ComposerMode::Write)
     );
     // m1 already carries our ❤️: the same pick takes it back.
     app.timeline.cursor = 0;
-    press(&mut app, "+1");
+    press(&mut app, "+5");
     // Anything typed is sent as is.
     app.timeline.cursor = 2;
     press(&mut app, "+🎉");

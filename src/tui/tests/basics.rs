@@ -364,13 +364,13 @@ fn reaction_emoji_show_in_emoji_style() {
 #[tokio::test]
 async fn the_same_heart_takes_our_reaction_back_in_either_spelling() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
-    // Telegram spells our heart without U+FE0F. The quick pick 1 is ❤️ with it.
+    // Telegram spells our heart without U+FE0F. The quick pick 5 is ❤️ with it.
     app.timeline.messages[2]
         .reactions
         .push(Reaction::new("❤", crate::model::Author::Me, 1));
     app.focus = Focus::Timeline;
     app.timeline.cursor = 2;
-    press(&mut app, "+1");
+    press(&mut app, "+5");
     fake.settle(&mut app).await;
     let reqs = fake.requests();
     assert!(
