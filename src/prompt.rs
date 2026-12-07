@@ -17,7 +17,9 @@ fn prompt_from(mut input: impl BufRead, mut out: impl Write, label: &str) -> Res
     write!(out, "{label}")?;
     out.flush()?;
     let mut line = String::new();
-    input.read_line(&mut line)?;
+    if input.read_line(&mut line)? == 0 {
+        bail!("input closed");
+    }
     Ok(line.trim().to_owned())
 }
 
@@ -156,8 +158,14 @@ mod tests {
         let answer = prompt_from(&b"  +49 123 \nnext\n"[..], &mut out, "Phone: ").unwrap();
         assert_eq!(answer, "+49 123");
         assert_eq!(String::from_utf8(out).unwrap(), "Phone: ");
-        let eof = prompt_from(&b""[..], Vec::new(), "x: ").unwrap();
-        assert_eq!(eof, "", "a closed input is an empty answer");
+    }
+
+    #[test]
+    fn a_closed_input_is_an_error() {
+        let err = prompt_from(&b""[..], Vec::new(), "x: ").unwrap_err();
+        assert_eq!(err.to_string(), "input closed");
+        let err = confirm_from(&b""[..], Vec::new(), "Log out?").unwrap_err();
+        assert_eq!(err.to_string(), "input closed");
     }
 
     #[test]
@@ -198,7 +206,6 @@ mod tests {
         assert!(ask("y\n"));
         assert!(ask("YES\n"));
         assert!(!ask("\n"));
-        assert!(!ask(""));
         assert!(!ask("nope\n"));
     }
 

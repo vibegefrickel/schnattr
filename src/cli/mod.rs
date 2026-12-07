@@ -135,7 +135,7 @@ fn run_tui(paths: Paths) -> Result<()> {
     paths.ensure_dirs()?;
     // The TUI says this twice on purpose. Its alternate screen hides the first lines at once.
     // The user reads the second ones after the quit.
-    let notes: Vec<String> = [created.then(|| first_run_note(&paths)), tui_logging(&paths)]
+    let notes: Vec<String> = [first_run_note(&paths, created), tui_logging(&paths)]
         .into_iter()
         .flatten()
         .collect();
@@ -160,14 +160,16 @@ fn tui_logging(paths: &Paths) -> Option<String> {
     ))
 }
 
-/// What the first run says about the config file that it wrote.
-fn first_run_note(paths: &Paths) -> String {
-    format!(
-        "wrote {} (Signal and iMessage enabled). Add Telegram, WhatsApp or Slack there, then run \
-         `schnattr login <account>`. Every program that runs as your user can read and send \
-         through the daemon.",
-        paths.config_file().display()
-    )
+/// What a command says about the config file that it wrote, and nothing for an existing one.
+fn first_run_note(paths: &Paths, created: bool) -> Option<String> {
+    created.then(|| {
+        format!(
+            "wrote {} (Signal and iMessage enabled). Add Telegram, WhatsApp or Slack there, then \
+             run `schnattr login <account>`. Every program that runs as your user can read and \
+             send through the daemon.",
+            paths.config_file().display()
+        )
+    })
 }
 
 /// Send `req` to a running daemon of this build and pick the reply. Without a running daemon,
@@ -766,7 +768,8 @@ mod tests {
     fn the_first_run_note_names_the_config_file() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::temp(dir.path());
-        let note = first_run_note(&paths);
+        assert!(first_run_note(&paths, false).is_none());
+        let note = first_run_note(&paths, true).unwrap();
         assert!(
             note.contains(&paths.config_file().display().to_string()),
             "{note}"

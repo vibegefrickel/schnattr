@@ -158,7 +158,7 @@ fn tombstone(cx: &Convert<'_>, ts: &str, before: Option<&MessageJson>) -> Option
     ))
 }
 
-/// The person (or bot) behind `m`. Ours is `Author::Me`.
+/// The person (or app) behind `m`. Ours is `Author::Me`.
 fn author(cx: &Convert<'_>, m: &MessageJson) -> Author {
     if !m.user.is_empty() {
         return Author::of(m.user == cx.me, cx.names.user_name(&m.user), &m.user);
@@ -170,7 +170,7 @@ fn author(cx: &Convert<'_>, m: &MessageJson) -> Author {
     .into_iter()
     .find(|n| !n.trim().is_empty())
     .unwrap_or("Slack");
-    Author::of(false, name, &m.bot_id)
+    Author::of(false, format!("{name} (app)"), &m.bot_id)
 }
 
 /// The visible text: the message's own, else what its blocks or legacy attachments say.

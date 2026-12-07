@@ -12,7 +12,10 @@ use crate::{config, daemon, ipc, model::Network, paths::Paths, prompt, secrets, 
 
 /// Remove `account` after a confirmation, unless `yes`.
 pub(super) fn run(paths: &Paths, account: &str, yes: bool) -> Result<()> {
-    let (cfg, _) = config::load(paths)?;
+    let (cfg, created) = config::load(paths)?;
+    if let Some(note) = super::first_run_note(paths, created) {
+        println!("{note}");
+    }
     let Some(acc) = cfg.accounts.get(account) else {
         bail!(
             "no account {account:?} in {}",

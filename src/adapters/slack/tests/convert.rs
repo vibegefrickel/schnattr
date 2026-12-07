@@ -42,7 +42,7 @@ fn plain_own_and_me_messages_convert_with_names_and_exact_ids() {
 }
 
 #[test]
-fn bot_messages_take_the_bot_name_and_attachment_text() {
+fn app_messages_mark_the_app_name_and_take_attachment_text() {
     let names = directory();
     let ci = convert(
         &names,
@@ -52,7 +52,7 @@ fn bot_messages_take_the_bot_name_and_attachment_text() {
     .unwrap();
     assert_eq!(
         (ci.sender.as_str(), ci.sender_id.as_str(), ci.kind),
-        ("CI", "B1", MsgKind::Text)
+        ("CI (app)", "B1", MsgKind::Text)
     );
     let app = convert(
         &names,
@@ -62,7 +62,7 @@ fn bot_messages_take_the_bot_name_and_attachment_text() {
     .unwrap();
     assert_eq!(
         (app.sender.as_str(), app.body.as_str()),
-        ("Jira", "[PROJ-1] Fix <it>")
+        ("Jira (app)", "[PROJ-1] Fix <it>")
     );
 }
 
@@ -500,7 +500,7 @@ fn a_thread_parent_deleted_live_becomes_a_tombstone() {
 }
 
 #[test]
-fn block_kit_links_people_and_channels_read_as_their_labels() {
+fn block_kit_links_keep_distinct_urls_and_people_and_channels_read_as_labels() {
     let blocks = serde_json::json!([{
         "type": "rich_text",
         "elements": [{
@@ -509,6 +509,8 @@ fn block_kit_links_people_and_channels_read_as_their_labels() {
                 {"type": "link", "url": "https://docs.example.org/a", "text": "the docs"},
                 {"type": "text", "text": " "},
                 {"type": "link", "url": "https://x.example.org"},
+                {"type": "text", "text": " "},
+                {"type": "link", "url": "https://example.com/", "text": "example.com"},
                 {"type": "text", "text": " "},
                 {"type": "user", "user_id": "U1"},
                 {"type": "text", "text": " "},
@@ -521,6 +523,6 @@ fn block_kit_links_people_and_channels_read_as_their_labels() {
     let blocks = blocks.as_array().unwrap();
     assert_eq!(
         text::blocks_text(&directory(), blocks),
-        "the docs https://x.example.org @Alice #random #C0"
+        "the docs (https://docs.example.org/a) https://x.example.org example.com @Alice #random #C0"
     );
 }

@@ -122,7 +122,15 @@ fn element_text(names: &Directory, v: &Value) -> Option<String> {
         "text" if v.get("text").is_some_and(Value::is_string) => field("text").to_owned(),
         "mrkdwn" | "plain_text" => plain_text(names, field("text")),
         "link" if field("text").is_empty() => field("url").to_owned(),
-        "link" => field("text").to_owned(),
+        "link" => {
+            let url = field("url");
+            let label = field("text");
+            if same_link(url, label) {
+                label.to_owned()
+            } else {
+                format!("{label} ({url})")
+            }
+        }
         "user" => format!("@{}", names.user_name(field("user_id"))),
         "channel" => {
             let id = field("channel_id");

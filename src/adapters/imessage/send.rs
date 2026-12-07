@@ -1,6 +1,6 @@
 //! Sending through Messages.app with `AppleScript`: direct chats by participant, iMessage
-//! groups by chat id (the guid in chat.db). SMS/MMS groups go through the iPhone and are untested,
-//! so they stay read-only.
+//! groups by chat id (the guid in chat.db). SMS/MMS and RCS groups go through the iPhone and are
+//! untested, so they stay read-only.
 
 use std::{path::PathBuf, process::Stdio, time::Duration};
 
@@ -47,9 +47,9 @@ pub(super) async fn send(chats: &[ChatRow], conv: &ConvId, payload: Payload) -> 
     deliver(sendable(chats, conv)?, payload).await
 }
 
-/// Where `conv` sends to. An unknown chat and an SMS/MMS group are permanent errors. The error
-/// names the chat redacted, because the outbox logs it, and the remote is a phone number or an
-/// e-mail address.
+/// Where `conv` sends to. An unknown chat and an SMS/MMS or RCS group are permanent errors. The
+/// error names the chat redacted, because the outbox logs it, and the remote is a phone number or
+/// an e-mail address.
 pub(super) fn sendable(chats: &[ChatRow], conv: &ConvId) -> Result<Target> {
     let chat = chats
         .iter()
@@ -58,7 +58,7 @@ pub(super) fn sendable(chats: &[ChatRow], conv: &ConvId) -> Result<Target> {
         .ok_or_else(|| permanent(anyhow!("unknown iMessage chat {}", redact(&conv.remote))))?;
     if !can_send(chat) {
         return Err(permanent(anyhow!(
-            "sending to SMS/MMS group chats is not supported (chat {})",
+            "sending to SMS/MMS/RCS group chats is not supported (chat {})",
             chat.guid
         )));
     }
@@ -67,6 +67,10 @@ pub(super) fn sendable(chats: &[ChatRow], conv: &ConvId) -> Result<Target> {
 
 /// Run the send script. The poll loop picks the new row up and emits it.
 pub(super) async fn deliver(target: Target, payload: Payload) -> Result<()> {
+    let identifier = match &target {
+        Target::Participant { identifier, .. } => Some(identifier.clone()),
+        Target::Chat(_) => None,
+    };
     let limit = payload.limit();
     // `literal` resolves the file path on the disk.
     let lines =
@@ -75,10 +79,10 @@ pub(super) async fn deliver(target: Target, payload: Payload) -> Result<()> {
     for l in lines {
         cmd.arg("-e").arg(l);
     }
-    run_limited(cmd, limit).await
+    run_limited(cmd, limit, identifier.as_deref()).await
 }
 
-/// Groups send by chat id. Direct chats send by participant, and through SMS only on an SMS
+/// Groups send by chat id. Direct chats send by participant, and through SMS on an SMS or RCS
 /// chat.
 pub(super) fn target_of(chat: &ChatRow) -> Target {
     if chat.style == GROUP {
@@ -86,7 +90,7 @@ pub(super) fn target_of(chat: &ChatRow) -> Target {
     } else {
         Target::Participant {
             identifier: chat.identifier.clone(),
-            service: if chat.service.as_deref() == Some("SMS") {
+            service: if matches!(chat.service.as_deref(), Some("SMS" | "RCS")) {
                 "SMS"
             } else {
                 "iMessage"
@@ -98,9 +102,10 @@ pub(super) fn target_of(chat: &ChatRow) -> Target {
 /// The `style` of a group chat in chat.db (45 is a direct chat).
 const GROUP: i64 = 43;
 
-/// Direct chats can always send. Groups can send only on iMessage (SMS/MMS groups are untested).
+/// Direct chats can always send. Groups can send only on iMessage (SMS/MMS and RCS groups are
+/// untested).
 pub(super) fn can_send(chat: &ChatRow) -> bool {
-    chat.style != GROUP || chat.service.as_deref() != Some("SMS")
+    chat.style != GROUP || !matches!(chat.service.as_deref(), Some("SMS" | "RCS"))
 }
 
 /// Where Messages.app sends to: a participant of a direct chat, or a group by chat id.
@@ -154,7 +159,11 @@ const TEXT_TIMEOUT: Duration = Duration::from_secs(30);
 const FILE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Run `cmd` and wait at most `limit`. On a timeout, `kill_on_drop` kills the child.
-pub(super) async fn run_limited(mut cmd: Process, limit: Duration) -> Result<()> {
+pub(super) async fn run_limited(
+    mut cmd: Process,
+    limit: Duration,
+    identifier: Option<&str>,
+) -> Result<()> {
     let child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -173,6 +182,7 @@ pub(super) async fn run_limited(mut cmd: Process, limit: Duration) -> Result<()>
         return Err(osascript_error(
             out.status,
             String::from_utf8_lossy(&out.stderr).trim(),
+            identifier,
         ));
     }
     Ok(())
@@ -180,8 +190,13 @@ pub(super) async fn run_limited(mut cmd: Process, limit: Duration) -> Result<()>
 
 /// A refused Automation permission is permanent, so the outbox stops and the user sees the fix.
 /// Anything else (Messages busy, not running) can pass on a retry.
-pub(super) fn osascript_error(status: impl std::fmt::Display, stderr: &str) -> anyhow::Error {
-    if macos::automation_denied(stderr) {
+pub(super) fn osascript_error(
+    status: impl std::fmt::Display,
+    stderr: &str,
+    identifier: Option<&str>,
+) -> anyhow::Error {
+    let stderr = identifier.map_or_else(|| stderr.to_owned(), |id| stderr.replace(id, &redact(id)));
+    if macos::automation_denied(&stderr) {
         tracing::warn!("imessage: osascript refused: {stderr}");
         permanent(anyhow!(macos::automation_hint()))
     } else {

@@ -75,7 +75,10 @@ pub(super) fn run(paths: &Paths) -> Result<()> {
 async fn report(paths: &Paths, probes: &Probes) -> Result<Report> {
     let mut out = vec![format!("config:   {}", paths.config_file().display())];
     let cfg = match config::load(paths) {
-        Ok((c, _)) => c,
+        Ok((c, created)) => {
+            out.extend(super::first_run_note(paths, created));
+            c
+        }
         Err(e) => {
             out.push(format!("  ERROR {e:#}"));
             return Ok(Report {

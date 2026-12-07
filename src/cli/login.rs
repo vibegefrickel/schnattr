@@ -21,7 +21,10 @@ use crate::{
 /// Link or sign in `account` in the way of its network. `reset` forgets the old credentials
 /// first.
 pub(super) fn run(paths: &Paths, account: &str, reset: bool) -> Result<()> {
-    let (cfg, _) = config::load(paths)?;
+    let (cfg, created) = config::load(paths)?;
+    if let Some(note) = super::first_run_note(paths, created) {
+        println!("{note}");
+    }
     let Some(acc) = cfg.accounts.get(account) else {
         bail!(
             "no account {account:?} in {}",

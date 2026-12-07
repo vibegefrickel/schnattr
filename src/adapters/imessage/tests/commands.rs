@@ -61,7 +61,7 @@ async fn send_rejects_unknown_chats_sms_groups_and_missing_files_without_message
     .await
     .unwrap_err();
     assert!(is_permanent(&group));
-    assert!(group.to_string().contains("SMS/MMS group"), "{group:#}");
+    assert!(group.to_string().contains("SMS/MMS/RCS group"), "{group:#}");
     // The adapter resolves the file before osascript runs, so a missing file never reaches
     // Messages.app.
     let missing = send(
@@ -224,6 +224,7 @@ fn a_refused_automation_permission_is_a_permanent_send_error() {
     let refused = osascript_error(
         "exit status: 1",
         "execution error: Not authorized to send Apple events to Messages. (-1743)",
+        None,
     );
     assert!(is_permanent(&refused));
     assert!(
@@ -240,6 +241,7 @@ fn a_refused_automation_permission_is_a_permanent_send_error() {
     let busy = osascript_error(
         "exit status: 1",
         "execution error: Messages got an error. (-1728)",
+        None,
     );
     assert!(!is_permanent(&busy));
     assert_eq!(
@@ -249,7 +251,18 @@ fn a_refused_automation_permission_is_a_permanent_send_error() {
 }
 
 #[test]
-fn groups_send_by_chat_id_and_sms_groups_stay_read_only() {
+fn an_osascript_error_redacts_the_participant_identifier() {
+    let stderr = format!(
+        "execution error: Messages got an error: Can't get participant \"{ALICE}\". (-1728)"
+    );
+    let err = osascript_error("exit status: 1", &stderr, Some(ALICE));
+    let text = err.to_string();
+    assert!(!text.contains(ALICE), "{text}");
+    assert!(text.contains(&crate::model::redact(ALICE)), "{text}");
+}
+
+#[test]
+fn groups_send_by_chat_id_and_sms_and_rcs_groups_stay_read_only() {
     let group = Target::Chat("any;+;d2aa5397".into());
     assert_eq!(
         group.script(&applescript_string("hi \"all\"")),
@@ -273,6 +286,10 @@ fn groups_send_by_chat_id_and_sms_groups_stay_read_only() {
         can_send(&chat_row(ALICE, 45, Some("SMS"), 1)),
         "SMS direct chats send"
     );
+    assert!(
+        can_send(&chat_row(ALICE, 45, Some("RCS"), 1)),
+        "RCS direct chats send through SMS"
+    );
     assert!(can_send(&chat_row("chat1", 43, Some("iMessage"), 1)));
     assert!(
         can_send(&chat_row("chat1", 43, None, 1)),
@@ -281,6 +298,10 @@ fn groups_send_by_chat_id_and_sms_groups_stay_read_only() {
     assert!(
         !can_send(&chat_row("chat1", 43, Some("SMS"), 1)),
         "SMS/MMS groups untested"
+    );
+    assert!(
+        !can_send(&chat_row("chat1", 43, Some("RCS"), 1)),
+        "RCS groups untested"
     );
 }
 
@@ -310,6 +331,7 @@ fn the_send_target_follows_the_chat_style_and_service() {
     assert!(matches!(target_of(&group), Target::Chat(guid) if guid == group.guid));
     for (service, expected) in [
         (Some("SMS"), "SMS"),
+        (Some("RCS"), "SMS"),
         (Some("iMessage"), "iMessage"),
         (None, "iMessage"),
     ] {
@@ -331,7 +353,7 @@ async fn a_send_script_that_hangs_is_killed_after_its_limit() {
         .arg(r#"echo $$ > "$0"; exec sleep 60"#)
         .arg(&pid_file);
     let started = std::time::Instant::now();
-    let err = run_limited(cmd, Duration::from_millis(500))
+    let err = run_limited(cmd, Duration::from_millis(500), None)
         .await
         .unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(5), "{err:#}");
