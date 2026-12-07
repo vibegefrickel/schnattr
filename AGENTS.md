@@ -78,7 +78,9 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
 - **Account order is the `config.toml` order**, from end to end. `Config::accounts` and the account
   list of the daemon are `IndexMap`s (toml `preserve_order`). Never sort accounts by id.
 - **Full history, always.** There is no import window and no pruning. Adapters import all that the
-  network gives. Only the media cache has a size limit (`media_cache_mb`).
+  network gives. Only the media cache has a size limit (`media_cache_mb`). The cache trim keeps
+  every file that an outbox row names (`Store::outbox_paths`). A download returns a cached path
+  only when its file exists.
 - **Do not add compatibility shims or migrations.** There is no older release. Delete a removed
   setting, so an unknown key fails to parse. The one exception is a step in `schema::migrate` (see
   "Store schema"), so the store of the maintainer survives a rebuild.
@@ -387,7 +389,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   a daemon or a `schnattr login` (`lock_within`, `tui::start`, `cli::folder_move`).
 - **Only the daemon binary can send `Logout`, `Shutdown` and `SendFile`** (`ipc::peer`). A schnattr
   at another path is foreign, so only the SIGTERM stops an old daemon there. A connection runs at
-  most 16 requests at a time (`ipc::server::REQUESTS_IN_FLIGHT`).
+  most 16 requests at a time (`ipc::server::REQUESTS_IN_FLIGHT`). A Download takes no permit, as a
+  Shutdown does, so slow downloads block no send.
 - **The daemon stores our own ids** (`own_ids`). Only a changed id set makes `Event::Identity` file
   the stored rows again, because that scan reads every row.
 - **Unread count:** keep the predicate of `CONV_SELECT` the same as the partial index

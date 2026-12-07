@@ -232,7 +232,10 @@ delete what the user keeps.
 
 Delete a chat (`:delete`, `Request::DeleteConversation`, `daemon/deleted.rs`) is local first:
 
-1. `Store::forget_conversation` forgets the rows under a marker (`deleted_chats`).
+1. `Store::forget_conversation` forgets the rows under a marker (`deleted_chats`). The marker
+   stops at the time of the delete, because a sender can date a message up to a day ahead. A
+   message dated ahead that the network imports again brings the chat back. Mark-all-read stops
+   at the same time.
 2. `Command::DeleteConversation` deletes the chat for us on the network.
 3. `dispatch` ignores messages and reads up to the marker, and tombstones and edits of messages
    that it no longer holds (`past_delete`). It parks new announcements in memory, and a newer
