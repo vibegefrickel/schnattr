@@ -652,6 +652,59 @@ async fn edit_prefills_our_own_text_and_refuses_the_rest() {
 }
 
 #[tokio::test]
+async fn imessage_refuses_to_enter_edit_mode() {
+    let (_dir, mut app, fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    app.open = Some(conv("imessage:chat1"));
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 1;
+    press(&mut app, "e");
+    assert_eq!(app.status.text, "This network cannot edit messages");
+    assert_eq!(app.composer.mode, ComposerMode::Write);
+    assert_eq!(app.composer.field.text(), "");
+    assert!(fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_edit_restores_the_mode_and_text() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::Edit { .. } => Err(anyhow::anyhow!("daemon refused")),
+        _ => Ok(Response::Ok),
+    });
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 1;
+    press(&mut app, "e");
+    handle_key(&mut app, ctrl('u'));
+    press(&mut app, "replacement");
+    handle_key(&mut app, key(KeyCode::Enter));
+    fake.settle(&mut app).await;
+    assert_eq!(app.status.text, "Edit failed: daemon refused");
+    assert!(matches!(&app.composer.mode, ComposerMode::Edit { message_id } if message_id == "m2"));
+    assert_eq!(app.composer.field.text(), "replacement");
+    assert_eq!(app.focus, Focus::Composer);
+}
+
+#[tokio::test]
+async fn a_failed_edit_stays_closed_after_timeline_navigation() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|req| match req {
+        Request::Edit { .. } => Err(anyhow::anyhow!("daemon refused")),
+        _ => Ok(Response::Ok),
+    });
+    app.focus = Focus::Timeline;
+    app.timeline.cursor = 1;
+    press(&mut app, "e");
+    handle_key(&mut app, ctrl('u'));
+    press(&mut app, "replacement");
+    handle_key(&mut app, key(KeyCode::Enter));
+    press(&mut app, "j");
+    assert_eq!(app.timeline.cursor, 2);
+    fake.settle(&mut app).await;
+    assert_eq!(app.status.text, "Edit failed: daemon refused");
+    assert_eq!(app.composer.mode, ComposerMode::Write);
+    assert_eq!(app.composer.field.text(), "");
+    assert_eq!(app.focus, Focus::Timeline);
+}
+
+#[tokio::test]
 async fn delete_asks_first_and_y_confirms() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
     app.focus = Focus::Timeline;

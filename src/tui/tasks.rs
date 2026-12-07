@@ -1,13 +1,16 @@
 //! Background IPC requests. The UI thread never awaits the daemon. The TUI spawns a request, and
 //! its result comes back as a `Msg` through one channel that the event loop drains.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use anyhow::{Context as _, Result};
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, FutureExt, Shared};
 use image::DynamicImage;
 use tokio::sync::mpsc;
 
@@ -33,6 +36,15 @@ pub(crate) enum Msg {
     Sent {
         result: Result<()>,
         unsent: Unsent,
+    },
+    /// The daemon took an edit or refused it. A refusal restores the edit while its chat stays.
+    Edited {
+        result: Result<()>,
+        conv: ConvId,
+        message_id: String,
+        /// The restored draft after the edit. Another text means that the user typed since.
+        left: String,
+        body: String,
     },
     History {
         conv: ConvId,
@@ -106,6 +118,8 @@ pub(crate) enum Page {
 pub(super) type Responder =
     Arc<dyn Fn(Request) -> BoxFuture<'static, Result<Response>> + Send + Sync>;
 
+type ChatTail = Shared<BoxFuture<'static, ()>>;
+
 /// The handle of the UI for background work: where requests go and where their results come back.
 pub(crate) struct Tasks {
     tx: mpsc::UnboundedSender<Msg>,
@@ -114,6 +128,8 @@ pub(crate) struct Tasks {
     responder: Option<Responder>,
     /// A newer daemon runs, so every request fails: each failure shows why again.
     newer_daemon: Arc<AtomicBool>,
+    /// The last ordered batch of each chat. A completed tail holds only its unit result.
+    ordered: Arc<Mutex<HashMap<ConvId, ChatTail>>>,
 }
 
 impl Tasks {
@@ -134,6 +150,7 @@ impl Tasks {
                 tx,
                 responder: None,
                 newer_daemon: Arc::default(),
+                ordered: Arc::default(),
             },
             rx,
         )
@@ -147,6 +164,7 @@ impl Tasks {
             tx,
             responder: None,
             newer_daemon: Arc::default(),
+            ordered: Arc::default(),
         }
     }
 
@@ -190,10 +208,10 @@ impl Tasks {
         tokio::spawn(async move { deliver(&tx, &newer_daemon, fut.await, then) });
     }
 
-    /// `request` for a batch whose order counts: each request goes out after the answer to the
-    /// one before. Separate requests can reach the store in any order. A refused request does not
-    /// stop the requests after it, and each answer goes through its own `then`.
-    pub(crate) fn request_in_order<F, I>(&self, requests: Vec<(Request, F)>)
+    /// `request` for batches of one chat whose order counts. A batch waits for the earlier batch
+    /// of that chat, and each request waits for the answer to the one before it. A refused request
+    /// does not stop the requests after it, and each answer goes through its own `then`.
+    pub(crate) fn request_in_order<F, I>(&self, conv: ConvId, requests: Vec<(Request, F)>)
     where
         F: FnOnce(Result<Response>) -> I + Send + 'static,
         I: IntoIterator<Item = Msg>,
@@ -205,11 +223,24 @@ impl Tasks {
         };
         let tx = self.tx.clone();
         let newer_daemon = Arc::clone(&self.newer_daemon);
-        tokio::spawn(async move {
+        let mut ordered = self
+            .ordered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let previous = ordered.get(&conv).cloned();
+        let next = async move {
+            if let Some(previous) = previous {
+                previous.await;
+            }
             for (req, then) in requests {
                 deliver(&tx, &newer_daemon, responder(req).await, then);
             }
-        });
+        }
+        .boxed()
+        .shared();
+        ordered.insert(conv, next.clone());
+        drop(ordered);
+        tokio::spawn(next);
     }
 
     /// Send `req` and wait for the answer, for the last request before the runtime ends

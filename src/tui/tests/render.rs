@@ -1302,7 +1302,7 @@ fn timeline_shows_delivery_marks_quotes_and_wrapped_reactions() {
     );
     assert!(s.contains("Fred"));
     app.timeline.loading_older = false;
-    assert!(render(&mut app, 120, 40).contains("k / g: load older messages"));
+    assert!(render(&mut app, 120, 40).contains("k / gg: load older messages"));
 }
 
 #[test]

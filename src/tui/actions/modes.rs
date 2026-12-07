@@ -109,13 +109,20 @@ pub(crate) fn start_react(app: &mut App) {
     enter_mode(app, ComposerMode::React { message_id }, "");
 }
 
-/// `e`: edit the selected message. Only our own text can change.
+/// `e`: edit the selected message where the network allows it. Only our own text can change.
 pub(crate) fn start_edit(app: &mut App) {
+    let Some(network) = app.open_conv().map(|c| c.network) else {
+        return;
+    };
     let Some(m) = app.timeline.selected_message() else {
         return;
     };
     if !m.from_me || m.kind != MsgKind::Text {
         app.status.text = "Only your own text messages can be edited".into();
+        return;
+    }
+    if !network.can_edit() {
+        app.status.text = "This network cannot edit messages".into();
         return;
     }
     let (message_id, body) = (m.id.clone(), m.body.clone());

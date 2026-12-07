@@ -87,7 +87,7 @@ const fn paging_hint(app: &App, kind: &ItemKind) -> &'static str {
         (ItemKind::LoadNewer, _, true) => "loading newer messages…",
         (ItemKind::LoadNewer, _, false) => "j: load newer messages · G: the newest",
         (_, true, _) => "loading older messages…",
-        _ => "k / g: load older messages",
+        _ => "k / gg: load older messages",
     }
 }
 

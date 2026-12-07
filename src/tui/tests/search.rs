@@ -153,6 +153,7 @@ async fn k_at_the_top_pages_older_only_while_the_daemon_has_more() {
             .filter(|r| matches!(r, Request::History { .. }))
             .collect::<Vec<_>>()
     };
+    app.timeline.messages.clear();
     handle_msg(&mut app, newest(false));
     app.timeline.cursor = 0;
     assert!(app.timeline.oldest_reached);
@@ -164,7 +165,7 @@ async fn k_at_the_top_pages_older_only_while_the_daemon_has_more() {
     handle_msg(&mut app, newest(true));
     app.timeline.cursor = 0;
     assert!(!app.timeline.oldest_reached);
-    assert!(render(&mut app, 100, 30).contains("k / g: load older messages"));
+    assert!(render(&mut app, 100, 30).contains("k / gg: load older messages"));
     handle_key(&mut app, key(KeyCode::Char('k')));
     fake.settle(&mut app).await;
     assert!(

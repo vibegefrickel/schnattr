@@ -44,7 +44,7 @@ fn current(app: &App) -> Draft {
 
 /// The request that brings the daemon up to date. It marks the draft saved. When the daemon is
 /// up to date, it returns `None`.
-fn take_unsaved(app: &mut App) -> Option<Request> {
+fn take_unsaved(app: &mut App) -> Option<(ConvId, Request)> {
     let conv = app.drafts.conv.clone()?;
     let draft = current(app);
     app.drafts.seen = None;
@@ -53,11 +53,14 @@ fn take_unsaved(app: &mut App) -> Option<Request> {
     }
     app.drafts.saved = draft.clone();
     mirror(app, &conv, &draft);
-    Some(Request::SetDraft {
-        conv,
-        body: draft.body,
-        reply_to: draft.reply_to,
-    })
+    Some((
+        conv.clone(),
+        Request::SetDraft {
+            conv,
+            body: draft.body,
+            reply_to: draft.reply_to,
+        },
+    ))
 }
 
 /// The list shows the own text of the user at once, not after the push of the daemon. A quick
@@ -79,13 +82,23 @@ pub(super) fn sent(app: &mut App) {
     }
 }
 
+/// Draft writes share the request order of their chat, so a text send cannot overtake them.
+fn save_in_order(app: &App, conv: ConvId, req: Request) {
+    app.tasks.request_in_order(
+        conv,
+        vec![(req, |res| match res {
+            Ok(_) => None,
+            Err(e) => Some(super::tasks::failed("saving the draft", &e)),
+        })],
+    );
+}
+
 /// If the draft of the composer changed, send it to the daemon. When it sends, it returns true.
 pub(super) fn save(app: &mut App) -> bool {
-    let Some(req) = take_unsaved(app) else {
+    let Some((conv, req)) = take_unsaved(app) else {
         return false;
     };
-    app.tasks
-        .request_or_report(req, "saving the draft", |_| None);
+    save_in_order(app, conv, req);
     true
 }
 
@@ -124,15 +137,12 @@ pub(super) fn resync(app: &mut App) {
     }
     let draft = app.drafts.saved.clone();
     mirror(app, &conv, &draft);
-    app.tasks.request_or_report(
-        Request::SetDraft {
-            conv,
-            body: draft.body,
-            reply_to: draft.reply_to,
-        },
-        "saving the draft",
-        |_| None,
-    );
+    let req = Request::SetDraft {
+        conv: conv.clone(),
+        body: draft.body,
+        reply_to: draft.reply_to,
+    };
+    save_in_order(app, conv, req);
 }
 
 /// The chat of the composer joined `into`, and the daemon merged its saved draft there. That
@@ -194,7 +204,7 @@ pub(super) fn flush(app: &mut App, now: Instant) -> bool {
 /// Quitting: the runtime ends with the event loop, so the TUI sends the last draft and waits
 /// for it.
 pub(super) async fn save_before_quit(app: &mut App) {
-    let Some(req) = take_unsaved(app) else {
+    let Some((_, req)) = take_unsaved(app) else {
         return;
     };
     match tokio::time::timeout(QUIT_SAVE_TIMEOUT, app.tasks.call(req)).await {

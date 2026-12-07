@@ -8,10 +8,13 @@ use crate::{
 
 use std::path::PathBuf;
 
-use super::{modes::finish_mode, reopen};
+use super::{
+    modes::{enter_mode, finish_mode},
+    reopen,
+};
 use crate::tui::{
     App, Focus,
-    app::ComposerMode,
+    app::{ComposerMode, Mode},
     compose, drafts,
     format::emoji_style,
     tasks::{Msg, Unsent},
@@ -55,11 +58,11 @@ pub(crate) fn send_composer(app: &mut App) {
         reply_to: reply_to.clone(),
     };
     let req = Request::SendText {
-        conv,
+        conv: conv.clone(),
         body,
         reply_to,
     };
-    app.tasks.request(req, sent(unsent));
+    app.tasks.request_in_order(conv, vec![(req, sent(unsent))]);
     show_newest_after_send(app);
     // Sent means done writing: the timeline of this chat takes the focus, as after an
     // attachment or an edit (`i` returns to the composer).
@@ -145,7 +148,7 @@ pub(crate) fn send_files(
         })
         .collect();
     // The daemon keys the outbox by the enqueue time, so separate requests can swap two files.
-    app.tasks.request_in_order(requests);
+    app.tasks.request_in_order(conv.clone(), requests);
     show_newest_after_send(app);
 }
 
@@ -159,14 +162,18 @@ fn sent(unsent: Unsent) -> impl FnOnce(anyhow::Result<Response>) -> Option<Msg> 
     }
 }
 
+/// A refused action can restore text only over the same untouched draft of its chat.
+fn untouched(app: &App, conv: &ConvId, left: &str) -> bool {
+    app.open.as_ref() == Some(conv)
+        && app.composer.mode == ComposerMode::Write
+        && app.composer.field.text() == left
+        && app.composer.reply_to.is_none()
+}
+
 /// A refused send gives its text and its reply target back to the composer. When the user
 /// typed since, set another reply target or left the chat, the composer stays as it is.
 pub(crate) fn restore_unsent(app: &mut App, unsent: Unsent) {
-    let untouched = app.open.as_ref() == Some(&unsent.conv)
-        && app.composer.mode == ComposerMode::Write
-        && app.composer.field.text() == unsent.left
-        && app.composer.reply_to.is_none();
-    if !untouched {
+    if !untouched(app, &unsent.conv, &unsent.left) {
         return;
     }
     app.composer.field.set_text(unsent.body);
@@ -207,10 +214,44 @@ fn send_edit(app: &mut App, message_id: String) {
         app.status.text = "An edit needs text. Use :delete to delete the message.".into();
         return;
     }
+    let Some(conv) = app.open.clone() else {
+        return;
+    };
     finish_mode(app);
-    let req = Request::Edit { message_id, body };
-    app.tasks
-        .request_or_report(req, "edit", |_| Some(Msg::Status("Edited".into())));
+    let left = app.composer.field.text().to_owned();
+    let req = Request::Edit {
+        message_id: message_id.clone(),
+        body: body.clone(),
+    };
+    app.tasks.request(req, move |res| {
+        Some(Msg::Edited {
+            result: res.map(|_| ()),
+            conv,
+            message_id,
+            left,
+            body,
+        })
+    });
+}
+
+/// A refused edit restores its mode only while normal mode still points at its message.
+pub(crate) fn restore_edit(
+    app: &mut App,
+    conv: &ConvId,
+    message_id: String,
+    left: &str,
+    body: &str,
+) {
+    if !untouched(app, conv, left)
+        || app.mode() != Mode::Normal
+        || app
+            .timeline
+            .selected_message()
+            .is_none_or(|m| m.id != message_id)
+    {
+        return;
+    }
+    enter_mode(app, ComposerMode::Edit { message_id }, body);
 }
 
 /// `s` on a failed message re-queues it.

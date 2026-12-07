@@ -30,7 +30,9 @@ pub(super) use record::{
 pub(super) use search::{
     close_search, edit_search_query, jump_to_result, run_search, start_search,
 };
-pub(super) use send::{restore_unsent, retry_send, send_files, send_reaction, submit_composer};
+pub(super) use send::{
+    restore_edit, restore_unsent, retry_send, send_files, send_reaction, submit_composer,
+};
 pub(super) use tabs::{
     click_conversation, cycle_tab, open_next_unread, select_conv_anywhere, select_tab,
     toggle_layout, toggle_list,

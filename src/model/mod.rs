@@ -92,6 +92,11 @@ impl Network {
         !matches!(self, Self::Imessage | Self::Slack)
     }
 
+    /// Whether the network can edit our own messages. Only iMessage has no edit command.
+    pub(crate) const fn can_edit(self) -> bool {
+        !matches!(self, Self::Imessage)
+    }
+
     /// Whether the network can block a contact for us. `iMessage` and Slack cannot, so a block
     /// there is only the stored one, and its lift needs no adapter.
     pub(crate) const fn can_block(self) -> bool {

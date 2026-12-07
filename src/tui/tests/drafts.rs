@@ -176,6 +176,60 @@ async fn sending_clears_the_draft_without_another_save() {
 }
 
 #[tokio::test]
+async fn a_text_send_waits_for_the_in_flight_draft_save_of_its_chat() {
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let log = Arc::clone(&sent);
+    let save_started = Arc::clone(&started);
+    let release_save = Arc::clone(&release);
+    let responder: Responder = Arc::new(move |req| {
+        let sent = Arc::clone(&log);
+        let started = Arc::clone(&save_started);
+        let release = Arc::clone(&release_save);
+        Box::pin(async move {
+            sent.lock().unwrap().push(req.clone());
+            if matches!(req, Request::SetDraft { .. }) {
+                started.notify_one();
+                release.notified().await;
+            }
+            Ok(Response::Ok)
+        })
+    });
+    let (tasks, rx) = Tasks::new(responder);
+    let (_dir, mut app) = fixture_with(tasks);
+    let mut fake = Fake { sent, rx };
+    app.drafts.conv = app.open.clone();
+    let t0 = Instant::now();
+    compose::insert(&mut app, "hello");
+    assert!(!crate::tui::drafts::flush(&mut app, t0));
+    assert!(crate::tui::drafts::flush(
+        &mut app,
+        t0 + crate::tui::drafts::DRAFT_DEBOUNCE
+    ));
+    tokio::time::timeout(Duration::from_secs(1), started.notified())
+        .await
+        .unwrap();
+    actions::send_composer(&mut app);
+    tokio::task::yield_now().await;
+    assert!(
+        matches!(&fake.requests()[..], [Request::SetDraft { .. }]),
+        "the send waits: {:?}",
+        fake.requests()
+    );
+    release.notify_one();
+    fake.settle(&mut app).await;
+    assert!(
+        matches!(&fake.requests()[..], [
+            Request::SetDraft { body: draft, .. },
+            Request::SendText { body: sent, .. },
+        ] if draft == "hello" && sent == "hello"),
+        "{:?}",
+        fake.requests()
+    );
+}
+
+#[tokio::test]
 async fn typing_is_saved_once_it_rests_and_clearing_at_once() {
     use crate::tui::drafts::{DRAFT_DEBOUNCE, flush};
     let (_dir, mut app, mut fake) = drafting();

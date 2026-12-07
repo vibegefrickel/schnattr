@@ -143,6 +143,8 @@ async fn a_newest_page_replaces_the_timeline_jumps_and_marks_read() {
         "a page for another chat is dropped"
     );
 
+    app.timeline.messages.clear();
+    app.timeline.cursor = 0;
     app.timeline.top_line = Some(4);
     handle_msg(
         &mut app,
@@ -189,6 +191,19 @@ async fn a_newest_page_replaces_the_timeline_jumps_and_marks_read() {
         !app.timeline.oldest_reached,
         "the daemon has more before it"
     );
+}
+
+#[tokio::test]
+async fn a_push_before_the_first_history_page_stays_in_the_open_chat() {
+    let page = page_of("signal:alice", 2);
+    let (_dir, mut app, mut fake) = fixture_with_fake(history_fake(page));
+    actions::reopen(&mut app);
+    assert!(app.timeline.messages.is_empty());
+    let pushed = fixtures::message("live", "signal:alice", now_ms(), false, "pushed");
+    daemon_push(&mut app, "signal", Push::Message(pushed));
+    assert_eq!(ids(&app), ["live"]);
+    fake.settle(&mut app).await;
+    assert_eq!(ids(&app), ["p0", "p1", "live"]);
 }
 
 #[tokio::test]

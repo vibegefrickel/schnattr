@@ -9,8 +9,8 @@ use super::{
     App,
     actions::{
         after_reload, close_open, follow_merge, load_newer, mark_read, open_chat,
-        recording_stopped, reload_accounts, reload_conversations, reopen, restore_unsent,
-        show_gallery,
+        recording_stopped, reload_accounts, reload_conversations, reopen, restore_edit,
+        restore_unsent, show_gallery,
     },
     app::{first_unread, unread_before},
     drafts,
@@ -66,6 +66,17 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
         } => {
             app.status.alert(format!("Send failed: {e:#}"));
             restore_unsent(app, unsent);
+        }
+        Msg::Edited { result: Ok(()), .. } => app.status.text = "Edited".into(),
+        Msg::Edited {
+            result: Err(e),
+            conv,
+            message_id,
+            left,
+            body,
+        } => {
+            app.status.alert(format!("Edit failed: {e:#}"));
+            restore_edit(app, &conv, message_id, &left, &body);
         }
         Msg::ImageReady { key, decode, image } => app.images.ready(key, decode, image),
         Msg::LoopReady(result) => app.images.loop_ready(result),
@@ -192,7 +203,11 @@ fn show_page_around(app: &mut App, messages: Vec<Message>, more: bool) {
 /// The newest page of a chat that just opened. The cursor goes to the search hit of the jump,
 /// else to the first message that was unread (marked "new"), else to the bottom.
 fn show_newest_page(app: &mut App, messages: Vec<Message>, more: bool) {
+    let pushed = std::mem::take(&mut app.timeline.messages);
     app.timeline.replace_page(messages, more);
+    for message in pushed {
+        app.timeline.upsert_message(message);
+    }
     let jump = app.timeline.jump_to.take();
     app.timeline.unread_marker = jump
         .is_none()

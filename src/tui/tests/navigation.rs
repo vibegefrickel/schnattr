@@ -163,6 +163,7 @@ fn a_search_jump_keeps_its_target_and_draws_no_separator() {
 fn the_separator_scrolls_into_view_with_the_first_unread_message() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Timeline;
+    app.timeline.messages.clear();
     app.timeline.unread_at_open = 50;
     let generation = app.timeline.open_generation;
     handle_msg(
@@ -517,6 +518,7 @@ fn nothing_opens_behind_the_finder_and_esc_opens_the_held_back_selection() {
 #[test]
 fn the_separator_moves_back_with_older_pages_while_unread_ones_remain() {
     let (_dir, mut app) = fixture();
+    app.timeline.messages.clear();
     app.timeline.unread_at_open = 7;
     let generation = app.timeline.open_generation;
     let page = |prefix: &str, n, shift: i64, older| Msg::History {
