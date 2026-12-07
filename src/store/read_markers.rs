@@ -124,15 +124,18 @@ impl Store {
 
     /// Move every conversation's read marker (optionally of one account) to its newest incoming
     /// message. This is local only: nothing sends or owes receipts, and what reads here still
-    /// owe stays owed. Returns the number of markers that it wrote.
+    /// owe stays owed. The sender picks a ts, so the marker stops at now: else a message from
+    /// the future hides the unread count of the next real ones. Returns the number of markers
+    /// that it wrote.
     pub(crate) async fn mark_all_read(&self, account: Option<&str>) -> Result<u64> {
         let r = sqlx::query(concat!(
             "INSERT INTO read_markers (conv, upto_ts, receipted_upto)
-             SELECT conv, MAX(ts), MAX(ts) FROM messages
+             SELECT conv, MIN(MAX(ts), ?2), MIN(MAX(ts), ?2) FROM messages
              WHERE from_me = 0 AND (?1 IS NULL OR account = ?1) GROUP BY conv",
             settled_upsert!("read_markers.receipted_upto >= read_markers.owed_upto")
         ))
         .bind(account)
+        .bind(crate::model::now_ms())
         .execute(&self.pool)
         .await?;
         Ok(r.rows_affected())

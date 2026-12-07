@@ -156,6 +156,21 @@ async fn mark_all_read_never_widens_what_reads_here_owe() {
 }
 
 #[tokio::test]
+async fn mark_all_read_stops_at_now_when_a_sender_dates_a_message_ahead() {
+    let (_dir, store) = temp_store().await;
+    let alice: ConvId = "signal:alice".parse().unwrap();
+    let ahead = crate::model::now_ms() + 3_600_000;
+    let m = msg("signal:alice:1", "signal:alice", ahead, false, "hi");
+    store.put_msg(&m).await;
+    store.mark_all_read(None).await.unwrap();
+    let marker = store.read_marker(&alice).await.unwrap();
+    assert!(
+        marker > 0 && marker <= crate::model::now_ms(),
+        "the next real message still counts as unread, marker {marker}"
+    );
+}
+
+#[tokio::test]
 async fn a_finished_send_takes_its_optimistic_message_along() {
     let (_dir, store) = temp_store().await;
     let conv_id: ConvId = "signal:alice".parse().unwrap();

@@ -134,7 +134,8 @@ fn media_files(dir: &Path) -> Vec<MediaFile> {
 }
 
 /// Delete the oldest files until what remains fits `cap_bytes`. Age alone removes nothing.
-pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64) -> Eviction {
+/// The files in `keep` stay, because the outbox still sends them.
+pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64, keep: &HashSet<PathBuf>) -> Eviction {
     let mut files: Vec<MediaFile> = dirs.iter().flat_map(|d| media_files(d)).collect();
     files.sort_by_key(|f| f.mtime);
     let mut out = Eviction {
@@ -144,6 +145,9 @@ pub(super) fn evict_media(dirs: &[PathBuf], cap_bytes: u64) -> Eviction {
     for f in files {
         if out.remaining_bytes <= cap_bytes {
             break;
+        }
+        if keep.contains(&f.path) {
+            continue;
         }
         if let Err(e) = std::fs::remove_file(&f.path) {
             tracing::warn!("media cache: remove {}: {e}", f.path.display());
@@ -233,7 +237,14 @@ impl Daemon {
     pub(super) async fn trim_media_cache(&self, media_cache_mb: u64) -> Result<CacheSummary> {
         let dirs = cache_dirs(&self.paths, self.adapters.keys());
         let cap_bytes = media_cache_mb.saturating_mul(1024 * 1024);
-        let eviction = tokio::task::spawn_blocking(move || evict_media(&dirs, cap_bytes))
+        let keep: HashSet<PathBuf> = self
+            .store
+            .outbox_paths()
+            .await?
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let eviction = tokio::task::spawn_blocking(move || evict_media(&dirs, cap_bytes, &keep))
             .await
             .context("media cache task")?;
         let evicted: HashSet<PathBuf> = eviction.evicted.iter().cloned().collect();
@@ -327,7 +338,7 @@ mod tests {
         let old = file(dir.path(), "1-0-old.jpg", 10, now, 1000 * DAY);
         let fresh = file(dir.path(), "2-0-fresh.jpg", 10, now, DAY);
         let avatar = file(dir.path(), "avatars/a.img", 10, now, 1000 * DAY);
-        let out = evict_media(&[dir.path().to_path_buf()], 20);
+        let out = evict_media(&[dir.path().to_path_buf()], 20, &HashSet::new());
         assert!(out.evicted.is_empty());
         assert_eq!(out.remaining_bytes, 20, "subdirectories are not counted");
         assert!(old.exists() && fresh.exists() && avatar.exists());
@@ -343,7 +354,7 @@ mod tests {
         let middle = file(&signal, "s1.bin", 40, now, 20 * DAY);
         let newest = file(&signal, "s2.bin", 40, now, 10 * DAY);
         let avatar = file(&signal, "avatars/a.img", 40, now, 100 * DAY);
-        let out = evict_media(&[signal, telegram], 50);
+        let out = evict_media(&[signal, telegram], 50, &HashSet::new());
         assert_eq!(out.evicted, vec![oldest.clone(), middle.clone()]);
         assert_eq!(out.remaining_bytes, 40);
         assert!(!oldest.exists() && !middle.exists() && newest.exists() && avatar.exists());
@@ -362,7 +373,7 @@ mod tests {
             now,
             Duration::from_secs(60),
         );
-        let out = evict_media(&[dir.path().to_path_buf()], 1000);
+        let out = evict_media(&[dir.path().to_path_buf()], 1000, &HashSet::new());
         assert!(out.evicted.is_empty());
         assert_eq!(
             out.remaining_bytes, 40,
@@ -397,7 +408,7 @@ mod tests {
         let media_file = file(&media, "s1.bin", 40, now, 20 * DAY);
         let new_thumb = file(&paths.cache_dir, "thumbs/new.png", 40, now, 10 * DAY);
         let avatar = file(&media, "avatars/a.img", 40, now, 100 * DAY);
-        let out = evict_media(&dirs, 50);
+        let out = evict_media(&dirs, 50, &HashSet::new());
         assert_eq!(out.evicted, vec![old_thumb, media_file]);
         assert_eq!(out.remaining_bytes, 40);
         assert!(new_thumb.exists() && avatar.exists());
@@ -412,7 +423,7 @@ mod tests {
         let old_loop = file(&paths.loops_dir(), "a.loop", 40, now, 30 * DAY);
         let media_file = file(&paths.media_dir("signal"), "s1.bin", 40, now, 20 * DAY);
         let new_loop = file(&paths.loops_dir(), "b.loop", 40, now, 10 * DAY);
-        let out = evict_media(&dirs, 50);
+        let out = evict_media(&dirs, 50, &HashSet::new());
         assert_eq!(out.evicted, vec![old_loop, media_file]);
         assert!(new_loop.exists());
     }
@@ -447,7 +458,7 @@ mod tests {
     #[test]
     fn a_missing_directory_is_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let out = evict_media(&[dir.path().join("none")], 0);
+        let out = evict_media(&[dir.path().join("none")], 0, &HashSet::new());
         assert!(out.evicted.is_empty());
         assert_eq!(out.remaining_bytes, 0);
     }

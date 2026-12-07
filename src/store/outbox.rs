@@ -152,6 +152,14 @@ impl Store {
         rows.iter().map(outbox_from_row).collect()
     }
 
+    /// The files that queued sends still need, so the cache trim keeps them.
+    pub(crate) async fn outbox_paths(&self) -> Result<Vec<String>> {
+        let paths = sqlx::query_scalar("SELECT path FROM outbox WHERE path IS NOT NULL")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(paths)
+    }
+
     #[cfg(test)]
     pub(crate) async fn outbox_item(&self, id: i64) -> Result<Option<OutboxItem>> {
         let query = sqlx::query("SELECT * FROM outbox WHERE id = ?").bind(id);

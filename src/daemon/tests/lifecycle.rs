@@ -80,6 +80,45 @@ async fn housekeeping_keeps_every_message_and_only_evicts_media_for_the_cap() {
 }
 
 #[tokio::test]
+async fn the_cache_trim_keeps_a_recording_that_waits_in_the_outbox() {
+    let h = harness().await;
+    let voice = h.daemon.paths.cache_dir.join("voice");
+    std::fs::create_dir_all(&voice).unwrap();
+    let queued = voice.join("queued.m4a");
+    let sent = voice.join("sent.m4a");
+    std::fs::write(&queued, b"0123456789").unwrap();
+    std::fs::write(&sent, b"0123456789").unwrap();
+    h.daemon.put_conv("signal:+49").await;
+    let conv_id: ConvId = "signal:+49".parse().unwrap();
+    h.daemon
+        .store
+        .outbox_enqueue(
+            NewSend {
+                conv: &conv_id,
+                kind: OutboxKind::File,
+                body: "",
+                path: queued.to_str(),
+                reply_to: None,
+            },
+            |local_id| {
+                Message::own(
+                    conv_id.clone(),
+                    local_id.to_owned(),
+                    1,
+                    String::new(),
+                    None,
+                    Vec::new(),
+                )
+            },
+        )
+        .await
+        .unwrap();
+    let summary = h.daemon.trim_media_cache(0).await.unwrap();
+    assert_eq!(summary.evicted_files, 1);
+    assert!(queued.exists() && !sent.exists());
+}
+
+#[tokio::test]
 async fn open_store_drops_empty_placeholders_and_requeues_interrupted_sends() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::temp(dir.path());

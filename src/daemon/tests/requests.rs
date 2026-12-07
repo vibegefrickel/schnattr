@@ -476,8 +476,10 @@ fn with_pointer_attachment(local_path: Option<&str>) -> Message {
 async fn download_returns_a_cached_path_without_asking_the_adapter() {
     let mut h = harness().await;
     seed_thread(&h).await;
+    let cached = h.dir.path().join("cached.jpg");
+    std::fs::write(&cached, b"jpeg").unwrap();
     h.daemon
-        .put_msg(&with_pointer_attachment(Some("/tmp/cached.jpg")))
+        .put_msg(&with_pointer_attachment(cached.to_str()))
         .await;
     let r = h
         .daemon
@@ -486,8 +488,39 @@ async fn download_returns_a_cached_path_without_asking_the_adapter() {
             attachment_id: "signal:+49:7:a0".into(),
         })
         .await;
-    assert!(matches!(r, Response::Path(p) if p == std::path::Path::new("/tmp/cached.jpg")));
+    assert!(matches!(r, Response::Path(p) if p == cached));
     no_command(&mut h.commands);
+}
+
+#[tokio::test]
+async fn download_asks_the_adapter_again_when_the_cached_file_is_gone() {
+    let Harness {
+        daemon,
+        mut commands,
+        dir,
+        ..
+    } = harness().await;
+    daemon.put_conv("signal:+49").await;
+    let gone = dir.path().join("gone.jpg");
+    daemon
+        .put_msg(&with_pointer_attachment(gone.to_str()))
+        .await;
+    let fetched = dir.path().join("fetched.jpg");
+    let answer = fetched.clone();
+    let answerer = tokio::spawn(async move {
+        let Some(Command::Download { reply, .. }) = commands.recv().await else {
+            panic!("adapter got no Download");
+        };
+        reply.send(Ok(answer)).unwrap();
+    });
+    let r = daemon
+        .handle(Request::Download {
+            message_id: "signal:+49:7".into(),
+            attachment_id: "signal:+49:7:a0".into(),
+        })
+        .await;
+    assert!(matches!(r, Response::Path(p) if p == fetched));
+    answerer.await.unwrap();
 }
 
 #[tokio::test]
@@ -496,18 +529,21 @@ async fn download_asks_the_adapter_once_and_remembers_the_path() {
         daemon,
         mut commands,
         mut pushes,
-        dir: _dir,
+        dir,
         ..
     } = harness().await;
     daemon.put_conv("signal:+49").await;
     daemon.put_msg(&with_pointer_attachment(None)).await;
+    let fetched = dir.path().join("fetched.jpg");
+    std::fs::write(&fetched, b"jpeg").unwrap();
+    let answer = fetched.clone();
     let answerer = tokio::spawn(async move {
         let Some(Command::Download { attachment, reply }) = commands.recv().await else {
             panic!("adapter got no Download");
         };
         assert_eq!(attachment.id, "signal:+49:7:a0");
         assert_eq!(attachment.remote_ref.as_deref(), Some("cdn:abc"));
-        reply.send(Ok("/tmp/fetched.jpg".into())).unwrap();
+        reply.send(Ok(answer)).unwrap();
         commands
     });
     let r = daemon
@@ -516,12 +552,12 @@ async fn download_asks_the_adapter_once_and_remembers_the_path() {
             attachment_id: "signal:+49:7:a0".into(),
         })
         .await;
-    assert!(matches!(r, Response::Path(p) if p == std::path::Path::new("/tmp/fetched.jpg")));
+    assert!(matches!(r, Response::Path(p) if p == fetched));
     let mut commands = answerer.await.unwrap();
     let stored = daemon.stored_msg("signal:+49:7").await;
     assert_eq!(
         stored.attachments[0].local_path.as_deref(),
-        Some(std::path::Path::new("/tmp/fetched.jpg"))
+        Some(fetched.as_path())
     );
     expect_push(
         &mut pushes,

@@ -231,8 +231,9 @@ impl Daemon {
         else {
             return Err(anyhow!("unknown attachment {attachment_id}"));
         };
-        if let Some(p) = att.local_path {
-            return Ok(p);
+        // A cache cleaner or a stop between eviction and detach can leave a dead path.
+        if let Some(p) = att.local_path.as_ref().filter(|p| p.exists()) {
+            return Ok(p.clone());
         }
         let account = m.conv.account.clone();
         let path = self

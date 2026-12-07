@@ -154,6 +154,46 @@ async fn a_deleted_chat_stays_gone_until_a_newer_message_brings_it_back() {
 }
 
 #[tokio::test]
+async fn a_message_dated_ahead_does_not_hide_the_next_messages_of_a_deleted_chat() {
+    let mut h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let ahead = crate::model::now_ms() + 3_600_000;
+    h.daemon
+        .put_msg(&incoming(
+            "signal:+49:1",
+            "signal:+49",
+            ahead,
+            "from the future",
+        ))
+        .await;
+    let id: ConvId = "signal:+49".parse().unwrap();
+    let commands = std::mem::replace(&mut h.commands, mpsc::channel(1).1);
+    let answerer = answer_delete_conversation(commands, Ok(true));
+    let r = h
+        .daemon
+        .handle(Request::DeleteConversation { conv: id.clone() })
+        .await;
+    assert!(matches!(r, Response::ConversationDeleted { .. }), "{r:?}");
+    answerer.await.unwrap();
+
+    let fresh = incoming(
+        "signal:+49:2",
+        "signal:+49",
+        crate::model::now_ms() + 1_000,
+        "hi",
+    );
+    h.daemon.event("signal", Event::Message(fresh)).await;
+    assert!(
+        h.daemon
+            .store
+            .message("signal:+49:2")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
 async fn a_deleted_chat_listed_with_newer_activity_comes_back() {
     let mut h = harness().await;
     let id = deleted_thread(&mut h).await;

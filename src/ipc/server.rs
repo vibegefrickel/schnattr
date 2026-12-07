@@ -178,14 +178,10 @@ async fn handle_conn(conn: Stream, handler: Arc<dyn Handler>) -> Result<()> {
             }
             // No permit, so the server does not refuse a Shutdown while handlers run. It still
             // waits until the reader gets to it, behind a blocked acquire of an earlier request.
-            Request::Shutdown => {
-                tokio::spawn(answer(
-                    Arc::clone(&handler),
-                    id,
-                    Request::Shutdown,
-                    None,
-                    out_tx.clone(),
-                ));
+            // A Download waits on the network for minutes, so slow downloads never hold back a
+            // send of the same client.
+            req @ (Request::Shutdown | Request::Download { .. }) => {
+                tokio::spawn(answer(Arc::clone(&handler), id, req, None, out_tx.clone()));
             }
             req => {
                 let permit = Arc::clone(&permits).acquire_owned().await?;
@@ -612,6 +608,24 @@ mod tests {
         })
         .await
         .expect("every request runs once the handlers finish");
+    }
+
+    #[tokio::test]
+    async fn slow_downloads_take_no_permit_and_block_no_other_request() {
+        let (_open, gate_open) = watch::channel(false);
+        let (_dir, gate, mut stream) = serve_gate(gate_open, 0).await;
+        let download = Request::Download {
+            message_id: "signal:+49:1".into(),
+            attachment_id: "signal:+49:1:a0".into(),
+        };
+        send_unread(&mut stream, 1..=20, &download).await;
+        send_unread(&mut stream, 21..=21, &Request::Accounts).await;
+        tokio::time::sleep(TICK).await;
+        assert_eq!(
+            gate.started(),
+            21,
+            "the Accounts request runs beside 20 downloads"
+        );
     }
 
     #[tokio::test]

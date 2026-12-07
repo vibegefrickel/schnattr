@@ -47,12 +47,13 @@ impl Daemon {
         };
         let history = recent_history(&self.store, conv).await?;
         let newest_ts = history.iter().map(|m| m.ts).max().unwrap_or_default();
-        let upto = deleted
-            .get(conv)
-            .copied()
-            .unwrap_or_default()
-            .max(newest_ts)
-            .max(stored.last_activity);
+        // The sender picks a ts, so the marker stops at now: else a message from the future
+        // makes `past_delete` drop the new messages of the next day.
+        let upto = deleted.get(conv).copied().unwrap_or_default().max(
+            newest_ts
+                .max(stored.last_activity)
+                .min(crate::model::now_ms()),
+        );
         self.store.forget_conversation(conv, upto).await?;
         deleted.insert(conv.clone(), upto);
         drop(deleted);
