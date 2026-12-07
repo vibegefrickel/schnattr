@@ -275,7 +275,7 @@ impl Connection {
     }
 
     /// Store what the update stream learned. Then stop the pool.
-    async fn close(self, session: &FileSession) {
+    async fn close(self, session: &Arc<FileSession>) {
         persist(&self.stream, session).await;
         self.handle.thin.quit();
         if let Err(e) = self.pool_task.await {
@@ -284,15 +284,13 @@ impl Connection {
     }
 }
 
-/// Write the update state into the session, and the session to disk. A failure here only
-/// costs a catch-up on the next start.
-async fn persist(stream: &UpdateStream, session: &FileSession) {
+/// Write the update state into the session, and the session to disk. grammers writes its
+/// `pts` only here, so a session file without it catches up from an old position.
+async fn persist(stream: &UpdateStream, session: &Arc<FileSession>) {
     if let Err(e) = stream.sync_update_state().await {
         tracing::debug!("telegram: sync update state: {e}");
     }
-    if let Err(e) = session.flush() {
-        tracing::warn!("telegram: save session: {e:#}");
-    }
+    flush_session(Arc::clone(session)).await;
 }
 
 /// The pause after update stream errors. While it runs, commands keep flowing. Only `next()`
@@ -368,6 +366,8 @@ async fn serve(
     .await;
     if served.is_err() {
         commands.abort();
+        // No `close`: the pool task is already done. The update position must still reach disk.
+        persist(&conn.stream, &state.session).await;
         return served;
     }
     conn.close(&state.session).await;
@@ -400,7 +400,16 @@ async fn stream_loop(
     let mut flush = tokio::time::interval(FLUSH_EVERY);
     let mut backoff = Backoff::new();
     loop {
+        // The flush comes after the stream: it runs only while no update waits in a buffer of
+        // grammers, so the synced `pts` never runs ahead of the handled updates.
         tokio::select! {
+            biased;
+            res = &mut *pool_task => {
+                return Err(anyhow!("telegram sender pool stopped: {res:?}"));
+            }
+            res = &mut *commands => {
+                return res.map_err(|e| anyhow!("telegram command loop: {e}"))?;
+            }
             update = stream.next(), if !backoff.active => match update {
                 Ok(update) => {
                     backoff.errors = 0;
@@ -416,13 +425,7 @@ async fn stream_loop(
                 backoff.active = false;
                 state.ctx.emit(Event::State(ConnState::Connected)).await;
             }
-            res = &mut *pool_task => {
-                return Err(anyhow!("telegram sender pool stopped: {res:?}"));
-            }
-            res = &mut *commands => {
-                return res.map_err(|e| anyhow!("telegram command loop: {e}"))?;
-            }
-            _ = flush.tick() => flush_session(Arc::clone(&state.session)).await,
+            _ = flush.tick() => persist(stream, &state.session).await,
         }
     }
 }

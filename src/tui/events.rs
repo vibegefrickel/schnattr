@@ -39,9 +39,7 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
                     app.status.notice(notice);
                 }
             }
-            for c in &convs {
-                app.forget_changed_avatar(c);
-            }
+            app.forget_changed_avatars(&convs);
             app.update_convs(|old| *old = convs);
             let reopen_open = std::mem::take(&mut app.reopen_after_reload);
             after_reload(app, reopen_open);
@@ -82,6 +80,7 @@ pub(super) fn handle_msg(app: &mut App, msg: Msg) {
         Msg::LoopReady(result) => app.images.loop_ready(result),
         Msg::Gallery { conv, item, cmd } => show_gallery(app, conv, item, cmd),
         Msg::RecordingStopped(result) => recording_stopped(app, result),
+        Msg::DraftSaved { conv, draft } => drafts::confirmed(app, &conv, &draft),
         Msg::Search {
             generation,
             results,
@@ -249,6 +248,17 @@ fn on_conversation_removed(app: &mut App, conv: &ConvId) {
 }
 
 pub(super) fn handle_push(app: &mut App, pushed: Pushed) {
+    // Other pushes can read the rows (a message of a new chat, a removal), so the rows of the
+    // batch go in first, in push order.
+    if !matches!(
+        &pushed,
+        Pushed::Account(AccountPush {
+            push: Push::Conversation(_),
+            ..
+        })
+    ) {
+        apply_pushed_rows(app);
+    }
     match pushed {
         Pushed::Account(push) => handle_account_push(app, push),
         // The daemon dropped pushes for us: fetch everything again. When the list shows that the
@@ -288,9 +298,18 @@ fn show_state(app: &mut App, account: &str, state: &ConnState) {
     }
 }
 
+/// The pushed rows of the batch go into the list with one sort.
+fn apply_pushed_rows(app: &mut App) {
+    if !app.pushed_rows.is_empty() {
+        let rows = std::mem::take(&mut app.pushed_rows);
+        app.upsert_convs(rows);
+    }
+}
+
 /// After a batch of pushes: one read up to the newest message of the open chat, for all
 /// messages of the batch that it showed.
 pub(super) fn after_pushes(app: &mut App) {
+    apply_pushed_rows(app);
     if app
         .read_after_pushes
         .take()
@@ -314,7 +333,7 @@ fn handle_account_push(app: &mut App, push: AccountPush) {
         }
         Push::Conversation(c) => {
             keep_for_reload(app, &c.id, Some(&c));
-            app.upsert_conv(c);
+            app.pushed_rows.push(c);
         }
         Push::Message(m) => on_message(app, &m),
         Push::LoginRequired => {

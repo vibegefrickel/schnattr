@@ -15,13 +15,13 @@ use crate::{
 
 /// `<account>:<chat>:<message id>:a<index>` -> (chat, Telegram message id).
 pub(super) fn message_parts(attachment_id: &str) -> Result<(&str, i32)> {
-    let mut parts = attachment_id.split(':');
-    let (_, chat, msg_id) = (parts.next(), parts.next(), parts.next());
-    let chat = chat.ok_or_else(|| anyhow!("bad attachment id {attachment_id}"))?;
-    let msg_id: i32 = msg_id
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| anyhow!("bad attachment id {attachment_id}"))?;
-    Ok((chat, msg_id))
+    common::attachment_parts(attachment_id)
+        .and_then(|(message_id, _)| {
+            let (conv, _) = message_id.rsplit_once(':')?;
+            let (_, chat) = conv.split_once(':')?;
+            Some((chat, common::network_id(message_id)?.parse().ok()?))
+        })
+        .ok_or_else(|| anyhow!("bad attachment id {attachment_id}"))
 }
 
 /// The adapter fetches photos, static stickers, GIFs and animated stickers on import up to

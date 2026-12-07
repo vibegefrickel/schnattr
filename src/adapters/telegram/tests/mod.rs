@@ -340,11 +340,13 @@ async fn know(st: &State, chat: i64) {
         .unwrap();
 }
 
-/// A listing page: an item, a page Telegram did not answer, or a flood wait of n seconds.
+/// A listing page: an item, a page Telegram did not answer, a flood wait of n seconds, or an
+/// RPC error by name.
 enum Page<T> {
     Item(T),
     Fail,
     Flood(u32),
+    Rpc(&'static str),
 }
 
 /// Remember a legacy group (`-id` on the wire of the Bot API) and a channel in the session.

@@ -195,7 +195,7 @@ The adapter uses the usual adapter layout in `src/adapters/slack/`.
 | `convert.rs` | Slack message JSON to `Message` (subtypes, edits, tombstones, files, reactions). |
 | `text.rs` | mrkdwn and Block Kit text to plain text (`<@U>`, `<#C\|n>`, `<!here>`, `<!subteam^…\|@x>`, `<url\|label>`, `&lt;&gt;&amp;`), escaping of outgoing text. |
 | `emoji.rs` | Shortcodes to Unicode and back, with `::skin-tone-N`. |
-| `media.rs` | `files[]` to `Attachment`s (MIME type, size, name, `original_w`/`original_h`, `thumb_720` as preview), the fetch policy, downloads. |
+| `media.rs` | `files[]` to `Attachment`s (MIME type, size, name, `original_w`/`original_h`), the fetch policy, downloads. |
 | `send.rs` | `send_text`, `send_file` (external upload), `react`, `edit`, `delete`, `mark_read`. |
 | `tests/` | Tests by topic with inline JSON fixtures, a local HTTP server and a scripted Socket Mode (section 9). `mod.rs` holds the shared fixtures. |
 
@@ -259,7 +259,7 @@ The `error` field of a Slack answer is a documented, machine-readable code, not 
 | `State(Connecting/Connected/Error/LoggedOut)` | connect, Socket Mode `hello`, backoff, auth failure |
 | `Identity { ids: [U…] }` | after `auth.test`, before anything else |
 | `Conversation` | See the list below. |
-| `ConversationsComplete` | after the full `users.conversations` and `users.list` paging. A partial member list emits none. |
+| `ConversationsComplete` | after the full `users.conversations` and `users.list` paging. A partial member list or a channel listing that dropped an item that does not parse emits none. |
 | `ConversationRemoved` | `channel_left`/`group_left` (ourselves), `channel_archive`/`group_archive`, `channel_deleted`/`group_deleted`, `user_change` to deactivated for a person without a DM |
 | `Message` | history, `message.*` events, `message_changed` (edit), our own sends |
 | `Message` (tombstone) | `message_deleted` (`deleted_ts`) |
@@ -327,13 +327,14 @@ mentions for the name lookups.
 3. Then it loads the names: `users.list`, all pages of 1000 at user pace. The burst covers 4000
    members, and each page after that waits 3.75 s.
 4. It announces the list again, with the DM names and a DM chat for each person. If the member
-   list came complete, it then emits `ConversationsComplete`. `emoji.list` loads the custom
+   list and the channel list came complete, it then emits `ConversationsComplete`. `emoji.list` loads the custom
    emoji.
 5. The adapter loads the newest page, in the order DMs, group DMs, private channels, public
    channels. Each kind starts with the most recently active conversation. The adapter makes one call
    for each conversation: `conversations.history(oldest = newest ts seen, limit = FIRST_PAGE)`. The
    newest `ts` of each conversation goes into `slack.json`, so a restart continues and does not
-   start over.
+   start over. If the page fails for a conversation with a known newest `ts`, the adapter records
+   a gap up to now, and the backfill fills it.
 6. **Full history, no limit by age or count** (the same for all networks). A paced background
    backfill walks each conversation back to its first message, the most recently active first:
    - `conversations.history(latest = oldest ts reached, limit = 200)` pages.
@@ -349,7 +350,7 @@ mentions for the name lookups.
 
    A busy channel with 100 000 messages needs about 500 history pages, plus its threads.
 7. Attachments: during the start-up import and the catch-up, the adapter fetches pictures up to
-   2 MB and thumbnails for the others. Backfilled media comes only on request
+   2 MB. The others and backfilled media come only on request
    (`common::should_fetch`). The media cache has only its size limit.
 
 ### 6.3 Live updates
@@ -387,7 +388,8 @@ read sync and no typing. Instead, `tick` polls the read position every 60 s, on 
 interval that commands do not restart:
 
 - It asks `conversations.info` for at most 20 conversations with incoming messages past their
-  read position. The conversation with the oldest ask goes first.
+  read position. Only top-level messages and `thread_broadcast` count as incoming, because a
+  read thread does not move `last_read`. The conversation with the oldest ask goes first.
 - A channel that nobody opened in Slack (zero `last_read`) gets a turn only every 10th
   round.
 - If `last_read` moved forward, the adapter emits `Event::Read`. A read position never moves
@@ -431,8 +433,7 @@ interval that commands do not restart:
     the session and stop at shutdown and logout.
   - A `download` gets one minute plus the time for the file at 64 KiB/s. If the size is
     unknown, it gets 10 minutes. Downloads stop at 1 GB.
-- **Preview:** `thumb_720` (fallback `thumb_480`, for videos `thumb_video`) is the
-  `Attachment.thumbnail`. Width and height come from `original_w` and `original_h`.
+- **Size:** width and height come from `original_w` and `original_h`.
 - **Upload:** the adapter uses the external flow (section 5). The body streams from disk in chunks
   of 256 KiB. The MIME type comes from `common::mime_of_path`. The limit of Slack per file is 1 GB,
   and workspace administrators can set a lower one. The adapter refuses larger files at once.

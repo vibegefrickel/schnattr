@@ -1351,7 +1351,11 @@ fn a_tall_draft_scrolls_to_keep_the_cursor_visible() {
     app.focus = Focus::Composer;
     compose::insert(&mut app, &"line\n".repeat(30));
     let bottom = render(&mut app, 80, 24);
-    handle_key(&mut app, key(KeyCode::Home));
+    // Home goes to the start of the line, ctrl+home to the start of the draft.
+    handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL),
+    );
     let top = render(&mut app, 80, 24);
     assert_ne!(bottom, top, "the composer follows its cursor to the top");
 }

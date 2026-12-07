@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use futures::future::{BoxFuture, FutureExt, Shared};
 use image::DynamicImage;
 use tokio::sync::mpsc;
@@ -85,6 +85,11 @@ pub(crate) enum Msg {
         conv: ConvId,
         item: crate::model::MediaItem,
         cmd: String,
+    },
+    /// The daemon took the save of a draft (`drafts::confirmed`).
+    DraftSaved {
+        conv: ConvId,
+        draft: crate::model::Draft,
     },
     /// ffmpeg finished a recording after enter or the limit: the chat and the whole file, or
     /// why there is none (`actions::recording_stopped`).
@@ -243,11 +248,20 @@ impl Tasks {
         tokio::spawn(next);
     }
 
-    /// Send `req` and wait for the answer, for the last request before the runtime ends
+    /// Wait for the ordered batches of `convs`, for the last requests before the runtime ends
     /// (quitting). At that time, the runtime cancels a spawned request.
-    pub(crate) async fn call(&self, req: Request) -> Result<Response> {
-        let responder = self.responder.as_ref().context("no daemon client")?;
-        responder(req).await
+    pub(crate) async fn ordered_done(&self, convs: &[ConvId]) {
+        let tails: Vec<ChatTail> = {
+            let ordered = self
+                .ordered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            convs
+                .iter()
+                .filter_map(|c| ordered.get(c).cloned())
+                .collect()
+        };
+        futures::future::join_all(tails).await;
     }
 
     /// `request` for the usual case. A failed request becomes a status line, and the TUI drops a

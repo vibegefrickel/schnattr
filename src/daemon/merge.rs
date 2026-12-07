@@ -170,6 +170,9 @@ pub(super) fn merge_message(mut m: Message, mut old: Message) -> Message {
     if delivery_rank(&old.delivery) > delivery_rank(&m.delivery) {
         m.delivery = old.delivery.clone();
     }
+    if m.kind == MsgKind::Deleted && is_forged_whatsapp_delete(&m, &old) {
+        return old;
+    }
     if m.kind == MsgKind::Deleted {
         // A delete does not move a message (WhatsApp stamps the revoke time), and an already
         // read message must not become unread by its delete. A delete names no author that the
@@ -318,11 +321,32 @@ fn is_forged_re_emit(m: &Message, old: &Message) -> bool {
     // (a LID against a phone number, in both directions). The main exposure is a history-synced
     // group row of a LID that the session store did not map. Close it when the store keeps the
     // participant of each message.
-    account == Network::Whatsapp.name()
-        && (m.from_me != old.from_me
-            || (!m.from_me
-                && m.sender_id != old.sender_id
-                && id_form(&m.sender_id) == id_form(&old.sender_id)))
+    account == Network::Whatsapp.name() && is_other_whatsapp_author(m, old)
+}
+
+/// Whether `m` names another author than `old` on `WhatsApp`: another side, or another id of
+/// the same form. A LID against a phone number can be one person, so it counts as the same.
+fn is_other_whatsapp_author(m: &Message, old: &Message) -> bool {
+    m.from_me != old.from_me
+        || (!m.from_me
+            && m.sender_id != old.sender_id
+            && id_form(&m.sender_id) == id_form(&old.sender_id))
+}
+
+/// Whether a `WhatsApp` tombstone comes from another author than the stored row. Only the
+/// author deletes there: the adapter gives the revoke of a group admin the author of its target.
+/// The adapter forgets its targets at a restart, so the daemon checks here too.
+fn is_forged_whatsapp_delete(m: &Message, old: &Message) -> bool {
+    let forged = old.conv.account == Network::Whatsapp.name() && is_other_whatsapp_author(m, old);
+    if forged {
+        let network_id = common::network_id(&old.id).unwrap_or_default();
+        tracing::info!(
+            "refused a delete of {} {} from another sender",
+            old.conv.redacted(),
+            redact(network_id)
+        );
+    }
+    forged
 }
 
 /// The server part of a `WhatsApp` id (`lid`, `s.whatsapp.net`): the form of the id.

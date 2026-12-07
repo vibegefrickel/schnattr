@@ -73,6 +73,7 @@ impl<T> Listing<T> for Pages<T> {
             Some(Page::Item(item)) => Ok(Some(item)),
             Some(Page::Fail) => Err(InvocationError::Dropped("test")),
             Some(Page::Flood(seconds)) => Err(flood(seconds)),
+            Some(Page::Rpc(name)) => Err(rpc(name)),
             None => Ok(None),
         })
     }
@@ -141,7 +142,15 @@ async fn the_import_announces_dialogs_and_prunes_only_after_a_full_listing() {
             Some(text(&client, 1, 1_000, "old")),
         )),
     ]);
+    let left = CHANNEL;
+    st.backfill.lock().unwrap().discovered(left, 1_000);
     st.import_from(&client, listing).await.unwrap();
+    let stored = Backfill::load(&st.session.backfill_path());
+    assert_eq!(stored, *st.backfill.lock().unwrap());
+    assert!(
+        stored.chats.contains_key(&CHAT) && !stored.chats.contains_key(&left),
+        "a full listing drops the progress of a chat that we left: {stored:?}"
+    );
     let events = drain_events(&mut rx);
     let titles: Vec<_> = events
         .iter()
@@ -166,6 +175,7 @@ async fn the_import_announces_dialogs_and_prunes_only_after_a_full_listing() {
         "{events:?}"
     );
 
+    st.backfill.lock().unwrap().discovered(left, 1_000);
     let broken = pages(vec![Page::Fail, Page::Fail, Page::Fail, Page::Fail]);
     st.import_from(&client, broken).await.unwrap();
     let events = drain_events(&mut rx);
@@ -173,6 +183,7 @@ async fn the_import_announces_dialogs_and_prunes_only_after_a_full_listing() {
         matches!(&events[..], [Event::Log(_)]),
         "an incomplete listing prunes nothing: {events:?}"
     );
+    assert!(st.backfill.lock().unwrap().chats.contains_key(&left));
     st.import(&client).await.unwrap();
     assert!(matches!(&drain_events(&mut rx)[..], [Event::Log(_)]));
 }
@@ -538,8 +549,25 @@ fn flood_waits_are_honoured_and_network_failures_retried_a_few_times() {
     assert_eq!(pass.failed(CHAT, &reset), None, "the fourth gives up");
     assert!(pass.skipped.contains(&CHAT));
     assert_eq!(pass.failures, 0);
-    assert_eq!(pass.failed(CHANNEL, &rpc("CHANNEL_PRIVATE")), None);
+    assert_eq!(pass.failed(CHANNEL, &rpc("CHAT_ADMIN_REQUIRED")), None);
     assert!(pass.skipped.contains(&CHANNEL), "left for the next pass");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_backfill_forgets_a_chat_that_we_left() {
+    let (st, _client, _rx, _dir) = harness();
+    know(&st, CHAT).await;
+    st.backfill
+        .lock()
+        .unwrap()
+        .imported(CHAT, progress(500, false, 1_000));
+    let pass = st
+        .backfill_pass(|_, _| pages::<GrammersMessage>(vec![Page::Rpc("CHANNEL_PRIVATE")]))
+        .await;
+    assert_eq!(pass.pages, 0);
+    assert!(st.backfill.lock().unwrap().chats.is_empty());
+    let stored = Backfill::load(&st.session.backfill_path());
+    assert!(stored.chats.is_empty(), "{stored:?}");
 }
 
 #[tokio::test(start_paused = true)]

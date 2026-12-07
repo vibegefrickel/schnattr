@@ -1,10 +1,10 @@
 //! Read receipts to the senders and the read sync for our own devices.
 
 use anyhow::{Result, anyhow};
-use whatsapp_rust::features::{SyncActionMessageRange, message_key, message_range};
+use whatsapp_rust::features::SyncActionMessageRange;
 use whatsapp_rust::prelude::*;
 
-use super::{State, ids::is_group, send::wire_chat};
+use super::{State, chats::range_upto, ids::is_group, send::wire_chat};
 use crate::{
     adapters::common,
     model::{ME, Receipt},
@@ -40,19 +40,6 @@ impl State {
     }
 }
 
-/// The read sync up to `newest`, as WA Web sends it: in seconds, with the message named by its
-/// key. So our other devices mark what the user read here, not the whole chat.
-pub(super) fn read_range(
-    chat: &Jid,
-    newest: &Receipt,
-    participant: Option<&Jid>,
-) -> Option<SyncActionMessageRange> {
-    let stanza = common::network_id(&newest.message_id).filter(|s| !s.is_empty())?;
-    let secs = newest.ts / 1000;
-    let key = message_key(stanza, chat, false, participant);
-    Some(message_range(secs, None, vec![(key, secs)]))
-}
-
 impl State {
     /// Read receipts to the senders with `notify_senders`, then the chat marked read up to the
     /// newest receipt for our own devices. The function tries every part and reports any
@@ -65,8 +52,10 @@ impl State {
         notify_senders: bool,
     ) -> Result<()> {
         let mut failed = 0usize;
+        // The phone files the read sync under the chat as it names it (LID on a migrated
+        // account), and the receipts go there too.
+        let to = wire_chat(client, chat).await;
         if notify_senders {
-            let to = wire_chat(client, chat).await;
             let targets = self.receipt_targets(client, chat, receipts).await;
             for (sender, ids) in receipt_batches(targets) {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
@@ -76,10 +65,10 @@ impl State {
                 }
             }
         }
-        if let Some(range) = self.newest_read(client, chat, receipts).await
+        if let Some(range) = self.newest_read(client, &to, receipts).await
             && let Err(e) = client
                 .chat_actions()
-                .mark_chat_as_read(chat, true, Some(range))
+                .mark_chat_as_read(&to, true, Some(range))
                 .await
         {
             tracing::debug!("whatsapp: mark read: {e}");
@@ -91,8 +80,8 @@ impl State {
         Ok(())
     }
 
-    /// The range of the read sync: the newest incoming receipt. If the adapter knows the author in
-    /// a group, the range names the author too.
+    /// The range of the read sync: the newest incoming receipt, keyed in the wire `chat`. If the
+    /// adapter knows the author in a group, the range names the author too.
     async fn newest_read(
         &self,
         client: &Client,
@@ -109,7 +98,13 @@ impl State {
         } else {
             None
         };
-        read_range(chat, newest, participant.as_ref())
+        range_upto(
+            chat,
+            &newest.message_id,
+            newest.ts,
+            false,
+            participant.as_ref(),
+        )
     }
 }
 

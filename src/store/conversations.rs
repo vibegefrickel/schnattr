@@ -49,7 +49,17 @@ impl Store {
         )))
         .fetch_all(&self.pool)
         .await?;
-        rows.iter().map(conversation_from_row).collect()
+        // A row that does not parse (a newer shape) is left out, so it fails no chat list.
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                conversation_from_row(row)
+                    .inspect_err(|e| {
+                        tracing::warn!("a stored chat does not parse, left out: {e:#}");
+                    })
+                    .ok()
+            })
+            .collect())
     }
 
     /// If only existence matters, this is cheaper than `conversation()` (every incoming message

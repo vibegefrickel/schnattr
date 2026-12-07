@@ -49,9 +49,10 @@ pub(super) fn long_text_pointer(dm: &DataMessage) -> Option<(usize, &AttachmentP
         .find(|(_, ap)| ap.content_type.as_deref().is_some_and(is_long_text_mime))
 }
 
-/// The full text of a long message. The same size policy as for a file applies. A text that an
-/// earlier run fetched comes from the cache, else the fetch saves it there. When the fetch
-/// fails, the result is `None`: the cut body and the file stay, and the next import tries again.
+/// The full text of a long message. A text that an earlier run fetched comes from the cache,
+/// else the fetch saves it there. Unlike a file, the import still fetches it (size policy of the
+/// import), because a re-emit without it cuts the stored body. When the fetch fails, the
+/// result is `None`: the cut body and the file stay, and the next import tries again.
 pub(super) async fn long_text(
     manager: &Mgr,
     ctx: &AdapterContext,
@@ -128,8 +129,9 @@ fn mime_of(ap: &AttachmentPointer) -> &str {
         .unwrap_or("application/octet-stream")
 }
 
-/// An attachment of a received message. When the policy allows it, the adapter fetches the file
-/// at once.
+/// An attachment of a received message. When the policy allows it, a live message fetches the
+/// file at once. The import replays every message that already came live, so it takes only a
+/// cached file: a fetch there brings back what the cache trim evicted, before `Connected`.
 pub(super) async fn attachment(
     manager: &Mgr,
     ctx: &AdapterContext,
@@ -141,7 +143,7 @@ pub(super) async fn attachment(
     let mut att = from_pointer(common::attachment_id(message_id, index), ap);
     if let Some(path) = cached(&ctx.media_dir, message_id, index, ap) {
         att.local_path = Some(path);
-    } else if common::should_fetch(live, att.size, IMPORT_ATTACHMENT_LIMIT) {
+    } else if live && common::should_fetch(live, att.size, IMPORT_ATTACHMENT_LIMIT) {
         let limit = Some(common::fetch_limit(live, IMPORT_ATTACHMENT_LIMIT));
         let res = fetch_to_media(manager, ctx, ap, message_id, index, limit).await;
         common::attach_fetched(&mut att, "signal", res);

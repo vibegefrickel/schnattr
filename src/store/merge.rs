@@ -208,7 +208,7 @@ async fn merge_row(tx: &mut Transaction<'_, Sqlite>, rekey: &Rekey<'_>) -> Resul
 }
 
 /// Re-key every message of `from` newer than `upto` into `into`, and drop the others. A message
-/// that `into` already holds stays a single row.
+/// that `into` already holds stays a single row. A row that does not parse stays (`readable`).
 async fn move_messages(
     tx: &mut Transaction<'_, Sqlite>,
     rekey: &Rekey<'_>,
@@ -228,7 +228,9 @@ async fn move_messages(
         .await?;
     for row in &rows {
         let seq: i64 = row.get("seq");
-        let mut m = parse_message(row)?;
+        let Some(mut m) = readable(row, rekey.from) else {
+            continue;
+        };
         let old_id = m.id.clone();
         rekey.message(&mut m);
         let stored = if m.id == old_id {
@@ -240,7 +242,9 @@ async fn move_messages(
                 .await?
         };
         if let Some(stored) = stored {
-            let stored = parse_message(&stored)?;
+            let Some(stored) = readable(&stored, rekey.into) else {
+                continue;
+            };
             let kept = if moved_is_new(&m, &stored) {
                 merge(m, stored)
             } else {
@@ -264,6 +268,20 @@ async fn move_messages(
     Ok(())
 }
 
+/// The message of a row, or `None` with a log line. A row of a newer shape stays as it is,
+/// and its partner stays under `from`: a re-key of the id and conv columns without the data
+/// would leave the two out of step, and a merge with it would drop the data that it holds.
+fn readable(row: &sqlx::sqlite::SqliteRow, conv: &ConvId) -> Option<Message> {
+    parse_message(row)
+        .inspect_err(|e| {
+            tracing::warn!(
+                "a stored message of {} does not parse, the merge leaves it: {e:#}",
+                conv.redacted()
+            );
+        })
+        .ok()
+}
+
 /// Whether the moved copy of a message stored under both keys plays "new" in `merge(new, old)`.
 /// A tombstone on either side wins, then the later edit. Otherwise the copy under the new key
 /// wins, because that is what the network sends now.
@@ -278,7 +296,8 @@ fn moved_is_new(moved: &Message, stored: &Message) -> bool {
     moved.edited_at > stored.edited_at
 }
 
-/// The read marker (each position the further one), the draft (the newer one) and the delete
+/// The read marker (the further read, the further owed range, and the receipts that either side
+/// still owes, so the merge drops no owed receipt), the draft (the newer one) and the delete
 /// marker (the later one) move to `into`. The queued sends move too, with their replies
 /// re-keyed. The rows of `from` go. The delete marker of `from` stays too, so a late event under
 /// the old key stays out.
@@ -289,7 +308,14 @@ async fn move_rest(tx: &mut Transaction<'_, Sqlite>, rekey: &Rekey<'_>) -> Resul
          SELECT ?2, upto_ts, receipted_upto, owed_upto, receipt_attempts FROM read_markers WHERE conv = ?1
          ON CONFLICT(conv) DO UPDATE SET
            upto_ts = MAX(read_markers.upto_ts, excluded.upto_ts),
-           receipted_upto = MAX(read_markers.receipted_upto, excluded.receipted_upto),
+           receipted_upto = CASE
+             WHEN read_markers.receipted_upto < read_markers.owed_upto
+              AND excluded.receipted_upto < excluded.owed_upto
+               THEN MIN(read_markers.receipted_upto, excluded.receipted_upto)
+             WHEN read_markers.receipted_upto < read_markers.owed_upto
+               THEN read_markers.receipted_upto
+             WHEN excluded.receipted_upto < excluded.owed_upto THEN excluded.receipted_upto
+             ELSE MAX(read_markers.receipted_upto, excluded.receipted_upto) END,
            owed_upto = MAX(read_markers.owed_upto, excluded.owed_upto)",
         "INSERT INTO drafts (conv, body, reply_to, updated_at)
          SELECT ?2, body, reply_to, updated_at FROM drafts WHERE conv = ?1

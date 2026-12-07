@@ -224,7 +224,8 @@ impl State {
     }
 
     /// Share `path` in `conv` with an optional caption. The message arrives as an event.
-    /// If `reply_to` is given, the file goes into its thread.
+    /// If `reply_to` is given, the file goes into its thread. The lookups before the upload
+    /// count against [`SEND_FILE_BUDGET`] too, so a retry never runs beside this send.
     pub(super) async fn send_file(
         &self,
         conv: &ConvId,
@@ -232,20 +233,23 @@ impl State {
         caption: Option<String>,
         reply_to: Option<String>,
     ) -> Result<()> {
+        let deadline = Instant::now() + SEND_FILE_BUDGET;
         let root = match reply_to.as_deref() {
-            Some(id) => Some(self.thread_root(conv, id).await?),
+            Some(id) => Some(within(deadline, self.thread_root(conv, id)).await?),
             None => None,
         };
-        let channel = self.channel_to_send(&conv.remote).await?;
-        self.upload(&channel, path, caption.as_deref(), root.as_deref())
+        let channel = within(deadline, self.channel_to_send(&conv.remote)).await?;
+        let caption = caption.as_deref();
+        self.upload(deadline, &channel, path, caption, root.as_deref())
             .await
     }
 
     /// The external upload of Slack: ask for an upload URL, stream the bytes there, then share
     /// the file in `channel`. If `thread_ts` is given, the file goes into the thread under it.
-    /// All steps run within [`SEND_FILE_BUDGET`].
+    /// All steps end before the `deadline` of the send.
     pub(super) async fn upload(
         &self,
+        deadline: Instant,
         channel: &str,
         path: &Path,
         caption: Option<&str>,
@@ -259,7 +263,6 @@ impl State {
         let filename = path
             .file_name()
             .map_or_else(|| "file".to_owned(), |n| n.to_string_lossy().into_owned());
-        let deadline = Instant::now() + SEND_FILE_BUDGET;
         let size = length.to_string();
         let params = [("filename", filename.as_str()), ("length", size.as_str())];
         let url: UploadUrl = within(

@@ -301,6 +301,36 @@ fn an_older_page_of_known_rows_means_the_start_was_reached() {
 // Daemon pushes (`handle_push`)
 
 #[test]
+fn the_rows_of_a_batch_go_in_before_a_push_that_reads_them() {
+    let (_dir, mut app) = fixture();
+    let account_push = |push| {
+        Pushed::Account(AccountPush {
+            account: "signal".into(),
+            push,
+        })
+    };
+    let mut new = fixtures::conv("signal:new");
+    new.muted = true;
+    handle_push(&mut app, account_push(Push::Conversation(new.clone())));
+    new.title = "renamed".into();
+    handle_push(&mut app, account_push(Push::Conversation(new)));
+    let m = fixtures::message("n1", "signal:new", now_ms(), false, "hi");
+    handle_push(&mut app, account_push(Push::Message(m)));
+    assert!(
+        !app.conversations_refresh_pending,
+        "the message finds its chat"
+    );
+    assert!(app.notified.shown.is_empty(), "the row says muted");
+    let rows: Vec<_> = app
+        .convs
+        .iter()
+        .filter(|c| c.id == conv("signal:new"))
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "renamed");
+}
+
+#[test]
 fn a_notification_click_opens_its_chat_over_the_finder_and_the_help() {
     let (_dir, mut app) = fixture();
     crate::tui::find::start(&mut app);

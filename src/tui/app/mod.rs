@@ -305,6 +305,9 @@ pub(crate) struct App {
     /// The rows pushed while the list fetch runs (`None`: removed). The list can be older than
     /// them, so they go over its answer.
     pub pushed_during_reload: HashMap<ConvId, Option<Conversation>>,
+    /// The `Push::Conversation` rows of the push batch so far. They go in with one sort, before
+    /// the next push of another kind and at the end of the batch (`events::apply_pushed_rows`).
+    pub pushed_rows: Vec<Conversation>,
     /// A resync came while the list fetch ran: that list can miss the lost pushes, so one more
     /// fetch follows its answer.
     pub reload_again: bool,
@@ -369,6 +372,7 @@ impl App {
             loading: false,
             conversations_refresh_pending: false,
             pushed_during_reload: HashMap::new(),
+            pushed_rows: Vec::new(),
             reload_again: false,
             states_during_reload: None,
             reopen_after_reload: false,

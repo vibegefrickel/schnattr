@@ -50,10 +50,12 @@ fn stickers_are_attachments_and_animated_unless_static() {
 fn attachment_ids_split_into_their_parts() {
     assert_eq!(message_parts("telegram:4711:9:a0").unwrap(), ("4711", 9));
     assert_eq!(
-        message_parts("telegram:-1000000000456:12").unwrap(),
+        message_parts("telegram:-1000000000456:12:a1").unwrap(),
         ("-1000000000456", 12)
     );
     message_parts("telegram").unwrap_err();
+    message_parts("telegram:4711:12").unwrap_err();
+    message_parts("telegram:9:a0").unwrap_err();
     message_parts("telegram:4711:x:a0").unwrap_err();
 }
 

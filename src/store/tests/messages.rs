@@ -317,10 +317,33 @@ async fn update_message_changes_one_row_in_place() {
         )
         .await
         .unwrap();
-    assert_eq!(merged.body, "hi! new");
+    assert_eq!(merged.unwrap().body, "hi! new");
     // The placeholder chat and its activity came in the same transaction.
     let c = store.stored_row(&"signal:alice".parse().unwrap()).await;
     assert_eq!(c.last_activity, 1);
+}
+
+#[tokio::test]
+async fn a_replayed_message_writes_nothing() {
+    let (_dir, store) = temp_store().await;
+    let replay = || msg("signal:alice:1", "signal:alice", 5, false, "hi");
+    let first = store
+        .store_message(replay(), |_| Ok(conv("signal:alice")), |new, _| new)
+        .await
+        .unwrap();
+    assert!(first.is_some());
+    // Rewind the activity, so a second touch shows.
+    sqlx::query("UPDATE conversations SET last_activity = 1 WHERE id = 'signal:alice'")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let again = store
+        .store_message(replay(), |_| Ok(conv("signal:alice")), |new, _| new)
+        .await
+        .unwrap();
+    assert!(again.is_none(), "unchanged");
+    let c = store.stored_row(&"signal:alice".parse().unwrap()).await;
+    assert_eq!(c.last_activity, 1, "no touch of the activity");
 }
 
 #[tokio::test]
@@ -343,7 +366,7 @@ async fn a_stored_row_that_does_not_parse_gives_way_to_the_new_message() {
         )
         .await
         .unwrap();
-    assert_eq!(stored.body, "new");
+    assert_eq!(stored.unwrap().body, "new");
     assert_eq!(store.stored_msg("signal:alice:1").await.body, "new");
 }
 
@@ -469,6 +492,30 @@ async fn an_unreadable_row_counts_in_a_network_id_batch() {
             ("7".to_owned(), Some("telegram:4711:7".to_owned()))
         ]
     );
+}
+
+#[tokio::test]
+async fn a_row_that_does_not_parse_fails_no_page_and_no_chat_list() {
+    let (_dir, store) = temp_store().await;
+    store.put_conv("signal:alice").await;
+    let id: ConvId = "signal:alice".parse().unwrap();
+    store
+        .put_msg(&msg("signal:alice:1", "signal:alice", 1, false, "hello"))
+        .await;
+    store
+        .put_unreadable_message("signal:alice:2", "signal:alice")
+        .await;
+    let page = store.history(&id, None, 10).await.unwrap();
+    assert_eq!(page.len(), 1, "the readable row stays");
+    let found = store.search("hello", 10, &SearchScope::All).await.unwrap();
+    assert_eq!(found.len(), 1);
+    store.put_conv("signal:bob").await;
+    sqlx::query("UPDATE conversations SET network = '\"future\"' WHERE id = 'signal:bob'")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let chats = store.conversations().await.unwrap();
+    assert_eq!(chats.iter().map(|c| &c.id).collect::<Vec<_>>(), [&id]);
 }
 
 #[tokio::test]

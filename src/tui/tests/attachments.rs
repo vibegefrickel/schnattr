@@ -97,7 +97,7 @@ fn tab_completes_cycles_and_reports() {
     // Outside attach mode Tab types nothing.
     app.composer.mode = ComposerMode::Write;
     app.composer.field.set_text("hi".into());
-    compose::end(&mut app);
+    app.composer.field.move_end();
     tab(&mut app);
     assert_eq!(app.composer.field.text(), "hi");
 }

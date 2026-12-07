@@ -1,11 +1,18 @@
 //! Encrypted media: the reference kept on an attachment, and fetching it into the media cache.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    io::{self, Seek, Write},
+    path::PathBuf,
+    sync::Arc,
+};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
 use whatsapp_rust::prelude::*;
-use whatsapp_rust::{download::DownloadParams, wacore::download::MediaType};
+use whatsapp_rust::{
+    download::{DownloadParams, DownloadWriter},
+    wacore::download::MediaType,
+};
 
 use crate::{adapter::AdapterContext, adapters::common, model::Attachment};
 
@@ -48,7 +55,8 @@ pub(super) fn media_type_from_name(s: &str) -> MediaType {
 }
 
 /// Download and cache one attachment. `limit` caps an automatic fetch, and an explicit
-/// download passes `None`.
+/// download passes `None`. The body streams into the temporary file, so a body above the cap
+/// never sits in memory.
 pub(super) async fn fetch_to_media(
     client: &Arc<Client>,
     ctx: &AdapterContext,
@@ -57,12 +65,18 @@ pub(super) async fn fetch_to_media(
     index: usize,
     limit: Option<u64>,
 ) -> Result<PathBuf> {
-    let bytes = client
-        .download(&download_params(r))
+    let path = cache_path(ctx, r, message_id, index);
+    let part = common::PartFile::beside(&path).await?;
+    let file = part.create().await?.into_std().await;
+    client
+        .download_to_writer(&download_params(r), Capped::new(file, limit))
         .await
         .map_err(|e| anyhow!("download: {e}"))?;
-    common::check_fetched(bytes.len(), limit)?;
-    save_media(ctx, r, message_id, index, &bytes).await
+    part.quarantine();
+    part.finish()
+        .await
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(path)
 }
 
 /// The encrypted-download request for a stored reference.
@@ -77,17 +91,73 @@ pub(super) fn download_params(r: &MediaRef) -> DownloadParams {
     )
 }
 
-/// Write fetched bytes to the attachment's place in the media cache.
-pub(super) async fn save_media(
+/// The place of an attachment in the media cache, named only through `media_path`.
+pub(super) fn cache_path(
     ctx: &AdapterContext,
     r: &MediaRef,
     message_id: &str,
     index: usize,
-    bytes: &[u8],
-) -> Result<PathBuf> {
+) -> PathBuf {
     let file_name = r.file_name.as_deref();
-    common::save_attachment(&ctx.media_dir, message_id, index, file_name, &r.mime, bytes).await
+    common::media_path(&ctx.media_dir, message_id, index, file_name, &r.mime)
 }
+
+/// A download sink that fails once the body passes `limit`. The sender declares the size, so
+/// only the bytes that arrive tell the truth.
+pub(super) struct Capped<W> {
+    inner: W,
+    written: u64,
+    limit: Option<u64>,
+}
+
+impl<W> Capped<W> {
+    /// Wrap `inner`. `None` lets any size through.
+    pub(super) const fn new(inner: W, limit: Option<u64>) -> Self {
+        Self {
+            inner,
+            written: 0,
+            limit,
+        }
+    }
+}
+
+impl<W: Write> Write for Capped<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let len = u64::try_from(buf.len()).unwrap_or(u64::MAX);
+        let total = self.written.saturating_add(len);
+        if let Some(cap) = self.limit
+            && total > cap
+        {
+            return Err(io::Error::other(format!(
+                "attachment is over {cap} bytes, declared under it"
+            )));
+        }
+        let n = self.inner.write(buf)?;
+        self.written = self
+            .written
+            .saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl<W: Seek> Seek for Capped<W> {
+    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+impl<W: DownloadWriter> DownloadWriter for Capped<W> {
+    fn truncate(&mut self, len: u64) -> io::Result<()> {
+        self.inner.truncate(len)?;
+        self.written = self.written.min(len);
+        Ok(())
+    }
+}
+
 pub(super) async fn download(
     client: &Arc<Client>,
     ctx: &AdapterContext,

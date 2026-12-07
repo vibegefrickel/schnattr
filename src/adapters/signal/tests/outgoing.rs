@@ -29,6 +29,20 @@ fn read_receipts_group_by_sender_and_sync_only_acis() {
 }
 
 #[test]
+fn a_read_receipt_names_the_sent_time_of_the_id_not_the_stored_time() {
+    let clamped = crate::model::Receipt {
+        ts: 1_000,
+        ..receipt(UUID, 9_000_000_000_000)
+    };
+    let odd_id = crate::model::Receipt {
+        message_id: "signal:x:not-a-time".into(),
+        ..receipt(UUID, 1_700)
+    };
+    let by_sender = receipts_by_sender(&[clamped, odd_id]);
+    assert_eq!(by_sender[UUID], [9_000_000_000_000, 1_700]);
+}
+
+#[test]
 fn outgoing_texts_and_their_echo() {
     let quote = quote_of(Some(&format!("signal:{UUID}:1600")));
     let ap = AttachmentPointer {
@@ -537,7 +551,7 @@ async fn attachments_are_kept_as_pointers_and_saved_under_their_media_path() {
     };
     let id = format!("signal:{UUID}:1700");
     let att = attachment(&manager, &ctx, &id, 0, &big, false).await;
-    assert!(att.local_path.is_none(), "too big for the import");
+    assert!(att.local_path.is_none(), "the import fetches nothing");
     assert_eq!(att.id, format!("{id}:a0"));
     let small = AttachmentPointer {
         size: Some(10),

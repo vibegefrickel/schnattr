@@ -25,16 +25,16 @@ use whatsapp_rust::{
 };
 
 use super::{
-    chats::{already_left, delete_range, spam_report},
-    convert::Incoming,
+    chats::{already_left, range_upto, spam_report},
+    convert::{Incoming, Revoke, admin_target, revoke_verdict},
     ids::{is_group, is_status, secs_to_ms},
     import::{read_marker, synced_delivery, synced_mute, synced_participant},
     media::{
-        MediaRef, VOICE_MIME, download_params, media_target, media_type_from_name, media_type_name,
-        save_media,
+        Capped, MediaRef, VOICE_MIME, cache_path, download_params, media_target,
+        media_type_from_name, media_type_name,
     },
     names::{Picture, Pictures, describe_failure, has_picture, is_due, picture_path, rate_limited},
-    receipts::{read_range, receipt_batches},
+    receipts::receipt_batches,
     send::{
         MAX_UPLOAD, Origin, Writer, edited_event, key_text, media_type_of, refuse_too_large,
         sent_attachment, target_key, text_message, upload_type, voice_options, wire_chat, writer,
@@ -86,6 +86,7 @@ fn state_with_queue() -> (
         pictures,
         members: Mutex::new(HashMap::new()),
         members_filled: AtomicBool::new(false),
+        admins: Mutex::new(HashMap::new()),
     });
     (st, rx, queue, dir)
 }

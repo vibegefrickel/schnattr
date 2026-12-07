@@ -16,6 +16,31 @@ use crate::{
 /// How many receipts wait for their message at most (`Daemon::early_receipts`).
 const EARLY_RECEIPTS: usize = 1_000;
 
+/// Put one reaction or its removal into `reactions`, so that only a change writes and pushes.
+/// The newer stored reaction of the sender wins, because events can arrive out of order.
+fn apply_reaction(
+    reactions: &mut Vec<Reaction>,
+    reaction: Reaction,
+    removed: bool,
+    several: bool,
+) -> bool {
+    let same =
+        |r: &Reaction| r.sender_id == reaction.sender_id && (!several || r.emoji == reaction.emoji);
+    if reactions.iter().any(|r| same(r) && r.ts > reaction.ts) {
+        return false;
+    }
+    let old: Vec<&Reaction> = reactions.iter().filter(|r| same(r)).collect();
+    let new: Vec<&Reaction> = if removed { vec![] } else { vec![&reaction] };
+    if old == new {
+        return false;
+    }
+    reactions.retain(|r| !same(r));
+    if !removed {
+        reactions.push(reaction);
+    }
+    true
+}
+
 impl Daemon {
     /// A reaction or a vote changes a stored message. The daemon pushes a changed message.
     pub(super) async fn on_annotation(&self, account: &str, event: Event) -> Result<Option<Push>> {
@@ -44,7 +69,7 @@ impl Daemon {
     }
 
     /// A reaction replaces the sender's earlier one (only the same emoji where the network keeps
-    /// several per sender). `removed` drops it.
+    /// several per sender). `removed` drops it. A repeat or an older reaction changes nothing.
     async fn on_reaction(
         &self,
         account: &str,
@@ -53,19 +78,15 @@ impl Daemon {
         removed: bool,
     ) -> Result<Option<Push>> {
         let several = self.several_reactions(account);
+        let mut changed = false;
         let m = self
             .store
             .update_message(message_id, |m| {
-                m.reactions.retain(|r| {
-                    r.sender_id != reaction.sender_id || (several && r.emoji != reaction.emoji)
-                });
-                if !removed {
-                    m.reactions.push(reaction);
-                }
-                true
+                changed = apply_reaction(&mut m.reactions, reaction, removed, several);
+                changed
             })
             .await?;
-        Ok(m.map(Push::Message))
+        Ok(m.filter(|_| changed).map(Push::Message))
     }
 
     /// Whether the account's network keeps several reactions per sender (one per emoji).

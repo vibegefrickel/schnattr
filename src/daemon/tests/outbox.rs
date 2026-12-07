@@ -135,6 +135,27 @@ async fn the_outbox_worker_sends_when_woken_and_retries_transient_failures() {
 }
 
 #[tokio::test]
+async fn the_outbox_holds_the_sends_of_a_blocked_chat() {
+    let mut h = harness().await;
+    let [blocked, open]: [ConvId; 2] = ["signal:+49", "signal:+50"].map(|id| id.parse().unwrap());
+    for (conv, body) in [(&blocked, "held"), (&open, "goes")] {
+        h.daemon.put_conv(&conv.to_string()).await;
+        h.daemon
+            .enqueue(conv.clone(), OutboxKind::Text, body.into(), None, None)
+            .await
+            .unwrap();
+    }
+    h.daemon.blocked.write().await.insert(blocked);
+    tokio::spawn(Arc::clone(&h.daemon).outbox_worker("signal".into()));
+    let sent = answer_send(&mut h.commands, Ok(())).await;
+    assert_eq!(sent, ("text", Some("goes".into())));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    no_command(&mut h.commands);
+    let held = h.daemon.store.outbox_by_local_id("signal:local:1").await;
+    assert!(held.unwrap().is_some(), "the item stays queued");
+}
+
+#[tokio::test]
 async fn the_outbox_waits_while_the_account_is_offline() {
     let mut h = harness().await;
     let conv_id = seed_thread(&h).await;

@@ -228,9 +228,22 @@ impl Daemon {
         }
     }
 
-    /// Today's copy of the store, unless there is one.
+    /// Today's copy of the store, unless there is one. This function logs the outcome.
     pub(super) async fn back_up(&self) {
-        back_up_store(&self.store, &self.paths).await;
+        // One copy at a time. Two writers share the same partial file.
+        let _one_at_a_time = BACKUP.lock().await;
+        match self
+            .store
+            .backup(
+                &crate::store::backup_dir(&self.paths.store_db()),
+                BACKUPS_KEPT,
+            )
+            .await
+        {
+            Ok(Some(path)) => tracing::info!("store copied to {}", path.display()),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("store backup failed: {e:#}"),
+        }
     }
 
     /// One housekeeping pass. The caller gives the cap, so tests control it.
@@ -278,20 +291,6 @@ impl Daemon {
             }
         }
         Ok(n)
-    }
-}
-
-/// `Store::backup` into the backup directory. This function logs the outcome.
-pub(super) async fn back_up_store(store: &Store, paths: &Paths) {
-    // One copy at a time. Two writers share the same partial file.
-    let _one_at_a_time = BACKUP.lock().await;
-    match store
-        .backup(&crate::store::backup_dir(&paths.store_db()), BACKUPS_KEPT)
-        .await
-    {
-        Ok(Some(path)) => tracing::info!("store copied to {}", path.display()),
-        Ok(None) => {}
-        Err(e) => tracing::warn!("store backup failed: {e:#}"),
     }
 }
 

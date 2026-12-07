@@ -1,7 +1,7 @@
 //! The rewrite of the stored cache paths after the cache folder moved (`cli::folder_move`).
 //!
-//! The store keeps absolute paths into the cache: `Attachment::local_path`, `thumbnail` and
-//! `motion` in the JSON of `messages.data`, `conversations.avatar` and `outbox.path` (a voice
+//! The store keeps absolute paths into the cache: `Attachment::local_path` and `motion`
+//! in the JSON of `messages.data`, `conversations.avatar` and `outbox.path` (a voice
 //! file waits in the cache).
 
 use std::path::{Path, PathBuf};
@@ -57,13 +57,9 @@ impl Store {
 fn move_attachments(message: &mut Message, from: &Path, to: &Path) -> bool {
     let mut changed = false;
     for attachment in &mut message.attachments {
-        for path in [
-            &mut attachment.local_path,
-            &mut attachment.thumbnail,
-            &mut attachment.motion,
-        ]
-        .into_iter()
-        .flatten()
+        for path in [&mut attachment.local_path, &mut attachment.motion]
+            .into_iter()
+            .flatten()
         {
             if let Some(new) = moved_path(path, from, to) {
                 *path = new;

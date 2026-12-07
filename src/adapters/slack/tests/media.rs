@@ -322,7 +322,7 @@ fn shared_file(base: &str, file: &str) -> (Message, Vec<FileJson>) {
 }
 
 #[tokio::test]
-async fn a_page_takes_the_preview_of_a_file_it_does_not_fetch_whole() {
+async fn a_page_leaves_a_file_it_does_not_fetch_whole_for_a_download() {
     let routes = Routes::start().await;
     let (state, _rx, _dir) = state(&routes, own_file());
     let (msg, files) = shared_file(
@@ -331,32 +331,12 @@ async fn a_page_takes_the_preview_of_a_file_it_does_not_fetch_whole() {
             "url_private_download":"BASEfiles/f1/deck.pdf",
             "thumb_480":"BASEfiles/f1/deck_480.jpg"}"#,
     );
-    routes.on("/files/f1/deck_480.jpg", typed(200, "image/jpeg", "jpeg"));
     let msg = state.with_media(msg, &files, false).await;
-    let att = &msg.attachments[0];
-    assert!(att.local_path.is_none(), "the pdf waits for a download");
-    let thumbnail = att.thumbnail.as_ref().expect("the preview comes along");
     assert!(
-        thumbnail
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .ends_with("thumb-deck_480.jpg"),
-        "{thumbnail:?}"
+        msg.attachments[0].local_path.is_none(),
+        "the pdf waits for a download"
     );
-    assert_eq!(std::fs::read(thumbnail).unwrap(), b"jpeg");
-    assert_eq!(routes.requests().len(), 1);
-
-    // A preview that fails leaves the attachment without one.
-    let (msg, files) = shared_file(
-        &routes.base,
-        r#"{"id":"F2","name":"b.pdf","mimetype":"application/pdf","size":10,
-            "url_private_download":"BASEfiles/f2/b.pdf",
-            "thumb_480":"BASEfiles/f2/b_480.jpg"}"#,
-    );
-    routes.on("/files/f2/b_480.jpg", typed(404, "text/plain", "gone"));
-    let msg = state.with_media(msg, &files, false).await;
-    assert!(msg.attachments[0].thumbnail.is_none());
+    assert!(routes.requests().is_empty(), "no preview either");
 }
 
 #[tokio::test]
@@ -371,7 +351,7 @@ async fn a_live_file_that_cannot_be_fetched_stays_a_pointer() {
     routes.on("/files/f3/c.txt", typed(404, "text/plain", "gone"));
     let msg = state.with_media(msg, &files, true).await;
     let att = &msg.attachments[0];
-    assert!(att.local_path.is_none() && att.thumbnail.is_none());
+    assert!(att.local_path.is_none());
     assert_eq!(routes.requests().len(), 1, "one try, then on demand");
 }
 
@@ -531,4 +511,27 @@ async fn a_live_fetch_in_flight_stops_with_the_session() {
         messages, 1,
         "the pointer only, no fetched file after the shutdown"
     );
+}
+
+#[tokio::test]
+async fn a_live_edit_that_adds_a_file_fetches_it() {
+    let routes = Routes::start().await;
+    let (state, mut rx, _dir) = live_state(&routes, &["C1"]);
+    let json = r#"{"type":"message","subtype":"message_changed","channel":"C1",
+        "ts":"1712345901.000000","message":{"user":"U1","text":"see this",
+        "ts":"1712345900.000100","edited":{"user":"U1","ts":"1712345901.000000"},
+        "files":[{"id":"F4","name":"notes.txt","mimetype":"text/plain","size":3,
+        "url_private_download":"BASEfiles/f4/notes.txt"}]}}"#
+        .replace("BASE", &routes.base);
+    routes.on("/files/f4/notes.txt", typed(200, "text/plain", "txt"));
+    let page: Vec<MessageJson> = vec![serde_json::from_str(&json).unwrap()];
+    state
+        .emit_page("C1", &page, Priority::User, Media::Live)
+        .await;
+    let events = drain_events(&mut rx);
+    let [msg] = &messages(&events)[..] else {
+        panic!("{events:?}");
+    };
+    let path = msg.attachments[0].local_path.as_ref().expect("fetched");
+    assert_eq!(std::fs::read(path).unwrap(), b"txt");
 }

@@ -41,6 +41,8 @@ const DIALOGS_RETRY_PAUSE: Duration = Duration::from_secs(2);
 pub(super) const NETWORK_PAUSE: Duration = Duration::from_secs(30);
 /// Network failures in a row before the backfill leaves a chat for the next pass.
 const NETWORK_RETRIES: u32 = 3;
+/// History errors of a chat that we left, lost or never could read.
+const GONE: &[&str] = &["CHANNEL_PRIVATE", "CHANNEL_INVALID", "PEER_ID_INVALID"];
 
 /// A listing that Telegram hands out page by page (dialogs, history). The import reads it item
 /// by item, so tests can stand in for the client here.
@@ -85,16 +87,18 @@ impl State {
             chats += 1;
             imported += self.import_dialog(client, &dialog).await;
         };
-        self.save_backfill().await;
         // Only a full listing can prune: `ConversationsComplete` deletes every chat that it does
         // not name. `known` also holds chats that announced themselves through live updates.
         if complete {
-            let ids = lock(&self.known)
-                .iter()
-                .map(|&chat| self.conv_id(chat))
-                .collect();
+            let known = lock(&self.known).clone();
+            // A chat that we left fails each backfill pass, so its progress goes too.
+            lock(&self.backfill)
+                .chats
+                .retain(|chat, _| known.contains(chat));
+            let ids = known.iter().map(|&chat| self.conv_id(chat)).collect();
             self.ctx.emit(Event::ConversationsComplete { ids }).await;
         }
+        self.save_backfill().await;
         self.ctx
             .emit(Event::Log(format!(
                 "telegram: imported {imported} messages from {chats} chats"
@@ -240,7 +244,7 @@ impl State {
             let offset = progress.gap.map_or(progress.oldest, |g| g.before);
             let page = page(listing(peer, offset)).await;
             let pause = if let Some(e) = &page.error {
-                pass.failed(chat, e)
+                self.backfill_failed(&mut pass, chat, e).await
             } else {
                 pass.failures = 0;
                 self.backfilled(&mut pass, chat, progress, &page.messages)
@@ -251,6 +255,23 @@ impl State {
                 tokio::time::sleep(pause).await;
             }
         }
+    }
+
+    /// A chat that we left or lost fails every pass, so the backfill forgets it. A later
+    /// import or live update brings it back. Other failures go to the pass.
+    async fn backfill_failed(
+        &self,
+        pass: &mut Pass,
+        chat: i64,
+        e: &InvocationError,
+    ) -> Option<Duration> {
+        if !GONE.iter().any(|name| e.is(name)) {
+            return pass.failed(chat, e);
+        }
+        tracing::info!("telegram: backfill of {chat}: {e}; stopping for this chat");
+        lock(&self.backfill).chats.remove(&chat);
+        self.save_backfill().await;
+        None
     }
 
     /// Emit one older page of `chat` (oldest first). Record how far the chat got.

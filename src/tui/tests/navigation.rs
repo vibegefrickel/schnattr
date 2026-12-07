@@ -94,7 +94,7 @@ async fn opening_an_unread_chat_marks_the_first_unread_message_and_keeps_it() {
     // Opening marks the chat read. The separator stays while it is open.
     let mut read = app.convs[1].clone();
     read.unread = 0;
-    app.upsert_conv(read);
+    app.upsert_convs(vec![read]);
     assert_eq!(app.timeline.unread_marker.as_deref(), Some("a2"));
 
     // An older page goes in front. The separator follows its message, and so does the cursor.

@@ -1,6 +1,6 @@
 //! Start-up: announce every chat, then import the whole chat.db history oldest first.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
 use sqlx::{
@@ -11,12 +11,12 @@ use sqlx::{
 use super::{
     State,
     convert::convert,
-    ids::{conv_id, unix_ms_to_apple},
+    ids::unix_ms_to_apple,
     names::{SharedPhotos, conv_from_chat},
-    session::{ChatRow, MESSAGE_SELECT, Marker, load_chats, read_marks},
+    session::{ChatRow, MESSAGE_SELECT, Marker, kept_chats, load_chats, read_marks},
     updates::FULL_CHANGE_PASS,
 };
-use crate::{adapter::AdapterContext, adapter::Event};
+use crate::{adapter::AdapterContext, adapter::Event, model::ConvId};
 
 /// The message rows that the import reads from chat.db per query.
 const IMPORT_PAGE: i64 = 1000;
@@ -89,11 +89,19 @@ impl State {
                 self.chats.len()
             )))
             .await;
-        self.ctx
-            .emit(Event::ConversationsComplete {
-                ids: self.chats.iter().map(|c| conv_id(&self.ctx, c)).collect(),
-            })
-            .await;
+        // A chat row whose messages expired still lists its chat, so the sweep keeps our copy.
+        let kept = kept_chats(&self.pool).await?;
+        let remotes: BTreeSet<String> = self
+            .chats
+            .iter()
+            .map(|c| c.identifier.clone())
+            .chain(kept.into_values())
+            .collect();
+        let ids = remotes
+            .into_iter()
+            .map(|remote| ConvId::new(self.ctx.account.clone(), remote))
+            .collect();
+        self.ctx.emit(Event::ConversationsComplete { ids }).await;
         Ok(())
     }
 

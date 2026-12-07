@@ -264,7 +264,11 @@ async fn import_emits_messages_reactions_tombstones_read_markers_and_completion(
     };
     let mut remotes: Vec<_> = ids.iter().map(|c| c.remote.as_str()).collect();
     remotes.sort_unstable();
-    assert_eq!(remotes, vec![ALICE, "chat123"]);
+    assert_eq!(
+        remotes,
+        vec![ALICE, BOB, "chat123"],
+        "the empty chat row of Bob too"
+    );
 }
 
 #[tokio::test]

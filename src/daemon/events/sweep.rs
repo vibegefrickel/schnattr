@@ -5,12 +5,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use anyhow::Result;
 
-use crate::{
-    daemon::Daemon,
-    ipc::{AccountPush, Push, Pushed},
-    model::ConvId,
-    store::Unlisted,
-};
+use crate::{daemon::Daemon, ipc::Push, model::ConvId, store::Unlisted};
 
 impl Daemon {
     /// A stored conversation that the adapter no longer lists can be gone on the network side.
@@ -39,6 +34,9 @@ impl Daemon {
         if stale.is_empty() {
             return Ok(());
         }
+        let Some(daemon) = self.this.upgrade() else {
+            return Ok(());
+        };
         let Some(sweep) = StaleSweep::start(&self.sweeping, account) else {
             tracing::info!(
                 "[{account}] a sweep of stale conversations runs already, so the stale chats of this list wait for the next one"
@@ -46,12 +44,7 @@ impl Daemon {
             return Ok(());
         };
         tracing::info!("[{account}] {} chats are not in the listing", stale.len());
-        let sweeper = Sweeper {
-            sweep,
-            store: self.store.clone(),
-            bcast: self.bcast.clone(),
-            kept_logged: Arc::clone(&self.kept_logged),
-        };
+        let sweeper = Sweeper { sweep, daemon };
         tokio::spawn(sweeper.run(stale));
         Ok(())
     }
@@ -84,13 +77,11 @@ fn log_kept(logged: &std::sync::Mutex<HashSet<ConvId>>, conv: &ConvId) {
     }
 }
 
-/// What the sweep task of one listing holds: the account mark and the handles that it writes
+/// What the sweep task of one listing holds: the account mark and the daemon that it writes
 /// and pushes through.
 struct Sweeper {
     sweep: StaleSweep,
-    store: crate::store::Store,
-    bcast: tokio::sync::broadcast::Sender<Pushed>,
-    kept_logged: Arc<std::sync::Mutex<HashSet<ConvId>>>,
+    daemon: Arc<Daemon>,
 }
 
 impl Sweeper {
@@ -115,52 +106,30 @@ impl Sweeper {
     /// Mark, keep or remove one stale chat and push what changed. A store error gives `None`.
     async fn one(&self, conv: ConvId, seen_activity: i64) -> Option<Unlisted> {
         let account = &self.sweep.account;
-        let outcome = self.store.delete_unlisted(&conv, Some(seen_activity)).await;
+        let daemon = &self.daemon;
+        let outcome = daemon
+            .store
+            .delete_unlisted(&conv, Some(seen_activity))
+            .await;
         match &outcome {
             Ok(Unlisted::Removed) => {
-                let push = Push::ConversationRemoved { conv };
-                let account = account.clone();
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a broadcast fails without a connected client, and a push without a listener is fine"
-                )]
-                let _ = self
-                    .bcast
-                    .send(Pushed::Account(AccountPush { account, push }));
+                daemon.broadcast(account.clone(), Push::ConversationRemoved { conv });
             }
             // The clients see no mark before a second miss, so there is nothing to push.
             Ok(Unlisted::Marked) => {}
-            Ok(Unlisted::Kept) => {
-                log_kept(&self.kept_logged, &conv);
-                push_kept(&self.store, &self.bcast, account, &conv).await;
-            }
+            Ok(Unlisted::Kept) => self.push_kept(&conv).await,
             Ok(Unlisted::Untouched) => tracing::info!("kept {}: active again", conv.redacted()),
             Err(e) => tracing::warn!("dropping {}: {e:#}", conv.redacted()),
         }
         outcome.ok()
     }
-}
 
-/// Push the row of a kept chat from the sweep task, so the clients show its `unlisted` mark at
-/// once.
-async fn push_kept(
-    store: &crate::store::Store,
-    bcast: &tokio::sync::broadcast::Sender<Pushed>,
-    account: &str,
-    conv: &ConvId,
-) {
-    match store.conversation(conv).await {
-        Ok(Some(c)) => {
-            let push = Push::Conversation(c);
-            let account = account.to_owned();
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a broadcast fails without a connected client, and a push without a listener is fine"
-            )]
-            let _ = bcast.send(Pushed::Account(AccountPush { account, push }));
+    /// Push the row of a kept chat, so the clients show its `unlisted` mark at once.
+    async fn push_kept(&self, conv: &ConvId) {
+        log_kept(&self.daemon.kept_logged, conv);
+        if let Err(e) = self.daemon.push_conversation(conv).await {
+            tracing::warn!("push kept {}: {e:#}", conv.redacted());
         }
-        Ok(None) => {}
-        Err(e) => tracing::warn!("push kept {}: {e:#}", conv.redacted()),
     }
 }
 

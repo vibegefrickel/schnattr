@@ -130,7 +130,7 @@ pub(crate) fn expand_tilde(p: &str) -> Result<PathBuf> {
 
 /// The XDG folders of schnattr from the variables of the process.
 pub(crate) fn app_dirs() -> Result<AppDirs> {
-    AppDirs::from_env(APP, None).context("no home directory: HOME is not set or empty")
+    AppDirs::from_env(APP, None).context("cannot find the schnattr folders")
 }
 
 /// The data and the cache folder of the builds before the XDG folders (2026-11-20): the macOS

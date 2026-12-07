@@ -208,6 +208,23 @@ fn composer_ctrl_w_cuts_whole_words_on_any_whitespace() {
     assert_eq!(app.composer.field.cursor(), 0);
 }
 #[test]
+fn composer_keys_follow_the_readline_map_of_the_text_field() {
+    let (_dir, mut app) = fixture();
+    app.focus = Focus::Composer;
+    compose::insert(&mut app, "one two\nthree");
+    handle_key(&mut app, key(KeyCode::Up));
+    assert_eq!(app.composer.field.cursor(), 5, "up moves one line");
+    let alt = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT);
+    handle_key(&mut app, alt('b'));
+    assert_eq!(app.composer.field.cursor(), 4, "alt+b moves one word");
+    handle_key(&mut app, ctrl('k'));
+    assert_eq!(app.composer.field.text(), "one ", "ctrl+k cuts to the end");
+    handle_key(&mut app, alt('x'));
+    assert_eq!(app.composer.field.text(), "one x", "alt+letter types");
+    handle_key(&mut app, ctrl('g'));
+    assert!(app.composer.pending_editor);
+}
+#[test]
 fn composer_edits_at_the_cursor_in_graphemes() {
     let (_dir, mut app) = fixture();
     app.focus = Focus::Composer;
@@ -489,7 +506,7 @@ fn a_line_input_removes_a_whole_grapheme() {
 fn upserts_insert_new_rows_and_keep_the_cursor_on_its_message() {
     let (_dir, mut app) = fixture();
     let n = app.convs.len();
-    app.upsert_conv(fixtures::conv("signal:new"));
+    app.upsert_convs(vec![fixtures::conv("signal:new")]);
     assert_eq!(app.convs.len(), n + 1);
 
     app.timeline.cursor = 2;

@@ -58,7 +58,7 @@ pub(crate) fn remove_with_sidecars(path: &Path) -> Result<()> {
 }
 
 /// The SQLite file plus its `-wal` and `-shm` sidecars.
-pub(crate) fn sidecars(path: &Path) -> Vec<std::path::PathBuf> {
+fn sidecars(path: &Path) -> Vec<std::path::PathBuf> {
     let name = path.as_os_str().to_owned();
     ["", "-wal", "-shm"]
         .iter()

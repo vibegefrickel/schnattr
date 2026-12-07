@@ -1,7 +1,7 @@
 //! The data source: chat.db opened read-only (never immutable, because immutable hides the
 //! WAL), chat rows and the shared message query.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use anyhow::{Context as _, Result};
 use sqlx::{
@@ -86,6 +86,29 @@ pub(super) async fn load_chats(pool: &SqlitePool) -> Result<Vec<ChatRow>> {
                 .get::<Option<String>, _>("participants")
                 .map_or_default(|s| s.split('\u{1f}').map(str::to_owned).collect()),
             last_date: r.get::<Option<i64>, _>("last_date").unwrap_or(0),
+        })
+        .collect())
+}
+
+/// Chat rows that no user action removed, by rowid, with their identifier. Messages also drops
+/// old messages itself ("Keep Messages" for 30 days or 1 year), so a chat without messages can
+/// still hold the only copy of its history in our store. A user delete moves the messages into
+/// Recently Deleted (`chat_recoverable_message_join`) or drops the chat row, and a junk report
+/// sets `is_filtered`.
+pub(super) async fn kept_chats(pool: &SqlitePool) -> Result<HashMap<i64, String>> {
+    let rows = sqlx::query(
+        "SELECT c.ROWID AS rowid, c.chat_identifier, c.account_login FROM chat c
+         WHERE COALESCE(c.is_filtered, 0) = 0
+           AND NOT EXISTS (SELECT 1 FROM chat_recoverable_message_join r WHERE r.chat_id = c.ROWID)",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| {
+            let id: String = r.get("chat_identifier");
+            let login: Option<String> = r.get("account_login");
+            (!is_self_chat(&id, login.as_deref())).then(|| (r.get("rowid"), id))
         })
         .collect())
 }

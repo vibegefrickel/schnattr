@@ -463,7 +463,6 @@ fn store_with_paths(path: &Path, cache: &Path) {
         let mut message = fixtures::message("signal:+1:1", "signal:+1", 1, false, "hi");
         let mut picture = Attachment::new("a".into(), "image/png");
         picture.local_path = Some(cache.join("media/signal/a.png"));
-        picture.thumbnail = Some(cache.join("thumbs/a.png"));
         picture.motion = Some(cache.join("media/signal/a.mov"));
         let mut elsewhere = Attachment::new("b".into(), "image/png");
         elsewhere.local_path = Some("/elsewhere/b.png".into());
@@ -491,7 +490,7 @@ fn store_with_paths(path: &Path, cache: &Path) {
     });
 }
 
-/// The stored paths: the three of the first attachment, the one of the second, the chat
+/// The stored paths: the two of the first attachment, the one of the second, the chat
 /// picture and the queued file.
 fn stored_paths(path: &Path) -> Vec<PathBuf> {
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -510,7 +509,6 @@ fn stored_paths(path: &Path) -> Vec<PathBuf> {
         };
         vec![
             picture.local_path.clone().unwrap(),
-            picture.thumbnail.clone().unwrap(),
             picture.motion.clone().unwrap(),
             elsewhere.local_path.clone().unwrap(),
             chat.avatar.unwrap(),
@@ -525,7 +523,7 @@ fn the_stored_cache_paths_point_at_the_new_folder_after_the_move() {
     let (old, paths) = (&folders.old, &folders.paths);
     let old_store = old.data_dir.join("schnattr.db");
     store_with_paths(&old_store, &old.cache_dir);
-    for file in ["thumbs/a.png", "media/signal/a.mov", "voice/1.m4a"] {
+    for file in ["media/signal/a.mov", "voice/1.m4a"] {
         write(&old.cache_dir.join(file), file);
     }
     write(&old.cache_dir.join("media/signal/avatars/alice.jpg"), "jpg");
@@ -541,7 +539,6 @@ fn the_stored_cache_paths_point_at_the_new_folder_after_the_move() {
         stored,
         vec![
             paths.cache_dir.join("media/signal/a.png"),
-            paths.cache_dir.join("thumbs/a.png"),
             paths.cache_dir.join("media/signal/a.mov"),
             PathBuf::from("/elsewhere/b.png"),
             paths.cache_dir.join("media/signal/avatars/alice.jpg"),

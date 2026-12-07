@@ -169,6 +169,18 @@ async fn sessions_track_changes_and_report_write_failures() {
     let again = FileSession::open(&path).unwrap();
     let st = again.updates_state().await.unwrap();
     assert_eq!((st.qts, st.channels.len(), st.channels[0].pts), (5, 1, 9));
+    std::fs::remove_file(&path).unwrap();
+    s.set_update_state(UpdateState::All(st)).await.unwrap();
+    s.set_update_state(UpdateState::Channel { id: 7, pts: 9 })
+        .await
+        .unwrap();
+    s.flush().unwrap();
+    assert!(
+        !path.exists(),
+        "an unchanged update state does not dirty the session"
+    );
+    s.touch();
+    s.flush().unwrap();
     assert!(
         again
             .peer(PeerId::user(CHAT).unwrap())
@@ -321,6 +333,54 @@ async fn serving_fails_when_the_sender_pool_stops() {
     assert!(err.to_string().contains("sender pool stopped"), "{err:#}");
 }
 
+/// Feed one new message with the update position `pts` into the stream.
+async fn new_message_at(client: &Client, updates: &mpsc::Sender<UpdatesLike>, pts: i32) {
+    let batch = tl::types::Updates {
+        updates: vec![
+            tl::types::UpdateNewMessage {
+                pts,
+                message: text(client, pts, now_s(), "hi").raw,
+                pts_count: 1,
+            }
+            .into(),
+        ],
+        users: vec![named(CHAT, "Bea").into()],
+        chats: Vec::new(),
+        date: now_s(),
+        seq: 0,
+    };
+    updates
+        .send(UpdatesLike::Updates(batch.into()))
+        .await
+        .unwrap();
+}
+
+/// The update position in the session file on disk.
+async fn saved_pts(dir: &tempfile::TempDir) -> i32 {
+    let saved = FileSession::open(&dir.path().join("telegram.json")).unwrap();
+    saved.updates_state().await.unwrap().pts
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_flush_tick_and_a_dying_pool_save_the_update_position() {
+    let (st, _rx, dir) = state();
+    let st = Arc::new(st);
+    let (conn, updates) = connection(&st, Duration::from_secs(25)).await;
+    let client = conn.client.clone();
+    let (_tx, cmds) = mpsc::channel(4);
+    let serving = tokio::spawn(serve(Arc::clone(&st), conn, cmds));
+    // After the first tick at the start: only a later tick can save this position.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    new_message_at(&client, &updates, 7).await;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(saved_pts(&dir).await, 7, "the tick syncs the stream");
+    // After the tick at 20 s and before the pool dies at 25 s: only the error path saves it.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    new_message_at(&client, &updates, 8).await;
+    serving.await.unwrap().unwrap_err();
+    assert_eq!(saved_pts(&dir).await, 8, "a dead pool still saves");
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_update_stream_backs_off_after_errors() {
     // The session cannot be written (its directory is a file): the periodic flush only logs.
@@ -454,7 +514,7 @@ async fn closing_survives_a_failed_save_and_a_dead_pool() {
     let (st, _rx, dir) = state();
     let (conn, _updates) = connection(&st, Duration::from_secs(3600)).await;
     std::fs::write(dir.path().join("file"), b"").unwrap();
-    let blocked = FileSession::open(&dir.path().join("file/telegram.json")).unwrap();
+    let blocked = Arc::new(FileSession::open(&dir.path().join("file/telegram.json")).unwrap());
     blocked.touch();
     persist(&conn.stream, &blocked).await;
     conn.pool_task.abort();

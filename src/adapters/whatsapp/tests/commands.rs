@@ -194,7 +194,7 @@ fn a_chat_delete_covers_the_newest_message_in_seconds() {
         false,
         "spam",
     );
-    let range = delete_range(&group, &m, Some(&lid)).unwrap();
+    let range = range_upto(&group, &m.id, m.ts, m.from_me, Some(&lid)).unwrap();
     assert_eq!(range.last_message_timestamp, Some(1_700_000_000));
     assert_eq!(range.last_system_message_timestamp, None);
     let [message] = &range.messages[..] else {
@@ -206,8 +206,7 @@ fn a_chat_delete_covers_the_newest_message_in_seconds() {
     assert_eq!(key.remote_jid.as_deref(), Some(GROUP));
     assert_eq!(key.from_me, Some(false));
     assert_eq!(key.participant.as_deref(), Some(LID));
-    let unnamed = fixtures::message("whatsapp:x:", "whatsapp:x", 1, false, "");
-    assert!(delete_range(&group, &unnamed, None).is_none());
+    assert!(range_upto(&group, "whatsapp:x:", 1, false, None).is_none());
 }
 
 #[test]
@@ -222,7 +221,7 @@ fn a_chat_delete_up_to_our_own_reply_names_it_without_a_participant() {
         "stop it",
     );
     // `block` passes the author of the newest incoming message. Our own key must not carry it.
-    let range = delete_range(&group, &mine, Some(&lid)).unwrap();
+    let range = range_upto(&group, &mine.id, mine.ts, mine.from_me, Some(&lid)).unwrap();
     assert_eq!(range.last_message_timestamp, Some(1_700_000_100));
     let [message] = &range.messages[..] else {
         panic!("{range:?}")

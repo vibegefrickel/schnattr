@@ -44,13 +44,15 @@ pub(super) async fn block(
         tracing::warn!("whatsapp: report spam {}: {e}", redact(&jid.to_string()));
     }
     let blocked = cut_off(client, &jid).await?;
+    // The phone files the delete under the chat as it names it (LID on a migrated account).
+    let wire = wire_chat(client, &jid).await;
     // The newest message is either ours (no participant) or that same newest incoming one.
     let range = messages
         .newest
         .as_ref()
         .or(last)
-        .and_then(|m| delete_range(&jid, m, author.as_ref()));
-    if let Err(e) = client.chat_actions().delete_chat(&jid, true, range).await {
+        .and_then(|m| range_upto(&wire, &m.id, m.ts, m.from_me, author.as_ref()));
+    if let Err(e) = client.chat_actions().delete_chat(&wire, true, range).await {
         tracing::warn!("whatsapp: delete chat {}: {e}", redact(&jid.to_string()));
     }
     Ok(blocked)
@@ -75,10 +77,11 @@ pub(super) async fn delete_chat(
         }
         _ => None,
     };
-    let range = newest.and_then(|m| delete_range(&jid, m, author.as_ref()));
+    let wire = wire_chat(client, &jid).await;
+    let range = newest.and_then(|m| range_upto(&wire, &m.id, m.ts, m.from_me, author.as_ref()));
     client
         .chat_actions()
-        .delete_chat(&jid, false, range)
+        .delete_chat(&wire, false, range)
         .await
         .map_err(|e| anyhow!("delete chat: {e}"))
 }
@@ -142,26 +145,35 @@ async fn cut_off(client: &Client, jid: &Jid) -> Result<bool> {
 /// The server can refuse a leave because we are no longer a member (403, whatsmeow's
 /// `ErrNotInGroup`) or because the group is gone (404). Then nothing is left to do.
 pub(super) const fn already_left(err: &GroupError) -> bool {
+    matches!(err, GroupError::Iq(iq) if not_a_member(iq))
+}
+
+/// A group query that the server refuses because we are out of the group: 403, not a member,
+/// or 404, the group is gone.
+pub(super) const fn not_a_member(err: &IqError) -> bool {
     matches!(
         err,
-        GroupError::Iq(IqError::ServerError {
+        IqError::ServerError {
             code: 403 | 404,
             ..
-        })
+        }
     )
 }
 
-/// The chat delete up to `m`, as WA Web and whatsmeow send it. `WhatsApp` counts seconds and
-/// names the newest message by its key, so other devices delete exactly what we saw. Our own
-/// messages carry no participant in that key (whatsmeow's `BuildMessageKey`).
-pub(super) fn delete_range(
+/// The range of a chat delete or a read sync up to one message, as WA Web and whatsmeow send
+/// it. `WhatsApp` counts seconds and names the newest message by its key, so other devices act
+/// on exactly what we saw. Our own messages carry no participant in that key (whatsmeow's
+/// `BuildMessageKey`).
+pub(super) fn range_upto(
     chat: &Jid,
-    m: &Message,
+    message_id: &str,
+    ts: i64,
+    from_me: bool,
     participant: Option<&Jid>,
 ) -> Option<SyncActionMessageRange> {
-    let stanza = common::network_id(&m.id).filter(|s| !s.is_empty())?;
-    let secs = m.ts / 1000;
-    let key = message_key(stanza, chat, m.from_me, participant.filter(|_| !m.from_me));
+    let stanza = common::network_id(message_id).filter(|s| !s.is_empty())?;
+    let secs = ts / 1000;
+    let key = message_key(stanza, chat, from_me, participant.filter(|_| !from_me));
     Some(message_range(secs, None, vec![(key, secs)]))
 }
 

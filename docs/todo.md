@@ -26,6 +26,18 @@
 - Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
   Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
   Signal, WhatsApp and "Every network".
+- Done (2026-12-07, uncommitted): the third audit. Its 27 fixes cover all networks, the daemon,
+  the store and the TUI. `just check` passes with 1 561 tests. No fix ran against a live network.
+  Live checks, in this order:
+  - WhatsApp: a contact deletes their own message (it goes). A group admin deletes the message of
+    a member (it goes). A big file download keeps the daemon memory flat.
+  - Telegram: close the lid for one night, then make sure that the edits and deletes of the night
+    arrive. Send a photo into a group that forbids media: the send fails at once.
+  - iMessage: a chat whose messages expired stays in the list.
+  - Slack: send a file as a thread reply.
+  - TUI: type a draft, run `just install` (the daemon restarts), open another chat, come back. The
+    draft stays. The composer has new keys: up / down, `alt+b` / `alt+f`, `ctrl+k`, home / end per
+    line.
 - Health: `just check` passes on HEAD with tuilibr `b3fb306`: 1 516 tests (1 skipped). No
   worker is live.
 
@@ -338,7 +350,9 @@ delete or reply.
       the adapter fetched the 96 px preview. To get the full pictures at once, stop the
       daemon. Then delete `~/.cache/schnattr/media/whatsapp/avatars/` and
       `~/.local/share/schnattr/accounts/whatsapp/pictures.json`.
-- [ ] Use `:delete`. The chat also goes away on the phone.
+- [ ] Use `:delete`. The chat also goes away on the phone. On a LID-migrated account, the delete
+  goes to the LID chat (`wire_chat`, 2026-12-07). Read a chat in schnattr: the phone clears its
+  unread count.
 - [ ] Use `:block` on a contact. The phone shows the block. Use `:block` on a group. We leave
       the group.
 - [ ] In a one-to-one chat on a LID, a reaction reaches the phone. The read state of the phone
@@ -439,8 +453,8 @@ Each change to the store needs a migration step (AGENTS.md, "Store schema").
   schnattr does not fetch it again. schnattr does not retry and does not ask for a re-upload. `o`
   tries one download. An expired file shows the error, for example HTTP 403.
 - WhatsApp sends DM read receipts to the chat in the 1:1 namespace of the account. That is the
-  LID after the migration, like the sends of the library. Reaction keys and the read sync to our
-  own devices still use the stored phone JID. If reactions or the read state of the phone are
+  LID after the migration, like the sends of the library. The read sync and the chat delete use
+  the same chat (`wire_chat`). Reaction keys still use the stored phone JID. If reactions are
   missing in LID DMs, this is the cause.
 - whatsapp-rust 0.7 gives DM receipts of our own devices (`read-self`) without a chat, so
   schnattr ignores them. The reads of the phone in DMs come through the app-state read sync.

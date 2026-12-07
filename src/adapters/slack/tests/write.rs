@@ -446,8 +446,15 @@ async fn files_go_up_in_three_steps_with_size_caption_and_thread() {
         "files.completeUploadExternal",
         r#"{"ok":true,"files":[{"id":"F9","title":"photo.png"}]}"#,
     );
+    let deadline = tokio::time::Instant::now() + Duration::from_mins(1);
     state
-        .upload("C1", &path, Some("look <here>"), Some("1712345700.000000"))
+        .upload(
+            deadline,
+            "C1",
+            &path,
+            Some("look <here>"),
+            Some("1712345700.000000"),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -607,6 +614,38 @@ async fn an_upload_that_cannot_make_it_in_time_is_tried_again() {
     .await
     .unwrap_err();
     assert!(!is_permanent(&late), "a send out of time is tried again");
+}
+
+#[tokio::test]
+async fn an_upload_after_slow_lookups_stops_at_the_deadline_of_the_send() {
+    // A Slack that takes connections and never answers.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/api/", listener.local_addr().unwrap());
+    let hold = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        drop(socket);
+    });
+    let (ctx, _rx, dir) = context();
+    let adapter = SlackAdapter {
+        account_file: dir.path().join("slack.json"),
+        api_base: String::new(),
+        credentials: BOTH_TOKENS,
+    };
+    let state = State::new(ctx, api(&base), adapter, own_file());
+    let path = dir.path().join("note.txt");
+    std::fs::write(&path, "hi").unwrap();
+    // The lookups before the upload used up the budget.
+    let spent = tokio::time::Instant::now();
+    let err = state
+        .upload(spent, "C1", &path, None, None)
+        .await
+        .unwrap_err();
+    assert!(
+        !is_permanent(&err) && err.to_string().contains("took too long"),
+        "the outbox tries again: {err:#}"
+    );
+    hold.abort();
 }
 
 #[tokio::test]

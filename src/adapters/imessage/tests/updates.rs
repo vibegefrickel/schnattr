@@ -292,11 +292,16 @@ async fn poll_announces_new_chats_and_removes_deleted_ones() {
     assert_eq!(convs[0].id.remote, BOB);
     assert_eq!(messages(&events)[0].sender_id, BOB);
 
-    // The user deletes the chat of Alice in Messages.app. Its join rows disappear.
-    sqlx::query("DELETE FROM chat_message_join WHERE chat_id = 1")
-        .execute(&f.writer)
-        .await
-        .unwrap();
+    // The user deletes the chat of Alice in Messages.app. Its messages move to Recently Deleted,
+    // and the chat row stays.
+    sqlx::raw_sql(
+        "INSERT INTO chat_recoverable_message_join (chat_id, message_id, delete_date)
+             SELECT chat_id, message_id, 1 FROM chat_message_join WHERE chat_id = 1;
+         DELETE FROM chat_message_join WHERE chat_id = 1;",
+    )
+    .execute(&f.writer)
+    .await
+    .unwrap();
     state.poll().await.unwrap();
     let events = f.drain();
     assert!(
@@ -305,6 +310,82 @@ async fn poll_announces_new_chats_and_removes_deleted_ones() {
     );
     assert!(!state.chat_by_rowid.contains_key(&1));
     assert!(state.chat_by_rowid.contains_key(&4));
+
+    // A delete that drops the chat row removes the chat too.
+    sqlx::raw_sql(
+        "DELETE FROM chat WHERE ROWID = 4; DELETE FROM chat_message_join WHERE chat_id = 4;",
+    )
+    .execute(&f.writer)
+    .await
+    .unwrap();
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert!(
+        matches!(&events[..], [Event::ConversationRemoved { conv }] if conv.remote == BOB),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_chat_whose_messages_expired_stays() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let mut state = f.imported().await;
+
+    // "Keep Messages" deletes the old messages of Alice. The chat row stays.
+    sqlx::raw_sql(
+        "DELETE FROM chat_message_join WHERE chat_id = 1; DELETE FROM message WHERE ROWID = 1;",
+    )
+    .execute(&f.writer)
+    .await
+    .unwrap();
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert!(events.is_empty(), "our copy is the only one: {events:?}");
+    assert!(!state.chat_by_rowid.contains_key(&1));
+
+    // A new message lists the chat again.
+    f.message(1, Row::incoming(30, "N1", "back", now - 1000))
+        .await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert_eq!(conversations(&events).len(), 1, "{events:?}");
+    assert_eq!(messages(&events).len(), 1, "{events:?}");
+}
+
+#[tokio::test]
+async fn a_failed_emit_keeps_the_row_for_the_next_poll() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let mut state = f.imported().await;
+
+    // A row with an attachment, while the attachment query fails (as on SQLITE_BUSY).
+    f.message(
+        1,
+        Row {
+            has_attachments: true,
+            ..Row::incoming(20, "N1", "pic", now - 1000)
+        },
+    )
+    .await;
+    sqlx::raw_sql("ALTER TABLE attachment RENAME TO attachment_away")
+        .execute(&f.writer)
+        .await
+        .unwrap();
+    state.poll().await.unwrap_err();
+    assert!(messages(&f.drain()).is_empty());
+    assert_eq!(state.last_rowid, 2, "the cursor stays before the row");
+
+    sqlx::raw_sql("ALTER TABLE attachment_away RENAME TO attachment")
+        .execute(&f.writer)
+        .await
+        .unwrap();
+    state.poll().await.unwrap();
+    let events = f.drain();
+    assert_eq!(messages(&events).len(), 1, "{events:?}");
+    assert_eq!(state.last_rowid, 20);
 }
 
 #[tokio::test]

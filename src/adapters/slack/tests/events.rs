@@ -82,8 +82,7 @@ async fn renames_archives_joins_and_leaves_change_the_conversation_list() {
         );
     };
     info(r#"{"id":"C1","name":"renamed","num_members":3}"#);
-    // Joining #dev: the adapter asks once to decide, once to describe.
-    info(r#"{"id":"C5","name":"dev","num_members":7}"#);
+    // Joining #dev: one answer decides and describes.
     info(r#"{"id":"C5","name":"dev","num_members":7,"last_read":"1712345000.000000"}"#);
     for json in [
         r#"{"type":"channel_rename","channel":{"id":"C1","name":"renamed","created":1}}"#,
@@ -134,7 +133,7 @@ async fn renames_archives_joins_and_leaves_change_the_conversation_list() {
     assert_eq!(routes.unanswered(), 0, "{:?}", routes.lines());
     assert_eq!(
         requests_to(&routes, "/api/conversations.info").len(),
-        3,
+        2,
         "C8 and C6 unasked, the archived C1 too"
     );
 }
@@ -195,18 +194,14 @@ async fn channels_and_dms_met_live_are_announced_and_followed() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = live_state(&routes, &[]);
     follow(&state, &[]);
-    for _ in 0..2 {
-        routes.ok(
-            "conversations.info",
-            r#"{"ok":true,"channel":{"id":"C9","name":"random"}}"#,
-        );
-    }
-    for _ in 0..2 {
-        routes.ok(
-            "conversations.info",
-            r#"{"ok":true,"channel":{"id":"D7","is_im":true,"user":"U1","last_read":"0000000000.000000"}}"#,
-        );
-    }
+    routes.ok(
+        "conversations.info",
+        r#"{"ok":true,"channel":{"id":"C9","name":"random","num_members":7}}"#,
+    );
+    routes.ok(
+        "conversations.info",
+        r#"{"ok":true,"channel":{"id":"D7","is_im":true,"user":"U1","last_read":"0000000000.000000"}}"#,
+    );
     for json in [
         message_event("C9", "U1", "hello", "1712345900.000100"),
         message_event("C9", "U1", "again", "1712345901.000100"),
@@ -225,11 +220,20 @@ async fn channels_and_dms_met_live_are_announced_and_followed() {
         })
         .collect();
     assert_eq!(remotes, ["C9", "U1"], "a DM under its person");
+    let c9 = events.iter().find_map(|e| match e {
+        Event::Conversation(c) if c.id.remote == "C9" => Some(c),
+        _ => None,
+    });
+    assert_eq!(
+        c9.unwrap().participants_count,
+        Some(7),
+        "from the one answer"
+    );
     assert_eq!(messages(&events)[2].conv, ConvId::new("slack.acme", "U1"));
     assert_eq!(
         requests_to(&routes, "/api/conversations.info").len(),
-        4,
-        "each asked to decide and to describe, once"
+        2,
+        "each asked once, to decide and to describe"
     );
     assert!(state.known.lock().unwrap().contains("C9"));
     assert_eq!(state.file.lock().unwrap().im_with("U1"), Some("D7"));

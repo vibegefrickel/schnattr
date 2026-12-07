@@ -125,7 +125,7 @@ fn new_attachment_knows_only_id_and_mime() {
     assert_eq!(a.mime, "image/png");
     assert!(a.size.is_none() && a.filename.is_none() && a.local_path.is_none());
     assert!(a.width.is_none() && a.height.is_none() && a.duration_ms.is_none());
-    assert!(a.thumbnail.is_none() && a.remote_ref.is_none());
+    assert!(a.remote_ref.is_none() && a.motion.is_none() && !a.animated);
 }
 
 #[test]

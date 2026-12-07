@@ -473,11 +473,9 @@ async fn attachments_resolve_to_their_reference_and_cache_path() {
     assert_eq!(params.direct_path, "/v/t62/x");
     assert_eq!(params.media_key, Some(vec![1; 32]));
     assert_eq!(params.file_length, 4);
-    let path = save_media(&st.ctx, &r, message_id, index, b"jpeg")
-        .await
-        .unwrap();
+    let path = cache_path(&st.ctx, &r, message_id, index);
     assert!(path.starts_with(&st.ctx.media_dir), "{}", path.display());
-    assert_eq!(std::fs::read(&path).unwrap(), b"jpeg");
+    assert_eq!(path, cache_path(&st.ctx, &r, message_id, index));
 
     att.id = "no index".into();
     let Err(err) = media_target(&att) else {
@@ -523,4 +521,208 @@ async fn incoming_voice_notes_carry_their_duration_and_mime() {
             "{id}"
         );
     }
+}
+
+/// A revoke from the DM partner, keyed to `id` with `from_me` from the partner's view.
+fn revoke_of(id: &str, from_me: bool) -> wa::Message {
+    wa::Message {
+        protocol_message: MessageField::some(wa::message::ProtocolMessage {
+            key: key(id, from_me),
+            r#type: Some(PType::Revoke),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_dm_partner_cannot_revoke_our_message() {
+    let (st, _rx, _d) = state();
+    let ours = format!("whatsapp:{CHAT}:MINE");
+    st.remember_origin(&ours, true, ME, None).await;
+    for (id, from_me) in [("MINE", true), ("MINE", false), ("UNSEEN", false)] {
+        let evs = st
+            .convert(
+                None,
+                incoming("P1", false, "Bea", 7_000, false),
+                &revoke_of(id, from_me),
+            )
+            .await;
+        assert!(evs.is_empty(), "{id} {from_me}: {evs:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_dm_partner_revokes_their_own_message() {
+    let (st, _rx, _d) = state();
+    st.convert(
+        None,
+        incoming("THEIRS", false, "Bea", 5_000, false),
+        &text("hi"),
+    )
+    .await;
+    for id in ["THEIRS", "UNSEEN"] {
+        let evs = st
+            .convert(
+                None,
+                incoming("P2", false, "Bea", 7_000, false),
+                &revoke_of(id, true),
+            )
+            .await;
+        let m = only_message(&evs);
+        assert_eq!(
+            (m.id.as_str(), m.kind),
+            (&*format!("whatsapp:{CHAT}:{id}"), MsgKind::Deleted)
+        );
+    }
+}
+
+/// A plain member and an admin of `GROUP`.
+const MEMBER: &str = "111@lid";
+const ADMIN: &str = "333@lid";
+
+/// A revoke in `GROUP` from `who`.
+fn by_in_group(who: &'static str) -> Incoming<'static> {
+    Incoming {
+        chat: GROUP,
+        participant: Some(who),
+        sender_key: who,
+        ..incoming("P3", false, "Bea", 7_000, false)
+    }
+}
+
+/// A key in `GROUP` for the target `T`, with `from_me` from the view of the revoker.
+fn group_key(from_me: bool, author: Option<&str>) -> wa::MessageKey {
+    wa::MessageKey {
+        remote_jid: Some(GROUP.into()),
+        from_me: Some(from_me),
+        id: Some("T".into()),
+        participant: author.map(str::to_owned),
+    }
+}
+
+#[test]
+fn a_group_revoke_needs_the_author_or_an_admin() {
+    const OTHER: &str = "222@lid";
+    let by_member = by_in_group(MEMBER);
+    let origin = |from_me: bool, author: &str| Origin {
+        from_me,
+        sender_key: author.into(),
+        participant: Some(author.into()),
+    };
+    let own = group_key(true, None);
+    let admin = group_key(false, Some(OTHER));
+    let verdict = |key: &wa::MessageKey, origin: Option<&Origin>| {
+        revoke_verdict(&by_member, Some(key), origin)
+    };
+    // Known targets: the author revokes, and an admin revokes the messages of the others.
+    assert_eq!(verdict(&own, Some(&origin(false, MEMBER))), Revoke::Allow);
+    assert_eq!(verdict(&own, Some(&origin(false, OTHER))), Revoke::IfAdmin);
+    assert_eq!(verdict(&admin, Some(&origin(true, ME))), Revoke::IfAdmin);
+    // Unknown targets: the revoker's own, or an admin revoke that names another author.
+    assert_eq!(verdict(&own, None), Revoke::Allow);
+    assert_eq!(verdict(&admin, None), Revoke::IfAdmin);
+    assert_eq!(verdict(&group_key(false, Some(MEMBER)), None), Revoke::Deny);
+    assert_eq!(verdict(&group_key(false, None), None), Revoke::Deny);
+    // In a DM, someone else's message is never theirs to revoke.
+    let dm = incoming("P4", false, "Bea", 7_000, false);
+    assert_eq!(
+        revoke_verdict(&dm, Some(&own), Some(&origin(true, ME))),
+        Revoke::Deny
+    );
+}
+
+#[tokio::test]
+async fn only_a_group_admin_revokes_the_message_of_another_member() {
+    let (st, _rx, _d) = state();
+    let member = |jid: &str, participant_type| GroupParticipant {
+        jid: jid.parse().unwrap(),
+        phone_number: None,
+        lid: None,
+        username: None,
+        participant_type,
+        details: None,
+    };
+    let meta = GroupMetadata {
+        participants: vec![
+            member(MEMBER, ParticipantType::Member),
+            member(ADMIN, ParticipantType::Admin),
+        ],
+        ..Default::default()
+    };
+    st.take_participating(None, HashMap::from([(GROUP.parse().unwrap(), meta)]), &[])
+        .await;
+    let theirs = format!("whatsapp:{GROUP}:T");
+    st.remember_origin(&theirs, false, "444@lid", Some("444@lid"))
+        .await;
+    let revoke = wa::Message {
+        protocol_message: MessageField::some(wa::message::ProtocolMessage {
+            key: MessageField::some(group_key(false, Some("444@lid"))),
+            r#type: Some(PType::Revoke),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let by_member = st.convert(None, by_in_group(MEMBER), &revoke).await;
+    assert!(by_member.is_empty(), "{by_member:?}");
+    let by_admin = st.convert(None, by_in_group(ADMIN), &revoke).await;
+    let tombstone = only_message(&by_admin);
+    assert_eq!(tombstone.kind, MsgKind::Deleted);
+    assert_eq!(
+        (tombstone.from_me, tombstone.sender_id.as_str()),
+        (false, "444@lid"),
+        "the tombstone names the author of the target, not the admin"
+    );
+    // A group whose admins this run never read drops the revoke.
+    let elsewhere = Incoming {
+        chat: "789-000@g.us",
+        ..by_in_group(ADMIN)
+    };
+    assert!(st.convert(None, elsewhere, &revoke).await.is_empty());
+}
+
+#[test]
+fn a_capped_download_fails_past_its_limit_and_counts_again_after_a_truncate() {
+    use std::io::Write as _;
+    use whatsapp_rust::download::DownloadWriter as _;
+    let mut sink = Capped::new(std::io::Cursor::new(Vec::new()), Some(4));
+    sink.write_all(b"abcd").unwrap();
+    let err = sink.write_all(b"e").unwrap_err();
+    assert!(err.to_string().contains("over 4 bytes"), "{err}");
+    // A retry of the library empties the sink first, so the cap counts from zero again.
+    sink.truncate(0).unwrap();
+    std::io::Seek::rewind(&mut sink).unwrap();
+    sink.write_all(b"wxyz").unwrap();
+    let mut open = Capped::new(std::io::Cursor::new(Vec::new()), None);
+    open.write_all(&[0; 64]).unwrap();
+}
+
+#[test]
+fn an_admin_revoke_names_the_author_of_its_target() {
+    let own = ["4917000009@s.whatsapp.net".to_owned(), "999@lid".to_owned()];
+    let stored = Origin {
+        from_me: false,
+        sender_key: "4917000001@s.whatsapp.net".into(),
+        participant: Some("111@lid".into()),
+    };
+    let key = group_key(false, Some("222@lid"));
+    assert_eq!(
+        admin_target(Some(&stored), Some(&key), &own),
+        Some((false, "4917000001@s.whatsapp.net".to_owned())),
+        "this run's origin wins over the key"
+    );
+    assert_eq!(
+        admin_target(None, Some(&key), &own),
+        Some((false, "222@lid".to_owned()))
+    );
+    let ours = group_key(false, Some("999:3@lid"));
+    assert_eq!(
+        admin_target(None, Some(&ours), &own),
+        Some((true, "999@lid".to_owned())),
+        "our own id, also with a device"
+    );
+    assert_eq!(
+        admin_target(None, Some(&group_key(false, None)), &own),
+        None
+    );
 }

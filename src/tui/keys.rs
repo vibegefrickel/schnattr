@@ -2,7 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
-use tuilibr::text_field::line_edit_for_key;
+use tuilibr::text_field::{Edit, edit_for_key, line_edit_for_key};
 
 use std::time::Instant;
 
@@ -18,7 +18,7 @@ use super::{
         submit_composer, to_newest, toggle_layout, toggle_list, yank,
     },
     app::{CANCEL, ComposerMode, HelpPage, SEARCH_LIMIT, stepped},
-    compose, find,
+    find,
     frame::{self, Choice, PrefixKey, QuestionView, question_answer},
 };
 
@@ -93,7 +93,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
     // Shift+enter arrives only where the terminal speaks the kitty keyboard protocol
     // (`tui::run` asks for it). Alt+enter works in each terminal.
     if (alt || shift) && key.code == KeyCode::Enter && app.focus == Focus::Composer {
-        compose::newline(app);
+        app.composer.field.insert_newline();
         return;
     }
     if frame::is_list_key(&key) {
@@ -114,7 +114,7 @@ fn dispatch_key(app: &mut App, key: KeyEvent) {
 
     match app.focus {
         Focus::Search => handle_search_key(app, key),
-        Focus::Composer => handle_composer_key(app, key, ctrl),
+        Focus::Composer => handle_composer_key(app, key),
         Focus::Sidebar => handle_sidebar_key(app, key),
         Focus::Timeline => handle_timeline_key(app, key, ctrl),
     }
@@ -267,7 +267,9 @@ fn handle_record_key(app: &mut App, code: KeyCode) {
     }
 }
 
-fn handle_composer_key(app: &mut App, key: KeyEvent, ctrl: bool) {
+/// The composer keeps Esc, Enter and the keys of its modes. Every other key is the readline map
+/// of the shared text field, as in the command line and the finder.
+fn handle_composer_key(app: &mut App, key: KeyEvent) {
     // Digits are quick picks while reacting. The typed-emoji path stays open for the rest.
     if let ComposerMode::React { message_id } = &app.composer.mode
         && let KeyCode::Char(c @ '1'..='6') = key.code
@@ -288,18 +290,14 @@ fn handle_composer_key(app: &mut App, key: KeyEvent, ctrl: bool) {
     match key.code {
         KeyCode::Esc => cancel_mode(app),
         KeyCode::Enter => submit_composer(app),
-        KeyCode::Backspace => compose::backspace(app),
-        KeyCode::Delete => compose::delete(app),
-        KeyCode::Left => compose::left(app),
-        KeyCode::Right => compose::right(app),
-        KeyCode::Home => compose::home(app),
-        KeyCode::End => compose::end(app),
-        KeyCode::Char('u') if ctrl => compose::clear(app),
-        KeyCode::Char('w') if ctrl => compose::delete_word(app),
-        // The draft in the editor of the user, as in Claude Code. The event loop runs it.
-        KeyCode::Char('g') if ctrl => app.composer.pending_editor = true,
-        KeyCode::Char(c) if !ctrl => compose::insert(app, c.encode_utf8(&mut [0; 4])),
-        _ => {}
+        _ => match edit_for_key(&key) {
+            // The draft in the editor of the user, as in Claude Code. The event loop runs it.
+            Some(Edit::OpenEditor) => app.composer.pending_editor = true,
+            Some(edit) => {
+                app.composer.field.apply(edit);
+            }
+            None => {}
+        },
     }
 }
 

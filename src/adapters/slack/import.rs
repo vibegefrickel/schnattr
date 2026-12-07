@@ -41,7 +41,7 @@ const CATCH_UP_URGENT: usize = 20;
 pub(super) enum Media {
     /// Live messages: every file up to the live limit.
     Live,
-    /// Start-up and catch-up pages: small pictures, thumbnails for the rest.
+    /// Start-up and catch-up pages: small pictures, the rest on demand.
     Page,
     /// Backfilled history: everything on demand.
     Later,
@@ -227,6 +227,12 @@ pub(super) fn catch_up_order(
     order.into_iter().cloned().collect()
 }
 
+/// Whether a read of `m` in Slack moves the `last_read` of its channel. A thread reply does
+/// not, so the read poll would ask for it forever. A reply sent to the channel too does.
+fn moves_last_read(m: &MessageJson) -> bool {
+    thread_parent(&m.ts, &m.thread_ts).is_none() || m.subtype == "thread_broadcast"
+}
+
 /// What `m` shows: the new version of an edit; `None` for deletions.
 pub(super) fn content_of(m: &MessageJson) -> Option<&MessageJson> {
     match m.subtype.as_str() {
@@ -240,9 +246,8 @@ impl State {
     /// Names, the conversation list, every member as a chat and every conversation's newest
     /// page.
     pub(super) async fn import(&self) -> Result<()> {
-        let listed: Vec<ChannelJson> = self
-            .list_conversations()
-            .await?
+        let (listed, listed_whole) = self.list_conversations().await?;
+        let listed: Vec<ChannelJson> = listed
             .into_iter()
             .filter(|ch| !self.is_self_dm(ch) && !ch.is_archived)
             .collect();
@@ -256,7 +261,8 @@ impl State {
         self.announce(&chosen, &[], false).await;
         let (members, whole) = self.load_members().await;
         self.load_emoji().await;
-        self.announce(&chosen, &members, whole).await;
+        self.announce(&chosen, &members, whole && listed_whole)
+            .await;
 
         let mut imported = 0;
         for ch in &chosen {
@@ -275,7 +281,8 @@ impl State {
     /// Every conversation we are a member of, without archived ones (Slack's sidebar hides
     /// them too), all pages. A stored archived channel goes as stale at the next start.
     /// A listing where no channel parses fails, so the unlisted sweep never sees it as empty.
-    async fn list_conversations(&self) -> Result<Vec<ChannelJson>> {
+    /// The flag says whether every channel parsed: a dropped one must not count as unlisted.
+    async fn list_conversations(&self) -> Result<(Vec<ChannelJson>, bool)> {
         let mut listed = Vec::new();
         let mut items = 0;
         let mut cursor = String::new();
@@ -299,7 +306,8 @@ impl State {
                         "Slack users.conversations: none of the {items} listed chats is readable"
                     ));
                 }
-                return Ok(listed);
+                let whole = items == listed.len();
+                return Ok((listed, whole));
             }
         }
     }
@@ -322,7 +330,7 @@ impl State {
     }
 
     /// Announce the conversations and the people without a DM, then the complete list (only
-    /// when the member list came `whole`: a partial one drops people). The function drops the
+    /// when the channel and member lists came `whole`: a partial one drops chats). The function drops the
     /// progress of conversations that the list no longer holds.
     async fn announce(&self, chosen: &[ChannelJson], members: &[UserJson], whole: bool) {
         for ch in chosen {
@@ -380,10 +388,14 @@ impl State {
             Err(e) => {
                 // A chat that a start before marked unreadable (the Slackbot DM) answers the
                 // same on each start: that is no news.
-                if self.mark_unreadable(&ch.id, &e) && was_unreadable {
+                let unreadable = self.mark_unreadable(&ch.id, &e);
+                if unreadable && was_unreadable {
                     tracing::debug!("{}: history of {}: {e:#}", self.ctx.account, ch.id);
                 } else {
                     tracing::warn!("{}: history of {}: {e:#}", self.ctx.account, ch.id);
+                }
+                if !unreadable {
+                    self.missed_until_now(&ch.id);
                 }
                 lock(&self.coverage).covered(&ch.id, None);
                 return 0;
@@ -426,7 +438,8 @@ impl State {
         };
         let mut emitted = 0;
         for m in sorted {
-            if let Some(shown) = content_of(m) {
+            let shown = content_of(m);
+            if let Some(shown) = shown {
                 self.track_thread(channel, shown);
             }
             let Some(msg) = to_message(&cx, m) else {
@@ -434,11 +447,13 @@ impl State {
             };
             if !msg.from_me
                 && msg.kind != MsgKind::Deleted
+                && shown.is_some_and(moves_last_read)
                 && let Some(ts) = common::network_id(&msg.id)
             {
                 lock(&self.read).incoming(channel, ts);
             }
-            self.emit_with_media(msg, &m.files, media).await;
+            let files = shown.map_or(&[][..], |c| c.files.as_slice());
+            self.emit_with_media(msg, files, media).await;
             emitted += 1;
         }
         emitted
@@ -592,8 +607,15 @@ impl State {
             return;
         }
         tracing::warn!("{account}: catch-up of {channel}: {e:#}");
+        self.missed_until_now(channel);
+    }
+
+    /// A page after the newest message seen failed: the backfill fills the gap up to now, so
+    /// the chat does not wait for the next reconnect.
+    fn missed_until_now(&self, channel: &str) {
         let now = ms_to_ts(now_ms());
         self.update(channel, |p| p.missed(&now));
+        self.save_progress();
     }
 
     /// The newest page after `cursor`, asked once more after a broken connection: after a wake

@@ -250,7 +250,8 @@ impl State {
         lock(&self.refused).put(channel.to_owned(), now_ms());
     }
 
-    /// A conversation met live. Announce it (a DM under its person). Follow it from now on, and
+    /// A conversation met live, as `conversations.info` describes it. Announce it (a DM under
+    /// its person). Follow it from now on, and
     /// let the backfill bring its history.
     async fn discover(&self, ch: &ChannelJson) {
         if ch.is_im && is_user_id(&ch.user) {
@@ -258,7 +259,7 @@ impl State {
         } else if !ch.is_im && !ch.is_mpim {
             self.names.remember_channel(&ch.id, &ch.name);
         }
-        let (conv, last_read) = self.describe(ch).await;
+        let (conv, last_read) = self.described(ch, ch).await;
         self.ctx.emit(Event::Conversation(conv)).await;
         self.track(&ch.id);
         self.observe_read(&ch.id, &last_read).await;

@@ -422,6 +422,16 @@ impl State {
                 ch.clone()
             }
         };
+        self.described(ch, &info).await
+    }
+
+    /// [`State::describe`] with the `conversations.info` answer at hand, so a chat met live
+    /// costs no second request.
+    pub(super) async fn described(
+        &self,
+        ch: &ChannelJson,
+        info: &ChannelJson,
+    ) -> (Conversation, String) {
         if ch.is_im {
             let peer = BTreeSet::from([ch.user.clone()]);
             self.ensure_users(peer, Priority::User).await;
@@ -439,7 +449,7 @@ impl State {
         if ch.is_im {
             conv.avatar = self.fetch_avatar(&ch.user).await;
         }
-        (conv, info.last_read)
+        (conv, info.last_read.clone())
     }
 
     /// `conversations.info` of one channel.

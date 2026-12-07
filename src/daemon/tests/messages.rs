@@ -590,6 +590,89 @@ async fn several_reactions_per_sender_stay_only_where_the_network_keeps_them() {
     );
 }
 
+/// Whether one of `pushes` is a message push.
+fn pushes_a_message(pushes: &[Push]) -> bool {
+    pushes.iter().any(|p| matches!(p, Push::Message(_)))
+}
+
+#[tokio::test]
+async fn an_older_reaction_or_a_repeat_changes_nothing() {
+    let mut h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let m = incoming("signal:+49:1", "signal:+49", 10, "hi");
+    h.daemon.event("signal", Event::Message(m)).await;
+    let react = |emoji: &str, ts, removed| Event::Reaction {
+        conv: "signal:+49".parse().unwrap(),
+        message_id: "signal:+49:1".into(),
+        reaction: Reaction {
+            emoji: emoji.into(),
+            sender: "Alice".into(),
+            sender_id: "alice-uuid".into(),
+            ts,
+        },
+        removed,
+    };
+    h.daemon.event("signal", react("🎉", 20, false)).await;
+    drain_pushes(&mut h.pushes);
+    for late in [
+        react("👍", 15, false),
+        react("🎉", 15, true),
+        react("🎉", 20, false),
+    ] {
+        h.daemon.event("signal", late).await;
+    }
+    assert_eq!(reaction_emoji(&h, "signal:+49:1").await, ["🎉"]);
+    assert!(!pushes_a_message(&drain_pushes(&mut h.pushes)));
+}
+
+#[tokio::test]
+async fn a_replayed_message_pushes_nothing() {
+    let mut h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let m = incoming("signal:+49:1", "signal:+49", 10, "hi");
+    h.daemon.event("signal", Event::Message(m.clone())).await;
+    assert!(pushes_a_message(&drain_pushes(&mut h.pushes)));
+    h.daemon.event("signal", Event::Message(m)).await;
+    assert!(!pushes_a_message(&drain_pushes(&mut h.pushes)));
+}
+
+#[tokio::test]
+async fn only_the_author_deletes_a_whatsapp_message() {
+    let networks = [
+        ("whatsapp", Network::Whatsapp),
+        ("telegram", Network::Telegram),
+    ];
+    let mut h = harness_with(ReadReceipts::OnOpen, &networks).await;
+    let (dm, group) = ("whatsapp:49@lid", "whatsapp:120@g.us");
+    // The chat, the stored author, the author of the tombstone, and whether it applies.
+    let cases = [
+        ("whatsapp", dm, ME, "49@lid", false),
+        ("whatsapp", group, "1@lid", "2@lid", false),
+        ("whatsapp", group, "1@lid", "1@lid", true),
+        ("whatsapp", group, "1@lid", "4917@s.whatsapp.net", true),
+        // Telegram lets a direct chat delete for both sides.
+        ("telegram", "telegram:4711", ME, "4711", true),
+    ];
+    for (n, (account, conv, author, deleter, gone)) in cases.into_iter().enumerate() {
+        let mut row = fixtures::conv(conv);
+        row.network = networks.iter().find(|(a, _)| *a == account).unwrap().1;
+        h.daemon.put_row(&row).await;
+        let id = format!("{conv}:{n}");
+        let mut m = incoming(&id, conv, 10, "text");
+        m.from_me = author == ME;
+        (m.sender, m.sender_id) = (author.into(), author.into());
+        h.daemon.event(account, Event::Message(m)).await;
+        drain_pushes(&mut h.pushes);
+        let by = Author::of(deleter == ME, deleter, deleter);
+        let tomb = Message::tombstone(id.clone(), conv.parse().unwrap(), 20, by);
+        h.daemon.event(account, Event::Message(tomb)).await;
+        let stored = h.daemon.stored_msg(&id).await;
+        assert_eq!(stored.kind == MsgKind::Deleted, gone, "case {n}");
+        let pushed = pushes_a_message(&drain_pushes(&mut h.pushes));
+        assert_eq!(pushed, gone, "case {n}");
+    }
+}
+
 #[tokio::test]
 async fn our_own_message_marks_everything_before_it_read() {
     let h = harness().await;

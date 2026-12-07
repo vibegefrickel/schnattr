@@ -145,6 +145,54 @@ async fn merging_moves_history_read_state_draft_and_sends_under_the_new_key() {
 }
 
 #[tokio::test]
+async fn a_merge_keeps_the_receipts_that_either_chat_owes() {
+    let (_dir, store) = temp_store().await;
+    let (from, into): (ConvId, ConvId) = (LID_CHAT.parse().unwrap(), PN_CHAT.parse().unwrap());
+    whatsapp_chat(&store, LID_CHAT).await;
+    whatsapp_chat(&store, PN_CHAT).await;
+    store.mark_read(&into, 50).await.unwrap();
+    store.mark_read(&from, 100).await.unwrap();
+    store.receipted(&from, 100).await.unwrap();
+    store
+        .merge_conversation(&from, &into, new_wins)
+        .await
+        .unwrap();
+    let owed = store.owed_receipts("whatsapp", 10).await.unwrap();
+    let ranges: Vec<_> = owed
+        .iter()
+        .map(|o| (&o.conv, o.receipted_upto, o.owed_upto))
+        .collect();
+    assert_eq!(ranges, [(&into, 0, 100)]);
+}
+
+#[tokio::test]
+async fn a_merge_leaves_a_row_that_does_not_parse() {
+    let (_dir, store) = temp_store().await;
+    let (from, into): (ConvId, ConvId) = (LID_CHAT.parse().unwrap(), PN_CHAT.parse().unwrap());
+    whatsapp_chat(&store, LID_CHAT).await;
+    whatsapp_chat(&store, PN_CHAT).await;
+    let unreadable = format!("{LID_CHAT}:X");
+    store.put_unreadable_message(&unreadable, LID_CHAT).await;
+    store
+        .put_msg(&msg(&format!("{LID_CHAT}:A"), LID_CHAT, 10, false, "moved"))
+        .await;
+    assert!(
+        store
+            .merge_conversation(&from, &into, new_wins)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        store.stored_msg(&format!("{PN_CHAT}:A")).await.body,
+        "moved"
+    );
+    assert!(
+        store.holds_message(&unreadable).await.unwrap(),
+        "kept as it was"
+    );
+}
+
+#[tokio::test]
 async fn merging_into_an_unknown_key_renames_the_chat() {
     let (_dir, store) = temp_store().await;
     let (from, into): (ConvId, ConvId) = (LID_CHAT.parse().unwrap(), PN_CHAT.parse().unwrap());

@@ -245,9 +245,17 @@ pub(super) fn receipts_by_sender(receipts: &[Receipt]) -> BTreeMap<String, Vec<u
         by_sender
             .entry(r.sender_id.clone())
             .or_default()
-            .push(ids::signal_ts(r.ts));
+            .push(sent_ts(r));
     }
     by_sender
+}
+
+/// Signal names a message by its raw sent time, which our id keeps. The stored `ts` can be
+/// clamped, so it serves only an id without that time.
+fn sent_ts(r: &Receipt) -> u64 {
+    common::network_id(&r.message_id)
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or_else(|| ids::signal_ts(r.ts))
 }
 
 /// The read sync for our other devices. It addresses senders by ACI, so it leaves PNIs out.

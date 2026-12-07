@@ -159,7 +159,8 @@ pub trait Adapter: Send {
 - `adapter::permanent(..)` marks an error that a retry cannot fix. The outbox retries all other
   errors.
 - The daemon folds reactions, votes and receipts into the stored message and sends the full
-  message again. So the TUI only upserts messages.
+  message again. So the TUI only upserts messages. A replayed message, a repeated reaction or an
+  older reaction changes no row, and the daemon pushes nothing for it.
 
 Four adapters run on the shared runtime: iMessage, WhatsApp, Telegram and Slack. Each implements
 `common::Run` and `common::Commands`. The blanket impl of `Run` is their `Adapter::start`.
@@ -516,7 +517,7 @@ minute, also while the app is idle.
 | List and timeline | `q` quit, `?` help, `/` search, `f` find, `u` next unread, `H` / `L` tabs, `ctrl+b` hide the list, `:` command line |
 | Chat list         | `j` / `k`, `gg` / `G` move, enter / `l` / Tab open, `i` write, esc dismiss the status text |
 | Timeline          | `j` / `k`, `ctrl+d` / `ctrl+u`, `gg` / `G` move, `i` write, `r` reply, `+` react, `e` edit, `a` attach, enter / `l` open (pictures in the gallery), `o` open outside, `y` copy the text, `s` send again, `h` / esc back |
-| Composer          | enter send, `shift+enter` or `alt+enter` new line, `ctrl+w` delete a word, `ctrl+u` clear, esc leave |
+| Composer          | enter send, `shift+enter` or `alt+enter` new line, `ctrl+w` delete a word, `ctrl+u` clear, `ctrl+k` delete to the end, up / down a line, `alt+b` / `alt+f` a word, home / end the line, `ctrl+home` / `ctrl+end` the draft, `ctrl+g` editor, esc leave |
 
 - The command line opens with `:` in the chat list or the chat, not in the composer, the finder or
   the search (`App::command`, `CommandLine`). `actions::run_command` runs a command. `:help` lists
@@ -816,7 +817,9 @@ minute, also while the app is idle.
   (`date_retracted`). Tapbacks become reactions. The read poll starts at least seven days back
   (`State::read_floor`).
 - The chat list holds only chats with live messages. A deleted chat keeps a `chat` row while its
-  messages sit in Recently Deleted.
+  messages sit in Recently Deleted. A chat goes only when its row is gone, when it is filtered or
+  when it has rows in Recently Deleted. A chat whose messages expired ("Keep Messages") stays, and
+  the import names it in its complete listing, so the sweep keeps it.
 - Sends go through `osascript`. Direct chats send by participant, an SMS or RCS chat through the
   SMS account (`send::target_of`). iMessage groups send by chat id (the `guid` in `chat.db`).
   SMS/MMS and RCS groups are read-only (`send::can_send`). Nobody tested an RCS send yet. A send

@@ -35,6 +35,29 @@ fn rpc_errors_are_permanent_only_when_a_retry_cannot_help() {
 }
 
 #[test]
+fn a_forbidden_action_is_permanent_and_names_its_error() {
+    let forbidden = |name: &str| {
+        InvocationError::Rpc(grammers_client::sender::RpcError {
+            code: 403,
+            name: name.into(),
+            value: None,
+            caused_by: None,
+        })
+    };
+    let err = rpc_error("send", &forbidden("CHAT_SEND_MEDIA_FORBIDDEN"));
+    assert!(is_permanent(&err));
+    assert_eq!(
+        err.to_string(),
+        "Telegram does not allow this in this chat (CHAT_SEND_MEDIA_FORBIDDEN)"
+    );
+    let err = rpc_error("send", &forbidden("CHAT_WRITE_FORBIDDEN"));
+    assert_eq!(err.to_string(), "no permission to write in this chat");
+    let err = rpc_error("send", &rpc("YOU_BLOCKED_USER"));
+    assert!(is_permanent(&err));
+    assert!(err.to_string().contains("unblock"), "{err:#}");
+}
+
+#[test]
 fn upload_errors_are_permanent_only_when_telegram_refused_a_part() {
     let path = Path::new("/tmp/a.bin");
     let refused = upload_error(path, &std::io::Error::other(rpc("FILE_PARTS_INVALID")));

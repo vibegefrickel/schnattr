@@ -101,16 +101,25 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   (`merge::is_forged_re_emit`). On Signal, any other author counts. On WhatsApp, a changed
   `from_me` or another id of the same form (two LIDs or two phone numbers) counts, because one
   person has a LID and a phone number. An older edit never replaces a newer one (`edited_at`, as in
-  `store::merge::moved_is_new`). An edit of a caption keeps `MsgKind::Media`.
+  `store::merge::moved_is_new`). An edit of a caption keeps `MsgKind::Media`. On WhatsApp, a
+  tombstone applies only from the author of the stored row (`merge::is_forged_whatsapp_delete`,
+  the author rule of `is_forged_re_emit`). The adapter gives an admin delete the author of its
+  target. An older reaction never replaces a newer one of the same sender (`apply_reaction`).
+- **A replay writes nothing.** `Store::store_message` gives `None` for a merged row that equals the
+  stored row. Then the daemon writes, touches and pushes nothing, so the Signal import of the whole
+  presage store costs no writes. A repeated reaction also pushes nothing.
 - **One listing cannot delete history, and the network cannot delete what the user keeps**
   (`Store::delete_unlisted`, `docs/plan.md` 4.4). A first miss marks the chat (`Unlisted::Marked`).
   A miss after `SWEEP_CONFIRM` (24 hours) deletes it (`Unlisted::Removed`). A pinned chat or a chat
-  with a draft stays (`Unlisted::Kept`). Activity clears the mark (`Store::relist_listed`).
+  with a draft stays (`Unlisted::Kept`). A new or changed message clears the mark
+  (`Store::relist_listed`). A listing that dropped an item that does not parse is not whole, so it
+  sends no `ConversationsComplete`.
 - **A receipt can come before its message**, because the send echo arrives after the network call
   returns. `on_receipt` keeps it in `Daemon::early_receipts` (the best `Delivery` per id, 1 000 at
   most, `EARLY_RECEIPTS`), and `on_message` applies it before the merge.
 - **Send order:** `outbox_due` holds back each item of a chat while an older one waits for its
   backoff. `outbox_finish` deletes the outbox row and the optimistic message in one transaction.
+  The worker skips the items of a chat in `blocked`, so a block in flight sends nothing.
 - **A delete of an unsent message keeps it off the network** (`Store::outbox_cancel`). The worker
   claims each item before its attempt (`Store::outbox_claim`). Never send an item without the claim.
   While an attempt runs, the delete fails, because nothing can stop the network call.
@@ -203,7 +212,9 @@ helpers in `src/adapter.rs` (`start_and_shutdown`).
   (`read_markers.receipted_upto`, `owed_upto`]. Only a read in schnattr moves `owed_upto`, never
   reads on other devices, our own messages or mark-all-read. After a connection or a start, the
   outbox worker sends the owed ranges again (`daemon/receipts.rs`). Networks mark read only up to
-  the newest read message, never the full chat.
+  the newest read message, never the full chat. A chat merge keeps the owed range of each side
+  (`move_rest`). The daemon stops a network read marker at now, so a forged sent time cannot hide
+  later messages.
 - **The draft is the one row field that the TUI sets itself** (`Conversation::draft`,
   `Request::SetDraft`).
 - **A refused send gives its text and its reply target back to the composer**
@@ -211,7 +222,9 @@ helpers in `src/adapter.rs` (`start_and_shutdown`).
   its edit mode again with its text (`actions::restore_edit`), only while normal mode still
   points at its message. iMessage cannot edit, so `e` refuses there (`Network::can_edit`).
 - **The draft saves and the sends of one chat go out in order** (`Tasks::request_in_order` with
-  the chat), so a draft save in flight cannot bring a sent text back.
+  the chat), so a draft save in flight cannot bring a sent text back. A save stays in
+  `Drafts::unconfirmed` until the daemon answers. A list reload and a quit send every such draft
+  again, so a daemon restart loses no typed text.
 - **The TUI sends one `MarkRead` per push batch** (`events::after_pushes`). A chat that the network
   no longer lists refuses a send and `a` before the request (`actions::send::refusal`).
 
@@ -223,7 +236,9 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   `Msg` or a status line.
 - **The user types every input in the omnibox** (`ui/composer.rs`). `App::mode()` derives the one
   `app::Mode`, and the drawing code picks the input, the hint and the mode block only from it. The
-  draft is a `tuilibr::text_field::TextField` (`ComposerState::field`, the edits in `compose.rs`).
+  draft is a `tuilibr::text_field::TextField` (`ComposerState::field`). Its keys come from
+  `tuilibr::text_field::edit_for_key` (`keys::handle_composer_key`). Esc, Enter, the mode keys and
+  the keys of `dispatch_key` come first.
   `ui/composer.rs` picks the one `frame::OmniboxView` (`composer::view`), and `frame::draw_omnibox`
   draws it. `frame::omnibox_rows` gives its rows. The command line, the finder query and the search
   query are `TextField`s too (`CommandLine::field`, `Find::query`, `Search::query`).
@@ -432,8 +447,12 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - A sticker is `dm.sticker.data`, not an entry of `dm.attachments` (`media::sticker_pointer`).
   A pointer without a type gets `image/webp`. A GIF is `video/mp4` with the pointer flag `Gif`.
 - The import replays the whole presage store at each start, and presage keeps no attachment
-  files. So `media::attachment` and `media::long_text` take a file that exists at its
-  `media_path` and fetch nothing. A fetched long text goes into the cache too.
+  files. So `media::attachment` takes a file that exists at its `media_path` and fetches nothing
+  on the import. `o` downloads it. `media::long_text` takes a cached file, else it fetches up to
+  5 MiB, because a cut body replaces the full stored body. A fetched long text goes into the cache
+  too.
+- A read receipt names the sent time of the message id (`send::sent_ts`), not the stored `ts`,
+  because the store clamps a time more than one day ahead.
 - A send refuses a file above `media::MAX_UPLOAD` (100 MiB) for good, before the read.
 
 ### Telegram
@@ -457,6 +476,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`Backfill::arrived`). DMs and basic groups share one id space, so only the import moves their
   `newest`.
 - A read also clears the "marked as unread" flag (`clear_unread_mark`).
+- grammers writes the update position (pts) into the session only in `sync_update_state`. The
+  10 s flush tick calls `persist` only while no update waits (`biased` `select!`), and the error
+  path of `serve` calls it too. So a dropped connection does not restart from an old position.
+- A 403 RPC error is permanent (`send::rpc_error`), as is `YOU_BLOCKED_USER`.
+- A complete dialog listing removes the chats that it does not name from
+  `telegram-backfill.json`. `CHANNEL_PRIVATE`, `CHANNEL_INVALID` and `PEER_ID_INVALID` remove a
+  chat from the backfill (`State::backfill_failed`). A later import or update adds it again.
 - The adapter builds `SendMessage` and `SendMedia` itself for its own `random_id`
   (`send::sent_message`). `RANDOM_ID_DUPLICATE` means that an earlier attempt landed.
 - After the import, small groups get member names from `messages.getFullChat`, one group per 2 s
@@ -488,11 +514,26 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   arrived (`Origin::participant`), also from the stored `sender_id` after a restart.
 - `names::member_numbers` gives a LID its number for the name only (no `lid_to_pn` entry, no merge).
   A LID without a name shows as `common::short_id` (`name_for`).
+- A received revoke applies only from us, from the author of its target, or from a group admin
+  (`convert::revoke_verdict`). The admins come from the group metadata of the run
+  (`State::admins`), read once per group when the list is missing. The daemon checks the author
+  of the tombstone again, so the adapter gives an admin revoke the author of its target.
+- A download streams into a `PartFile` through `media::Capped`, which stops at the size limit.
+  The whole file never sits in memory.
+- A group send that the server refuses with 403 or 404 is permanent (`chats::not_a_member`).
+- A chat delete and the read sync name the chat as the phone does (`send::wire_chat`), as the mute
+  does.
 
 ### iMessage
 
 - Open `chat.db` read-only but never `immutable=1`, because immutable hides the WAL with the newest
   rows. Never read the `*KeyStore.db` files in `~/Library/Messages/NickNameCache`. They hold keys.
+- A chat without messages stays (`session::kept_chats`), because "Keep Messages" in Messages
+  erases old rows. A chat goes only when its row is gone, when it is filtered (a junk report) or
+  when its messages are in `chat_recoverable_message_join` (Recently Deleted, macOS 13 or later).
+  The import names every kept chat in `ConversationsComplete`.
+- The poll moves each cursor and marker only after its work succeeded, so a busy `chat.db`
+  loses no row.
 - The TUI never opens a file under `~/Library/Messages`. That path is the `remote_ref`, and the
   `local_path` is a copy in the media cache (`media::cache_copy`), an APFS clone outside the cap.
 - A send script runs at most 30 s for text and 120 s for a file (`TEXT_TIMEOUT`, `FILE_TIMEOUT`). A
@@ -532,7 +573,12 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   message parses does not end the walk. Only `has_more == false` ends it. A message that does
   not parse stays out of the store.
 - A channel listing where no item parses fails, and a member listing where no item parses is not
-  whole (`session::none_readable`). So the unlisted sweep never sees an empty list.
+  whole (`session::none_readable`). So the unlisted sweep never sees an empty list. A channel
+  listing that dropped an item sends no `ConversationsComplete`.
+- A failed newest page at the start leaves a gap up to now (`missed_until_now`), so the backfill
+  fills it before the next reconnect.
+- Only top-level messages and `thread_broadcast` count as incoming for the read poll
+  (`moves_last_read`), because a read thread does not move the `last_read` of its channel.
 
 ### TUI
 

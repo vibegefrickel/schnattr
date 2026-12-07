@@ -169,23 +169,32 @@ impl Session for FileSession {
 
     fn set_update_state(&self, update: UpdateState) -> BoxFuture<'_, Result<(), FileSessionError>> {
         Box::pin(async move {
-            {
+            // The flush tick syncs the full state every few seconds. Only a real change can mark
+            // the file as dirty.
+            let changed = {
                 let mut data = self.lock();
+                let before = data.updates_state.clone();
+                let state = &mut data.updates_state;
                 match update {
-                    UpdateState::All(state) => data.updates_state = state,
+                    UpdateState::All(all) => *state = all,
                     UpdateState::Primary { pts, date, seq } => {
-                        data.updates_state.pts = pts;
-                        data.updates_state.date = date;
-                        data.updates_state.seq = seq;
+                        state.pts = pts;
+                        state.date = date;
+                        state.seq = seq;
                     }
-                    UpdateState::Secondary { qts } => data.updates_state.qts = qts,
+                    UpdateState::Secondary { qts } => state.qts = qts,
                     UpdateState::Channel { id, pts } => {
-                        data.updates_state.channels.retain(|c| c.id != id);
-                        data.updates_state.channels.push(ChannelState { id, pts });
+                        match state.channels.iter_mut().find(|c| c.id == id) {
+                            Some(channel) => channel.pts = pts,
+                            None => state.channels.push(ChannelState { id, pts }),
+                        }
                     }
                 }
+                data.updates_state != before
+            };
+            if changed {
+                self.touch();
             }
-            self.touch();
             Ok(())
         })
     }

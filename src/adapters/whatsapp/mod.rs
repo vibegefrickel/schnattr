@@ -77,6 +77,8 @@ struct State {
     members: Mutex<HashMap<String, common::Members>>,
     /// Whether this run asked for the members of all groups (`fill_group_members`).
     members_filled: AtomicBool,
+    /// Every id form of the admins of each group whose metadata this run read, by chat key.
+    admins: Mutex<HashMap<String, HashSet<String>>>,
 }
 
 const NOT_AVAILABLE: &str = "WhatsApp account is not available";
@@ -102,6 +104,7 @@ impl Run for WhatsappAdapter {
             pictures,
             members: Mutex::new(HashMap::new()),
             members_filled: AtomicBool::new(false),
+            admins: Mutex::new(HashMap::new()),
         });
         let (stop_tx, mut stop_rx) = mpsc::unbounded_channel();
         let store = open_store(&self.store_path).await?;

@@ -72,7 +72,6 @@ pub(crate) struct Attachment {
     pub height: Option<u32>,
     pub duration_ms: Option<u32>,
     pub local_path: Option<PathBuf>,
-    pub thumbnail: Option<PathBuf>,
     /// The network-specific handle for a later download (opaque to the core).
     pub remote_ref: Option<String>,
     /// The network marks the file as a GIF or an animated sticker, so the file moves. Rows from
@@ -110,7 +109,6 @@ impl Attachment {
             height: None,
             duration_ms: None,
             local_path: None,
-            thumbnail: None,
             remote_ref: None,
             animated: false,
             motion: None,

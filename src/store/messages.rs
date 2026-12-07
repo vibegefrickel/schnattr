@@ -40,13 +40,15 @@ impl Store {
     /// chat. The row merges with the stored one (`merge(new, old)`), so the store does not
     /// overwrite a change that a download or the media pruner made meanwhile. The activity of
     /// the chat moves to the message, and its `unlisted` mark goes. For our own message, the
-    /// read marker moves up to it (nobody answers without reading). Returns the stored row.
+    /// read marker moves up to it (nobody answers without reading). Returns the stored row, or
+    /// `None` when the merged row equals the stored one: then nothing is written (an import that
+    /// replays its whole history rewrites no row).
     pub(crate) async fn store_message(
         &self,
         m: Message,
         placeholder: impl FnOnce(&Message) -> Result<Conversation>,
         merge: impl FnOnce(Message, Message) -> Message,
-    ) -> Result<Message> {
+    ) -> Result<Option<Message>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let known = sqlx::query("SELECT 1 FROM conversations WHERE id = ?")
             .bind(m.conv.to_string())
@@ -64,6 +66,10 @@ impl Store {
             Some(old) => merge(m, old),
             None => m,
         };
+        let stored_data = old.as_ref().map(|row| row.get::<String, _>("data"));
+        if known && stored_data == Some(serde_json::to_string(&merged)?) {
+            return Ok(None);
+        }
         write_message(&mut *tx, &merged).await?;
         touch_activity(&mut *tx, &merged.conv, merged.ts).await?;
         relist(&mut *tx, &merged.conv).await?;
@@ -71,7 +77,7 @@ impl Store {
             settle_read(&mut *tx, &merged.conv, merged.ts).await?;
         }
         tx.commit().await?;
-        Ok(merged)
+        Ok(Some(merged))
     }
 
     /// Read, change and write one message inside one write transaction, so concurrent
@@ -172,7 +178,7 @@ impl Store {
                 .bind(needle)
                 .fetch_all(&self.pool)
                 .await?;
-        parse_messages(&rows)
+        Ok(parse_messages(&rows))
     }
 
     /// Chronological page that ends before `before_ts` (exclusive). For None, the newest page.
@@ -190,7 +196,7 @@ impl Store {
         .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
-        let mut out = parse_messages(&rows)?;
+        let mut out = parse_messages(&rows);
         self.complete_edge(conv, &mut out, limit, true).await?;
         out.reverse();
         Ok(out)
@@ -224,7 +230,7 @@ impl Store {
             .fetch_all(&self.pool)
             .await?;
         let held: std::collections::HashSet<String> = page.iter().map(|m| m.id.clone()).collect();
-        let rest: Vec<Message> = parse_messages(&rows)?
+        let rest: Vec<Message> = parse_messages(&rows)
             .into_iter()
             .filter(|m| !held.contains(&m.id))
             .collect();
@@ -248,7 +254,7 @@ impl Store {
         .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
-        let mut out = parse_messages(&rows)?;
+        let mut out = parse_messages(&rows);
         self.complete_edge(conv, &mut out, limit, false).await?;
         Ok(out)
     }
@@ -301,7 +307,7 @@ impl Store {
             q = q.bind(value);
         }
         let rows = q.bind(row_limit(limit)).fetch_all(&self.pool).await?;
-        parse_messages(&rows)
+        Ok(parse_messages(&rows))
     }
 
     /// Incoming messages in (`after_ts`, `upto_ts`], as the receipts their senders get.
@@ -324,7 +330,7 @@ impl Store {
         .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
-        let mut receipts: Vec<Receipt> = parse_messages(&rows)?
+        let mut receipts: Vec<Receipt> = parse_messages(&rows)
             .into_iter()
             .map(|m| Receipt {
                 message_id: m.id,
@@ -345,7 +351,7 @@ impl Store {
         let rows = sqlx::query("SELECT data FROM messages WHERE has_local = 1")
             .fetch_all(&self.pool)
             .await?;
-        Ok(parse_messages(&rows)?
+        Ok(parse_messages(&rows)
             .into_iter()
             .filter(|m| {
                 m.attachments
@@ -364,7 +370,7 @@ impl Store {
         .bind(conv.to_string())
         .fetch_all(&self.pool)
         .await?;
-        Ok(parse_messages(&rows)?
+        Ok(parse_messages(&rows)
             .into_iter()
             .flat_map(|m| {
                 m.attachments
@@ -420,8 +426,16 @@ pub(super) async fn write_message<'e>(
     Ok(())
 }
 
-fn parse_messages(rows: &[sqlx::sqlite::SqliteRow]) -> Result<Vec<Message>> {
-    rows.iter().map(parse_message).collect()
+/// The messages of `rows`. A row that does not parse (a newer shape) is left out with a log
+/// line, so one such row fails no page, search or gallery.
+fn parse_messages(rows: &[sqlx::sqlite::SqliteRow]) -> Vec<Message> {
+    rows.iter()
+        .filter_map(|row| {
+            parse_message(row)
+                .inspect_err(|e| tracing::warn!("a stored message does not parse, left out: {e:#}"))
+                .ok()
+        })
+        .collect()
 }
 
 /// A page size as the `LIMIT` of SQLite. A size above `i64::MAX` asks for all rows.

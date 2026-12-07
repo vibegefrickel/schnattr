@@ -347,7 +347,7 @@ fn the_read_sync_covers_the_newest_read_message_only() {
         sender_id: LID.into(),
         ts: 1_700_000_000_900,
     };
-    let range = read_range(&group, &newest, Some(&lid)).unwrap();
+    let range = range_upto(&group, &newest.message_id, newest.ts, false, Some(&lid)).unwrap();
     assert_eq!(range.last_message_timestamp, Some(1_700_000_000));
     let [message] = &range.messages[..] else {
         panic!("{range:?}")
@@ -358,7 +358,7 @@ fn the_read_sync_covers_the_newest_read_message_only() {
     assert_eq!(key.remote_jid.as_deref(), Some(GROUP));
     assert_eq!(key.from_me, Some(false));
     assert_eq!(key.participant.as_deref(), Some(LID));
-    assert!(read_range(&group, &wa_receipt(GROUP, "", LID), None).is_none());
+    assert!(range_upto(&group, &format!("whatsapp:{GROUP}:"), 1, false, None).is_none());
 }
 
 #[test]

@@ -484,7 +484,6 @@ mod tests {
             height: Some(480),
             duration_ms: None,
             local_path: Some("/tmp/pic.png".into()),
-            thumbnail: Some("/tmp/pic.jpg".into()),
             remote_ref: Some("cdn:abc".into()),
             animated: true,
             motion: Some("/tmp/pic.mov".into()),
@@ -540,11 +539,7 @@ mod tests {
             m.attachments[0].local_path.as_deref(),
             Some(std::path::Path::new("/tmp/pic.png"))
         );
-        // The thumbnail, the GIF mark and the motion of a Live Photo reach the clients.
-        assert_eq!(
-            m.attachments[0].thumbnail.as_deref(),
-            Some(std::path::Path::new("/tmp/pic.jpg"))
-        );
+        // The GIF mark and the motion of a Live Photo reach the clients.
         assert!(m.attachments[0].animated);
         assert_eq!(
             m.attachments[0].motion.as_deref(),

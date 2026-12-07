@@ -1,6 +1,6 @@
-//! Attachments: `files[]` -> `Attachment`s. The adapter fetches small pictures and thumbnails
-//! with the start-up page. Everything else (and all backfilled media) comes on demand with the
-//! user token.
+//! Attachments: `files[]` -> `Attachment`s. The adapter fetches small pictures with the
+//! start-up page. Everything else (and all backfilled media) comes on demand with the user
+//! token.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -18,8 +18,8 @@ use crate::{
     model::{Attachment, Message},
 };
 
-/// The adapter fetches pictures up to this size with the start-up page. Larger ones show their
-/// thumbnail until the user downloads them.
+/// The adapter fetches pictures up to this size with the start-up page. Larger ones wait until
+/// the user downloads them.
 const IMPORT_IMAGE_LIMIT: u64 = 2 * 1024 * 1024;
 /// How long a fetch beside a page can take. The other messages of the page wait for it.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
@@ -53,9 +53,6 @@ pub(super) struct FileJson {
     pub(super) duration_ms: Option<u32>,
     pub(super) url_private: String,
     pub(super) url_private_download: String,
-    pub(super) thumb_720: String,
-    pub(super) thumb_480: String,
-    pub(super) thumb_video: String,
     pub(super) permalink: String,
 }
 
@@ -67,14 +64,6 @@ impl FileJson {
         } else {
             &self.url_private_download
         }
-    }
-
-    /// The preview that Slack makes: a smaller image, or the still of a video.
-    fn thumbnail_url(&self) -> Option<&str> {
-        [&self.thumb_720, &self.thumb_480, &self.thumb_video]
-            .into_iter()
-            .map(String::as_str)
-            .find(|u| !u.is_empty())
     }
 
     /// Canvases, posts and lists exist in Slack only. A line with the link stands in for them.
@@ -150,8 +139,7 @@ fn attachment(message_id: &str, index: usize, f: &FileJson) -> Attachment {
 
 impl State {
     /// The fetch policy: the files of a `live` message whole, up to the live limit, and the
-    /// small pictures of a start-up or catch-up page. The rest comes as its thumbnail.
-    /// Backfilled messages skip this, and their media comes on demand.
+    /// small pictures of a start-up or catch-up page. The rest comes on demand. Backfilled messages skip this, and their media comes on demand.
     pub(super) async fn with_media(
         &self,
         mut msg: Message,
@@ -161,13 +149,12 @@ impl State {
         for (att, file) in msg.attachments.iter_mut().zip(attachable(files)) {
             let whole = (live || att.is_image())
                 && common::should_fetch(live, att.size, IMPORT_IMAGE_LIMIT);
-            if whole {
-                match self.fetch(att, file.url(), FETCH_TIMEOUT).await {
-                    Ok(path) => att.local_path = Some(path),
-                    Err(e) => tracing::debug!("{}: fetch {}: {e:#}", self.ctx.account, att.id),
-                }
-            } else if let Some(url) = file.thumbnail_url() {
-                att.thumbnail = self.fetch_thumbnail(att, url).await;
+            if !whole {
+                continue;
+            }
+            match self.fetch(att, file.url(), FETCH_TIMEOUT).await {
+                Ok(path) => att.local_path = Some(path),
+                Err(e) => tracing::debug!("{}: fetch {}: {e:#}", self.ctx.account, att.id),
             }
         }
         msg
@@ -191,31 +178,10 @@ impl State {
 
     /// Download `url` to the attachment's place in the media cache, unless it is there.
     async fn fetch(&self, att: &Attachment, url: &str, timeout: Duration) -> Result<PathBuf> {
-        self.fetch_as(att, url, att.filename.as_deref(), &att.mime, timeout)
-            .await
-    }
-
-    /// The preview of an attachment, cached beside it.
-    async fn fetch_thumbnail(&self, att: &Attachment, url: &str) -> Option<PathBuf> {
-        let name = format!("thumb-{}", url.rsplit('/').next().unwrap_or("preview.jpg"));
-        self.fetch_as(att, url, Some(&name), "image/jpeg", FETCH_TIMEOUT)
-            .await
-            .inspect_err(|e| tracing::debug!("{}: thumbnail {}: {e:#}", self.ctx.account, att.id))
-            .ok()
-    }
-
-    /// Download `url` into the media cache as a file of `att` named `name`, unless it is there.
-    async fn fetch_as(
-        &self,
-        att: &Attachment,
-        url: &str,
-        name: Option<&str>,
-        mime: &str,
-        timeout: Duration,
-    ) -> Result<PathBuf> {
         let (message_id, index) = common::attachment_parts(&att.id)
             .ok_or_else(|| permanent(anyhow!("bad attachment id {}", att.id)))?;
-        let path = common::media_path(&self.ctx.media_dir, message_id, index, name, mime);
+        let name = att.filename.as_deref();
+        let path = common::media_path(&self.ctx.media_dir, message_id, index, name, &att.mime);
         if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
             self.api.download(url, &path, timeout).await?;
         }

@@ -894,3 +894,74 @@ async fn a_tick_while_the_read_poll_is_still_running_starts_no_second_one() {
     assert_eq!(accepted.load(Ordering::SeqCst), 1, "one poll at a time");
     server.abort();
 }
+
+#[tokio::test]
+async fn a_listing_with_a_dropped_chat_sends_no_complete_list() {
+    let routes = Routes::start().await;
+    routes.ok(
+        "users.list",
+        r#"{"ok":true,"members":[{"id":"U1","name":"alice"}],"response_metadata":{}}"#,
+    );
+    routes.ok(
+        "users.conversations",
+        r#"{"ok":true,"channels":[
+            {"id":"C1","name":"odd","is_private":"yes"},
+            {"id":"C2","name":"dev","is_channel":true}],
+            "response_metadata":{"next_cursor":""}}"#,
+    );
+    let (state, mut rx, _dir) = state(&routes, own_file());
+    state.import().await.unwrap();
+    assert!(
+        !drain_events(&mut rx)
+            .iter()
+            .any(|e| matches!(e, Event::ConversationsComplete { .. })),
+        "the sweep must not see the odd chat as gone"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_start_up_page_leaves_a_gap_up_to_now() {
+    let routes = Routes::start().await;
+    let mut file = own_file();
+    let known = Progress {
+        newest: "1712345800.000000".into(),
+        ..Progress::default()
+    };
+    file.conversations.insert("C1".into(), known);
+    let (state, _rx, _dir) = state(&routes, file);
+    routes.ok(
+        "users.conversations",
+        r#"{"ok":true,"channels":[{"id":"C1","name":"dev","is_channel":true}],
+            "response_metadata":{"next_cursor":""}}"#,
+    );
+    failed(&routes, "conversations.history", "internal_error");
+    state.import().await.unwrap();
+    let c1 = state.progress_of("C1");
+    let [gap] = &c1.gaps[..] else {
+        panic!("{:?}", c1.gaps);
+    };
+    assert_eq!(gap.after, "1712345800.000000");
+    assert!(is_newer(&gap.before, "1712345800.000000"), "{gap:?}");
+    assert!(!c1.unreadable);
+}
+
+#[tokio::test]
+async fn thread_replies_leave_the_read_poll_alone() {
+    let routes = Routes::start().await;
+    let (state, _rx, _dir) = state(&routes, own_file());
+    for channel in ["C1", "C2", "C3"] {
+        state.known.lock().unwrap().insert(channel.to_owned());
+    }
+    let reply =
+        r#"{"user":"U1","text":"reply","ts":"1712345650.000000","thread_ts":"1712345500.000000"}"#;
+    let broadcast = r#"{"subtype":"thread_broadcast","user":"U1","text":"also here",
+        "ts":"1712345660.000000","thread_ts":"1712345500.000000"}"#;
+    let top = r#"{"user":"U1","text":"hi","ts":"1712345670.000000"}"#;
+    for (channel, json) in [("C1", reply), ("C2", broadcast), ("C3", top)] {
+        let m: MessageJson = serde_json::from_str(json).unwrap();
+        state
+            .emit_page(channel, &[m], Priority::Background, Media::Later)
+            .await;
+    }
+    assert_eq!(state.read.lock().unwrap().due(5), ["C2", "C3"]);
+}

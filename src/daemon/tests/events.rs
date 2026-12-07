@@ -69,6 +69,23 @@ async fn complete_list_drops_stale_conversations_and_read_moves_the_marker() {
 }
 
 #[tokio::test]
+async fn a_read_in_the_future_hides_no_later_message() {
+    let h = harness().await;
+    h.daemon.put_conv("signal:+49").await;
+    let id: ConvId = "signal:+49".parse().unwrap();
+    let year = 365 * 24 * 3_600_000;
+    let read = Event::Read {
+        conv: id.clone(),
+        upto_ts: crate::model::now_ms() + year,
+    };
+    h.daemon.event("signal", read).await;
+    let later = crate::model::now_ms() + 1_000;
+    let m = incoming("signal:+49:1", "signal:+49", later, "new");
+    h.daemon.event("signal", Event::Message(m)).await;
+    assert_eq!(h.daemon.stored_row(&id).await.unread, 1);
+}
+
+#[tokio::test]
 async fn adapter_states_are_recorded_and_broadcast() {
     let mut h = harness().await;
     for (account, state) in [

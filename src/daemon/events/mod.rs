@@ -170,6 +170,8 @@ impl Daemon {
                 ..
             } => self.on_receipt(&message_id, delivery).await?,
             Event::Read { conv, upto_ts } => {
+                // The sender picks the time (Signal), so a future time cannot hide later messages.
+                let upto_ts = upto_ts.min(crate::model::now_ms());
                 self.store.mark_read_settled(&conv, upto_ts).await?;
                 self.touch(conv).await;
                 None
@@ -269,13 +271,18 @@ impl Daemon {
             let network = network.ok_or_else(|| anyhow!("unknown account {account}"))?;
             Ok(placeholder_conversation(network, m))
         };
-        let merged = self
+        let stored = self
             .store
             .store_message(m, placeholder, merge_message)
             .await?;
+        // The store holds the message now, changed or not, and holds the better delivery.
         if early.is_some() {
             self.spend_early_receipt(&id);
         }
+        // An unchanged row (a replayed import) has nothing to push.
+        let Some(merged) = stored else {
+            return Ok(None);
+        };
         // Unread count and ordering live in the store. The debounced push carries them, so the
         // TUI never has to guess (it cannot tell imports from live messages).
         self.touch(merged.conv.clone()).await;

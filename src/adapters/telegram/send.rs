@@ -63,6 +63,10 @@ const PERMANENT_RPC: &[(&str, &str)] = &[
     ),
     ("USER_BANNED_IN_CHANNEL", "we are banned in this channel"),
     (
+        "YOU_BLOCKED_USER",
+        "we blocked this user on Telegram: unblock the user first",
+    ),
+    (
         "MESSAGE_TOO_LONG",
         "the text is longer than Telegram allows (4096 characters)",
     ),
@@ -91,13 +95,17 @@ const PERMANENT_RPC: &[(&str, &str)] = &[
 /// Permanent errors get their readable text. Every other error stays transient, and the outbox
 /// tries it again.
 pub(super) fn rpc_error(what: &str, err: &InvocationError) -> anyhow::Error {
-    PERMANENT_RPC
-        .iter()
-        .find(|(name, _)| err.is(name))
-        .map_or_else(
-            || anyhow!("telegram {what}: {err}"),
-            |(_, text)| permanent(anyhow!("{text}")),
-        )
+    if let Some((_, text)) = PERMANENT_RPC.iter().find(|(name, _)| err.is(name)) {
+        return permanent(anyhow!("{text}"));
+    }
+    match err {
+        // 403 is a right that this chat does not give us, such as CHAT_SEND_MEDIA_FORBIDDEN.
+        InvocationError::Rpc(rpc) if rpc.code == 403 => permanent(anyhow!(
+            "Telegram does not allow this in this chat ({})",
+            rpc.name
+        )),
+        _ => anyhow!("telegram {what}: {err}"),
+    }
 }
 
 /// A failed upload as [`rpc_error`] when Telegram refused a part, else a transient error.

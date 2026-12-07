@@ -1,5 +1,7 @@
 //! The chat list: its order, its rows per tab, its selection and the state of each tab.
 
+use std::collections::HashMap;
+
 use super::{App, find};
 use crate::model::{ConnState, ConvId, ConvKind, Conversation, Network};
 
@@ -100,24 +102,39 @@ impl App {
         c.unread > 0 && !c.muted && self.open.as_ref() != Some(&c.id)
     }
 
-    pub(crate) fn upsert_conv(&mut self, c: Conversation) {
-        self.forget_changed_avatar(&c);
-        self.update_convs(|convs| match convs.iter_mut().find(|x| x.id == c.id) {
-            Some(x) => *x = c,
-            None => convs.push(c),
+    /// Pushed rows replace the rows with their ids or join the list, with one sort for all of
+    /// them, because an import pushes thousands.
+    pub(crate) fn upsert_convs(&mut self, rows: Vec<Conversation>) {
+        self.forget_changed_avatars(&rows);
+        self.update_convs(|convs| {
+            let mut at: HashMap<ConvId, usize> = convs
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (c.id.clone(), i))
+                .collect();
+            for c in rows {
+                if let Some(&i) = at.get(&c.id) {
+                    convs[i] = c;
+                } else {
+                    at.insert(c.id.clone(), convs.len());
+                    convs.push(c);
+                }
+            }
         });
     }
 
-    /// Drop the decoded picture of `c` when its avatar changed: a removed picture must not come
+    /// Drop the decoded picture of each row whose avatar changed: a removed picture must not come
     /// back from the cache when a new one later lands at the same path.
-    pub(crate) fn forget_changed_avatar(&mut self, c: &Conversation) {
-        if self
-            .convs
+    pub(crate) fn forget_changed_avatars(&mut self, rows: &[Conversation]) {
+        let old: HashMap<&ConvId, &Option<std::path::PathBuf>> =
+            self.convs.iter().map(|c| (&c.id, &c.avatar)).collect();
+        let changed: Vec<ConvId> = rows
             .iter()
-            .find(|x| x.id == c.id)
-            .is_some_and(|x| x.avatar != c.avatar)
-        {
-            self.images.forget_avatar(&c.id);
+            .filter(|c| old.get(&c.id).is_some_and(|avatar| **avatar != c.avatar))
+            .map(|c| c.id.clone())
+            .collect();
+        for id in changed {
+            self.images.forget_avatar(&id);
         }
     }
 }

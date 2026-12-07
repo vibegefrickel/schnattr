@@ -62,6 +62,8 @@ const SCHEMA: &str = "
         date_delivered INTEGER, date_read INTEGER, date_edited INTEGER, date_retracted INTEGER,
         error INTEGER, is_read INTEGER);
     CREATE TABLE chat_message_join (chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL);
+    CREATE TABLE chat_recoverable_message_join (chat_id INTEGER, message_id INTEGER,
+        delete_date INTEGER, PRIMARY KEY (chat_id, message_id));
     CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, mime_type TEXT,
         transfer_name TEXT, total_bytes INTEGER, uti TEXT);
     CREATE TABLE message_attachment_join (message_id INTEGER NOT NULL, attachment_id INTEGER NOT NULL);

@@ -117,17 +117,41 @@ impl State {
         };
         let numbers = self.member_numbers(Some(client), &meta).await;
         let description = self.describe_group(&meta, &numbers, &own_ids(client));
-        self.remember_group(chat_key, &description).await;
+        self.remember_group(chat_key, &meta, &description).await;
         description
     }
 
-    /// Remember a group title and its members for the announces of this run.
-    async fn remember_group(&self, chat_key: &str, (title, members): &(String, Members)) {
+    /// Remember a group title and its members for the announces of this run, and its admins
+    /// for the revokes of this run.
+    async fn remember_group(
+        &self,
+        chat_key: &str,
+        meta: &GroupMetadata,
+        (title, members): &(String, Members),
+    ) {
         self.names.remember(chat_key, title);
         self.members
             .lock()
             .await
             .insert(chat_key.to_owned(), members.clone());
+        self.admins
+            .lock()
+            .await
+            .insert(chat_key.to_owned(), admin_ids(meta));
+    }
+
+    /// Whether one of the ids `by` names an admin of the group `chat`. A group without admins of
+    /// this run asks for its metadata once, so a promote or a demote since the start counts.
+    pub(super) async fn is_group_admin(&self, client: Live<'_>, chat: &str, by: &[&str]) -> bool {
+        if !self.admins.lock().await.contains_key(chat)
+            && let Ok(jid) = chat.parse::<Jid>()
+        {
+            self.group_description(client, &jid, chat, true).await;
+        }
+        let admins = self.admins.lock().await;
+        admins
+            .get(chat)
+            .is_some_and(|ids| by.iter().any(|id| ids.contains(*id)))
     }
 
     /// The history sync announces its groups with a cached title and without members. One
@@ -161,7 +185,7 @@ impl State {
         for (chat_key, meta) in groups {
             let numbers = self.member_numbers(client, &meta).await;
             let description = self.describe_group(&meta, &numbers, own);
-            self.remember_group(&chat_key, &description).await;
+            self.remember_group(&chat_key, &meta, &description).await;
             if self.known.lock().await.contains(&chat_key) {
                 let c = self.conversation(None, &chat_key, None, false).await;
                 self.ctx.emit(Event::Conversation(c)).await;
@@ -234,8 +258,20 @@ impl State {
     }
 }
 
+/// Every id form (JID, LID, phone JID, without device) of the admins of a group, so a revoker
+/// matches in the form that its message arrived in.
+pub(super) fn admin_ids(meta: &GroupMetadata) -> HashSet<String> {
+    meta.participants
+        .iter()
+        .filter(|p| p.is_admin())
+        .flat_map(|p| [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()])
+        .flatten()
+        .map(Jid::to_non_ad_string)
+        .collect()
+}
+
 /// Our own bare JIDs, by phone number and by LID.
-fn own_ids(client: &Client) -> Vec<String> {
+pub(super) fn own_ids(client: &Client) -> Vec<String> {
     [client.pn(), client.lid()]
         .into_iter()
         .flatten()

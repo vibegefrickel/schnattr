@@ -15,7 +15,7 @@ use whatsapp_rust::{
     wacore::{download::MediaType, types::message::AddressingMode},
 };
 
-use super::{State, ids::is_group, media::VOICE_MIME};
+use super::{State, chats::not_a_member, ids::is_group, media::VOICE_MIME};
 use crate::{
     adapter::{Event, React, permanent},
     adapters::common::{self, Container, VoiceInfo},
@@ -68,10 +68,11 @@ pub(super) async fn send(
         }
     };
     let options = SendOptions::default().with_message_id(stable_message_id(conv, key));
+    let group = is_group(&jid);
     let sent = client
         .send_message_with_options(jid, message, options)
         .await
-        .map_err(|e| send_error(&e))?;
+        .map_err(|e| send_error(&e, group))?;
     state
         .echo_sent(conv, &sent.message_id, body, reply_to, attachments)
         .await;
@@ -88,13 +89,16 @@ pub(super) fn stable_message_id(conv: &ConvId, key: i64) -> String {
     format!("3EB0{first:016X}{:02X}", second & 0xff)
 }
 
-/// A send error: only an invalid request is permanent, because a retry can fix the rest.
-pub(super) fn send_error(err: &SendError) -> anyhow::Error {
-    let error = anyhow!("send: {err}");
-    if matches!(err, SendError::InvalidRequest(_)) {
-        permanent(error)
-    } else {
-        error
+/// A send error. An invalid request and a group that we left are permanent, because a retry
+/// cannot fix them. A retry can fix the rest.
+pub(super) fn send_error(err: &SendError, group: bool) -> anyhow::Error {
+    match err {
+        SendError::InvalidRequest(_) => permanent(anyhow!("send: {err}")),
+        // The group info query of the send refuses a chat that we left.
+        SendError::Iq(iq) if group && not_a_member(iq) => {
+            permanent(anyhow!("you are not a member of this group"))
+        }
+        _ => anyhow!("send: {err}"),
     }
 }
 

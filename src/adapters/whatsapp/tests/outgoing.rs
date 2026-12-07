@@ -339,13 +339,31 @@ fn a_queued_send_keeps_its_message_id_on_each_retry() {
 }
 
 #[test]
-fn only_an_invalid_send_request_is_permanent() {
+fn an_invalid_send_and_a_group_that_we_left_are_permanent() {
     use super::send::send_error;
     use whatsapp_rust::send::SendError;
-    assert!(is_permanent(&send_error(&SendError::InvalidRequest(
-        "bad".into()
-    ))));
-    assert!(!is_permanent(&send_error(&SendError::NotLoggedIn)));
+    let refused = |code| {
+        SendError::Iq(IqError::ServerError {
+            code,
+            text: String::new(),
+            error_type: None,
+            backoff: None,
+        })
+    };
+    assert!(is_permanent(&send_error(
+        &SendError::InvalidRequest("bad".into()),
+        false
+    )));
+    assert!(!is_permanent(&send_error(&SendError::NotLoggedIn, true)));
+    let left = send_error(&refused(403), true);
+    assert!(is_permanent(&left));
+    assert!(left.to_string().contains("not a member"), "{left}");
+    assert!(is_permanent(&send_error(&refused(404), true)));
+    assert!(
+        !is_permanent(&send_error(&refused(404), false)),
+        "only groups"
+    );
+    assert!(!is_permanent(&send_error(&refused(500), true)));
 }
 
 #[tokio::test]

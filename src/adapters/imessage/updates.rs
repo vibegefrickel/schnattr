@@ -1,7 +1,7 @@
 //! The poll of chat.db every two seconds: new or deleted chats, new rows, reads on the phone and
 //! delivery changes on recent outgoing rows. chat.db has no change notifications.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use sqlx::Row;
@@ -12,8 +12,8 @@ use super::{
     import::index_chats,
     names::conv_from_chat,
     session::{
-        MESSAGE_SELECT, chats_marker, delivery_final, delivery_tuple, load_chats, oldest_unread,
-        read_marks, reads_marker,
+        ChatRow, MESSAGE_SELECT, chats_marker, delivery_final, delivery_tuple, kept_chats,
+        load_chats, oldest_unread, read_marks, reads_marker,
     },
 };
 use crate::{adapter::Event, model::now_ms};
@@ -57,28 +57,31 @@ impl State {
             .bind(self.last_change)
             .fetch_all(&self.pool)
             .await?;
+        // The rows come in send order, not in change order, so the cursor moves only after all of
+        // them went out. After a failed emit, the next poll sends them again.
+        let mut newest = self.last_change;
         for r in &rows {
             let edited = r.get::<Option<i64>, _>("date_edited").unwrap_or(0);
             let retracted = r.get::<Option<i64>, _>("date_retracted").unwrap_or(0);
-            self.last_change = self.last_change.max(edited).max(retracted);
             self.emit_row(r).await?;
+            newest = newest.max(edited).max(retracted);
         }
+        self.last_change = newest;
         if full {
             self.full_change_pass_at = now + FULL_CHANGE_PASS;
         }
         Ok(())
     }
 
-    /// New chats appear with their first message, deleted chats lose all live messages, and
-    /// Messages files chats under unknown senders or junk and back (`is_filtered`). The marker
-    /// skips the scan while none of that happened. A chat that the adapter lists from now on
-    /// brings the messages that it already had.
+    /// New chats appear with their first message, chats lose all live messages (a delete or an
+    /// expiry), and Messages files chats under unknown senders or junk and back
+    /// (`is_filtered`). The marker skips the scan while none of that happened. A chat that the
+    /// adapter lists from now on brings the messages that it already had.
     async fn refresh_chats(&mut self) -> Result<()> {
         let marker = chats_marker(&self.pool).await?;
         if marker == self.chats_marker {
             return Ok(());
         }
-        self.chats_marker = marker;
         let now_live: HashSet<i64> = sqlx::query_scalar::<_, i64>(
             "SELECT DISTINCT j.chat_id FROM chat_message_join j JOIN chat c ON c.ROWID = j.chat_id
              WHERE COALESCE(c.is_filtered, 0) = 0",
@@ -87,11 +90,39 @@ impl State {
         .await?
         .into_iter()
         .collect();
-        if now_live == self.live_ids {
-            return Ok(());
+        if now_live != self.live_ids {
+            let fresh = load_chats(&self.pool).await?;
+            let kept = kept_chats(&self.pool).await?;
+            self.apply_chats(fresh, &kept, now_live).await?;
         }
-        let old_chats = std::mem::take(&mut self.chats);
-        self.chats = load_chats(&self.pool).await?;
+        // Only after the work: a failed step runs again on the next poll.
+        self.chats_marker = marker;
+        Ok(())
+    }
+
+    /// Remove the chats that the user deleted, then announce the chats that the adapter lists from
+    /// now on. The removals go first and `live_ids` moves last, so a failed import of an old chat
+    /// row repeats the announcements on the next poll but loses no removal.
+    async fn apply_chats(
+        &mut self,
+        fresh: Vec<ChatRow>,
+        kept: &HashMap<i64, String>,
+        now_live: HashSet<i64>,
+    ) -> Result<()> {
+        for gone in self.chats.iter().filter(|c| !now_live.contains(&c.rowid)) {
+            // Expired messages leave the chat row, and another chat row can serve the same
+            // identifier (SMS vs iMessage).
+            if !kept.contains_key(&gone.rowid)
+                && !fresh.iter().any(|c| c.identifier == gone.identifier)
+            {
+                self.ctx
+                    .emit(Event::ConversationRemoved {
+                        conv: conv_id(&self.ctx, gone),
+                    })
+                    .await;
+            }
+        }
+        self.chats = fresh;
         self.chat_by_rowid = index_chats(&self.chats);
         for c in &self.chats {
             if !self.live_ids.contains(&c.rowid) {
@@ -103,16 +134,6 @@ impl State {
                     )))
                     .await;
                 self.emit_existing(c.rowid).await?;
-            }
-        }
-        for gone in old_chats.iter().filter(|c| !now_live.contains(&c.rowid)) {
-            // Another chat row can still serve the same identifier (SMS vs iMessage).
-            if !self.chats.iter().any(|c| c.identifier == gone.identifier) {
-                self.ctx
-                    .emit(Event::ConversationRemoved {
-                        conv: conv_id(&self.ctx, gone),
-                    })
-                    .await;
             }
         }
         self.live_ids = now_live;
@@ -147,7 +168,6 @@ impl State {
         let mut group_events = HashSet::new();
         for r in &rows {
             let rowid: i64 = r.get("rowid");
-            self.last_rowid = self.last_rowid.max(rowid);
             if r.get::<i64, _>("is_from_me") == 1 {
                 self.watched.insert(rowid, delivery_tuple(r));
             }
@@ -156,11 +176,13 @@ impl State {
             {
                 group_events.insert(chat);
             }
+            // The cursor moves only past a row that went out, so a failed emit tries it again.
             self.emit_row(r).await?;
+            self.last_rowid = self.last_rowid.max(rowid);
         }
-        // shortcut: a failed `load_chats` loses the event rows, because `last_rowid` moved past
-        // them; the title stays old until the next group event or a restart. Keep the ids in
-        // `State` if that occurs.
+        // shortcut: a failed `load_chats`, or a failed emit after a group event row, loses the
+        // event rows, because `last_rowid` moved past them; the title stays old until the next
+        // group event or a restart. Keep the ids in `State` if that occurs.
         self.reannounce(&group_events).await
     }
 
@@ -194,7 +216,6 @@ impl State {
         if marker == self.reads_marker {
             return Ok(());
         }
-        self.reads_marker = marker;
         // The next floor comes first: a row that becomes read after this query is still
         // unread here, so the next poll reaches it.
         let next_floor = self.next_read_floor().await?;
@@ -202,6 +223,8 @@ impl State {
             self.note_read(chat_id, date).await;
         }
         self.read_floor = next_floor;
+        // Only after the work: a failed query runs again on the next poll.
+        self.reads_marker = marker;
         Ok(())
     }
 

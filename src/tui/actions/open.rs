@@ -170,22 +170,20 @@ fn follow_merge_in_search(app: &mut App, from: &ConvId, into: &ConvId) {
 }
 
 /// A fresh conversation list arrived. If the list no longer has the open chat, the chat closes
-/// and the selection goes to the first chat. If the list still has it, the chat gets a draft
-/// that the daemon missed again. When `reopen_open` asks for that (after a resync), the TUI
-/// fetches the chat again. With no chat open, the selection opens.
+/// and the selection goes to the first chat. Each chat gets a draft that the daemon missed
+/// again. When `reopen_open` asks for that (after a resync), the TUI fetches the open chat
+/// again. With no chat open, the selection opens.
 pub(crate) fn after_reload(app: &mut App, reopen_open: bool) {
     let open_gone = app
         .open
         .as_ref()
         .is_some_and(|open| !app.convs.iter().any(|c| &c.id == open));
+    drafts::resync(app);
     if open_gone {
         close_open(app);
         app.sidebar_sel = 0;
-    } else {
-        drafts::resync(app);
-        if reopen_open {
-            reopen(app);
-        }
+    } else if reopen_open {
+        reopen(app);
     }
     if app.open.is_none() && !app.sidebar_items().is_empty() {
         open_selected_or_defer(app);

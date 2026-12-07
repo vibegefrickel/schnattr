@@ -134,7 +134,10 @@ impl Daemon {
                 if !self.connected(&account).await {
                     break;
                 }
-                if held_back.contains(&item.conv) {
+                // A blocked chat sends nothing. The guard drops at the end of the condition,
+                // so no `dispatch` guard waits on it. A successful block deletes the item.
+                if held_back.contains(&item.conv) || self.blocked.read().await.contains(&item.conv)
+                {
                     continue;
                 }
                 let conv = item.conv.clone();

@@ -158,6 +158,44 @@ async fn a_draft_saved_while_the_daemon_was_down_is_sent_again_after_the_reload(
 }
 
 #[tokio::test]
+async fn a_draft_left_for_another_chat_while_the_daemon_was_down_survives_the_reload() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let down = Arc::new(AtomicBool::new(true));
+    let is_down = Arc::clone(&down);
+    let (_dir, mut app, mut fake) = fixture_with_fake(move |req| match req {
+        Request::SetDraft { .. } if is_down.load(Ordering::SeqCst) => {
+            Err(anyhow::anyhow!("daemon gone"))
+        }
+        _ => Ok(Response::Ok),
+    });
+    app.drafts.conv = app.open.clone();
+    compose::insert(&mut app, "hello");
+    actions::click_conversation(&mut app, 1);
+    fake.settle(&mut app).await;
+    assert!(app.status.text.contains("Saving the draft failed"));
+    // Reconnected: the reloaded rows hold the daemon's old (no) draft.
+    down.store(false, Ordering::SeqCst);
+    let rows = app
+        .convs
+        .iter()
+        .cloned()
+        .map(|c| Conversation { draft: None, ..c })
+        .collect();
+    crate::tui::apply_load(&mut app, Response::Ok, Response::Conversations(rows));
+    fake.settle(&mut app).await;
+    let alice = ("signal:alice".to_owned(), "hello".to_owned(), None);
+    assert_eq!(saved_drafts(&fake), [alice.clone(), alice]);
+    assert!(app.drafts.unconfirmed.is_empty());
+    let back = app
+        .sidebar_items()
+        .iter()
+        .position(|c| c.id == conv("signal:alice"))
+        .unwrap();
+    actions::click_conversation(&mut app, back);
+    assert_eq!(composer_state(&app), ("hello", None, 5));
+}
+
+#[tokio::test]
 async fn sending_clears_the_draft_without_another_save() {
     let (_dir, mut app, mut fake) = drafting();
     app.convs[0].draft = Some(crate::model::Draft::of("hello", None));
@@ -343,15 +381,42 @@ async fn a_removed_chat_takes_its_draft_along() {
 
 #[tokio::test]
 async fn quitting_waits_for_the_last_draft() {
-    let (_dir, mut app, fake) = drafting();
+    let (_dir, mut app, mut fake) = drafting();
     compose::insert(&mut app, "until tomorrow");
     crate::tui::drafts::save_before_quit(&mut app).await;
     assert_eq!(
         saved_drafts(&fake),
         [("signal:alice".into(), "until tomorrow".into(), None)]
     );
+    // The answer confirms the save, so it is not unconfirmed any more.
+    fake.settle(&mut app).await;
     crate::tui::drafts::save_before_quit(&mut app).await;
     assert_eq!(saved_drafts(&fake).len(), 1, "nothing new to save");
+}
+
+#[tokio::test]
+async fn quitting_sends_the_unconfirmed_drafts_of_other_chats_too() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let down = Arc::new(AtomicBool::new(true));
+    let is_down = Arc::clone(&down);
+    let (_dir, mut app, mut fake) = fixture_with_fake(move |req| match req {
+        Request::SetDraft { .. } if is_down.load(Ordering::SeqCst) => {
+            Err(anyhow::anyhow!("daemon gone"))
+        }
+        _ => Ok(Response::Ok),
+    });
+    app.drafts.conv = app.open.clone();
+    compose::insert(&mut app, "hello");
+    actions::click_conversation(&mut app, 1);
+    fake.settle(&mut app).await;
+    down.store(false, Ordering::SeqCst);
+    compose::insert(&mut app, "bye");
+    crate::tui::drafts::save_before_quit(&mut app).await;
+    let mut saved = saved_drafts(&fake);
+    saved.sort();
+    let alice = ("signal:alice".to_owned(), "hello".to_owned(), None);
+    let family = ("imessage:chat1".to_owned(), "bye".to_owned(), None);
+    assert_eq!(saved, [family, alice.clone(), alice]);
 }
 
 #[tokio::test]
