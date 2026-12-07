@@ -814,8 +814,10 @@ minute, also while the app is idle.
   (`State::read_floor`).
 - The chat list holds only chats with live messages. A deleted chat keeps a `chat` row while its
   messages sit in Recently Deleted.
-- Sends go through `osascript`. Direct chats send by participant. iMessage groups send by chat
-  id (the `guid` in `chat.db`). SMS/MMS groups are read-only (`send::can_send`).
+- Sends go through `osascript`. Direct chats send by participant, an SMS or RCS chat through the
+  SMS account (`send::target_of`). iMessage groups send by chat id (the `guid` in `chat.db`).
+  SMS/MMS and RCS groups are read-only (`send::can_send`). Nobody tested an RCS send yet. A send
+  error names the participant only in its redacted form.
 - AppleScript cannot react, edit, delete, reply, mark as read or block.
 - schnattr hides chats that Messages files under Unknown Senders or Junk (`chat.is_filtered`).
 - macOS stores Contacts pictures in the form of Core Data. A marker byte comes first: `0x01`

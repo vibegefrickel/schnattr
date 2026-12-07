@@ -488,6 +488,9 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   `local_path` is a copy in the media cache (`media::cache_copy`), an APFS clone outside the cap.
 - A send script runs at most 30 s for text and 120 s for a file (`TEXT_TIMEOUT`, `FILE_TIMEOUT`). A
   killed script can still send, so the retry can arrive twice.
+- An SMS or an RCS direct chat sends through the SMS account. SMS and RCS groups are read-only
+  (`send::target_of`, `send::can_send`). The osascript error redacts the participant, because the
+  outbox logs and stores it.
 - On each poll, `changed_rows` finds an edit or an unsend only for a row sent at most
   `updates::CHANGE_WINDOW` (16 minutes) before the newest seen change. `ORDER BY m.date` makes
   SQLite use the date index, because in `ROWID` order it scans the whole `message` table. Every
