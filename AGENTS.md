@@ -549,8 +549,12 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`ui::chat_dimmed`). Chat pictures have rounded corners
   (`chat_copy`, `CORNER_RADIUS`, `CHAT_INSET`). Two or more pictures make tiles (`tile_copy`,
   `layout::measure_tiles`, `layout::in_grid`).
-- **Overlays hide the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
-  `ImageCache::hide` (`pictures::kitty::screen::Placements::hide`) before the help box.
+- **Overlays cover the pictures.** The terminal draws a picture above the text, so `ui::draw` calls
+  `ImageCache::cover` (`Placements::cover`) before the help box. Each picture goes under the
+  cells, and the ground of `frame::dialog_box` (`frame::ground`, the OSC 11 answer) covers the
+  pictures under the box. Without an OSC 11 answer, `cover` hides every picture. A popup that
+  uses `Clear` needs `frame::ground()` as its background. A cell with a colored ground covers
+  its picture, so no selected row ground may lie over a picture.
 - **Kitty only, and the TUI says so** (`ImageCache::shows_pictures`). One start query asks the tty
   for the cell size, the foreground colour, the Kitty probe and DA1, in raw mode before the reader
   of the keys starts (`terminal::start::Start`). The tests answer for Kitty with a cell of

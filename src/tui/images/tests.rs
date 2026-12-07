@@ -766,7 +766,9 @@ fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
 
     cache.begin_frame(Rect::new(0, 0, 100, 30));
     cache.place_stand_in(&key, Rect::new(0, 0, 4, 2), false);
-    cache.hide();
+    // Without the ground of the terminal, the cover is a hide.
+    let _ground = tuilibr::frame::test_ground(None);
+    cache.cover();
     assert!(cache.placed().is_empty());
     assert!(
         flushed(&mut cache).contains("a=d,d=i,i=1,p=1"),
@@ -776,6 +778,39 @@ fn a_resize_sends_the_pictures_again_and_an_overlay_hides_them() {
     let mut out = Vec::new();
     cache.delete_all(&mut out).unwrap();
     assert!(String::from_utf8(out).unwrap().contains("a=d,d=I,i=1,"));
+}
+
+#[test]
+fn with_the_ground_of_the_terminal_an_overlay_keeps_the_pictures_under_the_cells() {
+    let (mut cache, _rx) = cache();
+    let key = stand_in_key(false, "Alice");
+    let mut place = |cover: bool| {
+        cache.begin_frame(SCREEN);
+        assert!(
+            cache
+                .size_for_stand_in(&key, false, "Alice", 4, 2)
+                .is_some()
+        );
+        cache.place_stand_in(&key, Rect::new(0, 0, 4, 2), false);
+        if cover {
+            cache.cover();
+        }
+        let placed = cache.placed().len();
+        (placed, flushed(&mut cache))
+    };
+    place(false);
+    let ground = tuilibr::frame::test_ground(Some([30, 30, 46]));
+    let (placed, bytes) = place(true);
+    drop(ground);
+    assert_eq!(placed, 1, "the picture stays");
+    assert!(!bytes.contains("a=d,"), "nothing leaves: {bytes:?}");
+    assert!(
+        bytes.contains(&format!(
+            "z={}",
+            tuilibr::pictures::kitty::BELOW_BACKGROUNDS
+        )),
+        "the placement moves under the cells: {bytes:?}"
+    );
 }
 
 #[test]

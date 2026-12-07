@@ -4,17 +4,18 @@
 
 ## Handoff
 
-- Date: 2026-11-29
-- Commit: d1b294e
-- Done (2026-11-28, `88c666e` to `35431ff`): a first audit found 27 defects, and eight herdr
-  workers fixed all of them, each with tests and an automatic opus review.
-- Done (2026-11-29, `94dd5bd` to `30fbc9f`): a second audit found 20 defects and lean items, and
-  five workers fixed all of them. Item 6 in "Next steps" names the changed paths. tuilibr
-  `24ec208` changed the chat list age: "yesterday" now means the previous calendar day only.
-- Done (2026-11-29): the maintainer showed that `chat.db` has `message_idx_date` and that the
-  iMessage edit poll uses it. No row in `chat.db` has `date_edited` yet.
-- Open (agent): nothing that works without the maintainer. The WhatsApp file send timeout
-  (`SEND_FILE_BUDGET`) has no test, because a test needs a fake `Client`.
+- Date: 2026-12-07
+- Commit: 05ba4f2d353054df4103c0e01d009d4c8baa91f5
+- Done (2026-12-06, `375a803` and its doc commit): a picture row that is partly on screen shows a Kitty
+  crop of its visible rows (`images::Cut`, tuilibr `place_crop`). A partly visible loop shows its still.
+- Done (2026-12-06): `just check` passes against the uncommitted tuilibr audit tree, after a
+  change of 2 loop tests (`src/tui/images/loop_tests.rs`, uncommitted).
+- Open (user, blocks nothing): commit `loop_tests.rs` together with the tuilibr audit commit.
+  Test the crop in Ghostty and in herdr: a picture cut at the top and at the bottom.
+- Done (2026-12-07): the 3 gallery tests wait for the blocking folder job
+  (`Fake::settle_until`). One of them failed when the job took more than 20 ms.
+- Open (agent): nothing. The WhatsApp `SEND_FILE_BUDGET` gets no test: it is one
+  `tokio::time::timeout`, and a test needs a fake `Client`.
 - Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
   steps". No audit fix ran against a live network.
 - Open (user): the `c16d00b` build runs from 2026-11-26 14:14. It migrated `signal.db`, and the
@@ -25,8 +26,8 @@
 - Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
   Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
   Signal, WhatsApp and "Every network".
-- Health: `just check` passes on `30fbc9f`. The last merge ran 1 509 tests (1 skipped). No
-  worker is live.
+- Health: `just check` passes on HEAD with the uncommitted test change and tuilibr tree:
+  1 515 tests (1 skipped). No worker is live.
 
 ## Open work
 

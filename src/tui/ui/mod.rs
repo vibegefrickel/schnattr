@@ -70,8 +70,9 @@ pub(super) fn draw(f: &mut Frame<'_>, app: &mut App) {
         join_header_rule(f, app, middle, below.y.saturating_sub(1));
     }
     if app.show_help {
-        // The terminal draws the pictures above the text, so the box hides them.
-        app.images.hide();
+        // The terminal draws the pictures above the text, so they go under the cells, and the
+        // ground of the box covers them.
+        app.images.cover();
         help::draw(f, app.help);
     }
 }

@@ -377,8 +377,12 @@ fn a_job_stops_when_its_box_leaves() {
     assert_eq!(cache.loops.decoding(), ["m:clip.mp4"]);
     draw(&mut cache, &[], 0, false);
     flushed(&mut cache);
-    assert!(!cache.loops.player.pending());
+    assert!(
+        cache.loops.player.pending(),
+        "the cancelled job holds its slot"
+    );
     next_result(&mut cache, &mut rx);
+    assert!(!cache.loops.player.pending());
     assert!(cache.loops.held().is_empty(), "a late loop does not land");
 }
 
@@ -542,8 +546,12 @@ fn a_new_motion_drops_the_jobs_of_the_old_one() {
     assert!(cache.loops.player.pending());
 
     cache.set_motion(Some(motion(dir.path())));
-    assert!(!cache.loops.player.pending());
+    assert!(
+        cache.loops.player.pending(),
+        "the cancelled job holds its slot"
+    );
     next_result(&mut cache, &mut rx);
+    assert!(!cache.loops.player.pending());
     assert!(
         cache.loops.held().is_empty(),
         "the result of the old job goes away"

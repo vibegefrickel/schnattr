@@ -83,6 +83,20 @@ impl Fake {
         }
         n
     }
+
+    /// `settle` until `done` holds, for a result that a blocking job sends after the last
+    /// answer (the gallery folder): on a busy machine, the job takes longer than the quiet time.
+    async fn settle_until(&mut self, app: &mut App, done: impl Fn(&App) -> bool) {
+        self.settle(app).await;
+        while !done(app) {
+            let msg = tokio::time::timeout(Duration::from_secs(5), self.rx.recv())
+                .await
+                .expect("the awaited result comes within 5 s")
+                .unwrap();
+            handle_msg(app, msg);
+            self.settle(app).await;
+        }
+    }
 }
 
 /// A fake loan of the terminal: `run` says whether the child runs, and the loan then fails with

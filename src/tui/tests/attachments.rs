@@ -982,7 +982,8 @@ async fn l_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
     app.timeline.cursor = 0;
     app.focus = Focus::Timeline;
     press(&mut app, "l");
-    fake.settle(&mut app).await;
+    let launched = |app: &App| app.status.text.starts_with(&gallery);
+    fake.settle_until(&mut app, launched).await;
 
     let folder = gallery_of(&app, "signal:alice");
     assert_eq!(
@@ -1009,8 +1010,9 @@ async fn l_on_a_picture_opens_the_gallery_of_the_whole_chat_in_chat_order() {
     // The next open writes the folder again, so no link of the last one stays. The answer
     // lacks the opened picture, so its link comes last.
     *answer.lock().unwrap() = vec![media("p", 1, &pictures[1])];
+    app.status.text.clear();
     press(&mut app, "l");
-    fake.settle(&mut app).await;
+    fake.settle_until(&mut app, launched).await;
     assert_eq!(
         launched_paths(&app.status.text, &gallery),
         [folder.join("00002.png").display().to_string()]
@@ -1055,7 +1057,8 @@ async fn a_missing_picture_downloads_first_then_the_gallery_opens() {
     app.focus = Focus::Timeline;
     press(&mut app, "l");
     assert_eq!(app.status.text, "Downloading beach.jpg…");
-    fake.settle(&mut app).await;
+    fake.settle_until(&mut app, |app| app.status.text.starts_with(&gallery))
+        .await;
 
     let folder = gallery_of(&app, "signal:alice");
     assert_eq!(

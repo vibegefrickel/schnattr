@@ -917,9 +917,11 @@ impl ImageCache {
         self.loops.player.next_wake(now)
     }
 
-    /// An overlay covers the screen: this frame shows no picture.
-    pub(crate) fn hide(&mut self) {
-        self.placements.hide();
+    /// An overlay box covers a part of the screen: each picture of this frame goes under the
+    /// cells, so the box covers the pictures under it and the others stay. Without the ground
+    /// of the terminal (no OSC 11 answer), the frame shows no picture.
+    pub(crate) fn cover(&mut self) {
+        self.placements.cover();
     }
 
     /// Sends the placements of the drawn frame, right after the draw. A picture that the frame
