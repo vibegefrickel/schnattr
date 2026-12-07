@@ -155,8 +155,8 @@ itself. If a new stable brings clippy lints that fail `just check` on an unchang
   Signal and iMessage import first. An earlier `Connected` gives sends to a loop that cannot run.
 - **A send error is transient unless the adapter marks it.** Wrap errors that a retry cannot fix
   (bad input, unsupported, not linked) in `adapter::permanent(..)`. Do not match on error text.
-  A file send of WhatsApp and Slack ends within `SEND_FILE_BUDGET` (170 s), under the outbox
-  `SEND_TIMEOUT` (180 s).
+  Every file send ends within `common::SEND_FILE_BUDGET` (170 s, `common::within_send_budget`),
+  under the outbox `SEND_TIMEOUT` (180 s), so a retry never runs next to an upload.
 - **Our own content is `Author::Me`, on each network and each path.** Build messages and reactions
   from `Author::of(from_me, name, id)`. Each adapter also emits `Event::Identity { ids }` with its
   own network ids, and the daemon files content from them under `ME`. iMessage uses a flag only.
@@ -463,7 +463,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`names::fetch_queued_members`, `through_floods`). Channels and supergroups give the count only.
 - Static, animated (`application/x-tgsticker`, Lottie, extension `tgs`) and video (`video/webm`)
   stickers are attachments. GIFs and animated stickers load on import up to 2 MB and live up to
-  20 MB. Other documents load only live (`media::fetch_now`). A nameless document with a picture
+  20 MB. The import takes a cached file and fetches nothing, and a live edit fetches again, because
+  it can replace the media. Other documents load only live (`media::fetch_now`). A nameless document with a picture
   type has the live cap `LIVE_DOCUMENT_LIMIT`. Only a real `Media::Photo` loads live at any
   declared size. An explicit download checks `common::check_explicit`, as on Signal and WhatsApp.
   A JPEG or PNG above `send::PHOTO_LIMIT` (10 MiB) goes out as a document. An upload error that
