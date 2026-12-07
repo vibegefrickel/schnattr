@@ -558,9 +558,13 @@ fn a_tile_grid_is_drawn_when_it_fits_and_cropped_when_it_does_not() {
         app.timeline.top_line = None;
         render(&mut app, 120, h);
         for tile in tiles_placed(&app, "p:") {
-            let (width, height) = tile.pixels.dimensions();
+            let width = tile.pixels.width();
             assert_eq!(width, u32::from(tile.cells.width) * 10);
-            cut |= height > u32::from(tile.cells.height) * 20;
+            if let Some(crop) = tile.crop {
+                let shown = u32::from(tile.cells.height) * 20;
+                assert_eq!((crop.width, crop.height), (width, shown));
+                cut = true;
+            }
         }
     }
     assert!(cut, "a short viewport places a cut row");

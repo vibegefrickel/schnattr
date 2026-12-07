@@ -1334,13 +1334,13 @@ impl ImageCache {
     }
 
     /// The pictures of the frame that the TUI draws now, for the render tests: the key, the
-    /// cells and the copy.
+    /// cells, the crop, the layer and the copy.
     #[cfg(test)]
     pub(crate) fn placed(&self) -> Vec<Placed<'_>> {
         self.placements
-            .cells()
+            .places()
             .into_iter()
-            .filter_map(|(id, cells)| {
+            .filter_map(|(id, cells, crop, layer)| {
                 self.entries
                     .iter()
                     .find_map(|(key, slot)| match &slot.state {
@@ -1352,6 +1352,9 @@ impl ImageCache {
                                 .map(|copy| Placed {
                                     key,
                                     cells,
+                                    crop,
+                                    under: layer
+                                        == tuilibr::pictures::kitty::screen::Layer::UnderCells,
                                     dimmed: copy.dimmed,
                                     pixels: copy.pixels.to_rgba8(),
                                     rgb: !copy.pixels.has_alpha(),
@@ -1374,6 +1377,10 @@ impl ImageCache {
 pub(crate) struct Placed<'a> {
     pub key: &'a str,
     pub cells: Rect,
+    /// The part of the copy that shows: `x`, `y`, width and height in its pixels.
+    pub crop: Option<Crop>,
+    /// The picture sits under the text of its cells.
+    pub under: bool,
     pub dimmed: bool,
     /// The pixels of the copy, as RGBA.
     pub pixels: image::RgbaImage,

@@ -1235,10 +1235,11 @@ fn decoded_pictures_are_drawn_or_cropped_when_partly_scrolled_out() {
             app.timeline.top_line = None;
             let s = render(&mut app, 60, h);
             assert!(!s.contains("missing.png"), "cropped, not named:\n{s}");
-            partly |= app.images.placed().iter().any(|placed| {
-                placed.key == "m4:a0"
-                    && placed.pixels.height() > u32::from(placed.cells.height) * 20
-            });
+            partly |= app
+                .images
+                .placed()
+                .iter()
+                .any(|placed| placed.key == "m4:a0" && placed.crop.is_some());
         }
     }
     assert!(partly, "some size cuts the picture");

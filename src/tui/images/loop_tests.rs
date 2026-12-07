@@ -750,9 +750,15 @@ fn a_loop_that_is_partly_on_screen_shows_the_crop_of_its_still() {
     assert_eq!(still_keys(&cache), ["m:clip.mp4"]);
     assert_eq!(cache.placed()[0].cells, cut.shown);
     let (width, height) = cache.placed()[0].pixels.dimensions();
-    let bytes = flushed(&mut cache);
-    let crop = format!(",x=0,y={},w={width},h={}", height / 3, height * 2 / 3);
-    assert!(bytes.contains(&crop), "{crop} in {bytes:?}");
+    assert_eq!(
+        cache.placed()[0].crop,
+        Some(Crop {
+            x: 0,
+            y: height / 3,
+            width,
+            height: height * 2 / 3,
+        })
+    );
     assert_eq!(
         cache.loops.held(),
         ["m:clip.mp4"],

@@ -795,22 +795,15 @@ fn with_the_ground_of_the_terminal_an_overlay_keeps_the_pictures_under_the_cells
         if cover {
             cache.cover();
         }
-        let placed = cache.placed().len();
-        (placed, flushed(&mut cache))
+        let under: Vec<bool> = cache.placed().iter().map(|placed| placed.under).collect();
+        (under, flushed(&mut cache))
     };
     place(false);
     let ground = tuilibr::frame::test_ground(Some([30, 30, 46]));
-    let (placed, bytes) = place(true);
+    let (under, bytes) = place(true);
     drop(ground);
-    assert_eq!(placed, 1, "the picture stays");
+    assert_eq!(under, [true], "the picture stays, under the cells");
     assert!(!bytes.contains("a=d,"), "nothing leaves: {bytes:?}");
-    assert!(
-        bytes.contains(&format!(
-            "z={}",
-            tuilibr::pictures::kitty::BELOW_BACKGROUNDS
-        )),
-        "the placement moves under the cells: {bytes:?}"
-    );
 }
 
 #[test]
@@ -838,6 +831,16 @@ fn cut(above: u16, shown: u16) -> Cut {
     }
 }
 
+/// The crop of the rows `y` to `y + height` of the full width of the 100 x 100 copy.
+const fn crop(y: u32, height: u32) -> Crop {
+    Crop {
+        x: 0,
+        y,
+        width: 100,
+        height,
+    }
+}
+
 /// A cache with the decoded 100 x 100 picture `p` of a message.
 fn crop_cache(dir: &Path) -> (ImageCache, mpsc::UnboundedReceiver<Msg>, Attachment) {
     let (mut cache, rx) = cache();
@@ -856,23 +859,19 @@ fn a_cut_picture_places_the_crop_of_its_visible_rows() {
     assert!(cache.place(&pic, cut(2, 3), false, false));
     assert_eq!(cache.placed()[0].cells, Rect::new(0, 0, 10, 3));
     assert_eq!(copies(&cache, "p"), [((100, 100), false)], "the full box");
-    let bytes = flushed(&mut cache);
-    assert!(bytes.contains(",c=10,r=3,x=0,y=40,w=100,h=60"), "{bytes:?}");
+    assert_eq!(cache.placed()[0].crop, Some(crop(40, 60)));
 
     // Cut at the bottom: the 2 upper rows show.
     cache.begin_frame(SCREEN);
     assert!(cache.place(&pic, cut(0, 2), false, false));
-    let bytes = flushed(&mut cache);
-    assert!(bytes.contains(",c=10,r=2,x=0,y=0,w=100,h=40"), "{bytes:?}");
+    assert_eq!(cache.placed()[0].cells, Rect::new(0, 0, 10, 2));
+    assert_eq!(cache.placed()[0].crop, Some(crop(0, 40)));
 
     // A whole box places without a crop.
     cache.begin_frame(SCREEN);
     assert!(cache.place(&pic, cut(0, 5), false, false));
-    let bytes = flushed(&mut cache);
-    assert!(
-        bytes.contains(",c=10,r=5") && !bytes.contains(",x="),
-        "{bytes:?}"
-    );
+    assert_eq!(cache.placed()[0].cells, Rect::new(0, 0, 10, 5));
+    assert_eq!(cache.placed()[0].crop, None);
 }
 
 #[test]
@@ -890,12 +889,10 @@ fn a_scroll_by_one_row_keeps_the_kitty_id_and_moves_the_crop() {
     cache.begin_frame(SCREEN);
     assert!(cache.place(&pic, cut(1, 4), false, false));
     assert_eq!(cache.placements.cells(), [(id, Rect::new(0, 0, 10, 4))]);
+    assert_eq!(cache.placed()[0].crop, Some(crop(20, 80)));
     let bytes = flushed(&mut cache);
     assert!(!bytes.contains("a=t,"), "no new pixels: {bytes:?}");
-    assert!(
-        bytes.contains(&format!("a=p,q=2,C=1,i={id},")) && bytes.contains(",y=20,w=100,h=80"),
-        "{bytes:?}"
-    );
+    assert!(bytes.contains(&format!("a=p,q=2,C=1,i={id},")), "{bytes:?}");
     assert_eq!(copies(&cache, "p").len(), 1);
 }
 
@@ -905,13 +902,7 @@ fn the_ground_of_a_cut_more_tile_is_a_crop_under_the_text() {
     let (mut cache, _rx, pic) = crop_cache(dir.path());
     cache.begin_frame(SCREEN);
     assert!(cache.place_tile(&pic, cut(2, 3), true, true));
-    assert!(cache.placed()[0].dimmed);
-    let bytes = flushed(&mut cache);
-    assert!(
-        bytes.contains(&format!(
-            ",x=0,y=40,w=100,h=60,z={}",
-            tuilibr::pictures::kitty::BELOW_BACKGROUNDS
-        )),
-        "{bytes:?}"
-    );
+    let placed = &cache.placed()[0];
+    assert!(placed.dimmed && placed.under);
+    assert_eq!(placed.crop, Some(crop(40, 60)));
 }
