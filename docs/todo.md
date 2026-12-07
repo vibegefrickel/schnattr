@@ -5,15 +5,15 @@
 ## Handoff
 
 - Date: 2026-12-07
-- Commit: 05ba4f2d353054df4103c0e01d009d4c8baa91f5
-- Done (2026-12-06, `375a803` and its doc commit): a picture row that is partly on screen shows a Kitty
-  crop of its visible rows (`images::Cut`, tuilibr `place_crop`). A partly visible loop shows its still.
-- Done (2026-12-06): `just check` passes against the uncommitted tuilibr audit tree, after a
-  change of 2 loop tests (`src/tui/images/loop_tests.rs`, uncommitted).
-- Open (user, blocks nothing): commit `loop_tests.rs` together with the tuilibr audit commit.
-  Test the crop in Ghostty and in herdr: a picture cut at the top and at the bottom.
-- Done (2026-12-07): the 3 gallery tests wait for the blocking folder job
-  (`Fake::settle_until`). One of them failed when the job took more than 20 ms.
+- Commit: bee2180226c177f652804f214fd9eca149b31887
+- Done (`375a803`): a picture row that is partly on screen shows a Kitty crop of its visible
+  rows (`images::Cut`). A partly visible loop shows its still.
+- Done (`bee2180`): the help box covers only the pictures under it (`ImageCache::cover`, OSC 11
+  ground). The loop tests follow the tuilibr audit, the gallery tests wait for the folder job
+  (`Fake::settle_until`), and serde_json 1.0.157 fixes RUSTSEC-2026-0649.
+- Done (2026-12-07, uncommitted): a full `cargo update` of 10 crates.
+- Open (user, blocks nothing): commit `Cargo.lock`. Test the crop and the help box over pictures
+  in Ghostty and in herdr.
 - Open (agent): nothing. The WhatsApp `SEND_FILE_BUDGET` gets no test: it is one
   `tokio::time::timeout`, and a test needs a fake `Client`.
 - Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
@@ -26,8 +26,8 @@
 - Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
   Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
   Signal, WhatsApp and "Every network".
-- Health: `just check` passes on HEAD with the uncommitted test change and tuilibr tree:
-  1 515 tests (1 skipped). No worker is live.
+- Health: `just check` passes on HEAD with tuilibr `b3fb306`: 1 516 tests (1 skipped). No
+  worker is live.
 
 ## Open work
 
