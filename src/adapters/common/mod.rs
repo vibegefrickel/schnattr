@@ -11,7 +11,7 @@ mod voice;
 
 use std::{path::Path, time::Duration};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, anyhow};
 
 /// The default mute refusal. The daemon and TUI tests compare against it.
 #[cfg(test)]
@@ -171,9 +171,37 @@ pub(crate) fn install_tls_provider() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
+/// A file send ends within this time, before the outbox stops waiting for it (180 s). Else
+/// each retry starts one more upload of the same file next to the one that still runs.
+pub(crate) const SEND_FILE_BUDGET: Duration = Duration::from_secs(170);
+
+/// Cuts a file send of `network` at [`SEND_FILE_BUDGET`] with a transient error, so the outbox
+/// retry never runs next to it.
+pub(crate) async fn within_send_budget(
+    network: &str,
+    send: impl Future<Output = Result<()>>,
+) -> Result<()> {
+    tokio::time::timeout(SEND_FILE_BUDGET, send)
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow!(
+                "{network} file send took longer than {SEND_FILE_BUDGET:?}"
+            ))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_file_send_past_the_budget_ends_with_a_transient_error() {
+        let error = within_send_budget("test", std::future::pending())
+            .await
+            .unwrap_err();
+        assert!(!crate::adapter::is_permanent(&error), "{error:#}");
+        assert!(error.to_string().contains("170s"), "{error:#}");
+    }
 
     #[test]
     fn write_private_refuses_a_parent_that_is_a_file() {

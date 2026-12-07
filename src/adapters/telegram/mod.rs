@@ -159,9 +159,9 @@ impl Commands for Handler {
     fn send_file(&mut self, file: SendFile) -> impl Future<Output = Reply<()>> {
         let state = Arc::clone(&self.state);
         let client = self.client.clone();
-        std::future::ready(Reply::spawn(
-            async move { state.send_file(&client, file).await },
-        ))
+        std::future::ready(Reply::spawn(async move {
+            common::within_send_budget("telegram", state.send_file(&client, file)).await
+        }))
     }
 
     /// On a task of its own: a large document must not hold reads and sends back.

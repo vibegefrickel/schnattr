@@ -252,14 +252,7 @@ impl Commands for Handler {
                 voice: file.voice,
             };
             let sending = send::send(&client, &state, &file.conv, payload, file.key);
-            tokio::time::timeout(send::SEND_FILE_BUDGET, sending)
-                .await
-                .unwrap_or_else(|_| {
-                    Err(anyhow!(
-                        "whatsapp file send took longer than {:?}",
-                        send::SEND_FILE_BUDGET
-                    ))
-                })
+            common::within_send_budget("whatsapp", sending).await
         }))
     }
 

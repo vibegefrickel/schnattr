@@ -498,11 +498,11 @@ pub(super) fn edit_message(
     let id = message_id(&ctx.account, incoming.remote, target);
     let author = incoming.author();
     vec![Event::Message(Message {
-        edited_at: Some(ids::stored_ts(dm.timestamp.unwrap_or(0))),
+        edited_at: Some(ids::stored_ts(sender_timestamp(dm.timestamp.unwrap_or(0)))),
         ..Message::new(
             id,
             incoming.conv.clone(),
-            ids::stored_ts(target),
+            ids::stored_ts(sender_timestamp(target)),
             author,
             MsgKind::Text,
             body,

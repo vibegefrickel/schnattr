@@ -351,7 +351,10 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
 
     fn send_file(&mut self, file: SendFile) -> impl Future<Output = Reply<()>> {
         let (mut manager, ctx) = (self.manager.clone(), self.ctx.clone());
-        let reply = self.later(async move { commands::send_file(&mut manager, &ctx, file).await });
+        let reply = self.later(async move {
+            let sending = commands::send_file(&mut manager, &ctx, file);
+            common::within_send_budget("signal", sending).await
+        });
         std::future::ready(reply)
     }
 

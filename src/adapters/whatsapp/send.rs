@@ -5,7 +5,6 @@ use std::{
     num::NonZeroUsize,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use anyhow::{Context as _, Result, anyhow};
@@ -39,10 +38,6 @@ pub(super) enum Payload {
 /// The largest file that `WhatsApp` takes. A larger file fails each retry, after a read of all of
 /// it into memory.
 pub(super) const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
-
-/// A file send ends within this time, before the outbox stops waiting for it (180 s). Else
-/// each retry starts one more upload of the same file next to the one that still runs.
-pub(super) const SEND_FILE_BUDGET: Duration = Duration::from_secs(170);
 
 /// Send to `conv`. Then echo our own copy. The network id exists only after the send.
 pub(super) async fn send(

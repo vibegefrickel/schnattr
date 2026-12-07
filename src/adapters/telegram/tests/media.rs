@@ -297,6 +297,24 @@ async fn a_live_photo_without_a_size_still_loads() {
 }
 
 #[tokio::test]
+async fn the_import_takes_a_cached_file_and_an_edit_fetches_again() {
+    let (st, client, _rx, _dir) = harness();
+    let m = with_media(text(&client, 9, now_s(), ""), photo_media(10));
+    let msg = to_message("telegram", &st.extract(&m), None).unwrap();
+    let cached = st.cache_path(&msg.attachments[0]);
+    std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+    std::fs::write(&cached, b"jpeg").unwrap();
+    // The fake client fails each download, so only the cached file can give the path.
+    let imported = st.with_media(&client, &m, msg.clone(), false).await;
+    assert_eq!(
+        imported.attachments[0].local_path.as_deref(),
+        Some(cached.as_path())
+    );
+    let edited = st.with_media(&client, &m, msg, true).await;
+    assert_eq!(edited.attachments[0].local_path, None, "the edit fetched");
+}
+
+#[tokio::test]
 async fn media_fetches_fail_softly_and_downloads_report() {
     let (st, client, _rx, _dir) = harness();
     let m = with_media(text(&client, 9, now_s(), ""), photo_media(10));

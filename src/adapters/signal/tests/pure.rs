@@ -439,6 +439,33 @@ fn edits_address_the_original_and_carry_the_edit_time() {
 }
 
 #[test]
+fn an_edit_of_an_unknown_message_from_the_future_gets_a_clamped_time() {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let (ctx, _rx, _dir) = context();
+    let conv = ConvId::new("signal", UUID);
+    let sid = ServiceId::Aci(Uuid::parse_str(UUID).unwrap().into());
+    let ahead = now_ts() + 365 * DAY;
+    let dm = DataMessage {
+        body: Some("corrected".into()),
+        timestamp: Some(ahead),
+        ..Default::default()
+    };
+    let body = dm.body.clone().unwrap();
+    let events = edit_message(&ctx, incoming(&conv, &sid, false), ahead, &dm, body);
+    let [Event::Message(m)] = &events[..] else {
+        panic!("{events:?}")
+    };
+    // The id keeps the raw target, so a stored target still merges.
+    assert_eq!(m.id, format!("signal:{UUID}:{ahead}"));
+    assert!(m.ts <= stored_ts(now_ts() + DAY), "clamped: {}", m.ts);
+    let edited_at = m.edited_at.unwrap();
+    assert!(
+        edited_at <= stored_ts(now_ts() + DAY),
+        "clamped: {edited_at}"
+    );
+}
+
+#[test]
 fn quotes_use_the_network_id_of_the_replied_message() {
     assert_eq!(
         quote_of(Some(&format!("signal:{UUID}:1700"))).unwrap().id,

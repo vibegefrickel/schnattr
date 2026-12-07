@@ -60,11 +60,29 @@ impl State {
         if !(photo || fetch_now(att, live)) {
             return msg;
         }
+        // Each start imports the message again. An edit can replace the media, so it fetches.
+        let cached = self.cache_path(att);
+        if !live && cached.is_file() {
+            att.local_path = Some(cached);
+            return msg;
+        }
         if let Some(media) = media {
             let res = self.fetch(client, &media, att).await;
             common::attach_fetched(att, "telegram", res);
         }
         msg
+    }
+
+    /// The one cache file of `att`, for the fetch and for the check before it.
+    pub(super) fn cache_path(&self, att: &Attachment) -> PathBuf {
+        let (message_id, index) = common::attachment_parts(&att.id).unwrap_or((&att.id, 0));
+        common::media_path(
+            &self.ctx.media_dir,
+            message_id,
+            index,
+            att.filename.as_deref(),
+            &att.mime,
+        )
     }
 
     pub(super) async fn fetch(
@@ -73,14 +91,7 @@ impl State {
         media: &Media,
         att: &Attachment,
     ) -> Result<PathBuf> {
-        let (message_id, index) = common::attachment_parts(&att.id).unwrap_or((&att.id, 0));
-        let path = common::media_path(
-            &self.ctx.media_dir,
-            message_id,
-            index,
-            att.filename.as_deref(),
-            &att.mime,
-        );
+        let path = self.cache_path(att);
         let part = common::PartFile::beside(&path).await?;
         let temporary = part.temporary().to_owned();
         quarantined(part, client.download_media(media, &temporary)).await?;

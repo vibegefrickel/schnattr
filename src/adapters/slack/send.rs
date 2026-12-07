@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     adapter::{Event, is_permanent, permanent},
-    adapters::common::{self, lock, message_id},
+    adapters::common::{self, SEND_FILE_BUDGET, lock, message_id},
     model::{ConvId, Message, Receipt, now_ms},
 };
 
@@ -30,9 +30,6 @@ const MAX_UPLOAD: u64 = 1 << 30;
 /// The thread roots that the adapter remembers for replies. For older messages, the adapter
 /// asks again.
 const THREAD_CACHE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
-/// A file send ends within this time, before the outbox stops waiting for it (180 s). The
-/// adapter must not share a file send that the outbox gave up, and then send it again.
-const SEND_FILE_BUDGET: Duration = Duration::from_secs(170);
 /// The part of [`SEND_FILE_BUDGET`] that a send keeps for `files.completeUploadExternal`.
 const COMPLETE_RESERVE: Duration = Duration::from_secs(30);
 /// If less time than this is left for the bytes, the send gets another try later instead.
