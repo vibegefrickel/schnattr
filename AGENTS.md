@@ -207,7 +207,11 @@ helpers in `src/adapter.rs` (`start_and_shutdown`).
 - **The draft is the one row field that the TUI sets itself** (`Conversation::draft`,
   `Request::SetDraft`).
 - **A refused send gives its text and its reply target back to the composer**
-  (`actions::restore_unsent`), unless the user typed since or left the chat.
+  (`actions::restore_unsent`), unless the user typed since or left the chat. A refused edit opens
+  its edit mode again with its text (`actions::restore_edit`), only while normal mode still
+  points at its message. iMessage cannot edit, so `e` refuses there (`Network::can_edit`).
+- **The draft saves and the sends of one chat go out in order** (`Tasks::request_in_order` with
+  the chat), so a draft save in flight cannot bring a sent text back.
 - **The TUI sends one `MarkRead` per push batch** (`events::after_pushes`). A chat that the network
   no longer lists refuses a send and `a` before the request (`actions::send::refusal`).
 
@@ -232,7 +236,8 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   timeline, after a notification, the finder or a search jump (`actions::open_anywhere`). Only a
   key (`i`, `r`, the modes that need typing) or a click into the composer row focuses the
   composer. A notification click, the finder and a search jump also leave a react, vote, edit or
-  attach mode (`App::leave_hidden_mode`), as a click does.
+  attach mode (`App::leave_hidden_mode`), as a click does. The one exception is a refused edit,
+  which answers the Enter of the user (`actions::restore_edit`).
 - **Change `App::convs` only through `App::update_convs`.** It sorts and keeps the selection by id.
 - **A list answer can be older than the pushes before it.** While a list fetch runs, the TUI keeps
   the pushed rows and states and applies them over the answer (`App::pushed_during_reload`,
