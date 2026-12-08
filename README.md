@@ -32,7 +32,7 @@ schnattr is one binary with two parts. The **daemon** runs in the background and
 network connections and the message store. The **TUI** is the window that you read and write in.
 It talks to the daemon over a local socket. If no daemon runs, the TUI starts one. The daemon
 keeps running after you quit the TUI, so messages still arrive. If the daemon stops because of
-an internal error, it stays stopped until you start the TUI again.
+an internal error, it stays stopped until you start the TUI or run `schnattr daemon start`.
 
 **Status:** schnattr is in development. There is no release, no package and no installer. To get
 schnattr, clone the repository and build it as "Install" shows.
@@ -71,7 +71,7 @@ These tools are optional:
 1. Run `schnattr`. The first start writes `~/.config/schnattr/config.toml` with Signal and
    iMessage enabled. Quit with `q`.
 2. Enable the accounts that you want in the config file (see [Config](#config)).
-3. Run `schnattr daemon stop`. The daemon reads the config file only at its start. So the daemon
+3. Run `schnattr daemon restart`. The daemon reads the config file only at its start. So the daemon
    must start again after each change.
 4. Log in to each account with `schnattr login <account>` (see [Log in](#log-in)).
 5. Give schnattr the macOS permissions (see [Permissions](#permissions)).
@@ -88,6 +88,8 @@ These tools are optional:
 | `schnattr logout <account>` | Remove an account completely (see [Remove an account](#remove-an-account)). `--yes` skips the question. |
 | `schnattr doctor` | Show the state of the config, the permissions, the stores, the daemon and the accounts. |
 | `schnattr daemon` | Run the daemon in the foreground. It logs to the terminal and to `daemon.log`. |
+| `schnattr daemon start` | Start the daemon in the background. A daemon of this build stays, and an older one stops first. |
+| `schnattr daemon restart` | Stop the running daemon of any build, then start this build. |
 | `schnattr daemon stop` | Stop a running daemon. |
 | `schnattr blocked` | List the blocked chats by id. |
 | `schnattr unblock <id>` | Lift a block. The daemon must run. |
@@ -103,7 +105,7 @@ The account name is the network name: `signal`, `imessage`, `telegram` or `whats
 one account per workspace: `slack.<workspace>`, for example `slack.acme`.
 
 Before you log in to a new account, add its section to the config file and run
-`schnattr daemon stop`. A daemon that started before the change does not know the new account.
+`schnattr daemon restart`. A daemon that started before the change does not know the new account.
 
 ### Signal
 
@@ -177,8 +179,8 @@ multiplexer too. macOS looks at the multiplexer binary and not at the terminal.
    sqlite3 "file:$HOME/Library/Messages/chat.db?mode=ro" "select count(*) from chat"
    ```
 
-5. Run `schnattr daemon stop`. Then start `schnattr`. iMessage imports the messages that it
-   missed, and the contact names load.
+5. Run `schnattr daemon restart`. iMessage imports the messages that it missed, and the
+   contact names load.
 
 Homebrew installs command-line tools under a path with the version number. After an update of
 the multiplexer, remove its old entry and add the new path. If macOS ignores an app that has the
@@ -456,6 +458,10 @@ message that you saw.
 Names come from Signal contacts and profiles, and from the macOS Contacts database for phone
 numbers and e-mail addresses. An iMessage chat shows the photo from Contacts, or the photo that
 the person shares through iMessage.
+
+The daemon reads a changed Contacts database within 5 minutes. A chat gets its new name or photo
+only when its network announces the chat again, at the next daemon start. If you add or rename
+a contact in macOS Contacts, run `schnattr daemon restart`.
 
 ### Network limits
 

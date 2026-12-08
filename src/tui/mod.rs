@@ -55,7 +55,7 @@ pub(crate) use app::{App, ComposerMode, Focus};
 use backend::PictureOutput;
 use images::{ImageCache, Motion};
 use start::ensure_daemon;
-pub(crate) use start::stop_for_move;
+pub(crate) use start::{NewerDaemon, restart_for_cli, start_for_cli, stop_for_move};
 use tasks::Tasks;
 
 /// What a loan of the terminal to the picker gives back. The result of the picker stays also after
@@ -293,7 +293,7 @@ impl Link {
 /// A reconnect that failed: the next tick tries again, unless a newer daemon runs. That one
 /// stays, and an alert asks for a restart of the TUI. Each failed request shows it again.
 fn reconnect_failed(app: &mut App, e: &anyhow::Error) {
-    if e.is::<start::NewerDaemon>() {
+    if e.is::<NewerDaemon>() {
         app.tasks.mark_newer_daemon();
         app.status.alert(e.to_string());
         return;
@@ -305,7 +305,7 @@ fn reconnect_failed(app: &mut App, e: &anyhow::Error) {
 /// one. A restart of the same file finds the same daemon, so the text names the way out.
 async fn connect_at_start(paths: &Paths) -> Result<Client> {
     ensure_daemon(paths).await.map_err(|e| {
-        if e.is::<start::NewerDaemon>() {
+        if e.is::<NewerDaemon>() {
             anyhow::anyhow!(
                 "This schnattr is older than the daemon that runs. Start the newer schnattr, or \
                  stop the daemon with `schnattr daemon stop`."

@@ -36,8 +36,8 @@ pub(super) async fn first_contacts_load(
         })
 }
 
-/// New contacts show up without a daemon restart. The databases change rarely, so a slow
-/// mtime check is enough.
+/// The adapters read new names at their next lookup. A chat title changes only when its adapter
+/// announces the chat again. The databases change rarely, so a slow mtime check is enough.
 pub(super) async fn reload_contacts(contacts: Arc<adapters::contacts::Contacts>) {
     run_contacts_checks(CONTACTS_CHECK, || {
         let contacts = Arc::clone(&contacts);

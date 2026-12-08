@@ -27,13 +27,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum DaemonAction {
+    /// Start the daemon in the background, unless a daemon of this build runs
+    Start,
+    /// Stop the running daemon of any build, then start this build in the background
+    Restart,
     /// Ask a running daemon to exit (a running TUI starts a new daemon at once)
     Stop,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the background daemon in the foreground, or stop it
+    /// Run the background daemon in the foreground, or start, restart or stop it
     Daemon {
         #[command(subcommand)]
         action: Option<DaemonAction>,
@@ -107,6 +111,18 @@ fn run_command(command: Option<Command>, paths: Paths) -> Result<()> {
             action: Some(DaemonAction::Stop),
         }) => {
             println!("{}", block_on(stop_daemon(&paths))?);
+            Ok(())
+        }
+        Some(Command::Daemon {
+            action: Some(action @ (DaemonAction::Start | DaemonAction::Restart)),
+        }) => {
+            let (_, created) = config::load(&paths)?;
+            paths.ensure_dirs()?;
+            if let Some(note) = first_run_note(&paths, created) {
+                println!("{note}");
+            }
+            let restart = matches!(action, DaemonAction::Restart);
+            println!("{}", block_on(start_daemon(&paths, restart))?);
             Ok(())
         }
         Some(Command::Login { account, reset }) => login::run(&paths, &account, reset),
@@ -327,6 +343,35 @@ async fn stop_daemon(paths: &Paths) -> Result<&'static str> {
     })
 }
 
+/// Start the daemon of this build, or restart it with `restart`. Return the line to print.
+async fn start_daemon(paths: &Paths, restart: bool) -> Result<String> {
+    let started = if restart {
+        tui::restart_for_cli(paths).await
+    } else {
+        tui::start_for_cli(paths).await
+    };
+    let (pid, ran) = started.map_err(|e| {
+        if e.is::<tui::NewerDaemon>() {
+            anyhow::anyhow!(
+                "a daemon of a newer build runs. Run `schnattr daemon restart` to replace it \
+                 with this binary."
+            )
+        } else {
+            e
+        }
+    })?;
+    Ok(start_line(pid, ran, restart))
+}
+
+/// What `schnattr daemon start` or `restart` says. `ran` means that a daemon ran before.
+fn start_line(pid: u32, ran: bool, restart: bool) -> String {
+    match (ran, restart) {
+        (true, true) => format!("daemon restarted (pid {pid})"),
+        (true, false) => format!("daemon already running (pid {pid})"),
+        (false, _) => format!("daemon started (pid {pid})"),
+    }
+}
+
 /// The filter without `RUST_LOG`. The protocol crates log ids and key names at `info`, and the
 /// `grammers` and `whatsapp_rust` crates fill the log with connection noise.
 const DEFAULT_FILTER: &str = "info,sqlx=warn,presage=info,libsignal_service=warn,\
@@ -411,14 +456,32 @@ mod tests {
     }
 
     #[test]
-    fn the_daemon_action_is_stop() {
-        assert!(matches!(
-            parse(&["daemon", "stop"]),
-            Some(Command::Daemon {
-                action: Some(DaemonAction::Stop)
-            })
-        ));
-        assert!(Cli::try_parse_from(["schnattr", "daemon", "restart"]).is_err());
+    fn the_daemon_actions_are_start_restart_and_stop() {
+        for (word, action) in [
+            ("start", DaemonAction::Start),
+            ("restart", DaemonAction::Restart),
+            ("stop", DaemonAction::Stop),
+        ] {
+            let Some(Command::Daemon {
+                action: Some(parsed),
+            }) = parse(&["daemon", word])
+            else {
+                panic!("daemon {word} did not parse");
+            };
+            assert_eq!(
+                std::mem::discriminant(&parsed),
+                std::mem::discriminant(&action)
+            );
+        }
+        assert!(Cli::try_parse_from(["schnattr", "daemon", "reload"]).is_err());
+    }
+
+    #[test]
+    fn start_lines_tell_a_start_from_a_running_daemon_and_a_restart() {
+        assert_eq!(start_line(7, false, false), "daemon started (pid 7)");
+        assert_eq!(start_line(7, false, true), "daemon started (pid 7)");
+        assert_eq!(start_line(7, true, false), "daemon already running (pid 7)");
+        assert_eq!(start_line(7, true, true), "daemon restarted (pid 7)");
     }
 
     #[test]

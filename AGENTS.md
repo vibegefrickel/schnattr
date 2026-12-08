@@ -401,7 +401,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - **CLI requests check the build** (`cli::same_build`, `cli::OtherBuild`). `daemon_request` and
   the WhatsApp pairing send `Hello` first and refuse a daemon of another build. A login stops on
   that refusal. Only `stop` and the greeting of `schnattr doctor` reach any build
-  (`daemon_request_any_build`).
+  (`daemon_request_any_build`). `schnattr daemon start` and `restart` use the start steps of the
+  TUI (`tui::start::start_for_cli`, `restart_for_cli`). `restart` also stops a newer daemon.
 - **`schnattr doctor` opens the store read-only** (`Store::open_read_only`). It does not create,
   migrate or stamp the store. A missing store and a store due for a migration are report lines.
 - **A login without a running daemon holds `daemon.lock`** until the login ends, so no daemon
@@ -673,7 +674,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   same feature, do not start. Tell the user about the clash.
 - Run `just check` after each change. If clippy has suggestions, run `just fix` first.
 - To test daemon-side changes, start the TUI. It replaces a daemon from an older build by itself.
-  `schnattr daemon stop` also works by hand.
+  `schnattr daemon restart` replaces a daemon of any build by hand.
 - When the user must do something, give one small step per message. Wait for "done" before the
   next step. When the user must choose, ask one question with options. Mark the recommended one.
 

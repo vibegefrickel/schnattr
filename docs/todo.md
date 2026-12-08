@@ -12,8 +12,13 @@
   ground). The loop tests follow the tuilibr audit, the gallery tests wait for the folder job
   (`Fake::settle_until`), and serde_json 1.0.157 fixes RUSTSEC-2026-0649.
 - Done (2026-12-07, uncommitted): a full `cargo update` of 10 crates.
-- Open (user, blocks nothing): commit `Cargo.lock`. Test the crop and the help box over pictures
-  in Ghostty and in herdr.
+- Done (2026-12-08): the maintainer scrolled pictures, and the crop works. The help box covers
+  the pictures correctly. Videos, GIFs and Telegram stickers loop. All of these work in herdr and
+  in plain Ghostty. A draft survives `just install` and a daemon restart. The composer keys and
+  Ctrl+G work, also an editor that quits with an error. `schnattr doctor` reports correctly.
+- Done (2026-12-08, uncommitted): `schnattr daemon start` and `schnattr daemon restart`
+  (`tui::start::start_for_cli`, `restart_for_cli`). Open (user): run `just install`, then
+  `schnattr daemon restart`. The new contact name shows after it.
 - Open (agent): nothing. The WhatsApp `SEND_FILE_BUDGET` gets no test: it is one
   `tokio::time::timeout`, and a test needs a fake `Client`.
 - Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
@@ -23,9 +28,8 @@
   (local snapshot 2026-11-26 13:33). Send a Signal text and a picture, and do the Wi-Fi-off
   `:delete` check. One day later, run the keep-alive checks for `c16d00b`. The XDG move ran.
   Delete `backups/before-xdg-move.db` when all runs well.
-- Open (user, from 2026-11-20): look at a video, a GIF and a TGS sticker loop. Send one iPhone
-  Live Photo over iMessage. Try Ctrl+G. Do the live checks for the three accounts, Telegram,
-  Signal, WhatsApp and "Every network".
+- Open (user, from 2026-11-20): send one iPhone Live Photo over iMessage. Do the live checks for
+  the three accounts, Telegram, Signal, WhatsApp and "Every network".
 - Done (2026-12-07, uncommitted): the third audit. Its 27 fixes cover all networks, the daemon,
   the store and the TUI. `just check` passes with 1 561 tests. No fix ran against a live network.
   Live checks, in this order:
@@ -35,9 +39,6 @@
     arrive. Send a photo into a group that forbids media: the send fails at once.
   - iMessage: a chat whose messages expired stays in the list.
   - Slack: send a file as a thread reply.
-  - TUI: type a draft, run `just install` (the daemon restarts), open another chat, come back. The
-    draft stays. The composer has new keys: up / down, `alt+b` / `alt+f`, `ctrl+k`, home / end per
-    line.
 - Health: `just check` passes on HEAD with tuilibr `b3fb306`: 1 516 tests (1 skipped). No
   worker is live.
 
@@ -74,7 +75,8 @@
    The second audit of 2026-11-28 is fixed in `94dd5bd` to `8478440`. Its live checks:
    - Edit one iMessage within 15 minutes after the send. The edit shows within a few seconds.
    - Rename an iMessage group on the phone. The chat title changes without a restart.
-   - Add a contact on the Mac. Its name replaces the number without a restart.
+   - Add a contact on the Mac. On 2026-12-08 the daemon reloaded the book, but the iMessage chat
+     kept the number. A restart shows the name. See "Known limits".
    - Send a Telegram photo above 10 MiB. It arrives as a document.
    - Send a WhatsApp audio file with a caption. It arrives as a document with the caption.
    - Click a notification while an edit is open. The chat opens in normal mode.
@@ -409,6 +411,11 @@ Each change to the store needs a migration step (AGENTS.md, "Store schema").
   with `read_receipts = "never"`. The README says so.
 
 ## Known limits
+
+- A new or renamed contact in macOS Contacts shows only after a daemon restart. The daemon
+  reloads the book within 5 minutes (`CONTACTS_CHECK`), but no adapter announces its chats
+  again. Only the iMessage adapter keeps its chats in memory. The other adapters keep no chat
+  list. The maintainer accepts the restart (2026-12-08).
 
 - The member rows of the chat header have gaps. Telegram channels and supergroups give the count
   only (the adapter never calls `channels.getParticipants`). A Telegram group that a live update

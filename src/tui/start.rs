@@ -35,7 +35,7 @@ async fn ensure_daemon_with(paths: &Paths, spawn: impl Fn(&Paths) -> Result<()>)
 /// A daemon of a newer build answers. It stays, and this TUI cannot talk to it: the user must
 /// start the new file.
 #[derive(Debug)]
-pub(super) struct NewerDaemon;
+pub(crate) struct NewerDaemon;
 
 impl std::fmt::Display for NewerDaemon {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -308,6 +308,56 @@ pub(crate) async fn stop_for_move(paths: &Paths, wait: Duration) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     Ok(())
+}
+
+/// `schnattr daemon start`: the pid of the daemon of this build, and whether it ran before.
+pub(crate) async fn start_for_cli(paths: &Paths) -> Result<(u32, bool)> {
+    start_with(paths, spawn_daemon).await
+}
+
+/// `start_for_cli` with an injectable daemon start.
+async fn start_with(paths: &Paths, spawn: impl Fn(&Paths) -> Result<()>) -> Result<(u32, bool)> {
+    if let Some(Holder::Ours(c)) = answering_daemon(paths).await? {
+        return Ok((pid_of(&c).await?, true));
+    }
+    Ok((
+        pid_of(&ensure_daemon_with(paths, spawn).await?).await?,
+        false,
+    ))
+}
+
+/// `schnattr daemon restart`: stop the daemon of any build, then start this build. The result
+/// is the new pid, and whether a daemon ran before.
+pub(crate) async fn restart_for_cli(paths: &Paths) -> Result<(u32, bool)> {
+    restart_with(paths, spawn_daemon).await
+}
+
+/// `restart_for_cli` with an injectable daemon start. If the old pid greets again, the old
+/// daemon did not stop, and the restart fails.
+async fn restart_with(paths: &Paths, spawn: impl Fn(&Paths) -> Result<()>) -> Result<(u32, bool)> {
+    let old = match greeted_connection(paths).await {
+        Some((c, greeting)) => {
+            let pid = greeting.map_or(0, |(_, pid)| pid);
+            stop_old_daemon(paths, &c, pid).await;
+            Some(pid)
+        }
+        None => None,
+    };
+    let pid = pid_of(&ensure_daemon_with(paths, spawn).await?).await?;
+    anyhow::ensure!(
+        old != Some(pid),
+        "Daemon pid {pid} does not stop. See {}",
+        paths.log_file().display()
+    );
+    Ok((pid, old.is_some()))
+}
+
+/// The pid in the greeting of the daemon behind `c`.
+async fn pid_of(c: &Client) -> Result<u32> {
+    hello(c)
+        .await
+        .map(|(_, pid)| pid)
+        .context("the daemon does not answer the greeting")
 }
 
 /// Send `Request::Shutdown`. The daemon can close the connection before it writes the reply,
@@ -849,6 +899,55 @@ mod tests {
             ipc::build_id(),
             "the new daemon is the one connected"
         );
+    }
+
+    #[tokio::test]
+    async fn the_cli_start_keeps_a_daemon_of_this_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        paths.ensure_dirs().unwrap();
+        let _current = daemon(&paths, ipc::build_id(), Duration::ZERO);
+        let (_, ran) = start_with(&paths, |_| panic!("not started")).await.unwrap();
+        assert!(ran);
+    }
+
+    #[tokio::test]
+    async fn the_cli_restart_stops_the_old_daemon_and_starts_this_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        paths.ensure_dirs().unwrap();
+        let old = stale_daemon(&paths);
+        let started = Arc::new(Mutex::new(None));
+        let (pid, ran) = restart_with(&paths, |paths| {
+            *started.lock().unwrap() = Some(daemon(paths, ipc::build_id(), Duration::ZERO));
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(ran);
+        assert!(old.is_finished(), "the old daemon was asked to stop");
+        let client = Client::connect(&paths.socket()).await.unwrap();
+        assert_eq!(
+            pid_of(&client).await.unwrap(),
+            pid,
+            "the new daemon answers"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cli_restart_without_a_daemon_starts_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        paths.ensure_dirs().unwrap();
+        let started = Arc::new(Mutex::new(None));
+        let (_, ran) = restart_with(&paths, |paths| {
+            *started.lock().unwrap() = Some(daemon(paths, ipc::build_id(), Duration::ZERO));
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(!ran);
+        assert!(started.lock().unwrap().is_some());
     }
 
     /// A build id newer than any real one.
