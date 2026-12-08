@@ -16,9 +16,9 @@
   the pictures correctly. Videos, GIFs and Telegram stickers loop. All of these work in herdr and
   in plain Ghostty. A draft survives `just install` and a daemon restart. The composer keys and
   Ctrl+G work, also an editor that quits with an error. `schnattr doctor` reports correctly.
-- Done (2026-12-08, uncommitted): `schnattr daemon start` and `schnattr daemon restart`
-  (`tui::start::start_for_cli`, `restart_for_cli`). Open (user): run `just install`, then
-  `schnattr daemon restart`. The new contact name shows after it.
+- Done (2026-12-08): `schnattr daemon start` and `schnattr daemon restart`
+  (`tui::start::start_for_cli`, `restart_for_cli`). After `just install` and a
+  `schnattr daemon restart`, the new contact name shows.
 - Open (agent): nothing. The WhatsApp `SEND_FILE_BUDGET` gets no test: it is one
   `tokio::time::timeout`, and a test needs a fake `Client`.
 - Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
@@ -37,7 +37,9 @@
     a member (it goes). A big file download keeps the daemon memory flat.
   - Telegram: close the lid for one night, then make sure that the edits and deletes of the night
     arrive. Send a photo into a group that forbids media: the send fails at once.
-  - iMessage: a chat whose messages expired stays in the list.
+  - iMessage: a chat whose messages expired stays in the list. On 2026-12-08 no stored chat
+    had lost its messages in `chat.db` yet (14 stored chats, all with messages). The store never
+    had the 19 empty chats of `chat.db`. Their last reads are from 2025-11-29 or older.
   - Slack: send a file as a thread reply.
 - Health: `just check` passes on HEAD with tuilibr `b3fb306`: 1 516 tests (1 skipped). No
   worker is live.
@@ -69,9 +71,10 @@
    `bd40cb4`), before the `4b81740` watch ended. The watch of `c16d00b` replaces it.
 5. schnattr uses grammers 0.12 since `b3c175c` (2026-11-19).
 6. The audit of 2026-11-28 found 27 defects. The commits `88c666e` to `116a942` fix all of them.
-   No fix ran against a live network yet. Do the live checks of the changed paths first: a Signal
-   restart (no attachment downloads again), a Telegram night with the lid closed (the gap
-   backfill), a WhatsApp caption edit, `schnattr doctor` and `schnattr login` with an old daemon.
+   No fix ran against a live network yet. Do the live checks of the changed paths first: a
+   Telegram night with the lid closed (the gap backfill) and a WhatsApp caption edit. On
+   2026-12-08 these passed: a Signal restart wrote no file into the media cache, `schnattr doctor`
+   reports correctly, and `schnattr login signal` refuses a daemon of an older build.
    The second audit of 2026-11-28 is fixed in `94dd5bd` to `8478440`. Its live checks:
    - Edit one iMessage within 15 minutes after the send. The edit shows within a few seconds.
    - Rename an iMessage group on the phone. The chat title changes without a restart.

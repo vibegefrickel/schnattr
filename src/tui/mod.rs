@@ -308,7 +308,7 @@ async fn connect_at_start(paths: &Paths) -> Result<Client> {
         if e.is::<NewerDaemon>() {
             anyhow::anyhow!(
                 "This schnattr is older than the daemon that runs. Start the newer schnattr, or \
-                 stop the daemon with `schnattr daemon stop`."
+                 run `schnattr daemon restart` to use this one."
             )
         } else {
             e

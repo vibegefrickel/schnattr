@@ -227,8 +227,8 @@ impl std::fmt::Display for OtherBuild {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "the running daemon is from a {} build of schnattr than this binary. Run `schnattr \
-             daemon stop`, then start `schnattr` from the binary that you want.",
+            "the build of the running daemon is {} than this binary. Run `schnattr daemon \
+             restart` from the binary that you want.",
             self.0
         )
     }
@@ -680,7 +680,7 @@ mod tests {
             .unwrap_err();
         assert!(
             err.to_string()
-                .starts_with("the running daemon is from a newer build of schnattr"),
+                .starts_with("the build of the running daemon is newer than this binary"),
             "{err}"
         );
         assert_eq!(stop_daemon(&paths).await.unwrap(), "daemon asked to stop");

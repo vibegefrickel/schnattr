@@ -424,8 +424,8 @@ async fn a_first_connect_that_fails_ends_the_loop_with_its_error() {
     let (result, (), _) = run_event_loop_with(&paths, 120, connect, async |_keys| {}).await;
     assert_eq!(
         result.unwrap_err().to_string(),
-        "This schnattr is older than the daemon that runs. Start the newer schnattr, or stop the \
-         daemon with `schnattr daemon stop`."
+        "This schnattr is older than the daemon that runs. Start the newer schnattr, or run \
+         `schnattr daemon restart` to use this one."
     );
     #[expect(
         clippy::let_underscore_must_use,
@@ -665,8 +665,8 @@ async fn a_start_next_to_a_newer_daemon_names_the_way_out() {
     let err = crate::tui::connect_at_start(&paths).await.err().unwrap();
     assert_eq!(
         err.to_string(),
-        "This schnattr is older than the daemon that runs. Start the newer schnattr, or stop the \
-         daemon with `schnattr daemon stop`."
+        "This schnattr is older than the daemon that runs. Start the newer schnattr, or run \
+         `schnattr daemon restart` to use this one."
     );
     assert!(
         matches!(&newer.seen()[..], [Request::Hello]),

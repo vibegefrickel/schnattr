@@ -118,7 +118,7 @@ fn with_account_paused(
         Err(e) => {
             eprintln!(
                 "note: the daemon did not pause {account} ({e:#}). Restart it after the login \
-                 (schnattr daemon stop)"
+                 (`schnattr daemon restart`)"
             );
             (false, None)
         }
