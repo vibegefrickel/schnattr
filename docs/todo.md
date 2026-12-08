@@ -4,45 +4,24 @@
 
 ## Handoff
 
-- Date: 2026-12-07
-- Commit: bee2180226c177f652804f214fd9eca149b31887
-- Done (`375a803`): a picture row that is partly on screen shows a Kitty crop of its visible
-  rows (`images::Cut`). A partly visible loop shows its still.
-- Done (`bee2180`): the help box covers only the pictures under it (`ImageCache::cover`, OSC 11
-  ground). The loop tests follow the tuilibr audit, the gallery tests wait for the folder job
-  (`Fake::settle_until`), and serde_json 1.0.157 fixes RUSTSEC-2026-0649.
-- Done (2026-12-07, uncommitted): a full `cargo update` of 10 crates.
-- Done (2026-12-08): the maintainer scrolled pictures, and the crop works. The help box covers
-  the pictures correctly. Videos, GIFs and Telegram stickers loop. All of these work in herdr and
-  in plain Ghostty. A draft survives `just install` and a daemon restart. The composer keys and
-  Ctrl+G work, also an editor that quits with an error. `schnattr doctor` reports correctly.
-- Done (2026-12-08): `schnattr daemon start` and `schnattr daemon restart`
-  (`tui::start::start_for_cli`, `restart_for_cli`). After `just install` and a
-  `schnattr daemon restart`, the new contact name shows.
-- Open (agent): nothing. The WhatsApp `SEND_FILE_BUDGET` gets no test: it is one
-  `tokio::time::timeout`, and a test needs a fake `Client`.
-- Open (user, from 2026-11-28): run `just install`, then do the live checks of item 6 in "Next
-  steps". No audit fix ran against a live network.
-- Open (user): the `c16d00b` build runs from 2026-11-26 14:14. It migrated `signal.db`, and the
-  Signal import and the live receive worked. The copy before the migration is in Time Machine
-  (local snapshot 2026-11-26 13:33). Send a Signal text and a picture, and do the Wi-Fi-off
-  `:delete` check. One day later, run the keep-alive checks for `c16d00b`. The XDG move ran.
-  Delete `backups/before-xdg-move.db` when all runs well.
-- Open (user, from 2026-11-20): send one iPhone Live Photo over iMessage. Do the live checks for
-  the three accounts, Telegram, Signal, WhatsApp and "Every network".
-- Done (2026-12-07, uncommitted): the third audit. Its 27 fixes cover all networks, the daemon,
-  the store and the TUI. `just check` passes with 1 561 tests. No fix ran against a live network.
-  Live checks, in this order:
-  - WhatsApp: a contact deletes their own message (it goes). A group admin deletes the message of
-    a member (it goes). A big file download keeps the daemon memory flat.
-  - Telegram: close the lid for one night, then make sure that the edits and deletes of the night
-    arrive. Send a photo into a group that forbids media: the send fails at once.
-  - iMessage: a chat whose messages expired stays in the list. On 2026-12-08 no stored chat
-    had lost its messages in `chat.db` yet (14 stored chats, all with messages). The store never
-    had the 19 empty chats of `chat.db`. Their last reads are from 2025-11-29 or older.
-  - Slack: send a file as a thread reply.
-- Health: `just check` passes on HEAD with tuilibr `b3fb306`: 1 516 tests (1 skipped). No
-  worker is live.
+- Date: 2026-12-08
+- Commit: 51bffa648223a8eda970d6139b16b9143b7e5412
+- Done: `schnattr daemon start` and `schnattr daemon restart` (`tui::start::start_for_cli`,
+  `restart_for_cli`). The build and login texts name `schnattr daemon restart`.
+- Done: a new macOS contact shows only after a daemon restart. README and "Known limits" say so.
+- Done (live, 2026-12-08): picture crop, help box, loops (herdr and Ghostty), draft across a
+  daemon restart, composer keys, Ctrl+G, `schnattr doctor`, login refusal of an older daemon,
+  Signal restart without new downloads.
+- Done (uncommitted): `stop_for_move` and `restart_with` share `stop_answering`. A test covers
+  a restart whose old daemon of this build keeps serving.
+- Open (agent): nothing.
+- Open (user): run `just install` for the new texts. Do the live checks of item 7 in "Next
+  steps" (third audit) and item 6 (the first two audits of 2026-11-28).
+- Open (user): Signal `c16d00b`: a text, a picture, the Wi-Fi-off `:delete`, the keep-alive
+  checks. Then delete `backups/before-xdg-move.db`.
+- Open (user): an iPhone Live Photo over iMessage, and the "Every network" checks.
+- Health: `just check` passes on the tree with tuilibr `d2c9154`: 1 566 tests (1 skipped). The
+  review of this session found no "Must fix". No worker is live.
 
 ## Open work
 
@@ -83,6 +62,18 @@
    - Send a Telegram photo above 10 MiB. It arrives as a document.
    - Send a WhatsApp audio file with a caption. It arrives as a document with the caption.
    - Click a notification while an edit is open. The chat opens in normal mode.
+7. The third audit (2026-12-07) has 27 fixes in all networks, the daemon, the store and the TUI.
+   Its live checks, in this order:
+   - WhatsApp: a contact deletes their own message (it goes). A group admin deletes the message of
+     a member (it goes). A big file download keeps the daemon memory flat.
+   - Telegram: close the lid for one night, then make sure that the edits and deletes of the night
+     arrive. Send a photo into a group that forbids media: the send fails at once.
+   - iMessage: a chat whose messages expired stays in the list. On 2026-12-08 no stored chat had
+     lost its messages in `chat.db` yet (14 stored chats, all with messages). The store never had
+     the 19 empty chats of `chat.db`. Their last reads are from 2025-11-29 or older.
+   - Slack: send a file as a thread reply.
+   - The WhatsApp `SEND_FILE_BUDGET` gets no test: it is one `tokio::time::timeout`, and a test
+     needs a fake `Client`.
 
 ### Code
 

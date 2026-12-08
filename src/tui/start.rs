@@ -293,9 +293,7 @@ async fn stop_old_daemon(paths: &Paths, c: &Client, greeted: u32) {
 /// until no process holds the lock, `wait` at most. A lock that stays held is an error with the
 /// pid of the holder.
 pub(crate) async fn stop_for_move(paths: &Paths, wait: Duration) -> Result<()> {
-    if let Some((c, greeting)) = greeted_connection(paths).await {
-        stop_old_daemon(paths, &c, greeting.map_or(0, |(_, pid)| pid)).await;
-    }
+    stop_answering(paths).await;
     let deadline = tokio::time::Instant::now() + wait;
     while crate::daemon::lock_is_held(paths)? {
         if tokio::time::Instant::now() >= deadline {
@@ -308,6 +306,16 @@ pub(crate) async fn stop_for_move(paths: &Paths, wait: Duration) -> Result<()> {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     Ok(())
+}
+
+/// Stop the daemon of any build that answers on the socket, with the steps of
+/// [`stop_old_daemon`]. The result is the pid of its greeting (0 without one), or `None` when
+/// nothing answers.
+async fn stop_answering(paths: &Paths) -> Option<u32> {
+    let (c, greeting) = greeted_connection(paths).await?;
+    let pid = greeting.map_or(0, |(_, pid)| pid);
+    stop_old_daemon(paths, &c, pid).await;
+    Some(pid)
 }
 
 /// `schnattr daemon start`: the pid of the daemon of this build, and whether it ran before.
@@ -335,14 +343,7 @@ pub(crate) async fn restart_for_cli(paths: &Paths) -> Result<(u32, bool)> {
 /// `restart_for_cli` with an injectable daemon start. If the old pid greets again, the old
 /// daemon did not stop, and the restart fails.
 async fn restart_with(paths: &Paths, spawn: impl Fn(&Paths) -> Result<()>) -> Result<(u32, bool)> {
-    let old = match greeted_connection(paths).await {
-        Some((c, greeting)) => {
-            let pid = greeting.map_or(0, |(_, pid)| pid);
-            stop_old_daemon(paths, &c, pid).await;
-            Some(pid)
-        }
-        None => None,
-    };
+    let old = stop_answering(paths).await;
     let pid = pid_of(&ensure_daemon_with(paths, spawn).await?).await?;
     anyhow::ensure!(
         old != Some(pid),
@@ -932,6 +933,34 @@ mod tests {
             pid,
             "the new daemon answers"
         );
+    }
+
+    #[tokio::test]
+    async fn the_cli_restart_fails_when_the_old_daemon_of_this_build_keeps_serving() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        paths.ensure_dirs().unwrap();
+        // It answers the shutdown request and keeps serving. Its pid is gone, so the SIGTERM and
+        // the wait for the exit end at once, and the start finds the same daemon again.
+        let (shutdown, rx) = watch::channel(false);
+        let _old = serve_stale(
+            &paths,
+            Stale {
+                build: ipc::build_id(),
+                linger: Duration::ZERO,
+                late: Duration::ZERO,
+                on_shutdown: OnShutdown::Answer,
+                greeted: AtomicBool::new(false),
+                pid: gone_pid(),
+                shutdown: Arc::new(shutdown),
+                bcast: broadcast::channel(4).0,
+            },
+            rx,
+        );
+        let err = restart_with(&paths, |_| panic!("not started"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("does not stop"), "{err:#}");
     }
 
     #[tokio::test]
