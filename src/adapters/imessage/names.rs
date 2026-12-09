@@ -13,7 +13,7 @@ use super::{
 use crate::{
     adapter::AdapterContext,
     adapters::common,
-    model::{ConvKind, Conversation},
+    model::{ConvKind, Conversation, Member},
 };
 
 /// The photos that people share through iMessage, by handle (phone number or e-mail address).
@@ -122,7 +122,10 @@ pub(super) fn conv_from_chat(
     if is_group && !names.is_empty() {
         c.participants_count = u32::try_from(names.len() + 1).ok();
     }
-    c.participants = names;
+    c.participants = names
+        .into_iter()
+        .map(|name| Member::new("", name))
+        .collect();
     c.last_activity = apple_to_unix_ms(chat.last_date);
     c.can_send = super::send::can_send(chat);
     // Groups have no picture in chat.db. The picture of a person comes from the macOS Contacts

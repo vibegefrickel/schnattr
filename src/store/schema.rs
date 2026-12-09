@@ -113,7 +113,7 @@ pub(super) async fn create(pool: &SqlitePool) -> Result<()> {
 
 /// Current `PRAGMA user_version`. Stores with tables and a version below [`OLDEST_MIGRATED`]
 /// are from before the first release, and `Store::open` refuses them.
-pub(super) const USER_VERSION: i64 = 10;
+pub(super) const USER_VERSION: i64 = 11;
 
 /// The oldest store version that [`migrate`] lifts to [`USER_VERSION`].
 pub(super) const OLDEST_MIGRATED: i64 = 7;
@@ -135,6 +135,14 @@ pub(super) async fn migrate(pool: &SqlitePool) -> Result<()> {
     if version < 10 {
         sqlx::query(
             "ALTER TABLE conversations ADD COLUMN unlisted_since INTEGER NOT NULL DEFAULT 0",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    if version < 11 {
+        // The members become `{id, name}` objects. The next listing of each chat fills the ids.
+        sqlx::query(
+            "UPDATE conversations SET participants = (SELECT json_group_array(json_object('id', '', 'name', value)) FROM json_each(conversations.participants))",
         )
         .execute(&mut *tx)
         .await?;

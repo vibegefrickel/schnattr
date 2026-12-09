@@ -10,8 +10,8 @@ use anyhow::Result;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::model::{
-    AccountId, Attachment, Author, ConnState, ConvId, Conversation, Delivery, Message, Network,
-    PollVote, Reaction, Receipt,
+    AccountId, Attachment, Author, ConnState, ConvId, Conversation, Delivery, Mention, Message,
+    Network, PollVote, Reaction, Receipt,
 };
 
 pub(crate) enum Command {
@@ -99,6 +99,13 @@ pub(crate) struct SendText {
     /// lets the client pick the message id or timestamp uses it. So a send that repeats after a
     /// timeout cannot land twice.
     pub key: i64,
+    /// The "@name"s of `body` that name a stored member with an id, in text order. The daemon
+    /// finds them at send time (`model::mentions_in`).
+    #[expect(
+        dead_code,
+        reason = "the adapters read it once the mention workers merge"
+    )]
+    pub mentions: Vec<Mention>,
 }
 
 #[cfg(test)]
@@ -110,6 +117,7 @@ impl SendText {
             body: body.into(),
             reply_to: None,
             key: 0,
+            mentions: Vec::new(),
         }
     }
 }

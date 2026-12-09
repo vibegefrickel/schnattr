@@ -13,7 +13,7 @@ use super::{State, import::flood_wait};
 use crate::{
     adapter::Event,
     adapters::common::{self, Members, lock},
-    model::{ConvKind, Conversation},
+    model::{ConvKind, Conversation, Member},
 };
 
 pub(super) fn peer_title(p: &Peer) -> String {
@@ -122,7 +122,11 @@ impl State {
         };
         let members = lock(&self.members).get(&chat).cloned().unwrap_or_default();
         conv.participants_count = own_count(p).or(members.count);
-        conv.participants = members.names;
+        conv.participants = members
+            .names
+            .into_iter()
+            .map(|name| Member::new("", name))
+            .collect();
         conv.avatar = self.avatar_path(p).filter(|p| p.exists());
         conv
     }

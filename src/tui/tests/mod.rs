@@ -187,7 +187,7 @@ fn fixture_with(tasks: Tasks) -> (tempfile::TempDir, App) {
         },
     ];
     let conv = |id: &str, net, kind, title: &str, unread| Conversation {
-        participants: vec!["a".into(), "b".into()],
+        participants: fixtures::members(&["a", "b"]),
         last_activity: 1_700_000_000_000,
         unread,
         can_send: kind == ConvKind::Dm,

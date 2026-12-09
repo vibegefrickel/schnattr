@@ -124,7 +124,11 @@ async fn an_announce_with_a_cached_title_keeps_the_members_of_this_run() {
             ("Climbing", Some(2)),
             "fresh: {fresh}"
         );
-        assert_eq!(conv.participants, ["Bea Contact"], "fresh: {fresh}");
+        assert_eq!(
+            fixtures::names_of(&conv.participants),
+            ["Bea Contact"],
+            "fresh: {fresh}"
+        );
     }
 }
 
@@ -158,7 +162,14 @@ async fn the_participating_groups_give_their_members_to_the_synced_groups() {
     let rows: Vec<_> = drain_events(&mut rx)
         .into_iter()
         .filter_map(|e| match e {
-            Event::Conversation(c) => Some((c.id.to_string(), c.title, c.participants)),
+            Event::Conversation(c) => Some((
+                c.id.to_string(),
+                c.title,
+                fixtures::names_of(&c.participants)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            )),
             _ => None,
         })
         .collect();

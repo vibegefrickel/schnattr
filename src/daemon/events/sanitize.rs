@@ -84,7 +84,9 @@ pub(super) fn sanitize_event(event: &mut Event) {
 /// The TUI shows the title, the participants and a draft in the list and the header.
 fn sanitize_conversation(c: &mut Conversation) {
     sanitize(&mut c.title);
-    c.participants.iter_mut().for_each(sanitize);
+    c.participants
+        .iter_mut()
+        .for_each(|member| sanitize(&mut member.name));
     if let Some(draft) = &mut c.draft {
         sanitize(&mut draft.body);
     }

@@ -104,6 +104,7 @@ pub(super) async fn send_file(
         body: file.caption.unwrap_or_default(),
         reply_to: file.reply_to,
         key: file.key,
+        mentions: Vec::new(),
     };
     let echo = deliver(manager, ctx, text, pointers).await?;
     ctx.emit(with_duration(echo, voice.as_ref())).await;

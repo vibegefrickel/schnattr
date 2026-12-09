@@ -145,11 +145,15 @@ async fn a_group_announce_without_members_keeps_the_stored_names() {
     let id: ConvId = "telegram:-7".parse().unwrap();
     let names = async |c: Conversation| {
         store.put_row(&c).await;
-        store.stored_row(&id).await.participants
+        let names = store.stored_row(&id).await.participants;
+        crate::model::fixtures::names_of(&names)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
     };
     let group = |participants: &[&str]| Conversation {
         kind: ConvKind::Group,
-        participants: participants.iter().map(ToString::to_string).collect(),
+        participants: crate::model::fixtures::members(participants),
         ..conv("telegram:-7")
     };
     assert_eq!(names(group(&["Anna", "Bea"])).await, ["Anna", "Bea"]);

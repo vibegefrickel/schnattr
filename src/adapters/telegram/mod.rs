@@ -150,6 +150,7 @@ impl Commands for Handler {
             body,
             reply_to,
             key,
+            ..
         } = text;
         self.state
             .send_text(&self.client, &conv, body, reply_to, key)

@@ -21,7 +21,7 @@ use super::{Live, State, ids::is_group};
 use crate::{
     adapter::Event,
     adapters::common::{self, Members, lock},
-    model::{ConvKind, Conversation, now_ms},
+    model::{ConvKind, Conversation, Member, now_ms},
 };
 
 /// Title of a group whose metadata is not (yet) known.
@@ -74,7 +74,11 @@ impl State {
         };
         let kind = if group { ConvKind::Group } else { ConvKind::Dm };
         let mut c = Conversation::new(self.conv(chat_key), self.ctx.network, kind, title);
-        c.participants = members.names;
+        c.participants = members
+            .names
+            .into_iter()
+            .map(|name| Member::new("", name))
+            .collect();
         c.participants_count = members.count;
         c.avatar = self.avatar(chat_key);
         c

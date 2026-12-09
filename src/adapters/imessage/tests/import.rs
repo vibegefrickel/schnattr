@@ -60,7 +60,10 @@ async fn load_lists_chats_with_messages_except_the_self_chat() {
         (ConvKind::Group, "Team")
     );
     assert!(group.can_send, "iMessage groups send by chat id");
-    assert_eq!(group.participants, vec!["Alice", BOB]);
+    assert_eq!(
+        crate::model::fixtures::names_of(&group.participants),
+        vec!["Alice", BOB]
+    );
     assert_eq!(group.participants_count, Some(3), "the count includes us");
     assert_eq!(dm.participants_count, None, "a direct chat has no count");
 }

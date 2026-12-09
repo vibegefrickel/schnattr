@@ -238,3 +238,28 @@ fn now_ms_is_a_recent_unix_millisecond_timestamp() {
     assert!(t > 1_700_000_000_000, "{t}");
     assert!(now_ms() >= t);
 }
+
+#[test]
+fn mentions_take_the_longest_member_name_with_an_id_in_text_order() {
+    use super::{Member, mentions_in};
+    let members = [
+        Member::new("aci-1", "Mirko"),
+        Member::new("aci-2", "Mirko Example"),
+        Member::new("aci-3", "Anna"),
+        Member::new("", "Nobody"),
+    ];
+    let mentions = mentions_in(
+        "@Anna, frag @Mirko Example und @Mirko! @Annabel @Nobody @",
+        &members,
+    );
+    let found: Vec<(usize, &str)> = mentions
+        .iter()
+        .map(|m| (m.at, m.member.id.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [(0, "aci-3"), (12, "aci-2"), (31, "aci-1")],
+        "a longer word, a member without an id and a bare @ name nobody"
+    );
+    assert!(mentions_in("no at sign", &members).is_empty());
+}

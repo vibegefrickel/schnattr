@@ -164,7 +164,7 @@ fn members(c: &Conversation, messages: &[Message], width: usize) -> Vec<String> 
     let mut names: Vec<(&str, Option<i64>)> = c
         .participants
         .iter()
-        .filter_map(|participant| senders.name(participant))
+        .filter_map(|participant| senders.name(&participant.name))
         .collect();
     if names.is_empty() {
         return vec![truncate_width(&format!("{count} participants"), width)];
@@ -343,7 +343,7 @@ mod tests {
     use super::members;
     use crate::model::{
         ConvKind, Message, Network,
-        fixtures::{conv, message},
+        fixtures::{conv, members as stored, message},
     };
 
     /// A message of `sender` at `ts` in the group.
@@ -359,9 +359,7 @@ mod tests {
         let mut c = conv("imessage:group");
         c.network = Network::Imessage;
         c.kind = ConvKind::Group;
-        c.participants = ["Detlef", "Hans", "Petra", "Ulla", "Werner"]
-            .map(String::from)
-            .to_vec();
+        c.participants = stored(&["Detlef", "Hans", "Petra", "Ulla", "Werner"]);
         c.participants_count = Some(38);
         c
     }
@@ -387,9 +385,7 @@ mod tests {
     fn member_ids_take_the_names_of_their_messages_and_never_show_raw() {
         let mut signal = group();
         signal.network = Network::Signal;
-        signal.participants = [ACI_1, ACI_2, "PNI:00000000-0000-4000-8000-00000000000a"]
-            .map(String::from)
-            .to_vec();
+        signal.participants = stored(&[ACI_1, ACI_2, "PNI:00000000-0000-4000-8000-00000000000a"]);
         signal.participants_count = None;
         let mut hans = from("Hans", 10);
         hans.sender_id = ACI_2.to_owned();
@@ -425,18 +421,16 @@ mod tests {
     fn a_stored_whatsapp_id_never_shows_and_a_name_with_an_at_sign_does() {
         let mut c = group();
         c.network = Network::Whatsapp;
-        c.participants = [
+        c.participants = stored(&[
             "4915100000001@s.whatsapp.net",
             "100000000000001@lid",
             "Petra",
-        ]
-        .map(String::from)
-        .to_vec();
+        ]);
         c.participants_count = None;
         assert_eq!(members(&c, &[], 80), ["3 participants: Petra"]);
         let mut telegram = group();
         telegram.network = Network::Telegram;
-        telegram.participants = ["@alice", "Max @ Home"].map(String::from).to_vec();
+        telegram.participants = stored(&["@alice", "Max @ Home"]);
         telegram.participants_count = None;
         assert_eq!(
             members(&telegram, &[], 80),
@@ -444,7 +438,7 @@ mod tests {
             "a username and a name with an @ are names"
         );
         let mut imessage = group();
-        imessage.participants = vec!["petra@example.org".to_owned()];
+        imessage.participants = stored(&["petra@example.org"]);
         imessage.participants_count = None;
         assert_eq!(
             members(&imessage, &[], 80),
@@ -456,7 +450,7 @@ mod tests {
     #[test]
     fn the_members_fill_two_rows_with_whole_names() {
         let mut c = group();
-        c.participants[0] = "Det\nlef".to_owned();
+        c.participants[0].name = "Det\nlef".to_owned();
         assert_eq!(
             members(&c, &[], 26),
             ["38 participants: Det lef,", "Hans, Petra, Ulla, Werner"],
@@ -480,7 +474,9 @@ mod tests {
     #[test]
     fn a_large_group_joins_only_what_fits() {
         let mut c = group();
-        c.participants = (0..1000).map(|n| format!("Member {n}")).collect();
+        c.participants = (0..1000)
+            .map(|n| crate::model::Member::new("", format!("Member {n}")))
+            .collect();
         c.participants_count = None;
         let messages = [from("Member 999", 5)];
         assert_eq!(
@@ -495,13 +491,14 @@ mod tests {
     #[test]
     fn a_name_wider_than_a_row_is_skipped_and_the_next_one_shows() {
         let mut c = group();
-        c.participants = vec!["A very long name of a member".to_owned(), "Hans".to_owned()];
+        c.participants = stored(&["A very long name of a member", "Hans"]);
         assert_eq!(
             members(&c, &[], 20),
             ["38 participants:", "Hans, …"],
             "the next name still shows, and the ellipsis says that one is left out"
         );
-        c.participants.insert(0, "Detlef".to_owned());
+        c.participants
+            .insert(0, crate::model::Member::new("", "Detlef"));
         assert_eq!(
             members(&c, &[], 26),
             ["38 participants: Detlef,", "Hans, …"]

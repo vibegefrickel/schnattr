@@ -333,15 +333,18 @@ fn small_groups_are_asked_for_their_members_once_per_run() {
     assert!(st.members_due(&crew, &conv), "the dialog has no names");
     let names = vec!["Anna".to_owned(), "Bea".to_owned()];
     let members = Members {
-        names: names.clone(),
+        names,
         count: Some(3),
     };
     st.members.lock().unwrap().insert(-7, members);
     let conv = st.conversation(&crew, None);
     assert!(!st.members_due(&crew, &conv), "fetched once");
     assert_eq!(
-        (conv.participants, conv.participants_count),
-        (names, Some(3))
+        (
+            crate::model::fixtures::names_of(&conv.participants),
+            conv.participants_count
+        ),
+        (vec!["Anna", "Bea"], Some(3))
     );
 
     let mut news = raw_channel(456, "News");

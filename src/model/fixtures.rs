@@ -1,6 +1,6 @@
 //! Rows shared by the daemon and store tests: a Signal DM with Alice.
 
-use super::{ConvKind, Conversation, Delivery, ME, Message, MsgKind, Network, Receipt};
+use super::{ConvKind, Conversation, Delivery, ME, Member, Message, MsgKind, Network, Receipt};
 
 /// A receipt for the message `<sender>:<ts>`.
 pub(crate) fn receipt(sender: &str, ts: i64) -> Receipt {
@@ -9,6 +9,16 @@ pub(crate) fn receipt(sender: &str, ts: i64) -> Receipt {
         sender_id: sender.to_owned(),
         ts,
     }
+}
+
+/// Members without network ids, as a store row from before version 11 holds them.
+pub(crate) fn members(names: &[&str]) -> Vec<Member> {
+    names.iter().map(|name| Member::new("", *name)).collect()
+}
+
+/// The names of `members`, for tests that do not look at the ids.
+pub(crate) fn names_of(members: &[Member]) -> Vec<&str> {
+    members.iter().map(|m| m.name.as_str()).collect()
 }
 
 pub(crate) fn conv(id: &str) -> Conversation {

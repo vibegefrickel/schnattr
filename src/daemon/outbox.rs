@@ -15,7 +15,7 @@ use crate::{
     adapter::{Command, SendFile, SendText, is_permanent, permanent},
     adapters::common,
     ipc::Push,
-    model::{Attachment, ConvId, Delivery, Message, now_ms},
+    model::{Attachment, ConvId, Delivery, Mention, Message, mentions_in, now_ms},
     store::{NewSend, OutboxItem, OutboxKind},
 };
 
@@ -209,6 +209,22 @@ impl Daemon {
         }
     }
 
+    /// The mentions of `body` among the stored members of `conv`. A store error mentions nobody,
+    /// so the text still goes out.
+    async fn mentions(&self, conv: &ConvId, body: &str) -> Vec<Mention> {
+        if !body.contains('@') {
+            return Vec::new();
+        }
+        match self.store.conversation(conv).await {
+            Ok(Some(c)) => mentions_in(body, &c.participants),
+            Ok(None) => Vec::new(),
+            Err(e) => {
+                tracing::warn!("outbox: members of {}: {e:#}", conv.redacted());
+                Vec::new()
+            }
+        }
+    }
+
     /// Hand one queued item to its adapter. A file that vanished is a permanent failure.
     async fn send_item(&self, item: &OutboxItem) -> Result<()> {
         let conv = item.conv.clone();
@@ -228,11 +244,13 @@ impl Daemon {
             self.adapter_cmd(&item.account, |reply| Command::SendFile(file, reply))
                 .await
         } else {
+            let mentions = self.mentions(&conv, &item.body).await;
             let text = SendText {
                 conv,
                 body: item.body.clone(),
                 reply_to: item.reply_to.clone(),
                 key: item.created,
+                mentions,
             };
             self.adapter_cmd(&item.account, |reply| Command::SendText(text, reply))
                 .await

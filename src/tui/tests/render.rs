@@ -1037,7 +1037,9 @@ async fn the_header_shows_picture_members_and_read_only() {
 #[test]
 fn the_members_of_a_group_fill_two_header_rows_at_every_width() {
     let (_dir, mut app) = fixture();
-    app.convs[1].participants = (1..=60).map(|n| format!("Member {n}")).collect();
+    app.convs[1].participants = (1..=60)
+        .map(|n| crate::model::Member::new("", format!("Member {n}")))
+        .collect();
     app.convs[1].participants_count = None;
     app.open = Some(conv("imessage:chat1"));
     for width in [80, 100, 120, 160, 220] {

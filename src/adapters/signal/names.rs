@@ -23,7 +23,7 @@ use super::{Mgr, ids::thread_remote};
 use crate::{
     adapter::AdapterContext,
     adapters::common::{self, NameCache, short_id},
-    model::{ConvId, ConvKind, Conversation, ME},
+    model::{ConvId, ConvKind, Conversation, ME, Member},
 };
 
 /// The name cache plus the threads that the adapter already announced as conversations. It is
@@ -249,7 +249,11 @@ pub(super) async fn describe_thread(
                 });
             let mut conv = Conversation::new(id, ctx.network, ConvKind::Group, title);
             if let Some(g) = &group {
-                conv.participants = member_names(manager, ctx, names, me, g).await;
+                conv.participants = member_names(manager, ctx, names, me, g)
+                    .await
+                    .into_iter()
+                    .map(|name| Member::new("", name))
+                    .collect();
                 conv.participants_count = u32::try_from(g.members.len()).ok();
                 group_avatar(manager, ctx, key, g).await.apply(&mut conv);
             }

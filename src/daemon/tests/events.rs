@@ -144,16 +144,16 @@ async fn conversation_rows_keep_real_titles_and_lose_control_characters() {
 
     let mut reversed = conv("signal:+49");
     reversed.title = "Bob".into();
-    reversed.participants = vec![
-        "Eve\u{202E}gpj.exe".into(),
-        "Carol\u{202D}\x07".into(),
-        "\u{2067}דנה\u{2069} \u{202B}נועם\u{202C}".into(),
-    ];
+    reversed.participants = fixtures::members(&[
+        "Eve\u{202E}gpj.exe",
+        "Carol\u{202D}\x07",
+        "\u{2067}דנה\u{2069} \u{202B}נועם\u{202C}",
+    ]);
     h.daemon
         .event("signal", Event::Conversation(reversed))
         .await;
     assert_eq!(
-        h.daemon.stored_row(&id).await.participants,
+        fixtures::names_of(&h.daemon.stored_row(&id).await.participants),
         [
             "Evegpj.exe",
             "Carol",
@@ -169,7 +169,7 @@ async fn a_row_parked_for_a_deleted_chat_is_sanitized_before_it_comes_back() {
     let id = deleted_thread(&mut h).await;
     let mut listed = conv("signal:+49");
     listed.title = "Eve\u{202E}".into();
-    listed.participants = vec!["Eve\u{202E}gpj.exe".into()];
+    listed.participants = fixtures::members(&["Eve\u{202E}gpj.exe"]);
     listed.last_activity = 30;
     h.daemon.event("signal", Event::Conversation(listed)).await;
     // A merge into the deleted chat brings the parked row back past `apply`.
@@ -182,8 +182,8 @@ async fn a_row_parked_for_a_deleted_chat_is_sanitized_before_it_comes_back() {
     h.daemon.event("signal", merge).await;
     let back = h.daemon.stored_row(&id).await;
     assert_eq!(
-        (back.title.as_str(), back.participants.as_slice()),
-        ("Eve", ["Evegpj.exe".to_owned()].as_slice())
+        (back.title.as_str(), fixtures::names_of(&back.participants)),
+        ("Eve", vec!["Evegpj.exe"])
     );
 }
 

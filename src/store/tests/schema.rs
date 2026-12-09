@@ -149,7 +149,7 @@ async fn store_at_version_7(path: &Path, messages: &[Message]) {
     sqlx::raw_sql(VERSION_7).execute(&pool).await.unwrap();
     sqlx::query(
         "INSERT INTO conversations (id, account, network, kind, title, participants)
-         VALUES ('signal:alice', 'signal', '\"signal\"', 'dm', 'Alice', '[]')",
+         VALUES ('signal:alice', 'signal', '\"signal\"', 'dm', 'Alice', '[\"Bob\"]')",
     )
     .execute(&pool)
     .await
@@ -191,6 +191,11 @@ async fn a_store_at_version_7_migrates_after_a_copy_of_it() {
     );
     let row = store.stored_row(&"signal:alice".parse().unwrap()).await;
     assert!(!row.unlisted);
+    assert_eq!(
+        row.participants,
+        crate::model::fixtures::members(&["Bob"]),
+        "the step makes each stored name a member without an id"
+    );
     assert!(store.message("signal:alice:1").await.unwrap().is_some());
     let local: Vec<String> =
         sqlx::query_scalar("SELECT id FROM messages WHERE has_local = 1 ORDER BY id")

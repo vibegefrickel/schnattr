@@ -242,7 +242,11 @@ async fn group_messages_land_in_the_group_with_its_title_and_members() {
     let events = live(&manager, &ctx, &names, &data(UUID, 1_800, group_dm("hi"))).await;
     let c = conversation(&events[0]);
     assert_eq!((c.kind, c.title.as_str()), (ConvKind::Group, "Climbing"));
-    assert_eq!(c.participants, [short_id(UUID)], "names without us");
+    assert_eq!(
+        crate::model::fixtures::names_of(&c.participants),
+        [short_id(UUID)],
+        "names without us"
+    );
     assert_eq!(c.participants_count, Some(2));
     assert!(c.avatar.is_none(), "group without picture");
     assert_eq!(message(&events[1]).id, format!("signal:{remote}:1800"));
@@ -445,6 +449,34 @@ async fn edits_from_others_replace_the_text() {
     let m = message(&events[0]);
     assert_eq!((m.ts, m.body.as_str(), m.from_me), (1_600, "fixed", false));
     assert!(live(&manager, &ctx, &names, &edit(None)).await.is_empty());
+}
+
+#[tokio::test]
+async fn mentions_show_the_name_where_signal_puts_the_placeholder() {
+    use presage::libsignal_service::proto::{BodyRange, body_range::AssociatedValue};
+    let (ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    let names = Names::default();
+    names.announce(UUID);
+    names.by_id.remember(UUID, "Alice");
+    names.by_id.remember(BOB, "Bob");
+    let range = |start, value| BodyRange {
+        start: Some(start),
+        length: Some(1),
+        associated_value: Some(value),
+    };
+    let bob = Uuid::parse_str(BOB).unwrap().as_bytes().to_vec();
+    let dm = DataMessage {
+        body_ranges: vec![
+            range(11, AssociatedValue::MentionAci(UUID.into())),
+            range(5, AssociatedValue::MentionAciBinary(bob)),
+            range(0, AssociatedValue::Style(1)),
+            range(40, AssociatedValue::MentionAci(UUID.into())),
+        ],
+        ..text("hi 🌲\u{fffc} and \u{fffc}!")
+    };
+    let events = live(&manager, &ctx, &names, &data(UUID, 1_600, dm)).await;
+    assert_eq!(message(&events[0]).body, "hi 🌲@Bob and @Alice!");
 }
 
 #[tokio::test]

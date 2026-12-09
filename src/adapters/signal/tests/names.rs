@@ -199,7 +199,7 @@ async fn group_members_are_named_from_the_local_stores_without_us() {
     let names = Names::default();
     let grp = describe_thread(&manager, &ctx, &names, own(), &Thread::Group(GROUP_KEY)).await;
     assert_eq!(
-        grp.participants,
+        crate::model::fixtures::names_of(&grp.participants),
         ["Alice", "Bob Book", "Carol", &short_id(UNKNOWN)],
         "names in member order, the short id without a stored name"
     );

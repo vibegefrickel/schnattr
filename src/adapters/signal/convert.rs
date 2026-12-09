@@ -5,7 +5,9 @@ use presage::{
         content::{Content, ContentBody, DataMessage},
         prelude::Uuid,
         proto::{
-            EditMessage, ReceiptMessage, SyncMessage, receipt_message,
+            BodyRange, EditMessage, ReceiptMessage, SyncMessage,
+            body_range::AssociatedValue,
+            receipt_message,
             sync_message::{Content as SyncContent, Sent},
         },
         protocol::ServiceId,
@@ -197,7 +199,7 @@ async fn edit(
         (Some(target), Some(dm)) if by_author(account, thread, incoming, target).await => {
             // The edit has its own sent timestamp, so its long text gets its own cache file.
             let id = message_id(&account.ctx.account, incoming.remote, incoming.sent);
-            let (body, _) = body_of(account.manager, account.ctx, &id, dm, incoming.live).await;
+            let (body, _) = body_of(account, &id, dm, incoming.live).await;
             edit_message(account.ctx, incoming, target, dm, body)
         }
         _ => vec![],
@@ -313,7 +315,7 @@ async fn data_message(
     }
     names.authors.remember(remote, sent, *sender_sid);
     let id = message_id(&ctx.account, remote, sent);
-    let (body, long_text) = body_of(manager, ctx, &id, dm, live).await;
+    let (body, long_text) = body_of(account, &id, dm, live).await;
     let mut attachments = Vec::new();
     for (i, ap) in dm.attachments.iter().enumerate() {
         if Some(i) == long_text {
@@ -344,11 +346,11 @@ async fn data_message(
 }
 
 /// The text of a message: the question of a poll, the full text of a long message, else the
-/// body. With the full text comes the position of the long-text attachment, which the message
-/// then does not show as a file. When its fetch fails, the cut body and the file stay.
+/// body, with the names of its mentions. With the full text comes the position of the long-text
+/// attachment, which the message then does not show as a file. When its fetch fails, the cut
+/// body and the file stay.
 async fn body_of(
-    manager: &Mgr,
-    ctx: &AdapterContext,
+    account: Account<'_>,
     id: &str,
     dm: &DataMessage,
     live: bool,
@@ -356,12 +358,78 @@ async fn body_of(
     if let Some(poll) = &dm.poll_create {
         return (poll.question.clone().unwrap_or_default(), None);
     }
-    if let Some((index, ap)) = long_text_pointer(dm)
-        && let Some(text) = long_text(manager, ctx, id, index, ap, live).await
-    {
-        return (text, Some(index));
+    let (text, index) = match long_text_pointer(dm) {
+        Some((index, ap)) => {
+            match long_text(account.manager, account.ctx, id, index, ap, live).await {
+                Some(text) => (text, Some(index)),
+                None => (dm.body.clone().unwrap_or_default(), None),
+            }
+        }
+        None => (dm.body.clone().unwrap_or_default(), None),
+    };
+    (with_mentions(account, dm, text).await, index)
+}
+
+/// Signal puts U+FFFC where a mention stands and names the person in a body range. So the
+/// text gets "@name" there, as on the phone.
+async fn with_mentions(account: Account<'_>, dm: &DataMessage, text: String) -> String {
+    let mut mentions = Vec::new();
+    for (start, length, sid) in dm.body_ranges.iter().filter_map(mention_of) {
+        let name = account
+            .names
+            .resolve(account.manager, account.ctx, &sid, account.me)
+            .await;
+        mentions.push((start, length, name));
     }
-    (dm.body.clone().unwrap_or_default(), None)
+    if mentions.is_empty() {
+        return text;
+    }
+    splice_mentions(&text, mentions)
+}
+
+/// The UTF-16 range and the person of a mention. Current apps send the binary ACI, older apps
+/// the string.
+fn mention_of(range: &BodyRange) -> Option<(usize, usize, ServiceId)> {
+    let sid = match range.associated_value.as_ref()? {
+        AssociatedValue::MentionAciBinary(bytes) => {
+            ServiceId::Aci(Uuid::from_slice(bytes).ok()?.into())
+        }
+        AssociatedValue::MentionAci(aci) => ServiceId::parse_from_service_id_string(aci)?,
+        AssociatedValue::Style(_) => return None,
+    };
+    Some((range.start? as usize, range.length? as usize, sid))
+}
+
+/// Put "@name" over each mention range (UTF-16 units) of `text`. A range outside the text, off a
+/// character boundary or over an earlier range stays as it is.
+fn splice_mentions(text: &str, mut mentions: Vec<(usize, usize, String)>) -> String {
+    let byte_at = |unit: usize| {
+        let mut units = 0;
+        for (byte, c) in text.char_indices() {
+            if units >= unit {
+                return (units == unit).then_some(byte);
+            }
+            units += c.len_utf16();
+        }
+        (units == unit).then_some(text.len())
+    };
+    mentions.sort_by_key(|m| m.0);
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (start, length, name) in mentions {
+        let (Some(from), Some(to)) = (byte_at(start), byte_at(start + length)) else {
+            continue;
+        };
+        if from < done {
+            continue;
+        }
+        out.push_str(text.get(done..from).unwrap_or_default());
+        out.push('@');
+        out.push_str(&name);
+        done = to;
+    }
+    out.push_str(text.get(done..).unwrap_or_default());
+    out
 }
 
 /// Reactions and deletes address an earlier message. They need neither names nor attachments.

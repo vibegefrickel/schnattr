@@ -43,7 +43,7 @@ pub(crate) struct Conversation {
     pub network: Network,
     pub kind: ConvKind,
     pub title: String,
-    pub participants: Vec<String>,
+    pub participants: Vec<Member>,
     pub last_activity: i64,
     pub unread: u32,
     /// Notifications off, as the network has it. Networks without a mute leave it `false`.
@@ -101,6 +101,54 @@ impl Conversation {
             avatar_removed: false,
         }
     }
+}
+
+/// A member of a chat: the network id that a mention names, and the name that the TUI shows.
+/// The id is empty where the adapter does not know it, and such a member cannot be mentioned.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Member {
+    pub id: String,
+    pub name: String,
+}
+
+impl Member {
+    pub(crate) fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// One "@name" in the text of a send: the byte offset of its `@` and the member that it names.
+/// The mention covers `@` and `member.name`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Mention {
+    pub at: usize,
+    pub member: Member,
+}
+
+/// The mentions of `body`: each `@` followed by the longest member name with an id, where no
+/// letter or digit follows the name. They come in the order of the text.
+pub(crate) fn mentions_in(body: &str, members: &[Member]) -> Vec<Mention> {
+    let mut longest_first: Vec<&Member> = members
+        .iter()
+        .filter(|m| !m.id.is_empty() && !m.name.is_empty())
+        .collect();
+    longest_first.sort_by_key(|m| std::cmp::Reverse(m.name.len()));
+    body.match_indices('@')
+        .filter_map(|(at, _)| {
+            let rest = body.get(at + 1..)?;
+            let member = longest_first.iter().find(|m| {
+                rest.strip_prefix(m.name.as_str())
+                    .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
+            })?;
+            Some(Mention {
+                at,
+                member: (*member).clone(),
+            })
+        })
+        .collect()
 }
 
 /// The composer of plain writing as the user left it in a chat: its text and the message that
