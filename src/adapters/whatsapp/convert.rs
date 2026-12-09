@@ -1,5 +1,7 @@
 //! `WhatsApp` message protos -> schnattr messages (text, media, reactions, revokes, edits).
 
+use std::collections::HashMap;
+
 use wa::message::protocol_message::Type as PType;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::wacore::download::MediaType;
@@ -191,6 +193,53 @@ pub(super) fn admin_target(
     Some((own.contains(&bare), bare))
 }
 
+/// `body` with each `@user` that `names` lists as `@name`. `WhatsApp` writes a mention as
+/// the user part of the JID, which reads as a bare number. Any other "@" stays as it is.
+pub(super) fn named_mentions(body: &str, names: &HashMap<String, String>) -> String {
+    if names.is_empty() {
+        return body.to_owned();
+    }
+    let mut text = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(at) = rest.find('@') {
+        let (before, tail) = rest.split_at(at + 1);
+        text.push_str(before);
+        let user_len = tail
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(tail.len());
+        let (user, after) = tail.split_at(user_len);
+        text.push_str(names.get(user).map_or(user, String::as_str));
+        rest = after;
+    }
+    text.push_str(rest);
+    text
+}
+
+/// The context of the text or the caption of `base`: the one of the text, else the one of the
+/// first media message. It holds the quote and the mentions. Stickers carry none.
+fn context_of(base: &wa::Message) -> Option<&wa::ContextInfo> {
+    [
+        base.extended_text_message
+            .as_option()
+            .and_then(|m| m.context_info.as_option()),
+        base.image_message
+            .as_option()
+            .and_then(|m| m.context_info.as_option()),
+        base.video_message
+            .as_option()
+            .and_then(|m| m.context_info.as_option()),
+        base.audio_message
+            .as_option()
+            .and_then(|m| m.context_info.as_option()),
+        base.document_message
+            .as_option()
+            .and_then(|m| m.context_info.as_option()),
+    ]
+    .into_iter()
+    .flatten()
+    .next()
+}
+
 /// Whether the sender of `incoming` wrote the message of `origin`, by the canonical key or by
 /// the participant as both arrived.
 fn is_author(origin: &Origin, incoming: &Incoming<'_>) -> bool {
@@ -250,23 +299,22 @@ impl State {
         let conv = self.conv(incoming.chat);
         match p.r#type {
             Some(PType::Revoke) => self.revoke(client, incoming, key, target, conv).await,
-            Some(PType::MessageEdit) => p
-                .edited_message
-                .as_option()
-                .map(|edited| {
-                    // A caption edit carries the image or the video with the new caption.
-                    let edited = edited.get_base_message();
-                    let text = edited
-                        .text_content()
-                        .or_else(|| edited.get_caption())
-                        .unwrap_or_default()
-                        .to_owned();
-                    let mut message = incoming.message(target, conv, MsgKind::Text, text);
-                    message.edited_at = Some(incoming.ts);
-                    Event::Message(message)
-                })
-                .into_iter()
-                .collect(),
+            Some(PType::MessageEdit) => {
+                let Some(edited) = p.edited_message.as_option() else {
+                    return vec![];
+                };
+                // A caption edit carries the image or the video with the new caption.
+                let edited = edited.get_base_message();
+                let text = edited
+                    .text_content()
+                    .or_else(|| edited.get_caption())
+                    .unwrap_or_default();
+                let names = self.mention_names(client, incoming.chat, context_of(edited));
+                let text = named_mentions(text, &names.await);
+                let mut message = incoming.message(target, conv, MsgKind::Text, text);
+                message.edited_at = Some(incoming.ts);
+                vec![Event::Message(message)]
+            }
             _ => vec![],
         }
     }
@@ -347,32 +395,19 @@ impl State {
         if body.is_empty() {
             body = base.get_caption().map_or_default(str::to_owned);
         }
-        // Each media proto with the quoted message it can carry (stickers are never quotes).
-        let media: Vec<(MediaFields<'_>, Option<&wa::ContextInfo>)> = [
-            base.image_message
-                .as_option()
-                .map(|m| (m.into(), m.context_info.as_option())),
-            base.video_message
-                .as_option()
-                .map(|m| (m.into(), m.context_info.as_option())),
-            base.audio_message
-                .as_option()
-                .map(|m| (m.into(), m.context_info.as_option())),
-            base.document_message
-                .as_option()
-                .map(|m| (m.into(), m.context_info.as_option())),
-            base.sticker_message.as_option().map(|m| (m.into(), None)),
+        let media: Vec<MediaFields<'_>> = [
+            base.image_message.as_option().map(Into::into),
+            base.video_message.as_option().map(Into::into),
+            base.audio_message.as_option().map(Into::into),
+            base.document_message.as_option().map(Into::into),
+            base.sticker_message.as_option().map(Into::into),
         ]
         .into_iter()
         .flatten()
         .collect();
-        let mut ctx_info: Option<&wa::ContextInfo> = base
-            .extended_text_message
-            .as_option()
-            .and_then(|e| e.context_info.as_option());
+        let ctx_info = context_of(base);
         let mut attachments = Vec::with_capacity(media.len());
-        for (index, (fields, quoted)) in media.iter().enumerate() {
-            ctx_info = ctx_info.or(*quoted);
+        for (index, fields) in media.iter().enumerate() {
             attachments.push(
                 self.media_attachment(client, &message_id, index, fields, incoming.live)
                     .await,
@@ -383,7 +418,7 @@ impl State {
         }
         let kind = if media
             .iter()
-            .any(|(f, _)| matches!(f.media_type, MediaType::Sticker))
+            .any(|f| matches!(f.media_type, MediaType::Sticker))
         {
             MsgKind::Sticker
         } else if media.is_empty() || !body.is_empty() {
@@ -398,6 +433,8 @@ impl State {
             incoming.participant,
         )
         .await;
+        let names = self.mention_names(client, incoming.chat, ctx_info).await;
+        let body = named_mentions(&body, &names);
         let mut message = incoming.message(message_id, self.conv(incoming.chat), kind, body);
         message.reply_to = ctx_info
             .and_then(|ci| ci.stanza_id.as_deref())
@@ -405,6 +442,29 @@ impl State {
             .map(|stanza| self.message_id(incoming.chat, stanza));
         message.attachments = attachments;
         vec![Event::Message(message)]
+    }
+
+    /// The name of each mentioned JID, by the user part that the text carries after the "@".
+    /// The JID goes through `canon_live` first, so a LID gets the contact name of its number.
+    /// A member of `chat` keeps the name of the member list, which can be a push name.
+    async fn mention_names(
+        &self,
+        client: Live<'_>,
+        chat: &str,
+        ctx_info: Option<&wa::ContextInfo>,
+    ) -> HashMap<String, String> {
+        let mut names = HashMap::new();
+        let mentioned = ctx_info.into_iter().flat_map(|ci| &ci.mentioned_jid);
+        for jid in mentioned.filter_map(|raw| raw.parse::<Jid>().ok()) {
+            let key = self.canon_live(client, &jid).await;
+            let member = self.members.lock().await.get(chat).and_then(|known| {
+                let member = known.members.iter().find(|m| m.id == key)?;
+                Some(member.name.clone())
+            });
+            let name = member.unwrap_or_else(|| self.name_for(&key, None));
+            names.insert(jid.user_base().to_owned(), name);
+        }
+        names
     }
 
     pub(super) async fn media_attachment(

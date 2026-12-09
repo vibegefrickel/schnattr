@@ -726,3 +726,96 @@ fn an_admin_revoke_names_the_author_of_its_target() {
         None
     );
 }
+
+/// A text with `mentioned_jid` in its context, as `WhatsApp` sends a mention.
+fn mentioning(body: &str, jids: &[&str]) -> wa::Message {
+    wa::Message {
+        extended_text_message: MessageField::some(wa::message::ExtendedTextMessage {
+            text: Some(body.into()),
+            context_info: MessageField::some(wa::ContextInfo {
+                mentioned_jid: jids.iter().map(|&jid| jid.to_owned()).collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn mentions_show_the_names_of_listed_jids_only() {
+    let (st, _rx, d) = state();
+    let client = client_knowing_the_lid(d.path()).await;
+    st.names.remember(CHAT, "Alice");
+    st.names.remember("4917000001@s.whatsapp.net", "Bob");
+    let anna = Member::new("4917000002@s.whatsapp.net", "Anna Push");
+    let members = Members {
+        members: vec![anna],
+        count: None,
+    };
+    st.members.lock().await.insert(GROUP.into(), members);
+    let msg = mentioning(
+        "@111222 meet @4917000001 and @4917000002, not @4917000009 or @1112223",
+        &[
+            "111222@lid",
+            "4917000001@s.whatsapp.net",
+            "4917000002@s.whatsapp.net",
+        ],
+    );
+    let in_group = Incoming {
+        chat: GROUP,
+        ..incoming("M1", false, "Bea", 1, true)
+    };
+    let evs = st.convert(Some(&client), in_group, &msg).await;
+    assert_eq!(
+        only_message(&evs).body,
+        "@Alice meet @Bob and @Anna Push, not @4917000009 or @1112223",
+        "the LID gets the name of its number, a member keeps the name of the member list, and \
+         an unlisted @digits stays"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_keeps_its_mentions_as_names() {
+    let (st, _rx, _d) = state();
+    st.names.remember("4917000001@s.whatsapp.net", "Bob");
+    let edit = wa::Message {
+        protocol_message: MessageField::some(wa::message::ProtocolMessage {
+            key: key("MSG1", false),
+            r#type: Some(PType::MessageEdit),
+            edited_message: MessageField::some(mentioning(
+                "fixed for @4917000001",
+                &["4917000001@s.whatsapp.net"],
+            )),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let evs = st
+        .convert(None, incoming("E1", false, "Bea", 2, false), &edit)
+        .await;
+    let message = only_message(&evs);
+    assert_eq!(message.body, "fixed for @Bob");
+    assert!(message.edited_at.is_some());
+}
+
+#[tokio::test]
+async fn a_caption_mention_shows_the_name() {
+    let (st, _rx, _d) = state();
+    st.names.remember("4917000001@s.whatsapp.net", "Bob");
+    let msg = wa::Message {
+        image_message: MessageField::some(wa::message::ImageMessage {
+            caption: Some("for @4917000001".into()),
+            context_info: MessageField::some(wa::ContextInfo {
+                mentioned_jid: vec!["4917000001@s.whatsapp.net".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let evs = st
+        .convert(None, incoming("M2", false, "Bea", 1, false), &msg)
+        .await;
+    assert_eq!(only_message(&evs).body, "for @Bob");
+}

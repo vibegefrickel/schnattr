@@ -19,13 +19,14 @@ use super::{State, chats::not_a_member, ids::is_group, media::VOICE_MIME};
 use crate::{
     adapter::{Event, React, permanent},
     adapters::common::{self, Container, VoiceInfo},
-    model::{Attachment, ConvId, ME, Message, now_ms},
+    model::{Attachment, ConvId, ME, Mention, Message, now_ms},
 };
 
 pub(super) enum Payload {
     Text {
         body: String,
         reply_to: Option<String>,
+        mentions: Vec<Mention>,
     },
     File {
         path: PathBuf,
@@ -52,12 +53,15 @@ pub(super) async fn send(
         .parse()
         .map_err(|e| permanent(anyhow!("bad WhatsApp chat id {}: {e}", conv.remote)))?;
     let (message, body, reply_to, attachments) = match payload {
-        Payload::Text { body, reply_to } => (
-            text_message(&jid, &body, reply_to.as_deref()),
+        Payload::Text {
             body,
             reply_to,
-            Vec::new(),
-        ),
+            mentions,
+        } => {
+            let mentioned = mention_jids(client, &jid, mentions).await;
+            let message = text_message(&jid, &body, reply_to.as_deref(), &mentioned);
+            (message, body, reply_to, Vec::new())
+        }
         Payload::File {
             path,
             caption,
@@ -122,22 +126,77 @@ impl State {
     }
 }
 
-/// A text. Only in direct chats, it quotes `reply_to` (group quotes need the participant JID).
-pub(super) fn text_message(jid: &Jid, body: &str, reply_to: Option<&str>) -> wa::Message {
-    let mut message = wa::Message::text(body.to_owned());
+/// A text with its `mentions` (`wire_mentions`). Only in direct chats, it quotes `reply_to`
+/// (group quotes need the participant JID).
+pub(super) fn text_message(
+    jid: &Jid,
+    body: &str,
+    reply_to: Option<&str>,
+    mentions: &[(Jid, Mention)],
+) -> wa::Message {
+    let (text, mentioned_jid) = wire_mentions(body, mentions);
+    let mut message = wa::Message::text(text);
     let stanza = reply_to
         .filter(|_| !is_group(jid))
         .and_then(common::network_id);
-    if let Some(stanza) = stanza {
+    let mut ctx = stanza.map(|stanza| {
         let quoted = wa::Message::text("…");
-        let ctx = whatsapp_rust::wacore::proto_helpers::build_quote_context(
+        whatsapp_rust::wacore::proto_helpers::build_quote_context(
             stanza,
             jid.to_non_ad_string(),
             &quoted,
-        );
+        )
+    });
+    if !mentioned_jid.is_empty() {
+        ctx.get_or_insert_default().mentioned_jid = mentioned_jid;
+    }
+    if let Some(ctx) = ctx {
         message.set_context_info(ctx);
     }
     message
+}
+
+/// `body` with each mention as "@" and the user part of its JID, as `WhatsApp` clients write
+/// it, and the mentioned JIDs in text order. A range outside the body or inside an earlier
+/// mention stays as it is.
+pub(super) fn wire_mentions(body: &str, mentions: &[(Jid, Mention)]) -> (String, Vec<String>) {
+    let mut text = String::with_capacity(body.len());
+    let mut jids: Vec<String> = Vec::new();
+    let mut done = 0;
+    for (jid, mention) in mentions {
+        let end = mention.at + 1 + mention.member.name.len();
+        let (Some(before), Some(_)) = (body.get(done..mention.at), body.get(mention.at..end))
+        else {
+            continue;
+        };
+        text.push_str(before);
+        text.push('@');
+        text.push_str(jid.user_base());
+        let bare = jid.to_non_ad_string();
+        if !jids.contains(&bare) {
+            jids.push(bare);
+        }
+        done = end;
+    }
+    text.push_str(body.get(done..).unwrap_or_default());
+    (text, jids)
+}
+
+/// Each mention with the JID of its member in the addressing mode of the chat, as a reaction
+/// target gets it (`participant`). The stored member id prefers the phone-number JID for the
+/// name, and a LID group mentions by LID. A member id that is no JID stays plain text.
+async fn mention_jids(client: &Client, chat: &Jid, mentions: Vec<Mention>) -> Vec<(Jid, Mention)> {
+    if mentions.is_empty() {
+        return Vec::new();
+    }
+    let lid = lid_addressed(client, chat).await;
+    let mut mentioned = Vec::with_capacity(mentions.len());
+    for mention in mentions {
+        if let Ok(jid) = mention.member.id.parse::<Jid>() {
+            mentioned.push((in_mode(client, jid, lid).await, mention));
+        }
+    }
+    mentioned
 }
 
 /// Upload `path`. Wrap it in the media message that its mime type calls for, or in

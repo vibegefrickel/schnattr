@@ -242,6 +242,7 @@ impl Commands for Handler {
         let payload = send::Payload::Text {
             body: text.body,
             reply_to: text.reply_to,
+            mentions: text.mentions,
         };
         send::send(&self.client, &self.state, &text.conv, payload, text.key).await
     }

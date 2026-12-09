@@ -85,11 +85,11 @@ async fn group_metadata_gives_title_and_member_names_without_us() {
         members,
         Members {
             members: vec![
-                crate::model::Member::new("4917000000@s.whatsapp.net", "Bea Contact"),
-                crate::model::Member::new("4917000001@s.whatsapp.net", "Carl Contact"),
-                crate::model::Member::new("4917000002@s.whatsapp.net", "Dora Contact"),
-                crate::model::Member::new("555666@lid", "Eve Push"),
-                crate::model::Member::new("100000000777888@lid", "10000000…"),
+                Member::new("4917000000@s.whatsapp.net", "Bea Contact"),
+                Member::new("4917000001@s.whatsapp.net", "Carl Contact"),
+                Member::new("4917000002@s.whatsapp.net", "Dora Contact"),
+                Member::new("555666@lid", "Eve Push"),
+                Member::new("100000000777888@lid", "10000000…"),
             ],
             count: Some(7),
         },

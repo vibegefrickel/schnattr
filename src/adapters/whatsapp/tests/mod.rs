@@ -47,7 +47,7 @@ use crate::{
         AdapterEvent, Event, conversations, drain_events, is_permanent, messages,
         start_and_shutdown, test_context,
     },
-    model::{ConvKind, Delivery, ME, MsgKind, Network, Receipt, fixtures},
+    model::{ConvKind, Delivery, ME, Member, Mention, MsgKind, Network, Receipt, fixtures},
 };
 use whatsapp_rust::spam_report::SpamFlow;
 use whatsapp_rust::{NodeBuilder, features::ContactError};

@@ -8,6 +8,7 @@ fn text_messages_quote_only_in_direct_chats() {
         &Jid::pn("4917000000"),
         "hi",
         Some("whatsapp:4917000000@s.whatsapp.net:Q1"),
+        &[],
     );
     let extended = dm.extended_text_message.as_option().unwrap();
     assert_eq!(extended.text.as_deref(), Some("hi"));
@@ -24,15 +25,68 @@ fn text_messages_quote_only_in_direct_chats() {
         &Jid::group("123-456"),
         "hi",
         Some("whatsapp:123-456@g.us:Q1"),
+        &[],
     );
     assert_eq!(group.conversation.as_deref(), Some("hi"));
     assert!(
         group.extended_text_message.as_option().is_none(),
         "group quotes need the participant JID"
     );
-    let plain = text_message(&Jid::pn("4917000000"), "hi", None);
+    let plain = text_message(&Jid::pn("4917000000"), "hi", None, &[]);
     assert_eq!(plain.conversation.as_deref(), Some("hi"));
     assert_eq!(plain.text_content(), Some("hi"));
+}
+
+/// A mention of `name` at byte `at`, with the member id that the adapter stored.
+fn mention(at: usize, id: &str, name: &str) -> Mention {
+    Mention {
+        at,
+        member: Member::new(id, name),
+    }
+}
+
+#[test]
+fn a_text_mentions_one_member_by_the_user_part_of_its_jid() {
+    let alice = Jid::lid("100000000000001");
+    let mentioned = [(alice, mention(3, "4917000001@s.whatsapp.net", "Alice"))];
+    let message = text_message(&Jid::group("123-456"), "hi @Alice!", None, &mentioned);
+    let extended = message.extended_text_message.as_option().unwrap();
+    assert_eq!(extended.text.as_deref(), Some("hi @100000000000001!"));
+    let ctx = extended.context_info.as_option().unwrap();
+    assert_eq!(ctx.mentioned_jid, ["100000000000001@lid"]);
+    assert!(ctx.stanza_id.is_none(), "a mention quotes nothing");
+}
+
+#[test]
+fn a_text_mentions_two_members_in_text_order_next_to_a_quote() {
+    let body = "@Anna and @Bea Two";
+    let mentioned = [
+        (
+            Jid::pn("4917000002"),
+            mention(0, "4917000002@s.whatsapp.net", "Anna"),
+        ),
+        (
+            Jid::lid("100000000000003"),
+            mention(10, "100000000000003@lid", "Bea Two"),
+        ),
+    ];
+    let message = text_message(
+        &Jid::pn("4917000000"),
+        body,
+        Some("whatsapp:4917000000@s.whatsapp.net:Q1"),
+        &mentioned,
+    );
+    let extended = message.extended_text_message.as_option().unwrap();
+    assert_eq!(
+        extended.text.as_deref(),
+        Some("@4917000002 and @100000000000003")
+    );
+    let ctx = extended.context_info.as_option().unwrap();
+    assert_eq!(
+        ctx.mentioned_jid,
+        ["4917000002@s.whatsapp.net", "100000000000003@lid"]
+    );
+    assert_eq!(ctx.stanza_id.as_deref(), Some("Q1"), "the quote stays");
 }
 
 #[tokio::test]
