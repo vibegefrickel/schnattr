@@ -325,7 +325,8 @@ src/daemon/       mod.rs (the Daemon struct), startup.rs (run, serve), lock.rs (
                   in pages.rs), tests/
 src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.rs (FTS5, LIKE for
                   short tokens), read_markers.rs, drafts.rs, outbox.rs, merge.rs, tests/
-src/ipc/          mod.rs (framing), client.rs (60 s, Logout 5 min), peer.rs, server.rs
+src/ipc/          mod.rs (framing), client.rs (60 s, Logout and PauseAccount 5 min, Download
+                  30 min, `Refused` for an error answer), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, reader, draw), app/ (App, list, question, hits, unread),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images/ (mod.rs: the cache, the box copies, the decode jobs,
