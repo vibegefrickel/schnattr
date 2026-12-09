@@ -508,9 +508,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   declared size. An explicit download checks `common::check_explicit`, as on Signal and WhatsApp.
   A JPEG or PNG above `send::PHOTO_LIMIT` (10 MiB) goes out as a document. An upload error that
   wraps an RPC error goes through `rpc_error` (`send::upload_error`).
-- A send links each mention whose member has an access hash in the session
-  (`State::known_user`, `send::mention_entity`, UTF-16 units). The text keeps the "@". Other
-  mentions stay text, without a request. `ENTITY_MENTION_USER_INVALID` and
+- A send and an edit link each mention whose member has an access hash in the session
+  (`State::known_user`, `send::mention_entity`, UTF-16 units). The edit sends
+  `messages.editMessage` itself (`State::edit_request`). The text keeps the "@". A mention inside
+  the linked one before it and the other mentions stay text, without a request. `ENTITY_MENTION_USER_INVALID` and
   `ENTITY_BOUNDS_INVALID` are permanent. Only small groups list their members, so a supergroup or
   a channel gets no mentions.
 
@@ -542,8 +543,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - A chat delete and the read sync name the chat as the phone does (`send::wire_chat`), as the mute
   does.
 - A received "@<user>" whose JID is in `mentioned_jid` shows as "@name", also in an edit
-  (`convert::named_mentions`). The name of the member list wins over `name_for`. A sent mention
-  names the member JID in the addressing mode of the group (`send::mention_jids`, through
+  (`convert::named_mentions`). The name of the member list wins over `name_for`. A mention in a
+  send or an edit (`send::edit_content`) names the member JID in the addressing mode of the group (`send::mention_jids`, through
   `in_mode`), so the member id keeps the phone number for the name lookup.
 
 ### iMessage
