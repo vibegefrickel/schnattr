@@ -25,6 +25,7 @@ use crate::{
         format::one_line,
         frame::{self, BarText, BarView, ModeView, SEPARATOR, truncate_width, unfocused_selection},
         keys::PREFIX_KEYS,
+        mention,
     },
 };
 
@@ -233,11 +234,38 @@ fn hint(app: &App, mode: Mode) -> Vec<String> {
         Mode::Vote => vote_parts(app),
         Mode::Record if stopping(app) => vec!["finishing the recording".to_owned()],
         Mode::Record => vec!["enter sends".to_owned(), "esc cancels".to_owned()],
-        _ => Some(title(app))
-            .filter(|t| !t.is_empty())
-            .into_iter()
-            .collect(),
+        Mode::Insert => {
+            mention::shown(app).map_or_else(|| title_parts(app), |list| mention_parts(&list))
+        }
+        _ => title_parts(app),
     }
+}
+
+/// The title as the one part, or no part for an empty title.
+fn title_parts(app: &App) -> Vec<String> {
+    Some(title(app))
+        .filter(|t| !t.is_empty())
+        .into_iter()
+        .collect()
+}
+
+/// The names of the mention list after "@", the selected one in brackets. The bar cuts the
+/// names that do not fit, so the parts start two names before the selection.
+fn mention_parts(list: &mention::Shown<'_>) -> Vec<String> {
+    let mut parts: Vec<String> = list
+        .names
+        .iter()
+        .enumerate()
+        .skip(list.sel.saturating_sub(2))
+        .map(|(i, name)| match one_line(name) {
+            name if i == list.sel => format!("[{name}]"),
+            name => name,
+        })
+        .collect();
+    if let Some(first) = parts.first_mut() {
+        first.insert_str(0, "@ ");
+    }
+    parts
 }
 
 /// The title says what enter will do: the mode, or the message being replied to.

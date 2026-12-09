@@ -16,6 +16,7 @@ mod format;
 pub(crate) use tuilibr::frame;
 mod images;
 mod keys;
+mod mention;
 mod notify;
 mod start;
 mod tasks;

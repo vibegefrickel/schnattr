@@ -217,6 +217,8 @@ pub(crate) struct ComposerState {
     pub pending_picker: Option<ConvId>,
     /// Where the last attached file was, so the picker starts there next time.
     pub last_attach_dir: Option<std::path::PathBuf>,
+    /// The selection and the Esc of the mention list (`mention::shown`).
+    pub mention: super::mention::MentionKeys,
 }
 
 /// The command line (`:`) while it is open: it takes the omnibox, and the terminal cursor

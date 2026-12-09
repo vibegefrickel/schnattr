@@ -287,15 +287,16 @@ fn handle_composer_key(app: &mut App, key: KeyEvent) {
         super::attach::complete(app, key.code == KeyCode::BackTab);
         return;
     }
+    if super::mention::handle_key(app, &key) {
+        return;
+    }
     match key.code {
         KeyCode::Esc => cancel_mode(app),
         KeyCode::Enter => submit_composer(app),
         _ => match edit_for_key(&key) {
             // The draft in the editor of the user, as in Claude Code. The event loop runs it.
             Some(Edit::OpenEditor) => app.composer.pending_editor = true,
-            Some(edit) => {
-                app.composer.field.apply(edit);
-            }
+            Some(edit) => super::mention::apply_edit(app, edit),
             None => {}
         },
     }

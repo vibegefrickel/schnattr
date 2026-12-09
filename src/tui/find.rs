@@ -49,20 +49,29 @@ pub(super) fn ranked<'a>(convs: &'a [Conversation], query: &str) -> Vec<&'a Conv
 
 /// `ranked` as indices into `convs`.
 fn ranked_order(convs: &[Conversation], query: &str) -> Vec<usize> {
-    let query = fold(query.trim());
-    if query.is_empty() {
+    if query.trim().is_empty() {
         return (0..convs.len()).collect();
     }
-    let mut hits: Vec<(u8, usize)> = convs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, c)| tier(&fold(&c.title), &query).map(|t| (t, i)))
-        .collect();
+    let mut hits = matching(convs.iter().map(|c| c.title.as_str()), query);
     hits.sort_by_key(|&(t, i)| {
         let c = &convs[i];
         (t, c.title.chars().count(), Reverse(c.last_activity))
     });
     hits.into_iter().map(|(_, i)| i).collect()
+}
+
+/// The tier (`tier`) and the index of each of the `titles` that `query` matches, in title order.
+/// The finder and the mention list share it. An empty query matches each title at tier 1.
+pub(super) fn matching<'a>(
+    titles: impl IntoIterator<Item = &'a str>,
+    query: &str,
+) -> Vec<(u8, usize)> {
+    let query = fold(query.trim());
+    titles
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, title)| tier(&fold(title), &query).map(|t| (t, i)))
+        .collect()
 }
 
 /// How `query` matches `title` (both folded), best first. The title starts with it, or a word

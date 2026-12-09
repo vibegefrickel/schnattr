@@ -53,6 +53,7 @@ mod events;
 mod keys;
 mod late_answers;
 mod layout;
+mod mentions;
 mod navigation;
 mod pictures;
 mod record;
