@@ -1,5 +1,5 @@
 //! Names and pictures of the workspace: every member, the titles of channels, group DMs and
-//! DMs, avatars, member counts, and the custom emoji. At start-up,
+//! DMs, avatars, member counts, the members of each channel, and the custom emoji. At start-up,
 //! `users.list` reads all pages, one Tier-2 call per 1000 members. `users.info` covers anyone
 //! that the adapter meets before or beyond it. Every person is a DM chat, also before a DM
 //! exists (`ids.rs`).
@@ -26,7 +26,7 @@ use crate::{
         common::{self, NameCache, lock},
         contacts::Contacts,
     },
-    model::{ConvId, ConvKind, Conversation},
+    model::{ConvId, ConvKind, Conversation, Member},
 };
 
 /// A user as `users.list` and `users.info` describe them.
@@ -102,7 +102,9 @@ pub(super) struct ChannelInfo {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Members {
-    members: Vec<String>,
+    /// Raw, so an item that is no id makes the listing not whole.
+    members: Vec<serde_json::Value>,
+    response_metadata: Cursor,
 }
 
 #[derive(Default, Deserialize)]
@@ -280,6 +282,14 @@ pub(super) fn mpim_title(name: &str, handle: &str) -> String {
 /// for the whole list, so a 2000-member workspace takes two calls.
 const MEMBERS_PAGE: &str = "1000";
 
+/// The `conversations.members` page size that Slack recommends.
+const CHANNEL_MEMBERS_PAGE: &str = "200";
+
+/// The most members that the adapter lists for one channel, at most 5 pages. A larger channel
+/// (`#general` of a large workspace) gets no member list: every row push would carry thousands
+/// of names, and the listing would cost dozens of calls per start.
+const MAX_CHANNEL_MEMBERS: usize = 1000;
+
 impl State {
     /// The name and the picture of every member, all pages at user pace. The burst covers 4000
     /// members, and every page beyond waits 3.75 s. The result is the members that came, and
@@ -440,11 +450,23 @@ impl State {
             num_members: info.num_members,
             ..ch.clone()
         });
-        if ch.is_mpim
-            && let Some((title, count)) = self.mpim_members(&ch.id).await
+        if !ch.is_im
+            && let Some(ids) = self.channel_members(ch, info.num_members).await
         {
-            conv.title = title;
-            conv.participants_count = Some(count);
+            let others: Vec<String> = ids.iter().filter(|m| **m != self.me).cloned().collect();
+            if ch.is_mpim {
+                self.ensure_users(others.iter().cloned().collect(), Priority::User)
+                    .await;
+            }
+            conv.participants = others
+                .iter()
+                .map(|id| Member::new(id, self.names.user_name(id)))
+                .collect();
+            if ch.is_mpim && !others.is_empty() {
+                let names: Vec<&str> = conv.participants.iter().map(|m| m.name.as_str()).collect();
+                conv.title = names.join(", ");
+                conv.participants_count = Some(u32::try_from(ids.len()).unwrap_or(u32::MAX));
+            }
         }
         if ch.is_im {
             conv.avatar = self.fetch_avatar(&ch.user).await;
@@ -463,35 +485,47 @@ impl State {
         Ok(info.channel)
     }
 
-    /// The title of a group DM from the names of its members (without us), and how many they
-    /// are.
-    async fn mpim_members(&self, channel: &str) -> Option<(String, u32)> {
-        let params = [("channel", channel), ("limit", "200")];
-        let members: Members = match self
-            .ask(Priority::User, "conversations.members", &params)
-            .await
+    /// Every member id of a channel or a group DM, all pages. Without a whole list (a failed
+    /// or unreadable page, more than [`MAX_CHANNEL_MEMBERS`]) the answer is `None`, so the stored
+    /// members stay.
+    async fn channel_members(
+        &self,
+        ch: &ChannelJson,
+        num_members: Option<u32>,
+    ) -> Option<Vec<String>> {
+        let too_many = |n: usize| n > MAX_CHANNEL_MEMBERS;
+        if num_members
+            .and_then(|n| usize::try_from(n).ok())
+            .is_some_and(too_many)
         {
-            Ok(members) => members,
-            Err(e) => {
-                tracing::debug!("{}: members of {channel}: {e:#}", self.ctx.account);
+            return None;
+        }
+        let mut ids = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let base = [("channel", ch.id.as_str()), ("limit", CHANNEL_MEMBERS_PAGE)];
+            let params = with_cursor(&base, &cursor);
+            let page: Members = match self
+                .ask(Priority::User, "conversations.members", &params)
+                .await
+            {
+                Ok(page) => page,
+                Err(e) => {
+                    tracing::debug!("{}: members of {}: {e:#}", self.ctx.account, ch.id);
+                    return None;
+                }
+            };
+            let items = page.members.len();
+            let page_ids = readable::<String>(page.members);
+            if page_ids.len() != items || too_many(ids.len() + items) {
                 return None;
             }
-        };
-        let others: Vec<String> = members
-            .members
-            .iter()
-            .filter(|m| **m != self.me)
-            .cloned()
-            .collect();
-        self.ensure_users(others.iter().cloned().collect(), Priority::User)
-            .await;
-        let names: Vec<String> = others.iter().map(|m| self.names.user_name(m)).collect();
-        (!names.is_empty()).then(|| {
-            (
-                names.join(", "),
-                u32::try_from(members.members.len()).unwrap_or(u32::MAX),
-            )
-        })
+            ids.extend(page_ids);
+            cursor = page.response_metadata.next_cursor;
+            if cursor.is_empty() {
+                return Some(ids);
+            }
+        }
     }
 
     /// Where the cache holds the current picture of the user. The file name of the URL changes

@@ -79,7 +79,9 @@ use crate::{
         contacts::Contacts,
     },
     config::{self, SlackTokens},
-    model::{Attachment, ConnState, ConvId, ME, Message, MsgKind, Network, Receipt},
+    model::{
+        Attachment, ConnState, ConvId, ME, Member, Mention, Message, MsgKind, Network, Receipt,
+    },
 };
 
 /// An HTTP/1.1 answer with a JSON body.

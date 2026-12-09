@@ -8,12 +8,12 @@ fn outgoing_text_is_escaped_and_capped() {
         escape_outgoing("a<b> & c &amp; *bold* :wave:"),
         "a&lt;b&gt; &amp; c &amp;amp; *bold* :wave:"
     );
-    assert_eq!(outgoing("x > y").unwrap(), "x &gt; y");
+    assert_eq!(outgoing("x > y", &[]).unwrap(), "x &gt; y");
     assert!(
-        outgoing(&"é".repeat(40_000)).is_ok(),
+        outgoing(&"é".repeat(40_000), &[]).is_ok(),
         "characters, not bytes"
     );
-    let err = outgoing(&"x".repeat(40_001)).unwrap_err();
+    let err = outgoing(&"x".repeat(40_001), &[]).unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
 }
 
@@ -72,6 +72,43 @@ fn targets_and_read_marks_belong_to_the_conversation() {
 }
 
 #[tokio::test]
+async fn a_sent_text_turns_its_mentions_into_user_tokens_beside_escaped_text() {
+    let routes = Routes::start().await;
+    let (state, _rx, _dir) = state(&routes, own_file());
+    routes.ok(
+        "chat.postMessage",
+        r#"{"ok":true,"channel":"C1","ts":"1712345900.000100"}"#,
+    );
+    let body = "@Anna Bauer <b> & @Bea, a@Bea";
+    let mention = |at, id, name| Mention {
+        at,
+        member: Member::new(id, name),
+    };
+    let mentions = [
+        mention(0, "U1", "Anna Bauer"),
+        mention(18, "U2", "Bea"),
+        // Not at an `@` of the text: it stays plain text.
+        mention(24, "U3", "Bea"),
+    ];
+    state
+        .send_text(&c1(), body.into(), None, &mentions)
+        .await
+        .unwrap();
+    let form = only_call(&routes, "chat.postMessage");
+    // The fake server lowercases each request.
+    assert_eq!(form["text"], "<@u1> &lt;b&gt; &amp; <@u2>, a@bea");
+}
+
+#[test]
+fn a_mention_with_a_forged_id_stays_plain_text() {
+    let mention = Mention {
+        at: 0,
+        member: Member::new("U1> <!channel", "Anna"),
+    };
+    assert_eq!(outgoing("@Anna", &[mention]).unwrap(), "@Anna");
+}
+
+#[tokio::test]
 async fn a_sent_text_is_escaped_and_emitted_as_ours_under_the_echo_id() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = state(&routes, own_file());
@@ -81,7 +118,7 @@ async fn a_sent_text_is_escaped_and_emitted_as_ours_under_the_echo_id() {
             "message":{"type":"message","user":"U0456","text":"a &lt;b&gt; &amp; c","ts":"1712345900.000100"}}"#,
     );
     state
-        .send_text(&c1(), "a <b> & c".into(), None)
+        .send_text(&c1(), "a <b> & c".into(), None, &[])
         .await
         .unwrap();
     let form = only_call(&routes, "chat.postMessage");
@@ -122,8 +159,11 @@ async fn the_first_message_to_a_person_opens_the_dm_once() {
         "chat.postMessage",
         r#"{"ok":true,"ts":"1712345901.000100"}"#,
     );
-    state.send_text(&bob, "hi".into(), None).await.unwrap();
-    state.send_text(&bob, "again".into(), None).await.unwrap();
+    state.send_text(&bob, "hi".into(), None, &[]).await.unwrap();
+    state
+        .send_text(&bob, "again".into(), None, &[])
+        .await
+        .unwrap();
     assert_eq!(only_call(&routes, "conversations.open")["users"], "u2");
     let posts = requests_to(&routes, "/api/chat.postMessage");
     assert!(posts.iter().all(|p| p.contains("channel=d9")), "{posts:?}");
@@ -161,7 +201,7 @@ async fn replies_go_to_the_thread_root_looked_up_once() {
     routes.ok("chat.postMessage", &posted("1712345901.000000"));
     let reply = Some("slack.acme:C1:1712345800.000200".to_owned());
     state
-        .send_text(&c1(), "one".into(), reply.clone())
+        .send_text(&c1(), "one".into(), reply.clone(), &[])
         .await
         .unwrap();
     let replies = form_of(&requests_to(&routes, "/api/conversations.replies")[0]);
@@ -185,9 +225,15 @@ async fn replies_go_to_the_thread_root_looked_up_once() {
     // The same target again, and our own reply just sent: the cache remembers both.
     routes.ok("chat.postMessage", &posted("1712345902.000000"));
     routes.ok("chat.postMessage", &posted("1712345903.000000"));
-    state.send_text(&c1(), "two".into(), reply).await.unwrap();
+    state
+        .send_text(&c1(), "two".into(), reply, &[])
+        .await
+        .unwrap();
     let ours = Some("slack.acme:C1:1712345901.000000".to_owned());
-    state.send_text(&c1(), "three".into(), ours).await.unwrap();
+    state
+        .send_text(&c1(), "three".into(), ours, &[])
+        .await
+        .unwrap();
     assert_eq!(
         requests_to(&routes, "/api/conversations.replies").len(),
         1,
@@ -209,7 +255,10 @@ async fn replies_go_to_the_thread_root_looked_up_once() {
     );
     routes.ok("chat.postMessage", &posted("1712345904.000000"));
     let plain = Some("slack.acme:C1:1712345600.000000".to_owned());
-    state.send_text(&c1(), "four".into(), plain).await.unwrap();
+    state
+        .send_text(&c1(), "four".into(), plain, &[])
+        .await
+        .unwrap();
     let last = requests_to(&routes, "/api/chat.postMessage").pop().unwrap();
     assert_eq!(form_of(&last)["thread_ts"], "1712345600.000000");
 
@@ -217,13 +266,13 @@ async fn replies_go_to_the_thread_root_looked_up_once() {
     failed(&routes, "conversations.replies", "thread_not_found");
     let gone = Some("slack.acme:C1:1712345500.000000".to_owned());
     let err = state
-        .send_text(&c1(), "five".into(), gone)
+        .send_text(&c1(), "five".into(), gone, &[])
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
     let elsewhere = Some("slack.acme:C2:1712345500.000000".to_owned());
     let err = state
-        .send_text(&c1(), "six".into(), elsewhere)
+        .send_text(&c1(), "six".into(), elsewhere, &[])
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
@@ -236,13 +285,19 @@ async fn send_errors_are_permanent_only_when_a_retry_cannot_help() {
     let routes = Routes::start().await;
     let (state, mut rx, _dir) = state(&routes, own_file());
     failed(&routes, "chat.postMessage", "internal_error");
-    let err = state.send_text(&c1(), "hi".into(), None).await.unwrap_err();
+    let err = state
+        .send_text(&c1(), "hi".into(), None, &[])
+        .await
+        .unwrap_err();
     assert!(!is_permanent(&err), "{err:#}");
     failed(&routes, "chat.postMessage", "channel_not_found");
-    let err = state.send_text(&c1(), "hi".into(), None).await.unwrap_err();
+    let err = state
+        .send_text(&c1(), "hi".into(), None, &[])
+        .await
+        .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
     let err = state
-        .send_text(&c1(), "x".repeat(40_001), None)
+        .send_text(&c1(), "x".repeat(40_001), None, &[])
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");

@@ -12,7 +12,7 @@ use super::{
     LruCache, State,
     convert::MessageJson,
     emoji::shortcode_of,
-    ids::{thread_parent, ts_key, ts_to_ms},
+    ids::{is_user_id, thread_parent, ts_key, ts_to_ms},
     limiter::Priority,
     session::slack_error,
     text::escape_outgoing,
@@ -20,7 +20,7 @@ use super::{
 use crate::{
     adapter::{Event, is_permanent, permanent},
     adapters::common::{self, SEND_FILE_BUDGET, lock, message_id},
-    model::{ConvId, Message, Receipt, now_ms},
+    model::{ConvId, Mention, Message, Receipt, now_ms},
 };
 
 /// Slack refuses longer texts (`msg_too_long`).
@@ -97,14 +97,35 @@ pub(super) fn target<'a>(conv: &ConvId, message_id: &'a str) -> Result<&'a str> 
     Ok(ts)
 }
 
-/// `body` escaped for Slack. When Slack refuses it as too long, the refusal is permanent.
-pub(super) fn outgoing(body: &str) -> Result<String> {
+/// `body` escaped for Slack, with each of `mentions` as a `<@U…>` token that the escape does not
+/// touch. When Slack refuses it as too long, the refusal is permanent.
+pub(super) fn outgoing(body: &str, mentions: &[Mention]) -> Result<String> {
     if body.chars().count() > MAX_TEXT {
         return Err(permanent(anyhow!(
             "Slack allows at most {MAX_TEXT} characters per message"
         )));
     }
-    Ok(escape_outgoing(body))
+    let mut text = String::with_capacity(body.len());
+    let mut done = 0;
+    for mention in mentions {
+        let (at, member) = (mention.at, &mention.member);
+        let end = at + 1 + member.name.len();
+        // A mention that overlaps the one before, does not match the text or names no user
+        // stays plain text, so no stored id can inject a token.
+        let (Some(before), Some(range)) = (body.get(done..at), body.get(at..end)) else {
+            continue;
+        };
+        if range.strip_prefix('@') != Some(member.name.as_str()) || !is_user_id(&member.id) {
+            continue;
+        }
+        text.push_str(&escape_outgoing(before));
+        text.push_str("<@");
+        text.push_str(&member.id);
+        text.push('>');
+        done = end;
+    }
+    text.push_str(&escape_outgoing(body.get(done..).unwrap_or_default()));
+    Ok(text)
 }
 
 /// The newest `ts` among `receipts` that belong to `conv`.
@@ -173,8 +194,9 @@ impl State {
         conv: &ConvId,
         body: String,
         reply_to: Option<String>,
+        mentions: &[Mention],
     ) -> Result<()> {
-        let text = outgoing(&body)?;
+        let text = outgoing(&body, mentions)?;
         let root = match reply_to.as_deref() {
             Some(id) => Some(self.thread_root(conv, id).await?),
             None => None,
@@ -258,7 +280,7 @@ impl State {
         let length = upload_size(path).await?;
         let comment = caption
             .filter(|c| !c.trim().is_empty())
-            .map(outgoing)
+            .map(|c| outgoing(c, &[]))
             .transpose()?;
         let filename = path
             .file_name()
@@ -334,7 +356,7 @@ impl State {
     /// attachments.
     pub(super) async fn edit(&self, conv: &ConvId, message_id: String, body: String) -> Result<()> {
         let ts = target(conv, &message_id)?;
-        let text = outgoing(&body)?;
+        let text = outgoing(&body, &[])?;
         let channel = self.existing_channel(&conv.remote)?;
         let params = [
             ("channel", channel.as_str()),

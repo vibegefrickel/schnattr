@@ -381,6 +381,90 @@ async fn a_dm_with_someone_not_listed_asks_for_their_name() {
     assert_eq!(conv.title, "Zoe");
 }
 
+/// A state that knows Alice and Bob, with `#team` (`C5`) described by `conversations.info`.
+fn with_team_channel(
+    routes: &Routes,
+    num_members: u32,
+) -> (Arc<State>, mpsc::Receiver<AdapterEvent>, tempfile::TempDir) {
+    let (state, rx, dir) = state(routes, own_file());
+    for json in [
+        r#"{"id":"U1","name":"alice","profile":{"display_name":"Alice"}}"#,
+        r#"{"id":"U2","name":"bob","profile":{"display_name":"Bob"}}"#,
+    ] {
+        state
+            .names
+            .remember_user(&serde_json::from_str(json).unwrap(), &Contacts::default());
+    }
+    routes.ok(
+        "conversations.info",
+        &format!(r#"{{"ok":true,"channel":{{"id":"C5","num_members":{num_members}}}}}"#),
+    );
+    (state, rx, dir)
+}
+
+fn team_channel() -> ChannelJson {
+    serde_json::from_str(r#"{"id":"C5","name":"team","is_channel":true}"#).unwrap()
+}
+
+#[tokio::test]
+async fn a_channel_lists_its_members_over_two_pages_with_ids_and_names() {
+    let routes = Routes::start().await;
+    let (state, _rx, _dir) = with_team_channel(&routes, 4);
+    routes.ok(
+        "conversations.members",
+        r#"{"ok":true,"members":["U0456","U1"],"response_metadata":{"next_cursor":"p2"}}"#,
+    );
+    routes.ok(
+        "conversations.members",
+        r#"{"ok":true,"members":["U2","U9"],"response_metadata":{"next_cursor":""}}"#,
+    );
+    let (conv, _) = state.describe(&team_channel()).await;
+    assert_eq!(
+        conv.participants,
+        [
+            Member::new("U1", "Alice"),
+            Member::new("U2", "Bob"),
+            Member::new("U9", "U9"),
+        ],
+        "without us, and an unknown member under its id"
+    );
+    assert_eq!(conv.participants_count, Some(4));
+    let pages = requests_to(&routes, "/api/conversations.members");
+    assert!(pages[1].contains("cursor=p2"), "{pages:?}");
+}
+
+#[tokio::test]
+async fn a_failed_or_unreadable_member_page_keeps_the_stored_members() {
+    let routes = Routes::start().await;
+    // Page one comes, page two does not (no answer).
+    let (state, _rx, _dir) = with_team_channel(&routes, 4);
+    routes.ok(
+        "conversations.members",
+        r#"{"ok":true,"members":["U1"],"response_metadata":{"next_cursor":"p2"}}"#,
+    );
+    let (conv, _) = state.describe(&team_channel()).await;
+    assert!(conv.participants.is_empty(), "{:?}", conv.participants);
+
+    let (state, _rx, _dir) = with_team_channel(&routes, 2);
+    routes.ok(
+        "conversations.members",
+        r#"{"ok":true,"members":["U1",7],"response_metadata":{"next_cursor":""}}"#,
+    );
+    let (conv, _) = state.describe(&team_channel()).await;
+    assert!(conv.participants.is_empty(), "{:?}", conv.participants);
+    assert_eq!(routes.unanswered(), 0);
+}
+
+#[tokio::test]
+async fn a_channel_above_the_member_cap_lists_no_members() {
+    let routes = Routes::start().await;
+    let (state, _rx, _dir) = with_team_channel(&routes, 5000);
+    let (conv, _) = state.describe(&team_channel()).await;
+    assert!(conv.participants.is_empty());
+    assert_eq!(conv.participants_count, Some(5000));
+    assert!(requests_to(&routes, "/api/conversations.members").is_empty());
+}
+
 #[tokio::test]
 async fn a_partial_member_list_still_shows_its_people_and_the_self_dm_is_dropped() {
     let routes = Routes::start().await;

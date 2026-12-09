@@ -217,7 +217,7 @@ impl Commands for Handler {
 
     async fn send_text(&mut self, text: SendText) -> Result<()> {
         self.state
-            .send_text(&text.conv, text.body, text.reply_to)
+            .send_text(&text.conv, text.body, text.reply_to, &text.mentions)
             .await
     }
 
