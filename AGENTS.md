@@ -594,6 +594,11 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   fills it before the next reconnect.
 - Only top-level messages and `thread_broadcast` count as incoming for the read poll
   (`moves_last_read`), because a read thread does not move the `last_read` of its channel.
+- Channels and group DMs list their members through `conversations.members`
+  (`names::channel_members`), with the user id as the member id. A channel above
+  `MAX_CHANNEL_MEMBERS` (1000) or a listing that is not whole sends no members, so the stored
+  members stay. A member that `users.list` did not bring shows its user id as the name. A send
+  writes each mention as `<@U…>` and escapes only the text between the mentions.
 
 ### TUI
 
