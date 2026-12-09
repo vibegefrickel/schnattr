@@ -460,10 +460,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   because the store clamps a time more than one day ahead.
 - A send refuses a file above `media::MAX_UPLOAD` (100 MiB) for good, before the read.
 - A mention is U+FFFC in the body and a body range with the ACI of the member. A received range
-  becomes "@name" (`convert::with_mentions`). A send turns each `SendText::mentions` entry into
-  U+FFFC and a `MentionAciBinary` range in UTF-16 units, and it sets `required_protocol_version`
-  to `MENTIONS` (`send::text_message`). The echo keeps "@Name". A PNI member stays plain text.
-  The send puts a long body inline and builds no long-text attachment.
+  becomes "@name" (`convert::with_mentions`). Only a range that covers one U+FFFC counts, at most
+  `MAX_MENTIONS` (100) per message, and each id gets one lookup. A mention name comes from the
+  name cache and the local stores only (`Names::mention_name`), never from a profile fetch. Our
+  own ACI gets our own name or number. A send and an edit turn each mention into U+FFFC and a
+  `MentionAciBinary` range in UTF-16 units, and they set `required_protocol_version` to
+  `MENTIONS` (`send::text_message`). The echo keeps "@Name". A PNI member stays plain text. The
+  send puts a long body inline and builds no long-text attachment.
 
 ### Telegram
 
