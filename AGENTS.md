@@ -280,7 +280,10 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
 - **The mention list follows the text** (`tui/mention.rs`). It comes from the text before the
   cursor. Only its selection and its Esc are state (`ComposerState::mention`), and an edit that
   changes the "@" token resets them. The composer keeps no mention ids: the daemon finds the
-  mentions at send time.
+  mentions at send time. The list takes only names where the name or a word of it starts with
+  the query (`find` tiers 1 and 2), and it hides raw network ids (`ui::is_network_id`).
+- **SIGHUP and SIGTERM quit through the normal path** (`tui::event_loop`), so a closed terminal
+  tab saves the drafts. After a SIGHUP, the quit writes nothing more to the terminal.
 
 ### Code style
 
