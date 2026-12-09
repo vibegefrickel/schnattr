@@ -277,6 +277,10 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   `notify::show_this_tui`, so a `cargo test` inside herdr does not move the focus.
 - **A search jump can detach the timeline** (`app.timeline.newest_reached == false`). The TUI then
   adds no live messages until it loads the newest page again. The loaded window stays limited.
+- **The mention list follows the text** (`tui/mention.rs`). It comes from the text before the
+  cursor. Only its selection and its Esc are state (`ComposerState::mention`), and an edit that
+  changes the "@" token resets them. The composer keeps no mention ids: the daemon finds the
+  mentions at send time.
 
 ### Code style
 

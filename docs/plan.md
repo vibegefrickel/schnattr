@@ -387,6 +387,9 @@ it acts.
     - the search scope and the result count
     - the filter matches
     - the commands that match the typed prefix
+    - in INSERT, while an "@" token stands before the cursor, the matching members of the chat
+      (`@ Anna  [Bea]  Carl`). Up and Down select, Tab and Enter put in "@Name ", and Esc closes
+      the list. The daemon finds the mentions in the sent text (`model::mentions_in`).
   - The right side, in `Color::White`, has three groups. The first is the open or selected chat with
     its network (`Signal: Alice`). The second is the unread total of the unmuted chats (none at
     zero). The third is the date and time (`Thu 16 Nov 22:13`, from `App::now`). When the middle
