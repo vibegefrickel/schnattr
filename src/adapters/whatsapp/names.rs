@@ -74,11 +74,7 @@ impl State {
         };
         let kind = if group { ConvKind::Group } else { ConvKind::Dm };
         let mut c = Conversation::new(self.conv(chat_key), self.ctx.network, kind, title);
-        c.participants = members
-            .names
-            .into_iter()
-            .map(|name| Member::new("", name))
-            .collect();
+        c.participants = members.members;
         c.participants_count = members.count;
         c.avatar = self.avatar(chat_key);
         c
@@ -251,14 +247,18 @@ impl State {
         } else {
             meta.subject.clone()
         };
-        let names = meta
+        let members = meta
             .participants
             .iter()
             .filter(|p| !is_own(p, own))
-            .map(|p| self.name_for(&member_key(p, numbers), push_name_of(p)))
+            .map(|p| {
+                let key = member_key(p, numbers);
+                let name = self.name_for(&key, push_name_of(p));
+                Member::new(key, name)
+            })
             .collect();
         let count = u32::try_from(meta.participants.len()).ok();
-        (title, Members { names, count })
+        (title, Members { members, count })
     }
 }
 

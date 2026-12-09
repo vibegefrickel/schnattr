@@ -84,15 +84,13 @@ async fn group_metadata_gives_title_and_member_names_without_us() {
     assert_eq!(
         members,
         Members {
-            names: [
-                "Bea Contact",
-                "Carl Contact",
-                "Dora Contact",
-                "Eve Push",
-                "10000000…"
-            ]
-            .map(String::from)
-            .to_vec(),
+            members: vec![
+                crate::model::Member::new("4917000000@s.whatsapp.net", "Bea Contact"),
+                crate::model::Member::new("4917000001@s.whatsapp.net", "Carl Contact"),
+                crate::model::Member::new("4917000002@s.whatsapp.net", "Dora Contact"),
+                crate::model::Member::new("555666@lid", "Eve Push"),
+                crate::model::Member::new("100000000777888@lid", "10000000…"),
+            ],
             count: Some(7),
         },
         "a number from the metadata or a known LID pair names the member, never a raw JID, and \
@@ -113,7 +111,7 @@ async fn an_announce_with_a_cached_title_keeps_the_members_of_this_run() {
         (0, None)
     );
     let members = Members {
-        names: vec!["Bea Contact".to_owned()],
+        members: fixtures::members(&["Bea Contact"]),
         count: Some(2),
     };
     st.members.lock().await.insert(group.clone(), members);

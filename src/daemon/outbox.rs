@@ -252,6 +252,13 @@ impl Daemon {
                 key: item.created,
                 mentions,
             };
+            if !text.mentions.is_empty() {
+                tracing::debug!(
+                    "outbox: {} mentions in a send to {}",
+                    text.mentions.len(),
+                    text.conv.redacted()
+                );
+            }
             self.adapter_cmd(&item.account, |reply| Command::SendText(text, reply))
                 .await
         }

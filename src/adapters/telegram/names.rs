@@ -122,11 +122,7 @@ impl State {
         };
         let members = lock(&self.members).get(&chat).cloned().unwrap_or_default();
         conv.participants_count = own_count(p).or(members.count);
-        conv.participants = members
-            .names
-            .into_iter()
-            .map(|name| Member::new("", name))
-            .collect();
+        conv.participants = members.members;
         conv.avatar = self.avatar_path(p).filter(|p| p.exists());
         conv
     }
@@ -254,7 +250,7 @@ impl State {
         let tl::enums::messages::ChatFull::Full(full) = full;
         match full.full_chat {
             tl::enums::ChatFull::ChannelFull(f) => Some(Members {
-                names: Vec::new(),
+                members: Vec::new(),
                 count: Some(to_count(f.participants_count?)),
             }),
             tl::enums::ChatFull::Full(f) => {
@@ -275,16 +271,19 @@ impl State {
         let tl::enums::ChatParticipants::Participants(list) = participants else {
             return None;
         };
-        let names = list
+        let members = list
             .participants
             .iter()
             .map(tl::enums::ChatParticipant::user_id)
             .filter(|&id| id != self.me)
             .filter_map(|id| users.iter().find(|u| u.id() == id))
-            .map(|u| self.user_name(&Peer::User(User::from_raw(client, u.clone()))))
+            .map(|u| {
+                let name = self.user_name(&Peer::User(User::from_raw(client, u.clone())));
+                Member::new(u.id().to_string(), name)
+            })
             .collect();
         let count = u32::try_from(list.participants.len()).ok();
-        Some(Members { names, count })
+        Some(Members { members, count })
     }
 }
 

@@ -80,11 +80,11 @@ impl NameCache {
     }
 }
 
-/// The members of a group as an announce carries them: names without ourselves, and the full
-/// count with ourselves. A Telegram channel or megagroup has the count only.
+/// The members of a group as an announce carries them: ids and names without ourselves, and the
+/// full count with ourselves. A Telegram channel or megagroup has the count only.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Members {
-    pub names: Vec<String>,
+    pub members: Vec<crate::model::Member>,
     pub count: Option<u32>,
 }
 

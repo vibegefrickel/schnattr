@@ -249,11 +249,7 @@ pub(super) async fn describe_thread(
                 });
             let mut conv = Conversation::new(id, ctx.network, ConvKind::Group, title);
             if let Some(g) = &group {
-                conv.participants = member_names(manager, ctx, names, me, g)
-                    .await
-                    .into_iter()
-                    .map(|name| Member::new("", name))
-                    .collect();
+                conv.participants = members_of(manager, ctx, names, me, g).await;
                 conv.participants_count = u32::try_from(g.members.len()).ok();
                 group_avatar(manager, ctx, key, g).await.apply(&mut conv);
             }
@@ -265,13 +261,13 @@ pub(super) async fn describe_thread(
 /// The names of the members of a group without ourselves, so the header can list them. Each
 /// entry is a name that this run knows or that the local stores hold, else the short id. The
 /// adapter does not cache a short id, so a message of the member still resolves the full name.
-async fn member_names(
+async fn members_of(
     manager: &Mgr,
     ctx: &AdapterContext,
     names: &Names,
     me: Uuid,
     group: &Group,
-) -> Vec<String> {
+) -> Vec<Member> {
     let mut found = Vec::with_capacity(group.members.len());
     for member in &group.members {
         let id = ServiceId::from(member.aci);
@@ -279,14 +275,15 @@ async fn member_names(
             continue;
         }
         let key = id.service_id_string();
-        if let Some(name) = names.by_id.get(&key) {
-            found.push(name);
+        let name = if let Some(name) = names.by_id.get(&key) {
+            name
         } else if let Some(name) = stored_member_name(manager, ctx, &id, member.profile_key).await {
             names.by_id.remember(&key, &name);
-            found.push(name);
+            name
         } else {
-            found.push(short_id(&key));
-        }
+            short_id(&key)
+        };
+        found.push(Member::new(key, name));
     }
     found
 }

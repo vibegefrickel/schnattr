@@ -101,10 +101,6 @@ pub(crate) struct SendText {
     pub key: i64,
     /// The "@name"s of `body` that name a stored member with an id, in text order. The daemon
     /// finds them at send time (`model::mentions_in`).
-    #[expect(
-        dead_code,
-        reason = "the adapters read it once the mention workers merge"
-    )]
     pub mentions: Vec<Mention>,
 }
 

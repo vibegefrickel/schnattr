@@ -151,7 +151,7 @@ fn conversations_carry_kind_rights_counts_and_avatars() {
     mega.megagroup = true;
     mega.photo = chat_photo(99);
     let counted = Members {
-        names: Vec::new(),
+        members: Vec::new(),
         count: Some(1200),
     };
     st.members.lock().unwrap().insert(CHANNEL, counted);
@@ -268,7 +268,7 @@ fn small_groups_give_member_names_and_channels_the_count_only() {
     assert_eq!(
         full(channel.into(), users),
         Some(Members {
-            names: Vec::new(),
+            members: Vec::new(),
             count: Some(42)
         }),
         "a channel or megagroup lists nobody"
@@ -310,10 +310,13 @@ fn small_groups_give_member_names_and_channels_the_count_only() {
     assert_eq!(
         full(listed.into(), users),
         Some(Members {
-            names: vec!["Anna".to_owned(), "Bea".to_owned()],
+            members: vec![
+                crate::model::Member::new("1", "Anna"),
+                crate::model::Member::new("2", "Bea")
+            ],
             count: Some(4)
         }),
-        "names without us, the count with us"
+        "user ids and names without us, the count with us"
     );
     let hidden = small(
         tl::types::ChatParticipantsForbidden {
@@ -331,9 +334,8 @@ fn small_groups_are_asked_for_their_members_once_per_run() {
     let crew = chat_peer(&client, raw_chat(7, "Crew", 3));
     let conv = st.conversation(&crew, None);
     assert!(st.members_due(&crew, &conv), "the dialog has no names");
-    let names = vec!["Anna".to_owned(), "Bea".to_owned()];
     let members = Members {
-        names,
+        members: crate::model::fixtures::members(&["Anna", "Bea"]),
         count: Some(3),
     };
     st.members.lock().unwrap().insert(-7, members);
