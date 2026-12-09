@@ -331,12 +331,10 @@ async fn a_resume_waits_until_a_stuck_adapter_has_stopped() {
         rx,
         ctl_rx,
     ));
-    control(&ctl, Control::Pause).await;
-    assert_eq!(
-        started.elapsed().as_secs(),
-        4,
-        "the pause stops waiting after four seconds"
-    );
+    // A pause whose caller stopped waiting: the resume comes while the old adapter runs.
+    ctl.send(Control::Pause(oneshot::channel().0))
+        .await
+        .unwrap();
     control(&ctl, Control::Resume).await;
     assert_eq!(
         started.elapsed().as_secs(),
@@ -350,6 +348,59 @@ async fn a_resume_waits_until_a_stuck_adapter_has_stopped() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_pause_answers_once_a_stuck_adapter_has_stopped() {
+    let (log, mut seen) = mpsc::unbounded_channel();
+    let (cmds, rx) = mpsc::channel(8);
+    let (ctl, ctl_rx) = mpsc::channel(4);
+    let started = Instant::now();
+    let run = tokio::spawn(supervised(builder(&[Behaviour::Serve], &log)).run(
+        fake(Behaviour::HangFor(Duration::from_secs(30)), &log),
+        rx,
+        ctl_rx,
+    ));
+    control(&ctl, Control::Pause).await;
+    assert_eq!(
+        started.elapsed().as_secs(),
+        30,
+        "a login writes the stores only after the old adapter is gone"
+    );
+    control(&ctl, Control::Pause).await;
+    assert_eq!(
+        started.elapsed().as_secs(),
+        30,
+        "a held pause answers at once"
+    );
+    assert_eq!(names(&mut seen), ["start"], "still paused");
+    drop(ctl);
+    drop(cmds);
+    run.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shutdown_refuses_a_waiting_pause_only_after_the_stuck_adapter_is_gone() {
+    let (log, _seen) = mpsc::unbounded_channel();
+    let (cmds, rx) = mpsc::channel(8);
+    let (ctl, ctl_rx) = mpsc::channel(4);
+    let started = Instant::now();
+    let run = tokio::spawn(supervised(builder(&[], &log)).run(
+        fake(Behaviour::HangFor(Duration::from_secs(30)), &log),
+        rx,
+        ctl_rx,
+    ));
+    let (ack, paused) = oneshot::channel();
+    ctl.send(Control::Pause(ack)).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    cmds.send(Command::Shutdown).await.unwrap();
+    assert!(paused.await.is_err(), "the pause never held");
+    assert_eq!(
+        started.elapsed().as_secs(),
+        30,
+        "a refusal before that lets a login write next to the old adapter"
+    );
+    run.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_pause_while_a_resume_waits_cancels_the_resume() {
     let (log, mut seen) = mpsc::unbounded_channel();
     let (cmds, rx) = mpsc::channel(8);
@@ -359,10 +410,12 @@ async fn a_pause_while_a_resume_waits_cancels_the_resume() {
         rx,
         ctl_rx,
     ));
-    control(&ctl, Control::Pause).await;
+    let (ack, paused) = oneshot::channel();
+    ctl.send(Control::Pause(ack)).await.unwrap();
     let (ack, resumed) = oneshot::channel();
     ctl.send(Control::Resume(ack)).await.unwrap();
     control(&ctl, Control::Pause).await;
+    paused.await.unwrap();
     assert!(resumed.await.is_err(), "the later pause wins");
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(names(&mut seen), ["start"], "still paused");

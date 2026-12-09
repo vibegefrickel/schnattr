@@ -100,27 +100,31 @@ fn with_account_paused(
     let pause = ipc::Request::PauseAccount {
         account: account.to_owned(),
     };
-    let paused_or_locked = rt
-        .block_on(daemon_accepts(paths, pause))
-        .and_then(|paused| {
-            if paused {
-                return Ok((true, None));
-            }
-            // No daemon: hold its lock, so that a TUI cannot start one that opens the account
-            // without the new session and never opens it again.
+    let (paused, _lock) = match rt.block_on(daemon_accepts(paths, pause)) {
+        Ok(true) => (true, None),
+        // No daemon: hold its lock, so that a TUI cannot start one that opens the account
+        // without the new session and never opens it again. A lock that another process holds
+        // stops the login.
+        Ok(false) => {
             paths.ensure_dirs()?;
-            Ok((false, Some(rt.block_on(daemon::single_instance(paths))?)))
-        });
-    let (paused, _lock) = match paused_or_locked {
-        Ok(state) => state,
-        // That daemon can read the pause as another request and keep the account open.
-        Err(e) if e.is::<super::OtherBuild>() => return Err(e),
-        Err(e) => {
+            (false, Some(rt.block_on(daemon::single_instance(paths))?))
+        }
+        Err(e) if e.is::<ipc::client::Refused>() => {
             eprintln!(
                 "note: the daemon did not pause {account} ({e:#}). Restart it after the login \
                  (`schnattr daemon restart`)"
             );
             (false, None)
+        }
+        // A daemon of another build can read the pause as another request. A daemon that did
+        // not answer can still have the account open: an adapter in its import stops after it.
+        Err(e) if e.is::<super::OtherBuild>() => return Err(e),
+        Err(e) => {
+            return Err(e.context(format!(
+                "the daemon did not pause {account} in time. The daemon can keep {account} paused \
+                 until the next login or until `schnattr daemon restart`. Run the login again \
+                 later"
+            )));
         }
     };
     let res = login();
@@ -452,6 +456,18 @@ mod tests {
             with_account_paused(&paths, "telegram", login).unwrap();
         }
         assert_eq!(ran.load(std::sync::atomic::Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_daemon_lock_that_the_login_cannot_take_stops_the_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::temp(dir.path());
+        paths.ensure_dirs().unwrap();
+        // A directory in place of the lock file: the lock fails at once, as a held lock does
+        // after its wait.
+        std::fs::create_dir(paths.lock_file()).unwrap();
+        let err = with_account_paused(&paths, "telegram", || panic!("the login ran")).unwrap_err();
+        assert!(!err.is::<ipc::client::Refused>(), "{err:#}");
     }
 
     #[test]

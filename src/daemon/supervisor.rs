@@ -38,7 +38,8 @@ enum Ended {
     Shutdown,
     Died,
     /// Stopped for a `Control::Pause`. The supervisor answers the pause after it holds.
-    /// `stuck` is an adapter that ignored the shutdown. Nothing starts again before it is gone.
+    /// `stuck` is an adapter that ignored the shutdown. Nothing starts again and no pause gets
+    /// its answer before it is gone.
     Paused {
         ack: oneshot::Sender<()>,
         stuck: Option<Stopped>,
@@ -89,17 +90,14 @@ impl Supervised {
                         "{} adapter restarting in {wait:?} (restart {restarts})",
                         self.account
                     );
-                    self.hold(&mut cmds, &mut control, Some(wait), None).await
+                    self.hold(&mut cmds, &mut control, Some(wait), None, Vec::new())
+                        .await
                 }
                 Ended::Paused { ack, stuck } => {
                     tracing::info!("{} adapter paused", self.account);
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
-                    )]
-                    let _ = ack.send(());
                     restarts = 0;
-                    self.hold(&mut cmds, &mut control, None, stuck).await
+                    self.hold(&mut cmds, &mut control, None, stuck, vec![ack])
+                        .await
                 }
             };
             let Hold::Start(ack) = hold else {
@@ -184,32 +182,33 @@ impl Supervised {
 
     /// Wait while no adapter runs: until `backoff` ends (`None`: until a resume), a resume, or
     /// shutdown. Commands in the meantime get `NOT_RUNNING`, which the outbox retries as
-    /// transient. A resume while the `stuck` adapter still runs waits until it is gone, because
-    /// two instances share the stores.
+    /// transient. A pause or a resume while the `stuck` adapter still runs waits until it is
+    /// gone, because two instances (or a login) share the stores. `paused` are the pauses to
+    /// answer.
     async fn hold(
         &self,
         cmds: &mut mpsc::Receiver<Command>,
         control: &mut mpsc::Receiver<Control>,
         backoff: Option<Duration>,
         mut stuck: Option<Stopped>,
+        mut paused: Vec<oneshot::Sender<()>>,
     ) -> Hold {
         let mut until = backoff.map(|d| tokio::time::Instant::now() + d);
         let mut postponed: Option<oneshot::Sender<()>> = None;
         loop {
+            if stuck.is_none() {
+                answer(paused.drain(..));
+            }
             tokio::select! {
                 cmd = cmds.recv() => match cmd {
-                    Some(Command::Shutdown) | None => return Hold::Shutdown,
+                    Some(Command::Shutdown) | None => return shut_down(stuck).await,
                     Some(cmd) => refuse(&self.account, cmd, NOT_RUNNING),
                 },
                 Some(c) = control.recv() => match c {
                     Control::Pause(ack) => {
                         until = None;
                         postponed = None;
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
-                        )]
-                        let _ = ack.send(());
+                        paused.push(ack);
                     }
                     Control::Resume(ack) if stuck.is_some() => {
                         tracing::info!("{} resume waits for the old adapter to stop", self.account);
@@ -282,6 +281,26 @@ async fn sleep_until(at: Option<tokio::time::Instant>) {
     }
 }
 
+/// Answer the pauses that waited, once no adapter holds the stores.
+fn answer(paused: impl Iterator<Item = oneshot::Sender<()>>) {
+    for ack in paused {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the caller of a pause or a resume can stop waiting (a timeout), and then nobody reads the ack"
+        )]
+        let _ = ack.send(());
+    }
+}
+
+/// End the hold after a `stuck` adapter is gone. A waiting pause gets no refusal while the old
+/// adapter runs: the daemon shutdown closes its connection first, so the login stops.
+async fn shut_down(mut stuck: Option<Stopped>) -> Hold {
+    if stuck.is_some() {
+        gone(stuck.as_mut()).await;
+    }
+    Hold::Shutdown
+}
+
 /// Resolves after a stuck adapter stops. Without a stuck adapter, it never resolves.
 async fn gone(stuck: Option<&mut Stopped>) {
     match stuck {
@@ -322,9 +341,10 @@ impl Daemon {
             .send(make(tx))
             .await
             .map_err(|e| anyhow!("supervisor of {account} is gone: {e}"))?;
-        // A pause waits for the adapter to stop. The supervisor caps the stop at 4 s, and the
-        // 10 s limit also covers the time in the control queue.
-        tokio::time::timeout(Duration::from_secs(10), rx)
+        // A pause waits until the adapter stopped, and an adapter in its import (Signal) stops
+        // only after it. The limit stays above the client limits (60 s, Logout 5 min), so a
+        // login stops on its own timeout and never reads this one as a refusal.
+        tokio::time::timeout(Duration::from_mins(10), rx)
             .await
             .map_err(|e| anyhow!("{account} did not answer: {e}"))?
             .map_err(|e| anyhow!("supervisor of {account} stopped: {e}"))
