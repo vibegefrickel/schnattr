@@ -112,18 +112,26 @@ fn notify_peer(peer: PeerRef) -> tl::enums::InputNotifyPeer {
 
 impl State {
     /// The entities that link the mentions of `body` whose member has a known access hash. The
-    /// others stay plain text.
+    /// others stay plain text, and so does a mention inside the linked one before it.
     pub(super) async fn mention_entities(
         &self,
         body: &str,
         mentions: &[Mention],
     ) -> Vec<tl::enums::MessageEntity> {
         let mut entities = Vec::new();
+        let mut done = 0;
         for mention in mentions {
+            if mention.at < done {
+                continue;
+            }
             let Some(user) = self.known_user(&mention.member.id).await else {
                 continue;
             };
-            entities.extend(mention_entity(body, mention, user));
+            let Some(entity) = mention_entity(body, mention, user) else {
+                continue;
+            };
+            entities.push(entity);
+            done = mention.at + 1 + mention.member.name.len();
         }
         entities
     }
@@ -298,15 +306,43 @@ impl State {
         conv: &ConvId,
         message_id: String,
         body: String,
+        mentions: Vec<Mention>,
     ) -> Result<()> {
         let (chat, id, peer) = self.resolve(client, conv, &message_id).await?;
+        let request = self.edit_request(peer, id, body.clone(), &mentions).await;
         client
-            .edit_message(peer, id, InputMessage::new().text(body.clone()))
+            .invoke(&request)
             .await
             .map_err(|e| rpc_error("edit", &e))?;
         let fetched = client.get_messages_by_id(peer, &[id]).await;
         self.emit_edited(client, chat, id, fetched, body).await;
         Ok(())
+    }
+
+    /// `messages.editMessage` with the mention entities of a send, so an edit keeps its links.
+    /// It sets the fields that grammers `edit_message` sets for a plain text.
+    pub(super) async fn edit_request(
+        &self,
+        peer: PeerRef,
+        id: i32,
+        body: String,
+        mentions: &[Mention],
+    ) -> tl::functions::messages::EditMessage {
+        let entities = self.mention_entities(&body, mentions).await;
+        tl::functions::messages::EditMessage {
+            no_webpage: true,
+            invert_media: false,
+            peer: peer.into(),
+            id,
+            message: Some(body).filter(|text| !text.is_empty()),
+            media: None,
+            reply_markup: None,
+            entities: (!entities.is_empty()).then_some(entities),
+            schedule_date: None,
+            schedule_repeat_period: None,
+            quick_reply_shortcut_id: None,
+            rich_message: None,
+        }
     }
 
     /// The edited message. If Telegram hands a copy back, the result is that copy. Else we

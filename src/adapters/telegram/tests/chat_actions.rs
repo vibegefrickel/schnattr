@@ -290,7 +290,13 @@ async fn message_commands_fail_permanently_only_for_bad_targets() {
         "the look-up of the chat failed: {err:#}"
     );
     let err = st
-        .edit(&client, &conv, "telegram:4712:9".into(), "x".into())
+        .edit(
+            &client,
+            &conv,
+            "telegram:4712:9".into(),
+            "x".into(),
+            Vec::new(),
+        )
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
@@ -302,7 +308,10 @@ async fn message_commands_fail_permanently_only_for_bad_targets() {
             .unwrap_err();
         assert!(!is_permanent(&err), "{err:#}");
     }
-    let err = st.edit(&client, &conv, id(), "x".into()).await.unwrap_err();
+    let err = st
+        .edit(&client, &conv, id(), "x".into(), Vec::new())
+        .await
+        .unwrap_err();
     assert!(err.to_string().starts_with("telegram edit:"), "{err:#}");
     let err = st.delete(&client, &conv, id()).await.unwrap_err();
     assert!(err.to_string().starts_with("telegram delete:"), "{err:#}");

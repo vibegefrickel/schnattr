@@ -494,18 +494,8 @@ async fn mentions_link_known_members_in_utf16_units() {
         })
         .collect();
     let entities = st.mention_entities(body, &mentions).await;
-    let spans: Vec<(i32, i32, i64)> = entities
-        .iter()
-        .map(|e| match e {
-            tl::enums::MessageEntity::InputMessageEntityMentionName(m) => match &m.user_id {
-                tl::enums::InputUser::User(u) => (m.offset, m.length, u.user_id),
-                other => panic!("{other:?}"),
-            },
-            other => panic!("{other:?}"),
-        })
-        .collect();
     // The emoji counts two UTF-16 units. Anna has no access hash, so her name stays text.
-    assert_eq!(spans, [(3, 6, 101), (14, 4, 102)]);
+    assert_eq!(spans(&entities), [(3, 6, 101), (14, 4, 102)]);
 
     let peer = PeerRef {
         id: PeerId::user(CHAT).unwrap(),
@@ -515,4 +505,54 @@ async fn mentions_link_known_members_in_utf16_units() {
     assert_eq!(request.entities.map(|e| e.len()), Some(2));
     let plain = send_message_request(peer, "hi".into(), Vec::new(), None, 7);
     assert!(plain.entities.is_none());
+}
+
+/// The offset, the length and the user of each mention entity.
+fn spans(entities: &[tl::enums::MessageEntity]) -> Vec<(i32, i32, i64)> {
+    entities
+        .iter()
+        .map(|e| match e {
+            tl::enums::MessageEntity::InputMessageEntityMentionName(m) => match &m.user_id {
+                tl::enums::InputUser::User(u) => (m.offset, m.length, u.user_id),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+/// The mentions of `body` for the members `(id, name)`, as the daemon finds them.
+fn mentions_of(body: &str, members: &[(&str, &str)]) -> Vec<Mention> {
+    let members: Vec<Member> = members
+        .iter()
+        .map(|(id, name)| Member::new(*id, *name))
+        .collect();
+    crate::model::mentions_in(body, &members)
+}
+
+#[tokio::test]
+async fn a_mention_inside_the_one_before_links_nothing() {
+    let (st, _rx, _dir) = state();
+    know(&st, 101).await;
+    know(&st, 102).await;
+    let body = "@Al @Bo hi";
+    let mentions = mentions_of(body, &[("101", "Al @Bo"), ("102", "Bo")]);
+    assert_eq!(mentions.len(), 2, "the daemon finds both");
+    let entities = st.mention_entities(body, &mentions).await;
+    assert_eq!(spans(&entities), [(0, 7, 101)]);
+}
+
+#[tokio::test]
+async fn an_edit_keeps_its_mentions() {
+    let (st, _rx, _dir) = state();
+    know(&st, 101).await;
+    let body = "again @Alice";
+    let mentions = mentions_of(body, &[("101", "Alice")]);
+    let peer = PeerRef {
+        id: PeerId::user(CHAT).unwrap(),
+        auth: PeerAuth::from_hash(1),
+    };
+    let request = st.edit_request(peer, 5, body.into(), &mentions).await;
+    assert_eq!(request.message.as_deref(), Some(body));
+    assert_eq!(spans(&request.entities.unwrap()), [(6, 6, 101)]);
 }

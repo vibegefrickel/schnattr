@@ -90,6 +90,18 @@ fn a_text_mentions_two_members_in_text_order_next_to_a_quote() {
 }
 
 #[tokio::test]
+async fn an_edit_keeps_its_mentions() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = offline_client(dir.path()).await;
+    let mentions = vec![mention(6, "100000000000001@lid", "Alice")];
+    let content = edit_content(&client, &Jid::group("123-456"), "again @Alice", mentions).await;
+    let extended = content.extended_text_message.as_option().unwrap();
+    assert_eq!(extended.text.as_deref(), Some("again @100000000000001"));
+    let ctx = extended.context_info.as_option().unwrap();
+    assert_eq!(ctx.mentioned_jid, ["100000000000001@lid"]);
+}
+
+#[tokio::test]
 async fn targets_resolve_ids_and_remember_authors() {
     let (st, _rx, _d) = state();
     let conv = ConvId::new("whatsapp", CHAT);

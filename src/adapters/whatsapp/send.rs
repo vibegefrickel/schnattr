@@ -555,6 +555,7 @@ pub(super) async fn edit(
     conv: &ConvId,
     message_id: &str,
     body: &str,
+    mentions: Vec<Mention>,
 ) -> Result<()> {
     let target = state.target(conv, message_id).await?;
     target.ensure_own()?;
@@ -565,12 +566,9 @@ pub(super) async fn edit(
             target.jid
         );
     }
+    let content = edit_content(client, &target.jid, body, mentions).await;
     client
-        .edit_message(
-            target.jid,
-            target.stanza,
-            wa::Message::text(body.to_owned()),
-        )
+        .edit_message(target.jid, target.stanza, content)
         .await
         .map_err(|e| anyhow!("edit: {e}"))?;
     let event = edited_event(
@@ -581,6 +579,17 @@ pub(super) async fn edit(
     );
     state.ctx.emit(event).await;
     Ok(())
+}
+
+/// The new text of an edit with its mentions, as a send builds it, so an edit keeps them.
+pub(super) async fn edit_content(
+    client: &Client,
+    chat: &Jid,
+    body: &str,
+    mentions: Vec<Mention>,
+) -> wa::Message {
+    let mentioned = mention_jids(client, chat, mentions).await;
+    text_message(chat, body, None, &mentioned)
 }
 
 /// A sender revoke: delete for everyone.
