@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use tuilibr::text_field::Edit;
 
-use super::{App, app::Mode, find};
+use super::{App, app::Mode, find, ui::is_network_id};
 
 /// What the keys did to the list of one "@" token. A changed token resets it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,11 +39,14 @@ pub(crate) fn shown(app: &App) -> Option<Shown<'_>> {
     }
     let members = &app.open_conv()?.participants;
     let mut hits = find::matching(members.iter().map(|m| m.name.as_str()), query);
+    // Only the name or a word of it starts with the query: a subsequence ("@here" in "Herbert
+    // Krebs") would replace a word that the user means as text.
+    hits.retain(|&(tier, _)| tier <= find::WORD_START);
     hits.sort_by_key(|&(tier, i)| (tier, members[i].name.chars().count()));
     let names: Vec<&str> = hits
         .into_iter()
         .map(|(_, i)| members[i].name.as_str())
-        .filter(|name| !name.is_empty())
+        .filter(|name| !name.is_empty() && !is_network_id(name))
         .collect();
     let sel = if same { keys.sel } else { 0 };
     let sel = sel.min(names.len().checked_sub(1)?);

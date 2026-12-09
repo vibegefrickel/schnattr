@@ -74,6 +74,9 @@ pub(super) fn matching<'a>(
         .collect()
 }
 
+/// The worst tier of `tier` where the title or a word of it starts with the query.
+pub(super) const WORD_START: u8 = 2;
+
 /// How `query` matches `title` (both folded), best first. The title starts with it, or a word
 /// starts with it. Else the word starts spell it in order, or it is a subsequence. Else `None`.
 fn tier(title: &str, query: &str) -> Option<u8> {
@@ -87,7 +90,7 @@ fn tier(title: &str, query: &str) -> Option<u8> {
         .collect();
     let compact: String = query.chars().filter(|c| !c.is_whitespace()).collect();
     if tails.iter().any(|t| t.starts_with(query)) {
-        Some(2)
+        Some(WORD_START)
     } else if by_word_starts(&words, &compact) {
         Some(3)
     } else if is_subsequence(title, &compact) {

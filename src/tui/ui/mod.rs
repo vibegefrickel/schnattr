@@ -11,6 +11,7 @@ mod sidebar;
 mod status;
 pub(crate) mod timeline;
 
+pub(super) use header::is_network_id;
 #[cfg(test)]
 pub(crate) use help::COMMAND_TEXT_WIDTH;
 

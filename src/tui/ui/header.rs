@@ -309,7 +309,7 @@ const JID_SERVERS: [&str; 3] = ["s.whatsapp.net", "lid", "c.us"];
 /// Whether a stored member is a network id and not a name: a `WhatsApp` JID (`<digits>@lid`), a
 /// Signal ACI or PNI (a UUID, `PNI:` before it). A name with an `@` (a Telegram `@username`, an
 /// e-mail handle on iMessage, `Max @ Home`) is no id.
-fn is_network_id(participant: &str) -> bool {
+pub(in crate::tui) fn is_network_id(participant: &str) -> bool {
     let jid = participant.split_once('@').is_some_and(|(user, server)| {
         !user.is_empty() && !user.contains(' ') && JID_SERVERS.contains(&server)
     });

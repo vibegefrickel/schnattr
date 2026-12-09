@@ -150,3 +150,36 @@ fn the_hint_keeps_a_selection_far_down_the_list_on_screen() {
         "{s}"
     );
 }
+
+#[tokio::test]
+async fn a_word_that_only_spells_a_name_in_pieces_sends_as_typed() {
+    let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));
+    app.convs[0].participants = fixtures::members(&["Herbert Krebs"]);
+    app.focus = Focus::Composer;
+    press(&mut app, "@here");
+    assert_eq!(listed_names(&app), None, "a subsequence lists no name");
+    handle_key(&mut app, key(KeyCode::Enter));
+    fake.settle(&mut app).await;
+    assert!(
+        fake.requests()
+            .iter()
+            .any(|r| matches!(r, Request::SendText { body, .. } if body == "@here")),
+        "{:?}",
+        fake.requests()
+    );
+}
+
+#[test]
+fn the_list_hides_a_member_whose_name_is_a_network_id() {
+    let (_dir, mut app) = writing();
+    app.convs[0].participants = fixtures::members(&[
+        "PNI:00000000-0000-4000-8000-000000000000",
+        "15550000000@lid",
+        "Pia Example",
+    ]);
+    press(&mut app, "@");
+    assert_eq!(
+        listed_names(&app),
+        Some((vec!["Pia Example".to_owned()], 0))
+    );
+}

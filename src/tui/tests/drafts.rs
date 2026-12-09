@@ -464,6 +464,77 @@ async fn the_event_loop_saves_the_draft_on_quit() {
     let _ = daemon.stop.send(true);
 }
 
+/// A closed terminal tab sends SIGHUP. Without a handler, the process ends and loses the draft.
+#[tokio::test]
+async fn the_event_loop_saves_the_draft_on_a_hangup() {
+    use crossterm::event::Event as CEvent;
+    // The signal reaches every event loop of the process: only nextest gives this test its own.
+    if std::env::var_os("NEXTEST").is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::temp(dir.path());
+    let daemon = Running::start(&paths);
+    let (tasks, msg_rx) = Tasks::unconnected();
+    let (_app_dir, mut app) = fixture_with(tasks);
+    app.paths = paths.clone();
+    app.open = None;
+    let (key_tx, key_rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let driver = async {
+        daemon.asked_for_conversations().await;
+        for c in "ibye".chars() {
+            key_tx.send(Ok(CEvent::Key(key(KeyCode::Char(c))))).unwrap();
+        }
+        // `:pin` saves no draft, and its request shows that the loop took every key before it.
+        key_tx.send(Ok(CEvent::Key(key(KeyCode::Esc)))).unwrap();
+        for c in ":pin".chars() {
+            key_tx.send(Ok(CEvent::Key(key(KeyCode::Char(c))))).unwrap();
+        }
+        key_tx.send(Ok(CEvent::Key(key(KeyCode::Enter)))).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !daemon
+                .seen()
+                .iter()
+                .any(|r| matches!(r, Request::SetPinned { .. }))
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let status = std::process::Command::new("kill")
+            .args(["-HUP", &std::process::id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    let (result, ()) = tokio::join!(
+        crate::tui::event_loop(
+            &mut terminal,
+            crate::tui::connect_first(paths.clone()),
+            msg_rx,
+            app,
+            move || key_rx,
+            NO_LOAN
+        ),
+        driver
+    );
+    result.unwrap();
+    assert!(
+        daemon.seen().iter().any(|r| matches!(r,
+            Request::SetDraft { conv, body, reply_to: None }
+                if conv.to_string() == "signal:alice" && body == "bye")),
+        "{:?}",
+        daemon.seen()
+    );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
+    let _ = daemon.stop.send(true);
+}
+
 #[test]
 fn the_draft_marker_leads_the_markers_and_keeps_the_pill_on_the_edge() {
     let (_dir, mut app) = fixture();

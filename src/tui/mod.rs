@@ -33,7 +33,10 @@ use std::{
 use anyhow::{Context as _, Result};
 use crossterm::event::{Event as CEvent, KeyEventKind};
 use ratatui::backend::CrosstermBackend;
-use tokio::sync::mpsc;
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::mpsc,
+};
 
 use crate::{
     config::Config,
@@ -506,6 +509,10 @@ where
     let mut link = Link::connecting();
 
     let mut key_rx = keys();
+    // A closed terminal tab sends SIGHUP: quit as after `q`, so the typed drafts reach the daemon.
+    let mut hangup = signal(SignalKind::hangup()).context("Listening for SIGHUP failed")?;
+    let mut terminate = signal(SignalKind::terminate()).context("Listening for SIGTERM failed")?;
+    let mut hung_up = false;
     let mut tick = tokio::time::interval(TICK);
     let mut reconnecting = false;
     let (reconnect_tx, mut reconnect_rx) = mpsc::unbounded_channel::<Result<Reconnected>>();
@@ -536,6 +543,9 @@ where
                     return Err(e).context("Reading the terminal failed");
                 }
             },
+            _ = hangup.recv() => (app.quit, hung_up) = (true, true),
+            // A SIGTERM keeps the terminal, so the quit still deletes the pictures.
+            _ = terminate.recv() => app.quit = true,
             joined = &mut first, if link.client.is_none() => {
                 // The error of the connect itself stays as it is: `run` prints it as the reason.
                 let connection = joined.context("The connect task failed")??;
@@ -601,14 +611,34 @@ where
         editor::run_pending(&mut app, terminal, &mut lend);
 
         if app.quit {
-            if link.client.is_none() {
-                show_connecting(&mut app);
-                draw(terminal, &mut app)?;
-                finish_connect(first).await;
-            }
-            drafts::save_before_quit(&mut app).await;
-            delete_pictures(terminal, &mut app);
-            return Ok(());
+            let connecting = link.client.is_none().then_some(first);
+            return quit(terminal, &mut app, connecting, hung_up).await;
         }
     }
+}
+
+/// The end of the loop: wait for a connect in flight, save the drafts, delete the pictures.
+/// After a hangup the terminal is gone, so nothing more goes to it.
+async fn quit<B>(
+    terminal: &mut ratatui::Terminal<B>,
+    app: &mut App,
+    connecting: Option<tokio::task::JoinHandle<Result<Connection>>>,
+    hung_up: bool,
+) -> Result<()>
+where
+    B: ratatui::backend::Backend + PictureOutput,
+    B::Error: Send + Sync + 'static,
+{
+    if let Some(first) = connecting {
+        show_connecting(app);
+        if !hung_up {
+            draw(terminal, app)?;
+        }
+        finish_connect(first).await;
+    }
+    drafts::save_before_quit(app).await;
+    if !hung_up {
+        delete_pictures(terminal, app);
+    }
+    Ok(())
 }
