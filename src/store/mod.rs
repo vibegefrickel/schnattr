@@ -83,10 +83,10 @@ impl Store {
         let tables = schema::table_exists(&pool, "messages").await?;
         ensure!(
             version >= schema::OLDEST_MIGRATED || !tables,
-            "{} is from a pre-release schnattr (store version {version}, this one needs {}): \
-             move it away to start over (accounts re-import), or restore a copy from {}",
+            "{} is from a pre-release schnattr (store version {version}, this one needs {} or \
+             later): move it away to start over (accounts re-import), or restore a copy from {}",
             path.display(),
-            schema::USER_VERSION,
+            schema::OLDEST_MIGRATED,
             backup_dir(path).display()
         );
         if tables && version < schema::USER_VERSION {

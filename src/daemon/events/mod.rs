@@ -394,18 +394,22 @@ impl Daemon {
         }
     }
 
-    /// Push the touched rows. The result tells whether all of them went out. A failed one
-    /// stays touched.
+    /// Push the touched rows. The result tells whether all of them went out. A row that failed
+    /// on a busy store stays touched. Another error repeats on each try, so it drops the row.
     async fn push_touched(&self) -> bool {
         let ids: Vec<ConvId> = std::mem::take(&mut *self.touched.lock().await)
             .into_iter()
             .collect();
         let mut all = true;
         for id in ids {
-            if let Err(e) = self.push_conversation(&id).await {
-                tracing::warn!("push conversation {}: {e:#}", id.redacted());
-                self.touch(id).await;
-                all = false;
+            match self.push_conversation(&id).await {
+                Err(e) if is_busy(&e) => {
+                    tracing::warn!("push conversation {}: {e:#}", id.redacted());
+                    self.touch(id).await;
+                    all = false;
+                }
+                Err(e) => tracing::warn!("push conversation {}, dropped: {e:#}", id.redacted()),
+                Ok(()) => {}
             }
         }
         all

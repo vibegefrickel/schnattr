@@ -219,10 +219,27 @@ async fn history_after_pages_forward_oldest_first() {
     let dir = tempfile::tempdir().unwrap();
     let store = search_store(dir.path(), &["a", "b", "c", "d", "e"]).await;
     let id: ConvId = "signal:alice".parse().unwrap();
-    let ts = |page: Vec<Message>| page.into_iter().map(|m| m.ts).collect::<Vec<_>>();
+    let ts = |(page, _): (Vec<Message>, bool)| page.into_iter().map(|m| m.ts).collect::<Vec<_>>();
     assert_eq!(ts(store.history_after(&id, 1, 2).await.unwrap()), [2, 3]);
     assert_eq!(ts(store.history_after(&id, 3, 10).await.unwrap()), [4, 5]);
-    assert!(store.history_after(&id, 5, 10).await.unwrap().is_empty());
+    assert!(store.history_after(&id, 5, 10).await.unwrap().0.is_empty());
+}
+
+#[tokio::test]
+async fn a_row_that_does_not_parse_keeps_a_page_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = search_store(dir.path(), &["a", "b", "c", "d", "e"]).await;
+    let id: ConvId = "signal:alice".parse().unwrap();
+    sqlx::query("UPDATE messages SET data = '{\"shape\":\"unknown\"}' WHERE ts IN (2, 4)")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let (older, full) = store.history_page(&id, None, 3).await.unwrap();
+    assert_eq!(older.iter().map(|m| m.ts).collect::<Vec<_>>(), [3, 5]);
+    assert!(full, "older rows are still in reach");
+    let (newer, full) = store.history_after(&id, 0, 3).await.unwrap();
+    assert_eq!(newer.iter().map(|m| m.ts).collect::<Vec<_>>(), [1, 3]);
+    assert!(full, "newer rows are still in reach");
 }
 
 #[tokio::test]
@@ -248,9 +265,9 @@ async fn history_pages_keep_every_row_of_a_timestamp_tie() {
         .await
         .unwrap();
     assert_eq!(older.len(), 1, "nothing of the tie was skipped");
-    let forward = store.history_after(&id, 1, 2).await.unwrap();
+    let (forward, _) = store.history_after(&id, 1, 2).await.unwrap();
     assert_eq!(forward.len(), 5, "paging forward completes the tie as well");
-    assert_eq!(store.history_after(&id, 5, 2).await.unwrap().len(), 1);
+    assert_eq!(store.history_after(&id, 5, 2).await.unwrap().0.len(), 1);
     // A flood sharing one timestamp (a sender's choice on Signal) grows a page by a bounded
     // number of rows.
     for n in 0..messages::EDGE_RUN_MAX + 10 {

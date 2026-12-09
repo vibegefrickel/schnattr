@@ -1,6 +1,7 @@
 //! Reactions, edits and deletes that the user sends.
 
 use super::*;
+use crate::model::{Member, Mention};
 
 #[tokio::test]
 async fn react_edit_and_delete_reach_the_adapter_with_their_fields() {
@@ -277,5 +278,48 @@ async fn a_message_action_the_network_never_answers_is_reported_as_transient() {
     assert!(
         matches!(&r, Response::Error(e) if e.contains("did not answer within")),
         "{r:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_names_the_stored_members_that_its_body_mentions() {
+    let Harness {
+        daemon,
+        mut commands,
+        dir: _dir,
+        ..
+    } = harness().await;
+    seed_thread_on(&daemon).await;
+    let mut group = conv("signal:+49");
+    group.participants = vec![Member::new("member-id", "Kim Example")];
+    daemon.put_row(&group).await;
+    let adapter = tokio::spawn(async move {
+        let Some(Command::Edit {
+            body,
+            mentions,
+            reply,
+            ..
+        }) = commands.recv().await
+        else {
+            panic!("the adapter got no edit");
+        };
+        reply.send(Ok(())).unwrap();
+        (body, mentions)
+    });
+    let r = daemon
+        .handle(Request::Edit {
+            message_id: "signal:+49:4".into(),
+            body: "ask @Kim Example".into(),
+        })
+        .await;
+    assert!(matches!(r, Response::Ok), "{r:?}");
+    let (body, mentions) = adapter.await.unwrap();
+    assert_eq!(body, "ask @Kim Example");
+    assert_eq!(
+        mentions,
+        [Mention {
+            at: 4,
+            member: Member::new("member-id", "Kim Example"),
+        }]
     );
 }

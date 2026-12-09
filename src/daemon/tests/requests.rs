@@ -705,27 +705,27 @@ fn a_page_says_whether_rows_lie_beyond_it() {
         (p.iter().map(|m| m.ts).collect::<Vec<_>>(), more)
     };
     assert_eq!(
-        ts(page_response(big_messages(), 3, usize::MAX, Keep::Back)),
+        ts(page_response(big_messages(), true, usize::MAX, Keep::Back)),
         (vec![1, 2, 3], true),
         "a full page: the store can hold more"
     );
     assert_eq!(
-        ts(page_response(big_messages(), 10, usize::MAX, Keep::Back)),
+        ts(page_response(big_messages(), false, usize::MAX, Keep::Back)),
         (vec![1, 2, 3], false),
         "shorter than the limit: the history ended"
     );
     assert_eq!(
-        ts(page_response(big_messages(), 10, 2 * 1100, Keep::Back)),
+        ts(page_response(big_messages(), false, 2 * 1100, Keep::Back)),
         (vec![2, 3], true),
         "a cut page has more, whatever the store returned"
     );
     assert_eq!(
-        ts(page_response(big_messages(), 2, usize::MAX, Keep::Front)),
+        ts(page_response(big_messages(), true, usize::MAX, Keep::Front)),
         (vec![1, 2, 3], true),
-        "longer than the limit (tie completion) is a full page"
+        "a full page after the tie completion"
     );
     assert_eq!(
-        ts(page_response(Vec::new(), 1, usize::MAX, Keep::Front)),
+        ts(page_response(Vec::new(), false, usize::MAX, Keep::Front)),
         (vec![], false)
     );
 }

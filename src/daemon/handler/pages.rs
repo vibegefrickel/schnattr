@@ -53,18 +53,17 @@ pub(in crate::daemon) fn fit_page(
 
 /// `page` as a reply, cut to `max_bytes`. The reply has `more` in two cases, and then the
 /// client pages on from the edge that it got:
-/// - The store filled the page (`limit` rows, or beyond it after the tie completion added a
-///   run of equal timestamps).
+/// - The store filled the page (`full`: `limit` rows before the parse).
 /// - The cut dropped rows.
 pub(in crate::daemon) fn page_response(
     page: Vec<Message>,
-    limit: usize,
+    full: bool,
     max_bytes: usize,
     keep: Keep,
 ) -> Response {
     let fetched = page.len();
     let messages = fit_page(page, max_bytes, keep);
-    let more = fetched >= limit || messages.len() < fetched;
+    let more = full || messages.len() < fetched;
     Response::Messages { messages, more }
 }
 
@@ -92,7 +91,8 @@ impl Daemon {
     async fn search(&self, query: &str, limit: u32, scope: &SearchScope) -> Result<Response> {
         let limit = limit.clamp(1, 500) as usize;
         let hits = self.store.search(query, limit, scope).await?;
-        Ok(page_response(hits, limit, MAX_PAGE_BYTES, Keep::Front))
+        let full = hits.len() >= limit;
+        Ok(page_response(hits, full, MAX_PAGE_BYTES, Keep::Front))
     }
 
     /// One history page. `after_ts` pages forward from a view that left the newest messages.
@@ -104,17 +104,17 @@ impl Daemon {
         limit: u32,
     ) -> Result<Response> {
         let limit = limit.clamp(1, 500) as usize;
-        let (page, keep) = match after_ts {
+        let ((page, full), keep) = match after_ts {
             Some(after) => (
                 self.store.history_after(conv, after, limit).await?,
                 Keep::Front,
             ),
             None => (
-                self.store.history(conv, before_ts, limit).await?,
+                self.store.history_page(conv, before_ts, limit).await?,
                 Keep::Back,
             ),
         };
-        Ok(page_response(page, limit, MAX_PAGE_BYTES, keep))
+        Ok(page_response(page, full, MAX_PAGE_BYTES, keep))
     }
 
     /// The cached media of a chat. The cache trim or a user can remove a file that a row still

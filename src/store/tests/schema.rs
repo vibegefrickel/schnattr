@@ -41,7 +41,10 @@ async fn an_older_store_is_refused_and_a_new_store_needs_no_copy() {
     };
     let e = format!("{e:#}");
     assert!(
-        e.contains("pre-release schnattr (store version 6") && e.contains("backups"),
+        e.contains(&format!(
+            "pre-release schnattr (store version 6, this one needs {} or later)",
+            schema::OLDEST_MIGRATED
+        )) && e.contains("backups"),
         "{e}"
     );
     assert!(!backup_dir(&path).exists(), "a refused store is not copied");

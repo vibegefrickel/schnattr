@@ -128,8 +128,9 @@ pub(crate) struct Mention {
     pub member: Member,
 }
 
-/// The mentions of `body`: each `@` followed by the longest member name with an id, where no
-/// letter or digit follows the name. They come in the order of the text.
+/// The mentions of `body`: each `@` that starts the text or follows no letter or digit, followed
+/// by the longest member name with an id, where no letter or digit follows the name. A name of
+/// two ids names nobody, so no wrong person gets the ping. They come in the order of the text.
 pub(crate) fn mentions_in(body: &str, members: &[Member]) -> Vec<Mention> {
     let mut longest_first: Vec<&Member> = members
         .iter()
@@ -137,12 +138,24 @@ pub(crate) fn mentions_in(body: &str, members: &[Member]) -> Vec<Mention> {
         .collect();
     longest_first.sort_by_key(|m| std::cmp::Reverse(m.name.len()));
     body.match_indices('@')
+        .filter(|(at, _)| {
+            !body
+                .get(..*at)
+                .and_then(|before| before.chars().next_back())
+                .is_some_and(char::is_alphanumeric)
+        })
         .filter_map(|(at, _)| {
             let rest = body.get(at + 1..)?;
             let member = longest_first.iter().find(|m| {
                 rest.strip_prefix(m.name.as_str())
                     .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
             })?;
+            if longest_first
+                .iter()
+                .any(|m| m.name == member.name && m.id != member.id)
+            {
+                return None;
+            }
             Some(Mention {
                 at,
                 member: (*member).clone(),

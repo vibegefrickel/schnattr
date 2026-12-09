@@ -263,3 +263,31 @@ fn mentions_take_the_longest_member_name_with_an_id_in_text_order() {
     );
     assert!(mentions_in("no at sign", &members).is_empty());
 }
+
+#[test]
+fn an_at_sign_inside_a_word_is_no_mention() {
+    use super::{Member, mentions_in};
+    let members = [Member::new("id-1", "max")];
+    assert!(mentions_in("write max@max.de", &members).is_empty());
+    let found: Vec<usize> = mentions_in("(@max) @max", &members)
+        .iter()
+        .map(|m| m.at)
+        .collect();
+    assert_eq!(found, [1, 7], "after punctuation and after a space");
+}
+
+#[test]
+fn a_name_of_two_members_names_nobody() {
+    use super::{Member, mentions_in};
+    let members = [
+        Member::new("id-1", "Kim"),
+        Member::new("id-2", "Kim"),
+        Member::new("id-3", "Kim Example"),
+    ];
+    assert!(mentions_in("hi @Kim", &members).is_empty());
+    let found: Vec<String> = mentions_in("hi @Kim Example", &members)
+        .into_iter()
+        .map(|m| m.member.id)
+        .collect();
+    assert_eq!(found, ["id-3"], "a longer unique name still matches");
+}

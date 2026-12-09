@@ -188,6 +188,17 @@ impl Store {
         before_ts: Option<i64>,
         limit: usize,
     ) -> Result<Vec<Message>> {
+        Ok(self.history_page(conv, before_ts, limit).await?.0)
+    }
+
+    /// `history` and whether the store filled the page. The raw row count decides, so a row
+    /// that does not parse makes no full page look short.
+    pub(crate) async fn history_page(
+        &self,
+        conv: &ConvId,
+        before_ts: Option<i64>,
+        limit: usize,
+    ) -> Result<(Vec<Message>, bool)> {
         let rows = sqlx::query(
             "SELECT data FROM messages WHERE conv = ? AND ts < ? ORDER BY ts DESC, seq DESC LIMIT ?",
         )
@@ -196,10 +207,11 @@ impl Store {
         .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
+        let full = rows.len() >= limit;
         let mut out = parse_messages(&rows);
-        self.complete_edge(conv, &mut out, limit, true).await?;
+        self.complete_edge(conv, &mut out, full, true).await?;
         out.reverse();
-        Ok(out)
+        Ok((out, full))
     }
 
     /// A full page ends inside a run of equal timestamps (albums, imports with second
@@ -212,10 +224,10 @@ impl Store {
         &self,
         conv: &ConvId,
         page: &mut Vec<Message>,
-        limit: usize,
+        full: bool,
         older: bool,
     ) -> Result<()> {
-        let Some(edge) = page.last().filter(|_| page.len() >= limit).map(|m| m.ts) else {
+        let Some(edge) = page.last().filter(|_| full).map(|m| m.ts) else {
             return Ok(());
         };
         let sql = if older {
@@ -239,13 +251,14 @@ impl Store {
     }
 
     /// Chronological page starting after `after_ts` (exclusive): paging forward from a view
-    /// that does not reach the newest message.
+    /// that does not reach the newest message. The flag says whether the store filled the page,
+    /// as in `history_page`.
     pub(crate) async fn history_after(
         &self,
         conv: &ConvId,
         after_ts: i64,
         limit: usize,
-    ) -> Result<Vec<Message>> {
+    ) -> Result<(Vec<Message>, bool)> {
         let rows = sqlx::query(
             "SELECT data FROM messages WHERE conv = ? AND ts > ? ORDER BY ts, seq LIMIT ?",
         )
@@ -254,9 +267,10 @@ impl Store {
         .bind(row_limit(limit))
         .fetch_all(&self.pool)
         .await?;
+        let full = rows.len() >= limit;
         let mut out = parse_messages(&rows);
-        self.complete_edge(conv, &mut out, limit, false).await?;
-        Ok(out)
+        self.complete_edge(conv, &mut out, full, false).await?;
+        Ok((out, full))
     }
 
     /// Search over message bodies in `scope`, newest first. Every whitespace-separated token

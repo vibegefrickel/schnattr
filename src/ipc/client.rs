@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow};
 use interprocess::local_socket::{
     GenericFilePath,
     tokio::{Stream, prelude::*},
@@ -28,7 +28,10 @@ const PUSH_QUEUE: usize = 1024;
 /// How long a request waits for its answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// A logout revokes on the network and deletes every row of the account, which takes longer.
+/// A pause waits until a stuck adapter stops, which can take as long in a Signal import.
 const LOGOUT_TIMEOUT: Duration = Duration::from_mins(5);
+/// A download of a large file runs for minutes (Slack alone allows 10 minutes and more).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(30);
 
 /// The daemon closed the connection after the request went out and before its reply. A
 /// `Shutdown` can end so, and `schnattr daemon stop` tells it apart by this type.
@@ -42,6 +45,19 @@ impl std::fmt::Display for Closed {
 }
 
 impl std::error::Error for Closed {}
+
+/// The daemon answered the request with an error, so a caller tells a refusal apart from a
+/// timeout or a closed connection.
+#[derive(Debug)]
+pub(crate) struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "daemon: {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Response>>>>;
 
@@ -82,11 +98,7 @@ impl Client {
     }
 
     pub(crate) async fn request(&self, req: Request) -> Result<Response> {
-        let timeout = if matches!(req, Request::Logout { .. }) {
-            LOGOUT_TIMEOUT
-        } else {
-            REQUEST_TIMEOUT
-        };
+        let timeout = timeout_of(&req);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().await.insert(id, tx);
@@ -99,7 +111,7 @@ impl Client {
             return Err(e);
         }
         match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(Response::Error(e))) => bail!("daemon: {e}"),
+            Ok(Ok(Response::Error(e))) => Err(Refused(e).into()),
             Ok(Ok(resp)) => Ok(resp),
             Ok(Err(_)) => Err(Closed.into()),
             Err(_) => {
@@ -107,6 +119,15 @@ impl Client {
                 Err(anyhow!("daemon request timed out"))
             }
         }
+    }
+}
+
+/// How long `req` waits for its answer: the slow requests get more time.
+const fn timeout_of(req: &Request) -> Duration {
+    match req {
+        Request::Logout { .. } | Request::PauseAccount { .. } => LOGOUT_TIMEOUT,
+        Request::Download { .. } => DOWNLOAD_TIMEOUT,
+        _ => REQUEST_TIMEOUT,
     }
 }
 
@@ -218,6 +239,23 @@ mod tests {
         };
         client.request(too_large).await.unwrap_err();
         assert!(client.pending.lock().await.is_empty());
+    }
+
+    #[test]
+    fn the_slow_requests_wait_longer_than_the_others() {
+        let download = Request::Download {
+            message_id: "m".into(),
+            attachment_id: "a".into(),
+        };
+        assert!(timeout_of(&download) > Duration::from_mins(11));
+        let account = || "signal".to_owned();
+        for slow in [
+            Request::Logout { account: account() },
+            Request::PauseAccount { account: account() },
+        ] {
+            assert_eq!(timeout_of(&slow), LOGOUT_TIMEOUT, "{slow:?}");
+        }
+        assert_eq!(timeout_of(&Request::Accounts), REQUEST_TIMEOUT);
     }
 
     #[tokio::test]
@@ -338,6 +376,28 @@ mod tests {
             rx.await.is_err(),
             "the waiting request learns the daemon is gone"
         );
+    }
+
+    #[tokio::test]
+    async fn an_error_answer_is_a_refusal_with_the_text_of_the_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s");
+        let listener = crate::ipc::server::bind(&socket).unwrap();
+        let client = Client::connect(&socket).await.unwrap();
+        let mut daemon = listener.accept().await.unwrap();
+        let answer = tokio::spawn(async move {
+            let frame: Frame<Request> = read_frame(&mut daemon).await.unwrap().unwrap();
+            let refusal = Frame {
+                id: frame.id,
+                payload: Response::Error("not linked".into()),
+            };
+            write_frame(&mut daemon, &refusal).await.unwrap();
+            daemon
+        });
+        let err = client.request(Request::Hello).await.unwrap_err();
+        let _daemon = answer.await.unwrap();
+        assert!(err.is::<Refused>(), "{err:#}");
+        assert_eq!(err.to_string(), "daemon: not linked");
     }
 
     #[tokio::test]

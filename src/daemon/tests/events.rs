@@ -822,36 +822,21 @@ async fn only_a_lock_counts_as_a_busy_store() {
 }
 
 #[tokio::test]
-async fn a_failed_conversation_push_waits_two_seconds_before_the_next() {
-    let mut h = harness().await;
-    h.daemon.put_conv("signal:+49").await;
-    let raw = sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(h.dir.path().join("t.db")),
-    )
-    .await
-    .unwrap();
-    let kind: String = sqlx::query_scalar("SELECT kind FROM conversations WHERE id = 'signal:+49'")
-        .fetch_one(&raw)
+async fn a_conversation_row_that_does_not_parse_is_dropped_not_tried_again() {
+    use sqlx::Executor as _;
+    let dir = tempfile::tempdir().unwrap();
+    let (daemon, mut writer) = impatient_daemon(dir.path(), Duration::from_millis(100)).await;
+    daemon.put_conv("signal:+49").await;
+    writer
+        .execute("UPDATE conversations SET kind = 'broken' WHERE id = 'signal:+49'")
         .await
         .unwrap();
-    let set_kind = |kind: String| {
-        sqlx::query("UPDATE conversations SET kind = ? WHERE id = 'signal:+49'")
-            .bind(kind)
-            .execute(&raw)
-    };
-    // A row the store cannot read fails the push.
-    set_kind("broken".into()).await.unwrap();
-    tokio::spawn(Arc::clone(&h.daemon).flush_touched());
-    let started = Instant::now();
-    h.daemon.touch("signal:+49".parse().unwrap()).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    set_kind(kind).await.unwrap();
-    wait_push(&mut h.pushes, |p| matches!(p, Push::Conversation(_))).await;
-    assert!(
-        started.elapsed() >= Duration::from_secs(2),
-        "pushed again after {:?}",
-        started.elapsed()
-    );
+    let (_guard, logs) = capture_logs();
+    tokio::spawn(Arc::clone(&daemon).flush_touched());
+    daemon.touch("signal:+49".parse().unwrap()).await;
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+    assert_eq!(logs.lines("push conversation").len(), 1, "one warn");
+    assert!(daemon.touched.lock().await.is_empty(), "not touched again");
 }
 
 #[tokio::test]
