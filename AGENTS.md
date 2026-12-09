@@ -501,6 +501,11 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   declared size. An explicit download checks `common::check_explicit`, as on Signal and WhatsApp.
   A JPEG or PNG above `send::PHOTO_LIMIT` (10 MiB) goes out as a document. An upload error that
   wraps an RPC error goes through `rpc_error` (`send::upload_error`).
+- A send links each mention whose member has an access hash in the session
+  (`State::known_user`, `send::mention_entity`, UTF-16 units). The text keeps the "@". Other
+  mentions stay text, without a request. `ENTITY_MENTION_USER_INVALID` and
+  `ENTITY_BOUNDS_INVALID` are permanent. Only small groups list their members, so a supergroup or
+  a channel gets no mentions.
 
 ### WhatsApp
 
