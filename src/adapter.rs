@@ -34,6 +34,8 @@ pub(crate) enum Command {
         conv: ConvId,
         message_id: String,
         body: String,
+        /// The "@name"s of the new `body`, as `SendText::mentions`.
+        mentions: Vec<Mention>,
         reply: oneshot::Sender<Result<()>>,
     },
     /// Delete our own message for everyone. The adapter emits the tombstone.

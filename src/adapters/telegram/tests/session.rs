@@ -237,6 +237,7 @@ async fn commands_are_answered_without_a_connection() {
             conv: conv.clone(),
             message_id: id(),
             body: "x".into(),
+            mentions: Vec::new(),
             reply: reply(),
         },
         Command::Delete {

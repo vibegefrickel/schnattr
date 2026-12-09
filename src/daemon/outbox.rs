@@ -211,7 +211,7 @@ impl Daemon {
 
     /// The mentions of `body` among the stored members of `conv`. A store error mentions nobody,
     /// so the text still goes out.
-    async fn mentions(&self, conv: &ConvId, body: &str) -> Vec<Mention> {
+    pub(super) async fn mentions(&self, conv: &ConvId, body: &str) -> Vec<Mention> {
         if !body.contains('@') {
             return Vec::new();
         }

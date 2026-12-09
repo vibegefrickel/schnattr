@@ -189,7 +189,13 @@ impl Commands for Handler {
             .await
     }
 
-    async fn edit(&mut self, conv: ConvId, message_id: String, body: String) -> Result<()> {
+    async fn edit(
+        &mut self,
+        conv: ConvId,
+        message_id: String,
+        body: String,
+        _mentions: Vec<crate::model::Mention>,
+    ) -> Result<()> {
         self.state.edit(&self.client, &conv, message_id, body).await
     }
 

@@ -117,7 +117,9 @@ async fn commands_fail_before_the_network() {
     let err = answer.unwrap_err();
     assert!(is_permanent(&err) && err.to_string().contains("has no known author"));
 
-    let answer = handler.edit(bad_conv, msg.clone(), "x".into()).await;
+    let answer = handler
+        .edit(bad_conv, msg.clone(), "x".into(), Vec::new())
+        .await;
     assert!(is_permanent(&answer.unwrap_err()));
 
     let answer = handler.delete(conv.clone(), "garbage".into()).await;

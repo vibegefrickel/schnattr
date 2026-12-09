@@ -237,7 +237,10 @@ async fn the_command_handler_passes_chat_actions_on_and_keeps_errors_apart() {
     let nobody = || ConvId::new("telegram", "nope");
     let id = || "telegram:4711:9".to_owned();
 
-    let err = handler.edit(user(), id(), "x".into()).await.unwrap_err();
+    let err = handler
+        .edit(user(), id(), "x".into(), Vec::new())
+        .await
+        .unwrap_err();
     assert!(err.to_string().starts_with("telegram edit:"), "{err:#}");
     let err = handler.delete(user(), id()).await.unwrap_err();
     assert!(err.to_string().starts_with("telegram delete:"), "{err:#}");

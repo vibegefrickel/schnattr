@@ -108,7 +108,13 @@ pub(crate) trait Commands {
         Err(permanent(anyhow!(CANNOT_VOTE)))
     }
 
-    async fn edit(&mut self, _conv: ConvId, _message_id: String, _body: String) -> Result<()> {
+    async fn edit(
+        &mut self,
+        _conv: ConvId,
+        _message_id: String,
+        _body: String,
+        _mentions: Vec<crate::model::Mention>,
+    ) -> Result<()> {
         Err(permanent(anyhow!(
             "editing messages is not supported on this network"
         )))
@@ -281,13 +287,14 @@ async fn dispatch(handler: &mut impl Commands, cmd: Command) {
             conv,
             message_id,
             body,
+            mentions,
             reply,
         } => {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the daemon can stop waiting for the answer (a timeout or a shutdown), and then nobody reads it"
             )]
-            let _ = reply.send(handler.edit(conv, message_id, body).await);
+            let _ = reply.send(handler.edit(conv, message_id, body, mentions).await);
         }
         Command::Delete {
             conv,

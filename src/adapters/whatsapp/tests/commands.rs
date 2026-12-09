@@ -68,7 +68,9 @@ async fn offline_reactions_edits_and_deletes_fail() {
     let answer = h.react(reaction).await;
     let err = answer.unwrap_err();
     assert!(err.to_string().starts_with("react: "), "{err:#}");
-    let answer = h.edit(conv.clone(), MSG.into(), "again".into()).await;
+    let answer = h
+        .edit(conv.clone(), MSG.into(), "again".into(), Vec::new())
+        .await;
     let err = answer.unwrap_err();
     assert!(err.to_string().starts_with("edit: "), "{err:#}");
     let answer = h.delete(conv.clone(), MSG.into()).await;
@@ -77,7 +79,9 @@ async fn offline_reactions_edits_and_deletes_fail() {
 
     let theirs = MSG.replace("MSG1", "THEIRS");
     h.state.remember_origin(&theirs, false, CHAT, None).await;
-    let answer = h.edit(conv.clone(), theirs.clone(), "no".into()).await;
+    let answer = h
+        .edit(conv.clone(), theirs.clone(), "no".into(), Vec::new())
+        .await;
     assert!(is_permanent(&answer.unwrap_err()));
     let answer = h.delete(conv, theirs).await;
     assert!(is_permanent(&answer.unwrap_err()));
@@ -315,7 +319,9 @@ async fn offline_group_reactions_edits_and_deletes_fail_for_a_retry() {
         assert!(err.to_string().starts_with("react: "), "{err:#}");
         assert!(!is_permanent(&err), "{err:#}");
     }
-    let err = h.edit(conv.clone(), mine.clone(), "again".into()).await;
+    let err = h
+        .edit(conv.clone(), mine.clone(), "again".into(), Vec::new())
+        .await;
     assert!(err.unwrap_err().to_string().starts_with("edit: "));
     let err = h.delete(conv, mine).await.unwrap_err();
     assert!(err.to_string().starts_with("delete: "), "{err:#}");

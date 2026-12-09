@@ -419,7 +419,13 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
         commands::vote(&mut self.manager, &self.ctx, self.me, vote).await
     }
 
-    async fn edit(&mut self, conv: ConvId, message_id: String, body: String) -> Result<()> {
+    async fn edit(
+        &mut self,
+        conv: ConvId,
+        message_id: String,
+        body: String,
+        _mentions: Vec<crate::model::Mention>,
+    ) -> Result<()> {
         commands::edit(
             &mut self.manager,
             &self.ctx,

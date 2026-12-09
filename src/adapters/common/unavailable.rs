@@ -70,7 +70,13 @@ impl Commands for Unavailable<'_> {
     }
 
     /// Not "unsupported": the network can have edits after the user links the account.
-    fn edit(&mut self, _: ConvId, _: String, _: String) -> impl Future<Output = Result<()>> {
+    fn edit(
+        &mut self,
+        _: ConvId,
+        _: String,
+        _: String,
+        _: Vec<crate::model::Mention>,
+    ) -> impl Future<Output = Result<()>> {
         self.refused()
     }
 
@@ -234,7 +240,7 @@ mod tests {
         let errors = [
             handler.unblock(conv.clone()).await.unwrap_err(),
             handler
-                .edit(conv.clone(), id(), "hi".into())
+                .edit(conv.clone(), id(), "hi".into(), Vec::new())
                 .await
                 .unwrap_err(),
             handler.delete(conv.clone(), id()).await.unwrap_err(),

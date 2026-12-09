@@ -69,7 +69,10 @@ async fn the_handler_hands_every_command_to_the_write_path() {
         "chat.update",
         r#"{"ok":true,"channel":"C1","ts":"1712345800.000200","text":"fixed"}"#,
     );
-    handler.edit(c1(), id.into(), "fixed".into()).await.unwrap();
+    handler
+        .edit(c1(), id.into(), "fixed".into(), Vec::new())
+        .await
+        .unwrap();
     assert_eq!(only_call(&routes, "chat.update")["text"], "fixed");
 
     routes.ok(

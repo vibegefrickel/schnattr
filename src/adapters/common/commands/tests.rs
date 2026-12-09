@@ -161,6 +161,7 @@ async fn default_actions_refuse_permanently_and_default_ticks_do_nothing() {
         conv: conv.clone(),
         message_id: "m".into(),
         body: "b".into(),
+        mentions: Vec::new(),
         reply: edit_tx,
     })
     .await

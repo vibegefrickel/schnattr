@@ -282,7 +282,13 @@ impl Commands for Handler {
         self.state.react(&conv, message_id, emoji, remove).await
     }
 
-    async fn edit(&mut self, conv: ConvId, message_id: String, body: String) -> Result<()> {
+    async fn edit(
+        &mut self,
+        conv: ConvId,
+        message_id: String,
+        body: String,
+        _mentions: Vec<crate::model::Mention>,
+    ) -> Result<()> {
         self.state.edit(&conv, message_id, body).await
     }
 

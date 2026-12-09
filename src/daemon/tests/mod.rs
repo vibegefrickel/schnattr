@@ -290,6 +290,7 @@ fn answer_action(
                 message_id,
                 body,
                 reply,
+                ..
             } => (conv, message_id, format!("edit {body}"), reply),
             Command::Delete {
                 conv,

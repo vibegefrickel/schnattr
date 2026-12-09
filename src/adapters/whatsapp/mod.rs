@@ -287,7 +287,13 @@ impl Commands for Handler {
         send::react(&self.client, &self.state, reaction).await
     }
 
-    async fn edit(&mut self, conv: ConvId, message_id: String, body: String) -> Result<()> {
+    async fn edit(
+        &mut self,
+        conv: ConvId,
+        message_id: String,
+        body: String,
+        _mentions: Vec<crate::model::Mention>,
+    ) -> Result<()> {
         send::edit(&self.client, &self.state, &conv, &message_id, &body).await
     }
 

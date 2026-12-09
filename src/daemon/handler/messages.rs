@@ -117,10 +117,12 @@ impl Daemon {
 
     async fn edit(&self, message_id: String, body: String) -> Result<()> {
         let conv = self.target(&message_id, true).await?.conv;
+        let mentions = self.mentions(&conv, &body).await;
         self.adapter_action(&conv.account, |reply| Command::Edit {
             conv: conv.clone(),
             message_id,
             body,
+            mentions,
             reply,
         })
         .await
