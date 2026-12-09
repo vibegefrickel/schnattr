@@ -538,6 +538,10 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - A group send that the server refuses with 403 or 404 is permanent (`chats::not_a_member`).
 - A chat delete and the read sync name the chat as the phone does (`send::wire_chat`), as the mute
   does.
+- A received "@<user>" whose JID is in `mentioned_jid` shows as "@name", also in an edit
+  (`convert::named_mentions`). The name of the member list wins over `name_for`. A sent mention
+  names the member JID in the addressing mode of the group (`send::mention_jids`, through
+  `in_mode`), so the member id keeps the phone number for the name lookup.
 
 ### iMessage
 
