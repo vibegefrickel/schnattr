@@ -19,7 +19,7 @@ use super::{convert::TelegramMsg, convert::to_message, updates::Seen};
 use crate::{
     adapter::{SendFile, permanent},
     adapters::common::{self, VoiceInfo},
-    model::{ConvId, Message, now_ms},
+    model::{ConvId, Mention, Message, now_ms},
 };
 
 /// RPC errors that no retry will fix, with the text the TUI shows for them.
@@ -42,6 +42,14 @@ const PERMANENT_RPC: &[(&str, &str)] = &[
         "Telegram does not allow deleting this message",
     ),
     ("MESSAGE_EMPTY", "Telegram rejects an empty message"),
+    (
+        "ENTITY_MENTION_USER_INVALID",
+        "Telegram refused a mention in this text",
+    ),
+    (
+        "ENTITY_BOUNDS_INVALID",
+        "Telegram refused a mention in this text",
+    ),
     (
         "REACTION_INVALID",
         "this reaction is not allowed in this chat",
@@ -277,10 +285,30 @@ pub(super) fn voice_media(uploaded: Uploaded, info: &VoiceInfo) -> tl::enums::In
     .into()
 }
 
-/// `messages.sendMessage` without link previews, named by `random_id`.
+/// The `MentionName` entity over the `@name` of `mention`, so Telegram links it to `user`.
+/// Telegram counts offsets and lengths in UTF-16 units. A span outside `body` gives `None`.
+pub(super) fn mention_entity(
+    body: &str,
+    mention: &Mention,
+    user: PeerRef,
+) -> Option<tl::enums::MessageEntity> {
+    let end = mention.at + 1 + mention.member.name.len();
+    let utf16 = |s: &str| i32::try_from(s.encode_utf16().count()).ok();
+    Some(
+        tl::types::InputMessageEntityMentionName {
+            offset: utf16(body.get(..mention.at)?)?,
+            length: utf16(body.get(mention.at..end)?)?,
+            user_id: user.into(),
+        }
+        .into(),
+    )
+}
+
+/// `messages.sendMessage` with `entities`, without link previews, named by `random_id`.
 pub(super) fn send_message_request(
     peer: PeerRef,
     message: String,
+    entities: Vec<tl::enums::MessageEntity>,
     reply_to: Option<i32>,
     random_id: i64,
 ) -> tl::functions::messages::SendMessage {
@@ -294,7 +322,7 @@ pub(super) fn send_message_request(
         message,
         random_id,
         reply_markup: None,
-        entities: None,
+        entities: (!entities.is_empty()).then_some(entities),
         schedule_date: None,
         schedule_repeat_period: None,
         send_as: None,

@@ -310,10 +310,7 @@ fn small_groups_give_member_names_and_channels_the_count_only() {
     assert_eq!(
         full(listed.into(), users),
         Some(Members {
-            members: vec![
-                crate::model::Member::new("1", "Anna"),
-                crate::model::Member::new("2", "Bea")
-            ],
+            members: vec![Member::new("1", "Anna"), Member::new("2", "Bea")],
             count: Some(4)
         }),
         "user ids and names without us, the count with us"

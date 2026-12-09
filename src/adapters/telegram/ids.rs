@@ -50,6 +50,13 @@ impl State {
             .ok_or_else(|| anyhow!("unknown Telegram chat {remote}"))
     }
 
+    /// The user of a member id, only when the session holds its access hash. A mention asks
+    /// Telegram nothing.
+    pub(super) async fn known_user(&self, member: &str) -> Option<PeerRef> {
+        let id = PeerId::user(member.parse().ok()?)?;
+        self.session.peer_ref(id).await.ok().flatten()
+    }
+
     /// The peer of `remote` for a request to Telegram. A chat that only a short update named
     /// (the first message of a stranger) has no access hash in the session yet. The newest
     /// dialogs carry it, and grammers caches every peer of the answer, so look once more.

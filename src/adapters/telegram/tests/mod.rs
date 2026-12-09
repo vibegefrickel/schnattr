@@ -42,8 +42,8 @@ use super::{
     persist,
     send::{
         PHOTO_LIMIT, Sent, VOICE_MIME, edited_message, file_media, file_payload, message_of,
-        notify_settings, random_id_of, rpc_error, send_media_request, send_result, sent_message,
-        text_message, upload_error, voice_media,
+        notify_settings, random_id_of, rpc_error, send_media_request, send_message_request,
+        send_result, sent_message, text_message, upload_error, voice_media,
     },
     serve,
     session::*,
@@ -57,8 +57,8 @@ use crate::{
     },
     adapters::common::{self, Members},
     model::{
-        Attachment, ConnState, ConvId, ConvKind, Delivery, Message, MsgKind, Network, Receipt,
-        now_ms,
+        Attachment, ConnState, ConvId, ConvKind, Delivery, Member, Mention, Message, MsgKind,
+        Network, Receipt, now_ms,
     },
 };
 

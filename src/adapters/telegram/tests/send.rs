@@ -20,6 +20,8 @@ fn rpc_errors_are_permanent_only_when_a_retry_cannot_help() {
         "PHOTO_SAVE_FILE_INVALID",
         "IMAGE_PROCESS_FAILED",
         "FILE_PARTS_INVALID",
+        "ENTITY_MENTION_USER_INVALID",
+        "ENTITY_BOUNDS_INVALID",
     ] {
         assert!(is_permanent(&rpc_error("send", &rpc(name))), "{name}");
     }
@@ -417,7 +419,7 @@ async fn sends_need_a_known_chat_and_fail_transiently_offline() {
     let (st, client, _rx, dir) = harness();
     let conv = ConvId::new("telegram", "4711");
     let err = st
-        .send_text(&client, &conv, "hi".into(), None, 0)
+        .send_text(&client, SendText::new(conv.clone(), "hi"))
         .await
         .unwrap_err();
     // Offline, the look-up of the chat fails, and the outbox tries again later.
@@ -425,7 +427,7 @@ async fn sends_need_a_known_chat_and_fail_transiently_offline() {
     assert!(!is_permanent(&err), "{err:#}");
     know(&st, CHAT).await;
     let err = st
-        .send_text(&client, &conv, "hi".into(), None, 0)
+        .send_text(&client, SendText::new(conv.clone(), "hi"))
         .await
         .unwrap_err();
     assert!(!is_permanent(&err), "{err:#}");
@@ -467,7 +469,7 @@ async fn sends_to_a_bad_chat_id_are_permanent() {
     let (st, client, _rx, _dir) = harness();
     let conv = ConvId::new("telegram", "nope");
     let err = st
-        .send_text(&client, &conv, "hi".into(), None, 0)
+        .send_text(&client, SendText::new(conv.clone(), "hi"))
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
@@ -476,4 +478,41 @@ async fn sends_to_a_bad_chat_id_are_permanent() {
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");
+}
+
+#[tokio::test]
+async fn mentions_link_known_members_in_utf16_units() {
+    let (st, _rx, _dir) = state();
+    know(&st, 101).await;
+    know(&st, 102).await;
+    let body = "😀 @Alice and @Bob, @Anna";
+    let mentions: Vec<Mention> = [("101", "Alice"), ("102", "Bob"), ("103", "Anna")]
+        .into_iter()
+        .map(|(id, name)| Mention {
+            at: body.find(&format!("@{name}")).unwrap(),
+            member: Member::new(id, name),
+        })
+        .collect();
+    let entities = st.mention_entities(body, &mentions).await;
+    let spans: Vec<(i32, i32, i64)> = entities
+        .iter()
+        .map(|e| match e {
+            tl::enums::MessageEntity::InputMessageEntityMentionName(m) => match &m.user_id {
+                tl::enums::InputUser::User(u) => (m.offset, m.length, u.user_id),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    // The emoji counts two UTF-16 units. Anna has no access hash, so her name stays text.
+    assert_eq!(spans, [(3, 6, 101), (14, 4, 102)]);
+
+    let peer = PeerRef {
+        id: PeerId::user(CHAT).unwrap(),
+        auth: PeerAuth::from_hash(1),
+    };
+    let request = send_message_request(peer, body.into(), entities, None, 7);
+    assert_eq!(request.entities.map(|e| e.len()), Some(2));
+    let plain = send_message_request(peer, "hi".into(), Vec::new(), None, 7);
+    assert!(plain.entities.is_none());
 }

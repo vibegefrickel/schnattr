@@ -145,16 +145,7 @@ struct Handler {
 
 impl Commands for Handler {
     async fn send_text(&mut self, text: SendText) -> Result<()> {
-        let SendText {
-            conv,
-            body,
-            reply_to,
-            key,
-            ..
-        } = text;
-        self.state
-            .send_text(&self.client, &conv, body, reply_to, key)
-            .await
+        self.state.send_text(&self.client, text).await
     }
 
     fn send_file(&mut self, file: SendFile) -> impl Future<Output = Reply<()>> {

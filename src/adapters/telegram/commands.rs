@@ -11,16 +11,16 @@ use grammers_session::types::{PeerKind, PeerRef};
 use super::{
     State,
     send::{
-        Sent, edited_message, file_media, file_payload, message_of, notify_settings, random_id_of,
-        reply_id, rpc_error, send_media_request, send_message_request, send_result, sent_message,
-        text_message, upload_error, voice_media,
+        Sent, edited_message, file_media, file_payload, mention_entity, message_of,
+        notify_settings, random_id_of, reply_id, rpc_error, send_media_request,
+        send_message_request, send_result, sent_message, text_message, upload_error, voice_media,
     },
     updates::Seen,
 };
 use crate::{
-    adapter::{Event, SendFile, permanent},
+    adapter::{Event, SendFile, SendText, permanent},
     adapters::common::{self, Container, lock},
-    model::{ConvId, Message, Receipt, now_ms},
+    model::{ConvId, Mention, Message, Receipt, now_ms},
 };
 
 /// The newest Telegram message id among `receipts` of `conv`. The function ignores ids of other
@@ -111,19 +111,44 @@ fn notify_peer(peer: PeerRef) -> tl::enums::InputNotifyPeer {
 }
 
 impl State {
-    /// Send text under the `random_id` of `key`, so a repeated send does not land twice.
-    pub(super) async fn send_text(
+    /// The entities that link the mentions of `body` whose member has a known access hash. The
+    /// others stay plain text.
+    pub(super) async fn mention_entities(
         &self,
-        client: &Client,
-        conv: &ConvId,
-        body: String,
-        reply_to: Option<String>,
-        key: i64,
-    ) -> Result<()> {
+        body: &str,
+        mentions: &[Mention],
+    ) -> Vec<tl::enums::MessageEntity> {
+        let mut entities = Vec::new();
+        for mention in mentions {
+            let Some(user) = self.known_user(&mention.member.id).await else {
+                continue;
+            };
+            entities.extend(mention_entity(body, mention, user));
+        }
+        entities
+    }
+
+    /// Send text under the `random_id` of its key, so a repeated send does not land twice. The
+    /// text keeps the "@" of each mention, as the user typed it.
+    pub(super) async fn send_text(&self, client: &Client, text: SendText) -> Result<()> {
+        let SendText {
+            conv,
+            body,
+            reply_to,
+            key,
+            mentions,
+        } = text;
         let peer = self.known_peer(client, &conv.remote).await?;
-        let random_id = random_id_of(conv, key, &body);
+        let random_id = random_id_of(&conv, key, &body);
         let input = text_message(body.clone(), reply_to.as_deref());
-        let request = send_message_request(peer, body, reply_id(reply_to.as_deref()), random_id);
+        let entities = self.mention_entities(&body, &mentions).await;
+        let request = send_message_request(
+            peer,
+            body,
+            entities,
+            reply_id(reply_to.as_deref()),
+            random_id,
+        );
         let Some(updates) = send_result(client.invoke(&request).await)? else {
             tracing::info!(
                 "telegram: send to {} landed before, not sent again",
