@@ -287,9 +287,9 @@ impl Commands for Handler {
         conv: ConvId,
         message_id: String,
         body: String,
-        _mentions: Vec<crate::model::Mention>,
+        mentions: Vec<crate::model::Mention>,
     ) -> Result<()> {
-        self.state.edit(&conv, message_id, body).await
+        self.state.edit(&conv, message_id, body, &mentions).await
     }
 
     async fn delete(&mut self, conv: ConvId, message_id: String) -> Result<()> {

@@ -56,12 +56,13 @@ impl State {
             live_ids,
             last_rowid,
             last_change,
+            changes_sent: HashMap::new(),
             watched: HashMap::new(),
             read_marks: HashMap::new(),
             read_floor: 0, // the import sets it
             // Zero markers make the first poll run the full queries once.
             chats_marker: Marker::default(),
-            reads_marker: Marker::default(),
+            reads_marker: (Marker::default(), 0),
             full_change_pass_at: std::time::Instant::now() + FULL_CHANGE_PASS,
             failures: 0,
         })

@@ -99,6 +99,32 @@ async fn a_sent_text_turns_its_mentions_into_user_tokens_beside_escaped_text() {
     assert_eq!(form["text"], "<@u1> &lt;b&gt; &amp; <@u2>, a@bea");
 }
 
+#[tokio::test]
+async fn an_edit_keeps_its_mentions_as_user_tokens() {
+    let routes = Routes::start().await;
+    let (state, _rx, _dir) = state(&routes, own_file());
+    routes.ok(
+        "chat.update",
+        r#"{"ok":true,"channel":"C1","ts":"1712345800.000200"}"#,
+    );
+    let mention = Mention {
+        at: 0,
+        member: Member::new("U1", "Anna"),
+    };
+    state
+        .edit(
+            &c1(),
+            "slack.acme:C1:1712345800.000200".into(),
+            "@Anna fixed".into(),
+            &[mention],
+        )
+        .await
+        .unwrap();
+    let form = only_call(&routes, "chat.update");
+    // The fake server lowercases each request.
+    assert_eq!(form["text"], "<@u1> fixed");
+}
+
 #[test]
 fn a_mention_with_a_forged_id_stays_plain_text() {
     let mention = Mention {
@@ -417,7 +443,7 @@ async fn edits_and_deletes_emit_the_edited_message_and_the_tombstone() {
         r#"{"ok":true,"channel":"C1","ts":"1712345800.000200","text":"fixed &amp; done"}"#,
     );
     state
-        .edit(&c1(), id.into(), "fixed & done".into())
+        .edit(&c1(), id.into(), "fixed & done".into(), &[])
         .await
         .unwrap();
     let form = only_call(&routes, "chat.update");
@@ -466,7 +492,7 @@ async fn edits_and_deletes_emit_the_edited_message_and_the_tombstone() {
     ] {
         failed(&routes, method, code);
         let err = if method == "chat.update" {
-            state.edit(&c1(), id.into(), "x".into()).await
+            state.edit(&c1(), id.into(), "x".into(), &[]).await
         } else {
             state.delete(&c1(), id.into()).await
         }
@@ -474,10 +500,18 @@ async fn edits_and_deletes_emit_the_edited_message_and_the_tombstone() {
         assert!(is_permanent(&err), "{code}: {err:#}");
     }
     failed(&routes, "chat.update", "internal_error");
-    let err = state.edit(&c1(), id.into(), "x".into()).await.unwrap_err();
+    let err = state
+        .edit(&c1(), id.into(), "x".into(), &[])
+        .await
+        .unwrap_err();
     assert!(!is_permanent(&err), "{err:#}");
     let err = state
-        .edit(&c1(), "slack.acme:C2:1712345800.000200".into(), "x".into())
+        .edit(
+            &c1(),
+            "slack.acme:C2:1712345800.000200".into(),
+            "x".into(),
+            &[],
+        )
         .await
         .unwrap_err();
     assert!(is_permanent(&err), "{err:#}");

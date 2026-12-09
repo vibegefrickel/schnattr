@@ -21,7 +21,7 @@ async fn poll_is_silent_while_nothing_changed() {
     state.poll().await.unwrap();
     assert!(f.drain().is_empty());
     assert_ne!(state.chats_marker, (0, 0));
-    assert_ne!(state.reads_marker, (0, 0));
+    assert_ne!(state.reads_marker, ((0, 0), 0));
 }
 
 #[tokio::test]
@@ -527,4 +527,112 @@ async fn an_edit_inside_the_window_is_found_at_once_and_one_outside_by_the_full_
             .any(|d| d.starts_with("SEARCH m USING INDEX message_idx_date (date>?)")),
         "{plan:?}"
     );
+}
+
+#[tokio::test]
+async fn the_reads_marker_reads_only_the_read_index() {
+    let f = Fixture::new().await;
+    // The read index of chat.db, with the column that the fixture leaves out.
+    sqlx::raw_sql(
+        "ALTER TABLE message ADD COLUMN is_finished INTEGER;
+         CREATE INDEX message_idx_is_read ON message (is_read, is_from_me, is_finished);",
+    )
+    .execute(&f.writer)
+    .await
+    .unwrap();
+    // A fresh read-only pool, as the adapter has: an older connection can keep the old schema.
+    let reader = open(&f.path).await.unwrap();
+    let plan = async |query: &str| -> String {
+        sqlx::query(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}")))
+            .fetch_all(&reader)
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| sqlx::Row::get::<String, _>(r, "detail"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let marker = plan(READS_MARKER).await;
+    assert!(
+        marker.contains("USING COVERING INDEX message_idx_is_read"),
+        "{marker}"
+    );
+    // The marker before: each read incoming row goes to the table for its `date_read`.
+    let before =
+        plan("SELECT COUNT(*), MAX(date_read) FROM message WHERE is_from_me = 0 AND is_read = 1")
+            .await;
+    assert!(!before.contains("COVERING"), "{before}");
+}
+
+#[tokio::test]
+async fn poll_reports_a_new_row_that_arrives_read() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    let mut state = f.imported().await;
+    state.poll().await.unwrap();
+    f.drain();
+
+    let mut row = Row::incoming(20, "N1", "read on the phone", now - 60_000);
+    row.is_read = true;
+    row.date_read_ms = now - 30_000;
+    f.message(1, row).await;
+    state.poll().await.unwrap();
+    assert_eq!(
+        read_markers(&f.drain()),
+        vec![(ALICE.to_owned(), now - 60_000)]
+    );
+}
+
+#[tokio::test]
+async fn an_edit_that_syncs_after_a_newer_one_is_reported_once() {
+    async fn edit(f: &Fixture, rowid: i64, text: &str, at: i64) {
+        f.update(
+            &format!(
+                "UPDATE message SET text = '{text}', date_edited = {} WHERE ROWID = ?",
+                apple(at)
+            ),
+            rowid,
+        )
+        .await;
+    }
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    f.message(1, Row::incoming(20, "E1", "one", now - 5 * 60_000))
+        .await;
+    f.message(1, Row::incoming(21, "E2", "two", now - 5 * 60_000))
+        .await;
+    f.message(1, Row::incoming(22, "E3", "three", now - HOUR))
+        .await;
+    let mut state = f.imported().await;
+    let bodies = |events: &[Event]| -> Vec<String> {
+        messages(events).iter().map(|m| m.body.clone()).collect()
+    };
+
+    // Edited before the start, synced after it.
+    edit(&f, 20, "one, fixed", now - 60_000).await;
+    state.poll().await.unwrap();
+    assert_eq!(bodies(&f.drain()), ["one, fixed"]);
+
+    edit(&f, 21, "two, fixed", now + 10 * 60_000).await;
+    state.poll().await.unwrap();
+    assert_eq!(bodies(&f.drain()), ["two, fixed"]);
+    // An older edit that syncs after the newer one.
+    edit(&f, 20, "one, again", now + 5 * 60_000).await;
+    state.poll().await.unwrap();
+    assert_eq!(bodies(&f.drain()), ["one, again"]);
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "each edit is reported once");
+
+    // 25 minutes older than the newest edit: only the full pass reaches it, and only once.
+    edit(&f, 22, "three, fixed", now - 15 * 60_000).await;
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "the window hides it");
+    state.full_change_pass_at = std::time::Instant::now();
+    state.poll().await.unwrap();
+    assert_eq!(bodies(&f.drain()), ["three, fixed"]);
+    state.full_change_pass_at = std::time::Instant::now();
+    state.poll().await.unwrap();
+    assert!(f.drain().is_empty(), "the full pass reports each edit once");
 }

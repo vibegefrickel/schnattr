@@ -67,6 +67,9 @@ struct State {
     last_rowid: i64,
     /// The newest edit or unsend timestamp (Apple epoch) that the adapter processed already.
     last_change: i64,
+    /// The newest change per row that went out, for the changes inside `FULL_PASS_REACH` before
+    /// `last_change`. Each poll reads its window again.
+    changes_sent: HashMap<i64, i64>,
     /// Outgoing rows whose delivery state we still watch.
     watched: HashMap<i64, session::DeliveryState>,
     /// The highest read incoming date per chat that we reported already.
@@ -77,7 +80,8 @@ struct State {
     read_floor: i64,
     /// Cheap aggregates that change whenever the chat set or the read rows change.
     chats_marker: Marker,
-    reads_marker: Marker,
+    /// The marker of the unread incoming rows and `last_rowid`.
+    reads_marker: (Marker, i64),
     /// When `changed_rows` runs its next pass without the date window.
     full_change_pass_at: std::time::Instant,
     /// Consecutive failed polls. chat.db is a live WAL, so a locked read now and then is normal.

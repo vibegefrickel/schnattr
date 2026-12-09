@@ -141,16 +141,18 @@ pub(super) async fn chats_marker(pool: &SqlitePool) -> Result<Marker> {
     Ok((r.get("n"), r.get("s")))
 }
 
-/// Read incoming rows and their newest `date_read`. `is_read = 1` is what lets SQLite use
-/// `message_idx_is_read (is_read, is_from_me, is_finished)`. `is_from_me` alone scans the table.
+/// The query of `reads_marker`. The index `message_idx_is_read (is_read, is_from_me,
+/// is_finished)` covers it, because each index entry holds the `ROWID`. A filter on the read rows
+/// instead reads every read incoming row, and a `date_read` sends each of them to the table.
+pub(super) const READS_MARKER: &str =
+    "SELECT COUNT(*) AS n, COALESCE(SUM(ROWID), 0) AS s FROM message
+     WHERE is_read = 0 AND is_from_me = 0";
+
+/// The unread incoming rows: their count and the sum of their ids. A row that becomes read
+/// leaves the set, and new rows have higher ids, so each change moves the sum.
 pub(super) async fn reads_marker(pool: &SqlitePool) -> Result<Marker> {
-    let r = sqlx::query(
-        "SELECT COUNT(*) AS n, COALESCE(MAX(date_read), 0) AS d FROM message
-         WHERE is_from_me = 0 AND is_read = 1",
-    )
-    .fetch_one(pool)
-    .await?;
-    Ok((r.get("n"), r.get("d")))
+    let r = sqlx::query(READS_MARKER).fetch_one(pool).await?;
+    Ok((r.get("n"), r.get("s")))
 }
 
 /// A date immediately before the oldest unread incoming row of a listed chat. If `fallback` is

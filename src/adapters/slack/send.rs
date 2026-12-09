@@ -354,9 +354,15 @@ impl State {
 
     /// Replace the text of our message and emit it edited. The daemon keeps its time, reply and
     /// attachments.
-    pub(super) async fn edit(&self, conv: &ConvId, message_id: String, body: String) -> Result<()> {
+    pub(super) async fn edit(
+        &self,
+        conv: &ConvId,
+        message_id: String,
+        body: String,
+        mentions: &[Mention],
+    ) -> Result<()> {
         let ts = target(conv, &message_id)?;
-        let text = outgoing(&body, &[])?;
+        let text = outgoing(&body, mentions)?;
         let channel = self.existing_channel(&conv.remote)?;
         let params = [
             ("channel", channel.as_str()),

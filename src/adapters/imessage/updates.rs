@@ -25,8 +25,8 @@ use crate::{adapter::Event, model::now_ms};
 pub(super) const CHANGE_WINDOW: i64 = 16 * 60 * 1_000_000_000;
 
 /// The filter of `changed_rows`: a send date inside `CHANGE_WINDOW`, then an edit or an unsend
-/// after the newest seen change. The order by `date` makes the date index the cheap plan. In
-/// `ROWID` order, SQLite scans the table to save the sort.
+/// inside `CHANGE_WINDOW` before the newest seen change. The order by `date` makes the date
+/// index the cheap plan. In `ROWID` order, SQLite scans the table to save the sort.
 pub(super) const CHANGED_ROWS: &str = "WHERE m.date > ?1
        AND (m.date_edited > ?2 OR m.date_retracted > ?2) ORDER BY m.date, m.ROWID";
 
@@ -37,6 +37,10 @@ const ALL_CHANGED_ROWS: &str = "WHERE m.date_edited > ?2 OR m.date_retracted > ?
 /// that `date_edited` and `date_retracted` stay inside `CHANGE_WINDOW` after `date`. If Messages
 /// writes the arrival time there, this pass still brings a late edit, at most this much later.
 pub(super) const FULL_CHANGE_PASS: std::time::Duration = std::time::Duration::from_mins(15);
+
+/// How far before the newest seen change the full pass looks, in Apple nanoseconds. After a
+/// sleep of the Mac, Messages can sync an edit after a newer one, more than `CHANGE_WINDOW` apart.
+pub(super) const FULL_PASS_REACH: i64 = 24 * 60 * 60 * 1_000_000_000;
 
 impl State {
     pub(super) async fn poll(&mut self) -> Result<()> {
@@ -52,21 +56,41 @@ impl State {
         let now = std::time::Instant::now();
         let full = now >= self.full_change_pass_at;
         let filter = if full { ALL_CHANGED_ROWS } else { CHANGED_ROWS };
+        // Messages can sync an older change after a newer one, so the changes inside the window
+        // come again, and `changes_sent` skips the ones that went out already.
+        let floor = self.last_change.saturating_sub(CHANGE_WINDOW);
+        let change_floor = if full {
+            self.last_change.saturating_sub(FULL_PASS_REACH)
+        } else {
+            floor
+        };
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!("{MESSAGE_SELECT} {filter}")))
-            .bind(self.last_change.saturating_sub(CHANGE_WINDOW))
-            .bind(self.last_change)
+            .bind(floor)
+            .bind(change_floor)
             .fetch_all(&self.pool)
             .await?;
         // The rows come in send order, not in change order, so the cursor moves only after all of
         // them went out. After a failed emit, the next poll sends them again.
         let mut newest = self.last_change;
         for r in &rows {
+            let rowid: i64 = r.get("rowid");
             let edited = r.get::<Option<i64>, _>("date_edited").unwrap_or(0);
             let retracted = r.get::<Option<i64>, _>("date_retracted").unwrap_or(0);
+            let change = edited.max(retracted);
+            if self
+                .changes_sent
+                .get(&rowid)
+                .is_some_and(|sent| *sent >= change)
+            {
+                continue;
+            }
             self.emit_row(r).await?;
-            newest = newest.max(edited).max(retracted);
+            self.changes_sent.insert(rowid, change);
+            newest = newest.max(change);
         }
         self.last_change = newest;
+        let reach = newest.saturating_sub(FULL_PASS_REACH);
+        self.changes_sent.retain(|_, change| *change > reach);
         if full {
             self.full_change_pass_at = now + FULL_CHANGE_PASS;
         }
@@ -212,7 +236,8 @@ impl State {
     /// Incoming rows read on the phone or in Messages.app since the last poll. The marker skips
     /// the grouped query while no incoming row became read.
     async fn reads(&mut self) -> Result<()> {
-        let marker = reads_marker(&self.pool).await?;
+        // A new row can arrive read already, and then the unread set does not change.
+        let marker = (reads_marker(&self.pool).await?, self.last_rowid);
         if marker == self.reads_marker {
             return Ok(());
         }
