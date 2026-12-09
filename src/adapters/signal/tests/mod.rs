@@ -77,8 +77,8 @@ use crate::{
         self, Commands as _, Reply, VoiceInfo, is_placeholder, message_id, short_id,
     },
     model::{
-        Attachment, ConnState, ConvId, ConvKind, Conversation, Delivery, ME, Message, MsgKind,
-        Network, Poll, fixtures::receipt,
+        Attachment, ConnState, ConvId, ConvKind, Conversation, Delivery, ME, Mention, Message,
+        MsgKind, Network, Poll, fixtures::receipt,
     },
 };
 

@@ -58,12 +58,13 @@ async fn deliver(
         conv,
         body,
         reply_to,
+        mentions,
         ..
     } = text;
     let thread = thread_of(&conv)?;
     let quote = quote_of(reply_to.as_deref());
     let group_v2 = group_context(manager.contents(), &thread).await;
-    let dm = text_message(&body, attachments.clone(), ts, quote, group_v2);
+    let dm = text_message(&body, &mentions, attachments.clone(), ts, quote, group_v2);
     send_body(manager, &thread, dm, ts).await?;
     Ok(sent_echo(
         &ctx.account,

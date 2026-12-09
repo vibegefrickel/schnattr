@@ -49,14 +49,14 @@ fn outgoing_texts_and_their_echo() {
         content_type: Some("image/png".into()),
         ..Default::default()
     };
-    let dm = text_message("hi", vec![ap.clone()], 1_700, quote.clone(), None);
+    let dm = text_message("hi", &[], vec![ap.clone()], 1_700, quote.clone(), None);
     assert_eq!(dm.body.as_deref(), Some("hi"));
     assert_eq!(
         (dm.timestamp, dm.quote, dm.attachments.len()),
         (Some(1_700), quote, 1)
     );
     assert!(
-        text_message("", Vec::new(), 1_700, None, None)
+        text_message("", &[], Vec::new(), 1_700, None, None)
             .body
             .is_none(),
         "an empty caption is no body"
@@ -124,6 +124,81 @@ async fn group_sends_carry_the_stored_revision() {
         .await
         .unwrap();
     assert_eq!(known.revision, Some(4));
+}
+
+/// A mention of `name` (an `id`) at the byte offset `at`.
+fn mention(at: usize, id: &str, name: &str) -> Mention {
+    Mention {
+        at,
+        member: crate::model::Member::new(id, name),
+    }
+}
+
+/// The start and the binary ACI of each mention range. Each range covers one U+FFFC.
+fn ranges_of(dm: &DataMessage) -> Vec<(u32, Vec<u8>)> {
+    use presage::libsignal_service::proto::body_range::AssociatedValue;
+    dm.body_ranges
+        .iter()
+        .map(|r| {
+            assert_eq!(r.length, Some(1));
+            let Some(AssociatedValue::MentionAciBinary(aci)) = &r.associated_value else {
+                panic!("{r:?}")
+            };
+            (r.start.unwrap(), aci.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn mentions_become_object_characters_with_utf16_ranges() {
+    let anna = uuid(UUID).as_bytes().to_vec();
+    let bob = uuid(BOB).as_bytes().to_vec();
+    // The emoji is two UTF-16 units and four bytes.
+    let body = "😀 @Anna and @Bob, @Bea!";
+    let mentions = [
+        mention(5, UUID, "Anna"),
+        mention(15, BOB, "Bob"),
+        mention(21, "not-a-service-id", "Bea"),
+    ];
+    let dm = text_message(body, &mentions, Vec::new(), 1_700, None, None);
+    assert_eq!(dm.body.as_deref(), Some("😀 \u{FFFC} and \u{FFFC}, @Bea!"));
+    assert_eq!(ranges_of(&dm), [(3, anna), (9, bob)]);
+    assert_eq!(dm.required_protocol_version, Some(6), "MENTIONS");
+
+    let pni = format!("PNI:{BOB}");
+    let stale = [mention(0, UUID, "Bob"), mention(5, &pni, "Bob")];
+    let dm = text_message("@Ann @Bob", &stale, Vec::new(), 1_700, None, None);
+    assert_eq!(
+        dm.body.as_deref(),
+        Some("@Ann @Bob"),
+        "no name match, no ACI"
+    );
+    assert!(dm.body_ranges.is_empty() && dm.required_protocol_version.is_none());
+}
+
+#[tokio::test]
+async fn a_mention_goes_out_as_a_range_and_echoes_as_text() {
+    let (ctx, mut rx, dir) = context();
+    let mut wire = Wire::new(dir.path()).await;
+    let conv = ConvId::new("signal", UUID);
+    let text = SendText {
+        mentions: vec![mention(3, BOB, "Bob")],
+        ..SendText::new(conv, "hi @Bob")
+    };
+    commands::send(&mut wire, &ctx, text, Vec::new())
+        .await
+        .unwrap();
+    let (ContentBody::DataMessage(dm), _) = wire.single(UUID) else {
+        panic!("{:?}", wire.sent)
+    };
+    assert_eq!(dm.body.as_deref(), Some("hi \u{FFFC}"));
+    assert_eq!(ranges_of(dm), [(3, uuid(BOB).as_bytes().to_vec())]);
+    let events = drain_events(&mut rx);
+    assert_eq!(
+        message(&events[0]).body,
+        "hi @Bob",
+        "the store keeps the name"
+    );
 }
 
 #[tokio::test]

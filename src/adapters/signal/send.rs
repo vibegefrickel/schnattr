@@ -14,8 +14,8 @@ use presage::{
         content::{ContentBody, DataMessage, GroupContextV2},
         prelude::{MessageSenderError, Uuid},
         proto::{
-            AttachmentPointer, EditMessage, ReceiptMessage, SyncMessage, data_message,
-            receipt_message, sync_message,
+            AttachmentPointer, BodyRange, EditMessage, ReceiptMessage, SyncMessage,
+            body_range::AssociatedValue, data_message, receipt_message, sync_message,
         },
         protocol::ServiceId,
     },
@@ -28,7 +28,7 @@ use super::{Mgr, convert, ids, media};
 use crate::{
     adapter::{AdapterContext, Event, is_permanent, permanent},
     adapters::common::{self, VoiceInfo, message_id},
-    model::{Attachment, ConvId, ME, Message, Receipt, redact},
+    model::{Attachment, ConvId, ME, Mention, Message, Receipt, redact},
 };
 
 /// What sending needs from presage: its store, the two send calls and uploads. Tests put a fake
@@ -284,26 +284,69 @@ pub(super) fn sent_at(key: i64) -> u64 {
         .unwrap_or_else(ids::now_ts)
 }
 
-/// A text (or caption with attachments) sent at `ts`. An empty body is no body.
+/// A text (or caption with attachments) sent at `ts`. An empty body is no body. Each mention
+/// becomes a Signal mention, so the phone of the member shows and notifies it.
 pub(super) fn text_message(
     body: &str,
+    mentions: &[Mention],
     attachments: Vec<AttachmentPointer>,
     ts: u64,
     quote: Option<data_message::Quote>,
     group_v2: Option<GroupContextV2>,
 ) -> DataMessage {
+    let (body, body_ranges) = with_mention_ranges(body, mentions);
     DataMessage {
-        body: if body.is_empty() {
-            None
-        } else {
-            Some(body.to_owned())
-        },
+        required_protocol_version: (!body_ranges.is_empty())
+            .then_some(data_message::ProtocolVersion::Mentions as u32),
+        body: (!body.is_empty()).then_some(body),
+        body_ranges,
         attachments,
         timestamp: Some(ts),
         quote,
         group_v2,
         ..Default::default()
     }
+}
+
+/// The body as Signal sends it: U+FFFC in place of each "@name" of an ACI, and one body range per
+/// mention, in UTF-16 units. A mention that does not fit the body or names no ACI stays text.
+fn with_mention_ranges(body: &str, mentions: &[Mention]) -> (String, Vec<BodyRange>) {
+    let mut text = String::with_capacity(body.len());
+    let mut ranges = Vec::new();
+    let mut done = 0;
+    for mention in mentions {
+        let end = mention.at + 1 + mention.member.name.len();
+        let named = body
+            .get(mention.at..end)
+            .and_then(|s| s.strip_prefix('@'))
+            .is_some_and(|name| name == mention.member.name);
+        if mention.at < done || !named {
+            continue;
+        }
+        let Some(ServiceId::Aci(aci)) = ServiceId::parse_from_service_id_string(&mention.member.id)
+        else {
+            continue;
+        };
+        let Some(before) = body.get(done..mention.at) else {
+            continue;
+        };
+        let units = text.encode_utf16().count() + before.encode_utf16().count();
+        let Ok(start) = u32::try_from(units) else {
+            continue;
+        };
+        text.push_str(before);
+        text.push('\u{FFFC}');
+        ranges.push(BodyRange {
+            start: Some(start),
+            length: Some(1),
+            associated_value: Some(AssociatedValue::MentionAciBinary(
+                Uuid::from(aci).as_bytes().to_vec(),
+            )),
+        });
+        done = end;
+    }
+    text.push_str(body.get(done..).unwrap_or_default());
+    (text, ranges)
 }
 
 /// Our sent message as the store keeps it, under the id that the network will echo back.
