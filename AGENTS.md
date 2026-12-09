@@ -415,7 +415,11 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   migrate or stamp the store. A missing store and a store due for a migration are report lines.
 - **A login without a running daemon holds `daemon.lock`** until the login ends, so no daemon
   starts the account without its new session. So each text about a held lock names both holders:
-  a daemon or a `schnattr login` (`lock_within`, `tui::start`, `cli::folder_move`).
+  a daemon or a `schnattr login` (`lock_within`, `tui::start`, `cli::folder_move`). A login that
+  cannot take the lock stops. A login runs without a pause only when a daemon refuses the pause
+  (`ipc::client::Refused`). The supervisor answers a pause, a logout and a shutdown only after a
+  stuck adapter has stopped (a Signal import reads no command), so no login writes the files of
+  an open account.
 - **Only the daemon binary can send `Logout`, `Shutdown` and `SendFile`** (`ipc::peer`). A schnattr
   at another path is foreign, so only the SIGTERM stops an old daemon there. A connection runs at
   most 16 requests at a time (`ipc::server::REQUESTS_IN_FLIGHT`). A Download takes no permit, as a
@@ -571,8 +575,13 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - On each poll, `changed_rows` finds an edit or an unsend only for a row sent at most
   `updates::CHANGE_WINDOW` (16 minutes) before the newest seen change. `ORDER BY m.date` makes
   SQLite use the date index, because in `ROWID` order it scans the whole `message` table. Every
-  `FULL_CHANGE_PASS` (15 minutes), one pass runs without the window, so a late `date_edited`
-  still arrives.
+  `FULL_CHANGE_PASS` (15 minutes), one pass runs without the window. The edit floor is the newest
+  seen change minus `CHANGE_WINDOW`, and minus `FULL_PASS_REACH` (24 hours) in the full pass, so
+  an edit that syncs after a newer one still arrives. `State::changes_sent` reports each change
+  once.
+- The reads marker is the count and the `ROWID` sum of the unread incoming rows, which
+  `message_idx_is_read` covers, plus `last_rowid` for a row that arrives read. `MAX(date_read)`
+  read every read row on each poll.
 - A group event row (`item_type` 1 to 3) makes the poll load the chats again and announce the
   changed chat with its members (`updates::reannounce`). A rename keeps the chat ids, so
   `refresh_chats` does not see it.
@@ -610,7 +619,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
   (`names::channel_members`), with the user id as the member id. A channel above
   `MAX_CHANNEL_MEMBERS` (1000) or a listing that is not whole sends no members, so the stored
   members stay. A member that `users.list` did not bring shows its user id as the name. A send
-  writes each mention as `<@U…>` and escapes only the text between the mentions.
+  and an edit write each mention as `<@U…>` and escapes only the text between the mentions.
 
 ### TUI
 
