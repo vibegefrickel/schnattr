@@ -79,8 +79,8 @@ fn outgoing_texts_and_their_echo() {
 fn own_edits_and_deletes_echo_as_incoming_ones_would() {
     let (ctx, _rx, _dir) = context();
     let conv = ConvId::new("signal", UUID);
-    let edit = edit_of(1_600, "fixed", 1_900, None);
-    let events = edit_echo(&ctx, own(), &conv, 1_600, 1_900, &edit);
+    let edit = edit_of(1_600, "fixed", &[], 1_900, None);
+    let events = edit_echo(&ctx, own(), &conv, 1_600, 1_900, &edit, "fixed".into());
     let m = message(&events[0]);
     assert_eq!(m.id, format!("signal:{UUID}:1600"));
     assert_eq!(
@@ -89,7 +89,7 @@ fn own_edits_and_deletes_echo_as_incoming_ones_would() {
     );
     assert_eq!((m.sender.as_str(), m.sender_id.as_str()), (ME, ME));
     let empty = EditMessage::default();
-    assert!(edit_echo(&ctx, own(), &conv, 1_600, 1_900, &empty).is_empty());
+    assert!(edit_echo(&ctx, own(), &conv, 1_600, 1_900, &empty, String::new()).is_empty());
 
     let id = format!("signal:{UUID}:1600");
     let tombstone = Event::own_tombstone(conv.clone(), id.clone(), 1_600);
@@ -350,7 +350,8 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
         own(),
         conv.clone(),
         id.clone(),
-        "fixed".into(),
+        "fixed @Bob".into(),
+        &[mention(6, BOB, "Bob")],
     )
     .await
     .unwrap();
@@ -358,11 +359,18 @@ async fn reactions_edits_and_deletes_are_sent_and_echoed() {
         panic!("{:?}", wire.sent)
     };
     assert_eq!(edit.target_sent_timestamp, Some(1_600));
+    let edited = edit.data_message.as_ref().unwrap();
+    assert_eq!(edited.body.as_deref(), Some("fixed \u{FFFC}"));
+    assert_eq!(
+        ranges_of(edited),
+        [(6, uuid(BOB).as_bytes().to_vec())],
+        "an edit keeps the mention"
+    );
     let events = drain_events(&mut rx);
     let m = message(&events[0]);
     assert_eq!(
         (m.body.as_str(), m.edited_at),
-        ("fixed", Some(stored_ts(ts)))
+        ("fixed @Bob", Some(stored_ts(ts)))
     );
 
     wire.sent.clear();

@@ -499,25 +499,30 @@ pub(super) fn deletion_of(target: u64, group_v2: Option<GroupContextV2>) -> Data
     }
 }
 
-/// The new text for our message sent at `target`. `now` becomes the edit time on every device.
+/// The new text for our message sent at `target`, with its mentions as a send has them. `now`
+/// becomes the edit time on every device.
 pub(super) fn edit_of(
     target: u64,
     body: &str,
+    mentions: &[Mention],
     now: u64,
     group_v2: Option<GroupContextV2>,
 ) -> EditMessage {
     EditMessage {
         target_sent_timestamp: Some(target),
-        data_message: Some(DataMessage {
-            body: Some(body.to_owned()),
-            timestamp: Some(now),
+        data_message: Some(text_message(
+            body,
+            mentions,
+            Vec::new(),
+            now,
+            None,
             group_v2,
-            ..Default::default()
-        }),
+        )),
     }
 }
 
-/// Our edit in the same shape an incoming edit takes, so the store treats both alike.
+/// Our edit in the same shape an incoming edit takes, so the store treats both alike. The echo
+/// keeps `body` with its "@name" text, as a send echo does.
 pub(super) fn edit_echo(
     ctx: &AdapterContext,
     me: Uuid,
@@ -525,6 +530,7 @@ pub(super) fn edit_echo(
     target: u64,
     now: u64,
     edit: &EditMessage,
+    body: String,
 ) -> Vec<Event> {
     let me_sid = ServiceId::Aci(me.into());
     let own = convert::Incoming {
@@ -538,7 +544,6 @@ pub(super) fn edit_echo(
         live: true,
     };
     edit.data_message.as_ref().map_or_else(Vec::new, |dm| {
-        let body = dm.body.clone().unwrap_or_default();
         convert::edit_message(ctx, own, target, dm, body)
     })
 }

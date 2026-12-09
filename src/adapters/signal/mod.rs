@@ -424,7 +424,7 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
         conv: ConvId,
         message_id: String,
         body: String,
-        _mentions: Vec<crate::model::Mention>,
+        mentions: Vec<crate::model::Mention>,
     ) -> Result<()> {
         commands::edit(
             &mut self.manager,
@@ -433,6 +433,7 @@ impl<M: Transport + Clone + 'static> Commands for Handler<M> {
             conv,
             message_id,
             body,
+            &mentions,
         )
         .await
     }

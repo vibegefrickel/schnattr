@@ -532,7 +532,7 @@ fn deletes_and_edits_address_the_sent_timestamp() {
     );
     assert!(dm.reaction.is_none() && dm.body.is_none());
 
-    let edit = edit_of(1_600, "corrected", 1_800, None);
+    let edit = edit_of(1_600, "corrected", &[], 1_800, None);
     assert_eq!(edit.target_sent_timestamp, Some(1_600));
     let inner = edit.data_message.unwrap();
     assert_eq!(inner.body.as_deref(), Some("corrected"));

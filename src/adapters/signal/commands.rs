@@ -30,7 +30,7 @@ use super::{
 use crate::{
     adapter::{AdapterContext, Event, React, SendFile, SendText, Vote, permanent},
     adapters::common::{self, Container},
-    model::{ConvId, Message},
+    model::{ConvId, Mention, Message},
 };
 
 /// A text, or the caption of `attachments`, sent at the key of `text` and echoed as ours.
@@ -318,14 +318,15 @@ pub(super) async fn edit(
     conv: ConvId,
     message_id: String,
     body: String,
+    mentions: &[Mention],
 ) -> Result<()> {
     let thread = thread_of(&conv)?;
     let target = target_timestamp(&message_id)?;
     let group_v2 = group_context(manager.contents(), &thread).await;
     let now = ids::now_ts();
-    let edit = edit_of(target, &body, now, group_v2);
+    let edit = edit_of(target, &body, mentions, now, group_v2);
     send_body(manager, &thread, edit.clone(), now).await?;
-    for event in edit_echo(ctx, me, &conv, target, now, &edit) {
+    for event in edit_echo(ctx, me, &conv, target, now, &edit, body) {
         ctx.emit(event).await;
     }
     Ok(())

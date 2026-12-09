@@ -1,5 +1,7 @@
 //! presage content -> schnattr events: messages, edits, deletes, reactions, polls, receipts.
 
+use std::collections::HashMap;
+
 use presage::{
     libsignal_service::{
         content::{Content, ContentBody, DataMessage},
@@ -373,18 +375,61 @@ async fn body_of(
 /// Signal puts U+FFFC where a mention stands and names the person in a body range. So the
 /// text gets "@name" there, as on the phone.
 async fn with_mentions(account: Account<'_>, dm: &DataMessage, text: String) -> String {
-    let mut mentions = Vec::new();
-    for (start, length, sid) in dm.body_ranges.iter().filter_map(mention_of) {
-        let name = account
-            .names
-            .resolve(account.manager, account.ctx, &sid, account.me)
-            .await;
-        mentions.push((start, length, name));
-    }
-    if mentions.is_empty() {
+    let spans = mention_spans(
+        &text,
+        dm.body_ranges.iter().filter_map(mention_of).collect(),
+    );
+    if spans.is_empty() {
         return text;
     }
+    let mut names: HashMap<ServiceId, String> = HashMap::new();
+    let mut mentions = Vec::with_capacity(spans.len());
+    for (byte, sid) in spans {
+        let name = if let Some(name) = names.get(&sid) {
+            name.clone()
+        } else {
+            let name = account
+                .names
+                .mention_name(account.manager, account.ctx, &sid, account.me)
+                .await;
+            names.insert(sid, name.clone());
+            name
+        };
+        mentions.push((byte, name));
+    }
     splice_mentions(&text, mentions)
+}
+
+/// The most mentions that one message names. A forged message can carry thousands of ranges,
+/// and the import converts each message again at every start.
+const MAX_MENTIONS: usize = 100;
+
+/// The byte offset and the person of each mention range that covers exactly one U+FFFC of
+/// `text`, in text order, at most `MAX_MENTIONS`. The ranges count UTF-16 units, so one pass
+/// over the text maps the sorted starts to bytes.
+fn mention_spans(
+    text: &str,
+    mut ranges: Vec<(usize, usize, ServiceId)>,
+) -> Vec<(usize, ServiceId)> {
+    ranges.retain(|r| r.1 == 1);
+    ranges.sort_by_key(|r| r.0);
+    ranges.dedup_by_key(|r| r.0);
+    let mut ranges = ranges.into_iter().peekable();
+    let mut spans = Vec::new();
+    let mut unit = 0;
+    for (byte, c) in text.char_indices() {
+        while ranges.next_if(|r| r.0 < unit).is_some() {}
+        if ranges.peek().is_none() || spans.len() == MAX_MENTIONS {
+            break;
+        }
+        if c == '\u{FFFC}'
+            && let Some((_, _, sid)) = ranges.next_if(|r| r.0 == unit)
+        {
+            spans.push((byte, sid));
+        }
+        unit += c.len_utf16();
+    }
+    spans
 }
 
 /// The UTF-16 range and the person of a mention. Current apps send the binary ACI, older apps
@@ -400,33 +445,15 @@ fn mention_of(range: &BodyRange) -> Option<(usize, usize, ServiceId)> {
     Some((range.start? as usize, range.length? as usize, sid))
 }
 
-/// Put "@name" over each mention range (UTF-16 units) of `text`. A range outside the text, off a
-/// character boundary or over an earlier range stays as it is.
-fn splice_mentions(text: &str, mut mentions: Vec<(usize, usize, String)>) -> String {
-    let byte_at = |unit: usize| {
-        let mut units = 0;
-        for (byte, c) in text.char_indices() {
-            if units >= unit {
-                return (units == unit).then_some(byte);
-            }
-            units += c.len_utf16();
-        }
-        (units == unit).then_some(text.len())
-    };
-    mentions.sort_by_key(|m| m.0);
+/// Put "@name" over the U+FFFC at each byte offset of `mentions`, which come in text order.
+fn splice_mentions(text: &str, mentions: Vec<(usize, String)>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
-    for (start, length, name) in mentions {
-        let (Some(from), Some(to)) = (byte_at(start), byte_at(start + length)) else {
-            continue;
-        };
-        if from < done {
-            continue;
-        }
+    for (from, name) in mentions {
         out.push_str(text.get(done..from).unwrap_or_default());
         out.push('@');
         out.push_str(&name);
-        done = to;
+        done = from + '\u{FFFC}'.len_utf8();
     }
     out.push_str(text.get(done..).unwrap_or_default());
     out

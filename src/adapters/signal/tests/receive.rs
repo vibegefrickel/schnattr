@@ -479,6 +479,111 @@ async fn mentions_show_the_name_where_signal_puts_the_placeholder() {
     assert_eq!(message(&events[0]).body, "hi 🌲@Bob and @Alice!");
 }
 
+/// A mention range of the binary ACI `id` over the UTF-16 unit `start`.
+fn mention_range(start: u32, id: Uuid) -> presage::libsignal_service::proto::BodyRange {
+    use presage::libsignal_service::proto::{BodyRange, body_range::AssociatedValue};
+    BodyRange {
+        start: Some(start),
+        length: Some(1),
+        associated_value: Some(AssociatedValue::MentionAciBinary(id.as_bytes().to_vec())),
+    }
+}
+
+#[tokio::test]
+async fn forged_mention_ranges_cost_no_lookup_and_a_message_names_at_most_a_hundred() {
+    let (ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    let names = Names::default();
+    names.announce(UUID);
+    let person =
+        |i: u32| Uuid::from_u128(0xc0ff_ee00_0000_4000_8000_0000_0000_0000 + u128::from(i));
+    let mut body_ranges = Vec::new();
+    for i in 0..150 {
+        names
+            .by_id
+            .remember(&person(i).to_string(), &format!("m{i}"));
+        body_ranges.push(mention_range(1 + 2 * i, person(i)));
+    }
+    // Ranges over "x" and outside the text, each with another unknown ACI.
+    for i in 1_000..4_000 {
+        body_ranges.push(mention_range(
+            if i % 2 == 0 { 0 } else { 10 * i },
+            person(i),
+        ));
+    }
+    let dm = DataMessage {
+        body_ranges,
+        ..text(&format!("x{}", "\u{fffc} ".repeat(150)))
+    };
+    let events = live(&manager, &ctx, &names, &data(UUID, 1_600, dm)).await;
+    let body = &message(&events[0]).body;
+    assert_eq!(body.matches("@m").count(), 100, "{body}");
+    assert_eq!(body.matches('\u{fffc}').count(), 50);
+    assert!(body.starts_with("x@m0 @m1 "));
+    assert!(
+        (1_000..4_000).all(|i| !names.by_id.contains(&person(i).to_string())),
+        "no lookup for a range that does not cover a placeholder"
+    );
+}
+
+#[tokio::test]
+async fn a_mention_takes_its_name_from_the_local_stores_without_a_profile_fetch() {
+    let (ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    // The group shares a profile key for Alice, but no store holds her profile.
+    manager
+        .store()
+        .save_group(GROUP_KEY, group("Climbing", "", &[UUID, OWN]))
+        .await
+        .unwrap();
+    let names = Names::default();
+    names.announce(&thread_remote(&Thread::Group(GROUP_KEY)));
+    let dm = DataMessage {
+        body_ranges: vec![mention_range(3, uuid(UUID))],
+        ..group_dm("hi \u{fffc}")
+    };
+    let events = live(&manager, &ctx, &names, &data(BOB, 1_600, dm)).await;
+    assert_eq!(message(&events[0]).body, format!("hi @{}", short_id(UUID)));
+    assert!(
+        !names.by_id.contains(UUID),
+        "no failed fetch caches the short id for the run"
+    );
+}
+
+#[tokio::test]
+async fn a_mention_of_us_shows_our_own_name_not_me() {
+    let (ctx, _rx, dir) = context();
+    let manager = manager(dir.path()).await;
+    let names = Names::default();
+    names.announce(UUID);
+    let mention_of_us = || DataMessage {
+        body_ranges: vec![mention_range(3, own())],
+        ..text("hi \u{fffc}")
+    };
+    let events = live(&manager, &ctx, &names, &data(UUID, 1_600, mention_of_us())).await;
+    assert_eq!(
+        message(&events[0]).body,
+        "hi @+4915112345678",
+        "our number without a stored name"
+    );
+
+    let profile = Profile {
+        name: Some(ProfileName {
+            given_name: "Example".into(),
+            family_name: Some("Self".into()),
+        }),
+        ..Default::default()
+    };
+    let mut store = manager.store().clone();
+    // The test registration has the profile key `[0; 32]`.
+    store
+        .save_profile(own(), ProfileKey::create([0u8; 32]), profile)
+        .await
+        .unwrap();
+    let events = live(&manager, &ctx, &names, &data(UUID, 1_700, mention_of_us())).await;
+    assert_eq!(message(&events[0]).body, "hi @Example Self");
+}
+
 #[tokio::test]
 async fn deletes_and_edits_apply_only_from_the_author_of_the_target() {
     let (ctx, _rx, dir) = context();

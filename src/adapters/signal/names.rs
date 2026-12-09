@@ -98,6 +98,36 @@ impl Names {
         self.by_id.remember(&key, &name);
         name
     }
+
+    /// The name for a mention of `id`, from this run or the local stores only: a message can
+    /// name many people, and Signal-Server rate-limits profile fetches. Our own ACI gets our own
+    /// name, else our phone number, never `ME`.
+    pub(super) async fn mention_name(
+        &self,
+        manager: &Mgr,
+        ctx: &AdapterContext,
+        id: &ServiceId,
+        me: Uuid,
+    ) -> String {
+        let key = id.service_id_string();
+        if let Some(n) = self.by_id.get(&key) {
+            return n;
+        }
+        let ours = id.raw_uuid() == me;
+        let profile_key = if ours {
+            Some(manager.registration_data().profile_key())
+        } else {
+            manager.store().profile_key(id).await.ok().flatten()
+        };
+        if let Some(name) = stored_member_name(manager, ctx, id, profile_key).await {
+            self.by_id.remember(&key, &name);
+            return name;
+        }
+        if ours {
+            return manager.registration_data().phone_number.to_string();
+        }
+        short_id(&key)
+    }
 }
 
 /// The contact that presage stores for `id`. A store error counts as no contact.
@@ -129,20 +159,20 @@ fn contact_or_address_book_name(ctx: &AdapterContext, contact: Option<&Contact>)
 }
 
 /// The name of a group member from the local stores only. The order is the contact name, the
-/// macOS Contacts name, else the stored profile under the key that the group shares. The
+/// macOS Contacts name, else the stored profile under `key` (the key that a group shares). The
 /// start-up import describes every group before `Connected`, so a member must not cost a
 /// profile fetch.
 async fn stored_member_name(
     manager: &Mgr,
     ctx: &AdapterContext,
     id: &ServiceId,
-    key: ProfileKey,
+    key: Option<ProfileKey>,
 ) -> Option<String> {
     let contact = contact_of(manager, id).await;
     if let Some(n) = contact_or_address_book_name(ctx, contact.as_ref()) {
         return Some(n);
     }
-    match manager.store().profile(id.raw_uuid(), key).await {
+    match manager.store().profile(id.raw_uuid(), key?).await {
         Ok(Some(profile)) => profile_name(&profile),
         _ => None,
     }
@@ -277,7 +307,9 @@ async fn members_of(
         let key = id.service_id_string();
         let name = if let Some(name) = names.by_id.get(&key) {
             name
-        } else if let Some(name) = stored_member_name(manager, ctx, &id, member.profile_key).await {
+        } else if let Some(name) =
+            stored_member_name(manager, ctx, &id, Some(member.profile_key)).await
+        {
             names.by_id.remember(&key, &name);
             name
         } else {
