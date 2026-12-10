@@ -400,10 +400,6 @@ async fn with_mentions(account: Account<'_>, dm: &DataMessage, text: String) -> 
     splice_mentions(&text, mentions)
 }
 
-/// The most mentions that one message names. A forged message can carry thousands of ranges,
-/// and the import converts each message again at every start.
-const MAX_MENTIONS: usize = 100;
-
 /// The byte offset and the person of each mention range that covers exactly one U+FFFC of
 /// `text`, in text order, at most `MAX_MENTIONS`. The ranges count UTF-16 units, so one pass
 /// over the text maps the sorted starts to bytes.
@@ -419,7 +415,7 @@ fn mention_spans(
     let mut unit = 0;
     for (byte, c) in text.char_indices() {
         while ranges.next_if(|r| r.0 < unit).is_some() {}
-        if ranges.peek().is_none() || spans.len() == MAX_MENTIONS {
+        if ranges.peek().is_none() || spans.len() == common::MAX_MENTIONS {
             break;
         }
         if c == '\u{FFFC}'

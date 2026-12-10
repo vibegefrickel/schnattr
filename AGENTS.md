@@ -472,7 +472,7 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - A send refuses a file above `media::MAX_UPLOAD` (100 MiB) for good, before the read.
 - A mention is U+FFFC in the body and a body range with the ACI of the member. A received range
   becomes "@name" (`convert::with_mentions`). Only a range that covers one U+FFFC counts, at most
-  `MAX_MENTIONS` (100) per message, and each id gets one lookup. A mention name comes from the
+  `common::MAX_MENTIONS` (100) per message, and each id gets one lookup. A mention name comes from the
   name cache and the local stores only (`Names::mention_name`), never from a profile fetch. Our
   own ACI gets our own name or number. A send and an edit turn each mention into U+FFFC and a
   `MentionAciBinary` range in UTF-16 units, and they set `required_protocol_version` to
@@ -554,7 +554,8 @@ is `<account>:<remote>`, and a Signal group remote is `g:<master key hex>`.
 - A chat delete and the read sync name the chat as the phone does (`send::wire_chat`), as the mute
   does.
 - A received "@<user>" whose JID is in `mentioned_jid` shows as "@name", also in an edit
-  (`convert::named_mentions`). The name of the member list wins over `name_for`. A mention in a
+  (`convert::named_mentions`), for at most `common::MAX_MENTIONS` different JIDs. The name of
+  the member list wins over `name_for`. A mention in a
   send or an edit (`send::edit_content`) names the member JID in the addressing mode of the group (`send::mention_jids`, through
   `in_mode`), so the member id keeps the phone number for the name lookup.
 

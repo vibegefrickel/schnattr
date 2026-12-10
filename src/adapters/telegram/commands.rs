@@ -121,9 +121,9 @@ impl State {
         let mut entities = Vec::new();
         let mut done = 0;
         for mention in mentions {
-            if mention.at < done {
+            let Some((_, end)) = common::mention_span(body, done, mention) else {
                 continue;
-            }
+            };
             let Some(user) = self.known_user(&mention.member.id).await else {
                 continue;
             };
@@ -131,7 +131,7 @@ impl State {
                 continue;
             };
             entities.push(entity);
-            done = mention.at + 1 + mention.member.name.len();
+            done = end;
         }
         entities
     }

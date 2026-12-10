@@ -454,7 +454,13 @@ impl State {
         ctx_info: Option<&wa::ContextInfo>,
     ) -> HashMap<String, String> {
         let mut names = HashMap::new();
-        let mentioned = ctx_info.into_iter().flat_map(|ci| &ci.mentioned_jid);
+        let mut seen = std::collections::HashSet::new();
+        // A forged message can name thousands of JIDs, and each one can cost a store read.
+        let mentioned = ctx_info
+            .into_iter()
+            .flat_map(|ci| &ci.mentioned_jid)
+            .filter(|raw| seen.insert(*raw))
+            .take(common::MAX_MENTIONS);
         for jid in mentioned.filter_map(|raw| raw.parse::<Jid>().ok()) {
             let key = self.canon_live(client, &jid).await;
             let member = self.members.lock().await.get(chat).and_then(|known| {

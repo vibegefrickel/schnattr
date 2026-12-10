@@ -315,19 +315,11 @@ fn with_mention_ranges(body: &str, mentions: &[Mention]) -> (String, Vec<BodyRan
     let mut ranges = Vec::new();
     let mut done = 0;
     for mention in mentions {
-        let end = mention.at + 1 + mention.member.name.len();
-        let named = body
-            .get(mention.at..end)
-            .and_then(|s| s.strip_prefix('@'))
-            .is_some_and(|name| name == mention.member.name);
-        if mention.at < done || !named {
-            continue;
-        }
-        let Some(ServiceId::Aci(aci)) = ServiceId::parse_from_service_id_string(&mention.member.id)
-        else {
+        let Some((before, end)) = common::mention_span(body, done, mention) else {
             continue;
         };
-        let Some(before) = body.get(done..mention.at) else {
+        let Some(ServiceId::Aci(aci)) = ServiceId::parse_from_service_id_string(&mention.member.id)
+        else {
             continue;
         };
         let units = text.encode_utf16().count() + before.encode_utf16().count();

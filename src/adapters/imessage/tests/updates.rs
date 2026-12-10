@@ -636,3 +636,35 @@ async fn an_edit_that_syncs_after_a_newer_one_is_reported_once() {
     state.poll().await.unwrap();
     assert!(f.drain().is_empty(), "the full pass reports each edit once");
 }
+
+#[tokio::test]
+async fn an_edit_from_a_clock_ahead_does_not_hide_the_next_edits() {
+    let mut f = Fixture::new().await;
+    let now = now_ms();
+    f.seed(now).await;
+    f.message(1, Row::incoming(20, "E1", "one", now - 5 * 60_000))
+        .await;
+    f.message(1, Row::incoming(21, "E2", "two", now - 5 * 60_000))
+        .await;
+    let mut state = f.imported().await;
+    let edit = |text: &str, at: i64| {
+        format!(
+            "UPDATE message SET text = '{text}', date_edited = {} WHERE ROWID = ?",
+            apple(at)
+        )
+    };
+
+    f.update(&edit("one, ahead", now + 2 * 24 * HOUR), 20).await;
+    state.poll().await.unwrap();
+    assert_eq!(messages(&f.drain())[0].body, "one, ahead");
+
+    f.update(&edit("two, fixed", now_ms()), 21).await;
+    state.poll().await.unwrap();
+    let events = f.drain();
+    let bodies: Vec<&str> = messages(&events).iter().map(|m| m.body.as_str()).collect();
+    assert_eq!(
+        bodies,
+        ["two, fixed"],
+        "the window still reaches the rows of now"
+    );
+}

@@ -4,24 +4,25 @@
 
 ## Handoff
 
-- Date: 2026-12-08
-- Commit: 51bffa648223a8eda970d6139b16b9143b7e5412
-- Done: `schnattr daemon start` and `schnattr daemon restart` (`tui::start::start_for_cli`,
-  `restart_for_cli`). The build and login texts name `schnattr daemon restart`.
-- Done: a new macOS contact shows only after a daemon restart. README and "Known limits" say so.
-- Done (live, 2026-12-08): picture crop, help box, loops (herdr and Ghostty), draft across a
-  daemon restart, composer keys, Ctrl+G, `schnattr doctor`, login refusal of an older daemon,
-  Signal restart without new downloads.
-- Done (uncommitted): `stop_for_move` and `restart_with` share `stop_answering`. A test covers
-  a restart whose old daemon of this build keeps serving.
+- Date: 2026-12-10
+- Commit: 78057a5
+- Done (2026-12-09): mentions on Signal, Telegram, WhatsApp and Slack, on send, edit and receive.
+  The composer lists the chat members after "@". Store version 11 keeps member ids.
+- Done (2026-12-09): a login never runs next to an open account. The TUI quits through the
+  normal path on SIGHUP and SIGTERM. Fixes for downloads, pages, pushes and the iMessage poll.
+- Done (2026-12-10, uncommitted): the four review items. The iMessage change cursor stops at
+  now. WhatsApp names at most 100 different mentioned JIDs. `common::mention_span` is the one
+  mention guard of the four send paths. The `LOGOUT_TIMEOUT` comment gives the right order.
 - Open (agent): nothing.
-- Open (user): run `just install` for the new texts. Do the live checks of item 7 in "Next
-  steps" (third audit) and item 6 (the first two audits of 2026-11-28).
-- Open (user): Signal `c16d00b`: a text, a picture, the Wi-Fi-off `:delete`, the keep-alive
-  checks. Then delete `backups/before-xdg-move.db`.
+- Open (user): run `just install`, then the "Mentions (2026-12-09)" checks. The first start
+  migrates the store to version 11 and writes `backups/before-v11.db`. When the checks pass,
+  delete that copy.
+- Open (user): the live checks of items 6 and 7 in "Next steps". Signal `c16d00b`: a text, a
+  picture, the Wi-Fi-off `:delete`, the keep-alive checks. Then delete
+  `backups/before-xdg-move.db`.
 - Open (user): an iPhone Live Photo over iMessage, and the "Every network" checks.
-- Health: `just check` passes on the tree with tuilibr `d2c9154`: 1 566 tests (1 skipped). The
-  review of this session found no "Must fix". No worker is live.
+- Health: `just check` passes: 1 617 tests (1 skipped). The review of 2026-12-10 found no
+  "Must fix". Its four items are fixed. No worker is live.
 
 ## Open work
 
@@ -241,6 +242,17 @@ so far. Look at them in a real terminal, in herdr and at 60 columns.
       (2026-11-17: `qlmanage -p` ends with an exception on a video).
 - [x] One day after an open, the daemon log has `removed N old gallery folders`. Seen on
       2026-11-13 and 2026-11-14.
+
+#### Mentions (2026-12-09)
+
+- [ ] In a group of each network (Signal, Telegram, WhatsApp, Slack), type "@" and part of a
+      name. The list shows the members, and Tab or Enter puts the name in.
+- [ ] Send a message with a mention. The phone shows the mention as a link to the member, and
+      the member gets the mention notification.
+- [ ] Edit that message and keep the mention. The phone still shows the link.
+- [ ] A member mentions us from the phone. schnattr shows "@name", not a number or an id.
+- [ ] Quit the TUI by a close of the terminal tab while a draft is open. The next start shows
+      the draft.
 
 #### Signal keep-alive (one day with the current build)
 

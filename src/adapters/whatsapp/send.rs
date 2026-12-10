@@ -157,16 +157,14 @@ pub(super) fn text_message(
 }
 
 /// `body` with each mention as "@" and the user part of its JID, as `WhatsApp` clients write
-/// it, and the mentioned JIDs in text order. A range outside the body or inside an earlier
-/// mention stays as it is.
+/// it, and the mentioned JIDs in text order. A range outside the body, inside an earlier
+/// mention or over other text stays as it is.
 pub(super) fn wire_mentions(body: &str, mentions: &[(Jid, Mention)]) -> (String, Vec<String>) {
     let mut text = String::with_capacity(body.len());
     let mut jids: Vec<String> = Vec::new();
     let mut done = 0;
     for (jid, mention) in mentions {
-        let end = mention.at + 1 + mention.member.name.len();
-        let (Some(before), Some(_)) = (body.get(done..mention.at), body.get(mention.at..end))
-        else {
+        let Some((before, end)) = common::mention_span(body, done, mention) else {
             continue;
         };
         text.push_str(before);

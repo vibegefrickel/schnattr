@@ -88,6 +88,23 @@ pub(crate) struct Members {
     pub count: Option<u32>,
 }
 
+/// The most mentions that one received message names. A forged message can carry thousands,
+/// and each one costs a name lookup.
+pub(crate) const MAX_MENTIONS: usize = 100;
+
+/// The text between the end of the mention before (`done`) and `mention`, and the end of
+/// `mention`. `None` when the mention overlaps the one before, leaves `body` or does not read
+/// "@" and the name, so a send keeps it as plain text.
+pub(crate) fn mention_span<'a>(
+    body: &'a str,
+    done: usize,
+    mention: &crate::model::Mention,
+) -> Option<(&'a str, usize)> {
+    let end = mention.at + 1 + mention.member.name.len();
+    let named = body.get(mention.at..end)?.strip_prefix('@')? == mention.member.name;
+    named.then_some((body.get(done..mention.at)?, end))
+}
+
 /// A sender-chosen timestamp, clamped to a day into the future. Signal names messages by the
 /// clock of the sender. A far-future value pins a chat to the top and hides the unread count
 /// for good.
@@ -193,6 +210,35 @@ pub(crate) async fn within_send_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mention_span_must_read_the_name_after_the_mention_before() {
+        use crate::model::{Member, Mention};
+        let mention = |at, name: &str| Mention {
+            at,
+            member: Member::new("U1", name),
+        };
+        let body = "hi @Ann Lee and @Bo";
+        assert_eq!(
+            mention_span(body, 0, &mention(3, "Ann Lee")),
+            Some(("hi ", 11))
+        );
+        assert_eq!(
+            mention_span(body, 11, &mention(16, "Bo")),
+            Some((" and ", 19))
+        );
+        assert_eq!(
+            mention_span(body, 0, &mention(16, "Bob")),
+            None,
+            "leaves the body"
+        );
+        assert_eq!(
+            mention_span(body, 0, &mention(3, "Ann Lea")),
+            None,
+            "other text"
+        );
+        assert_eq!(mention_span(body, 11, &mention(3, "Ann")), None, "overlaps");
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_file_send_past_the_budget_ends_with_a_transient_error() {

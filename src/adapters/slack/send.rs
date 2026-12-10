@@ -108,19 +108,15 @@ pub(super) fn outgoing(body: &str, mentions: &[Mention]) -> Result<String> {
     let mut text = String::with_capacity(body.len());
     let mut done = 0;
     for mention in mentions {
-        let (at, member) = (mention.at, &mention.member);
-        let end = at + 1 + member.name.len();
-        // A mention that overlaps the one before, does not match the text or names no user
-        // stays plain text, so no stored id can inject a token.
-        let (Some(before), Some(range)) = (body.get(done..at), body.get(at..end)) else {
+        // A mention that names no user stays plain text, so no stored id can inject a token.
+        let Some((before, end)) =
+            common::mention_span(body, done, mention).filter(|_| is_user_id(&mention.member.id))
+        else {
             continue;
         };
-        if range.strip_prefix('@') != Some(member.name.as_str()) || !is_user_id(&member.id) {
-            continue;
-        }
         text.push_str(&escape_outgoing(before));
         text.push_str("<@");
-        text.push_str(&member.id);
+        text.push_str(&mention.member.id);
         text.push('>');
         done = end;
     }

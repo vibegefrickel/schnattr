@@ -86,7 +86,9 @@ impl State {
             }
             self.emit_row(r).await?;
             self.changes_sent.insert(rowid, change);
-            newest = newest.max(change);
+            // A clock that runs ahead must not move the cursor past now, else the window hides
+            // every later change until a newer one arrives.
+            newest = newest.max(change.min(unix_ms_to_apple(now_ms())));
         }
         self.last_change = newest;
         let reach = newest.saturating_sub(FULL_PASS_REACH);

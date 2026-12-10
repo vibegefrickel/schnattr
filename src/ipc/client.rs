@@ -31,8 +31,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// the supervisor (`daemon::supervisor`, `control`), so a login reads its own timeout, never a
 /// refusal of the supervisor, and stops.
 const PAUSE_TIMEOUT: Duration = Duration::from_mins(5);
-/// A logout holds the adapter stopped (up to the 10 minutes of the supervisor), then revokes and
-/// deletes every row of the account. It waits longer than all of that, so the client always
+/// A logout revokes (up to 30 s), holds the adapter stopped (up to the 10 minutes of the
+/// supervisor), then deletes every row of the account. It waits longer than all of that, so the client always
 /// reads the real end and deletes the Keychain items only after a done logout.
 const LOGOUT_TIMEOUT: Duration = Duration::from_mins(15);
 /// A download of a large file runs for minutes (Slack alone allows 10 minutes and more).
