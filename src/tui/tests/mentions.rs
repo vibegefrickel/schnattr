@@ -105,6 +105,24 @@ fn no_list_without_a_match_or_a_word_start() {
     assert_eq!(listed_names(&app), None, "no name matches");
 }
 
+#[test]
+fn a_name_of_two_members_is_not_listed_because_it_mentions_nobody() {
+    use crate::model::Member;
+    let (_dir, mut app) = writing();
+    app.convs[0].participants = vec![
+        Member::new("id-1", "Alex"),
+        Member::new("id-2", "Alex"),
+        Member::new("id-3", "Alexandra"),
+        Member::new("", "Alexis"),
+    ];
+    press(&mut app, "@ale");
+    assert_eq!(
+        listed_names(&app),
+        Some((vec!["Alexis".to_owned(), "Alexandra".to_owned()], 0)),
+        "the shared name goes, a member without an id stays for plain text"
+    );
+}
+
 #[tokio::test]
 async fn enter_with_a_closed_list_sends_as_before() {
     let (_dir, mut app, mut fake) = fixture_with_fake(|_| Ok(Response::Ok));

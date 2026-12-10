@@ -208,6 +208,21 @@ fn show_connecting(app: &mut App) {
 
 /// A quit or a failure while the first connect runs waits for it. A connect that already asked
 /// an older daemon to stop then also starts the new one. `start.rs` limits each of its waits.
+/// A terminal that fails a read or a write (a closed tab) ends the loop, but the connect ends
+/// first and the typed drafts still reach the daemon, as after `q`.
+async fn fail_saving(
+    app: &mut App,
+    link: &Link,
+    first: tokio::task::JoinHandle<Result<Connection>>,
+    e: anyhow::Error,
+) -> anyhow::Error {
+    if link.client.is_none() {
+        finish_connect(first).await;
+    }
+    drafts::save_before_quit(app).await;
+    e
+}
+
 async fn finish_connect(first: tokio::task::JoinHandle<Result<Connection>>) {
     match first.await {
         // The connection goes. The daemon runs on, as after each quit.
@@ -525,7 +540,9 @@ where
             // The time before the draw: a minute that ends during the draw costs one more draw,
             // not a bar with an old minute.
             let now = SystemTime::now();
-            draw(terminal, &mut app)?;
+            if let Err(e) = draw(terminal, &mut app) {
+                return Err(fail_saving(&mut app, &link, first, e).await);
+            }
             clock = MinuteClock::drawn_at(now);
         }
         redraw = true;
@@ -536,11 +553,8 @@ where
                 Ok(ev) if link.client.is_none() => on_terminal_event_while_connecting(&mut app, &ev),
                 Ok(ev) => on_terminal_event(&mut app, ev),
                 Err(e) => {
-                    if link.client.is_none() {
-                        finish_connect(first).await;
-                    }
-                    drafts::save_before_quit(&mut app).await;
-                    return Err(e).context("Reading the terminal failed");
+                    let e = anyhow::Error::from(e).context("Reading the terminal failed");
+                    return Err(fail_saving(&mut app, &link, first, e).await);
                 }
             },
             _ = hangup.recv() => (app.quit, hung_up) = (true, true),
@@ -607,7 +621,9 @@ where
                 tuilibr::programs::picker::pick(command, out, dir)
             })
         };
-        attach::run_pending(&mut app, terminal, &mut pick)?;
+        if let Err(e) = attach::run_pending(&mut app, terminal, &mut pick) {
+            return Err(fail_saving(&mut app, &link, first, e).await);
+        }
         editor::run_pending(&mut app, terminal, &mut lend);
 
         if app.quit {

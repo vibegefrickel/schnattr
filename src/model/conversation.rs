@@ -150,10 +150,7 @@ pub(crate) fn mentions_in(body: &str, members: &[Member]) -> Vec<Mention> {
                 rest.strip_prefix(m.name.as_str())
                     .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
             })?;
-            if longest_first
-                .iter()
-                .any(|m| m.name == member.name && m.id != member.id)
-            {
+            if name_is_shared(members, &member.name) {
                 return None;
             }
             Some(Mention {
@@ -162,6 +159,16 @@ pub(crate) fn mentions_in(body: &str, members: &[Member]) -> Vec<Mention> {
             })
         })
         .collect()
+}
+
+/// Whether two members with different ids have `name`. A "@name" then names nobody, so neither
+/// the daemon nor the mention list of the TUI takes it.
+pub(crate) fn name_is_shared(members: &[Member], name: &str) -> bool {
+    let mut ids = members
+        .iter()
+        .filter(|m| m.name == name && !m.id.is_empty())
+        .map(|m| m.id.as_str());
+    ids.next().is_some_and(|first| ids.any(|id| id != first))
 }
 
 /// The composer of plain writing as the user left it in a chat: its text and the message that

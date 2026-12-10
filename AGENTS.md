@@ -281,9 +281,11 @@ Read `docs/plan.md`, section 5, for the look and the behavior of the TUI. Keep t
   cursor. Only its selection and its Esc are state (`ComposerState::mention`), and an edit that
   changes the "@" token resets them. The composer keeps no mention ids: the daemon finds the
   mentions at send time. The list takes only names where the name or a word of it starts with
-  the query (`find` tiers 1 and 2), and it hides raw network ids (`ui::is_network_id`).
+  the query (`find` tiers 1 and 2). It hides raw network ids (`ui::is_network_id`) and a name
+  that two members share (`model::name_is_shared`), because the daemon mentions nobody there.
 - **SIGHUP and SIGTERM quit through the normal path** (`tui::event_loop`), so a closed terminal
-  tab saves the drafts. After a SIGHUP, the quit writes nothing more to the terminal.
+  tab saves the drafts. After a SIGHUP, the quit writes nothing more to the terminal. A failed
+  read, draw or attach also saves the drafts before the loop ends (`fail_saving`).
 
 ### Code style
 
@@ -325,8 +327,9 @@ src/daemon/       mod.rs (the Daemon struct), startup.rs (run, serve), lock.rs (
                   in pages.rs), tests/
 src/store/        mod.rs (open, backup), schema.rs, conversations.rs, messages.rs (FTS5, LIKE for
                   short tokens), read_markers.rs, drafts.rs, outbox.rs, merge.rs, tests/
-src/ipc/          mod.rs (framing), client.rs (60 s, Logout and PauseAccount 5 min, Download
-                  30 min, `Refused` for an error answer), peer.rs, server.rs
+src/ipc/          mod.rs (framing), client.rs (60 s, PauseAccount 5 min under the 10 min of the
+                  supervisor, Logout 15 min above it, Download 30 min, `Refused` for an error
+                  answer), peer.rs, server.rs
 src/tui/          mod.rs (run, event loop, reader, draw), app/ (App, list, question, hits, unread),
                   actions/ (what keys do, gallery.rs), ui/ (one file per widget, pictures.rs,
                   timeline/), images/ (mod.rs: the cache, the box copies, the decode jobs,

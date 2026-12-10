@@ -6,6 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use tuilibr::text_field::Edit;
 
 use super::{App, app::Mode, find, ui::is_network_id};
+use crate::model::name_is_shared;
 
 /// What the keys did to the list of one "@" token. A changed token resets it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -46,7 +47,7 @@ pub(crate) fn shown(app: &App) -> Option<Shown<'_>> {
     let names: Vec<&str> = hits
         .into_iter()
         .map(|(_, i)| members[i].name.as_str())
-        .filter(|name| !name.is_empty() && !is_network_id(name))
+        .filter(|name| !name.is_empty() && !is_network_id(name) && !name_is_shared(members, name))
         .collect();
     let sel = if same { keys.sel } else { 0 };
     let sel = sel.min(names.len().checked_sub(1)?);

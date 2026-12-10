@@ -27,9 +27,14 @@ use crate::adapters::common::AbortOnDrop;
 const PUSH_QUEUE: usize = 1024;
 /// How long a request waits for its answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-/// A logout revokes on the network and deletes every row of the account, which takes longer.
-/// A pause waits until a stuck adapter stops, which can take as long in a Signal import.
-const LOGOUT_TIMEOUT: Duration = Duration::from_mins(5);
+/// A pause waits until a stuck adapter stops (a Signal import). It stays under the 10 minutes of
+/// the supervisor (`daemon::supervisor`, `control`), so a login reads its own timeout, never a
+/// refusal of the supervisor, and stops.
+const PAUSE_TIMEOUT: Duration = Duration::from_mins(5);
+/// A logout holds the adapter stopped (up to the 10 minutes of the supervisor), then revokes and
+/// deletes every row of the account. It waits longer than all of that, so the client always
+/// reads the real end and deletes the Keychain items only after a done logout.
+const LOGOUT_TIMEOUT: Duration = Duration::from_mins(15);
 /// A download of a large file runs for minutes (Slack alone allows 10 minutes and more).
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(30);
 
@@ -125,7 +130,8 @@ impl Client {
 /// How long `req` waits for its answer: the slow requests get more time.
 const fn timeout_of(req: &Request) -> Duration {
     match req {
-        Request::Logout { .. } | Request::PauseAccount { .. } => LOGOUT_TIMEOUT,
+        Request::Logout { .. } => LOGOUT_TIMEOUT,
+        Request::PauseAccount { .. } => PAUSE_TIMEOUT,
         Request::Download { .. } => DOWNLOAD_TIMEOUT,
         _ => REQUEST_TIMEOUT,
     }
@@ -248,13 +254,13 @@ mod tests {
             attachment_id: "a".into(),
         };
         assert!(timeout_of(&download) > Duration::from_mins(11));
+        // The supervisor answers a pause within 10 minutes. A logout waits past that, and a
+        // pause gives up before it.
+        let supervisor = Duration::from_mins(10);
         let account = || "signal".to_owned();
-        for slow in [
-            Request::Logout { account: account() },
-            Request::PauseAccount { account: account() },
-        ] {
-            assert_eq!(timeout_of(&slow), LOGOUT_TIMEOUT, "{slow:?}");
-        }
+        assert!(timeout_of(&Request::Logout { account: account() }) > supervisor);
+        let pause = timeout_of(&Request::PauseAccount { account: account() });
+        assert!(REQUEST_TIMEOUT < pause && pause < supervisor);
         assert_eq!(timeout_of(&Request::Accounts), REQUEST_TIMEOUT);
     }
 

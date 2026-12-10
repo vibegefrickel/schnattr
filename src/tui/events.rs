@@ -169,8 +169,9 @@ fn append_newer_page(app: &mut App, messages: Vec<Message>, more: bool) {
         .into_iter()
         .filter(|m| !app.timeline.messages.iter().any(|k| k.id == m.id))
         .collect();
+    // A page without a new row (every row failed to parse) ends the walk, as at the top.
+    app.timeline.newest_reached = page.is_empty() || !more;
     app.timeline.messages.extend(page);
-    app.timeline.newest_reached = !more;
     app.timeline.trim_messages();
     mark_read_if_watching(app);
 }

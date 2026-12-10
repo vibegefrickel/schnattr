@@ -342,8 +342,9 @@ impl Daemon {
             .await
             .map_err(|e| anyhow!("supervisor of {account} is gone: {e}"))?;
         // A pause waits until the adapter stopped, and an adapter in its import (Signal) stops
-        // only after it. The limit stays above the client limits (60 s, Logout 5 min), so a
-        // login stops on its own timeout and never reads this one as a refusal.
+        // only after it. The limit stays above the pause limit of the client (5 min), so a login
+        // stops on its own timeout and never reads this one as a refusal. A logout waits longer
+        // than this limit (15 min), so it reads the real end.
         tokio::time::timeout(Duration::from_mins(10), rx)
             .await
             .map_err(|e| anyhow!("{account} did not answer: {e}"))?

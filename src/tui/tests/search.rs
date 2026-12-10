@@ -375,6 +375,26 @@ fn the_loaded_window_stays_bounded_in_both_directions() {
     );
 }
 
+/// A full newer page where no row parses comes as an empty page with `more`. It ends the walk,
+/// so live messages show again and `j` does not ask for the same page forever.
+#[test]
+fn an_empty_newer_page_reaches_the_newest() {
+    let (_dir, mut app) = fixture();
+    app.timeline.newest_reached = false;
+    let generation = app.timeline.open_generation;
+    handle_msg(
+        &mut app,
+        Msg::History {
+            conv: conv("signal:alice"),
+            generation,
+            page: Page::Newer,
+            messages: Vec::new(),
+            more: true,
+        },
+    );
+    assert!(app.timeline.newest_reached);
+}
+
 #[tokio::test]
 async fn a_failed_newer_page_lets_the_next_j_ask_again() {
     let history = alice_page("h", 10, 3 * HISTORY_PAGE as usize);

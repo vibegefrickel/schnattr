@@ -464,6 +464,93 @@ async fn the_event_loop_saves_the_draft_on_quit() {
     let _ = daemon.stop.send(true);
 }
 
+/// A writer that fails each write and flush once `gone` is set, as a closed terminal tab does.
+struct ClosedTab(Arc<std::sync::atomic::AtomicBool>);
+
+impl std::io::Write for ClosedTab {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(std::io::Error::other("the terminal is gone"));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.write(&[]).map(drop)
+    }
+}
+
+/// A draw that fails (the tab closed while a push or the editor came first) ends the loop with
+/// the error, but the typed draft still reaches the daemon.
+#[tokio::test]
+async fn a_failed_draw_still_saves_the_draft() {
+    use crossterm::event::Event as CEvent;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::temp(dir.path());
+    let daemon = Running::start(&paths);
+    let (tasks, msg_rx) = Tasks::unconnected();
+    let (_app_dir, mut app) = fixture_with(tasks);
+    app.paths = paths.clone();
+    app.open = None;
+    let (key_tx, key_rx) = tokio::sync::mpsc::unbounded_channel();
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let backend = crate::tui::backend::WideCells(ratatui::backend::CrosstermBackend::new(
+        ClosedTab(Arc::clone(&gone)),
+    ));
+    let options = ratatui::TerminalOptions {
+        viewport: ratatui::Viewport::Fixed(ratatui::layout::Rect::new(0, 0, 80, 24)),
+    };
+    let mut terminal = Terminal::with_options(backend, options).unwrap();
+    let driver = async {
+        daemon.asked_for_conversations().await;
+        for c in "ibye".chars() {
+            key_tx.send(Ok(CEvent::Key(key(KeyCode::Char(c))))).unwrap();
+        }
+        // `:pin` saves no draft, and its request shows that the loop took every key before it.
+        key_tx.send(Ok(CEvent::Key(key(KeyCode::Esc)))).unwrap();
+        for c in ":pin".chars() {
+            key_tx.send(Ok(CEvent::Key(key(KeyCode::Char(c))))).unwrap();
+        }
+        key_tx.send(Ok(CEvent::Key(key(KeyCode::Enter)))).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !daemon
+                .seen()
+                .iter()
+                .any(|r| matches!(r, Request::SetPinned { .. }))
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        gone.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let (result, ()) = tokio::join!(
+        crate::tui::event_loop(
+            &mut terminal,
+            crate::tui::connect_first(paths.clone()),
+            msg_rx,
+            app,
+            move || key_rx,
+            NO_LOAN
+        ),
+        driver
+    );
+    result.unwrap_err();
+    assert!(
+        daemon.seen().iter().any(|r| matches!(r,
+            Request::SetDraft { conv, body, reply_to: None }
+                if conv.to_string() == "signal:alice" && body == "bye")),
+        "{:?}",
+        daemon.seen()
+    );
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the fake daemon can end first, and then nothing needs the stop"
+    )]
+    let _ = daemon.stop.send(true);
+}
+
 /// A closed terminal tab sends SIGHUP. Without a handler, the process ends and loses the draft.
 #[tokio::test]
 async fn the_event_loop_saves_the_draft_on_a_hangup() {

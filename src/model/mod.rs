@@ -11,7 +11,7 @@ use std::{fmt, str::FromStr};
 use serde::{Deserialize, Serialize};
 
 pub(crate) use self::{
-    conversation::{ConvKind, Conversation, Draft, Member, Mention, mentions_in},
+    conversation::{ConvKind, Conversation, Draft, Member, Mention, mentions_in, name_is_shared},
     message::{
         Attachment, Author, Delivery, ME, MediaItem, Message, MsgKind, Poll, PollVote, Reaction,
         Receipt, is_local_id, is_long_text_mime,
