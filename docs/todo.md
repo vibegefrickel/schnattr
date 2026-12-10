@@ -5,12 +5,12 @@
 ## Handoff
 
 - Date: 2026-12-10
-- Commit: 78057a5
+- Commit: 3deb91e
 - Done (2026-12-09): mentions on Signal, Telegram, WhatsApp and Slack, on send, edit and receive.
   The composer lists the chat members after "@". Store version 11 keeps member ids.
 - Done (2026-12-09): a login never runs next to an open account. The TUI quits through the
   normal path on SIGHUP and SIGTERM. Fixes for downloads, pages, pushes and the iMessage poll.
-- Done (2026-12-10, uncommitted): the four review items. The iMessage change cursor stops at
+- Done (2026-12-10, `3deb91e`): the four review items. The iMessage change cursor stops at
   now. WhatsApp names at most 100 different mentioned JIDs. `common::mention_span` is the one
   mention guard of the four send paths. The `LOGOUT_TIMEOUT` comment gives the right order.
 - Open (agent): nothing.
@@ -22,7 +22,8 @@
   `backups/before-xdg-move.db`.
 - Open (user): an iPhone Live Photo over iMessage, and the "Every network" checks.
 - Health: `just check` passes: 1 617 tests (1 skipped). The review of 2026-12-10 found no
-  "Must fix". Its four items are fixed. No worker is live.
+  "Must fix". Its four items are fixed. The review of `3deb91e` found nothing. No worker is
+  live.
 
 ## Open work
 
